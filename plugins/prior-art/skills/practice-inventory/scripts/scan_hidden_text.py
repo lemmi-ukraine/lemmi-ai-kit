@@ -108,6 +108,9 @@ TAG_SHOWN = "U+E00xx TAG CHARACTER"
 # Default_Ignorable_Code_Point, range by range as DerivedCoreProperties.txt of the Unicode
 # Character Database lists it. Its Cf members are in it too, so the table stands alone; the
 # variation selectors, the Hangul fillers and the reserved tag block are in it.
+# The pack's other three sets of such characters differ; the comment at INVISIBLE_CATEGORIES in
+# practice-fit's check_catalogue.py compares them, so read it before a change here. After one, scan
+# the parent of a commit that removed such characters, then that commit: one gave 12 hits, then 0.
 IGNORABLE_TABLE_VERSION = "18.0.0"
 DEFAULT_IGNORABLE = (
     (0x00AD, 0x00AD),

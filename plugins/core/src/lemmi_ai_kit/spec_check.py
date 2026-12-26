@@ -40,12 +40,16 @@ so it leaves every `changed-since-read` entry alone: it neither judges it, nor p
 stale, nor drops it in a write.
 
 **Freshness.** A run that names no spec also judges each Service the team map names, once at
-its first row however many rows name it, by `service_index.verdicts`. A service whose source
-files changed since the last `service-index --write` is a Major `changed-since-read` finding at
-that row, its subject the service and the files its verdict names, masked as the lookup prints
-them, and its accepted-findings key the service alone, so an accepted finding stays accepted
-through later edits; an accepted one the run no longer finds prints as stale with a note that
-it still accepts that service's next finding until `--write-baseline` writes the file again.
+its first row however many rows name it, by `service_index.verdicts`, which compares the map with
+the clone and with the service's shared branch as last fetched. A service that reads `changed
+since read`, on both sides or in the clone of a service whose shared branch is not known or not
+asked, is a Major `changed-since-read` finding at that row, its subject the service and the files
+its verdict names, masked as the lookup prints them, and its accepted-findings key the service
+alone, so an accepted finding stays accepted through later edits; an accepted one the run no longer
+finds prints as stale with a note that it still accepts that service's next finding until
+`--write-baseline` writes the file again. Where only the clone or only the shared branch differs
+the run prints a `note:` line at that row, which is no finding: it sets no exit code and enters no
+accepted-findings file.
 The services whose freshness cannot be measured are named in one
 could-not-measure line printed first, or directly after the run's own when it has one, those
 that share a reason text in one group, the services and the groups in the order of their rows;
@@ -54,8 +58,9 @@ the could-not-measure state of the run. A reason that
 holds for the whole map (the table in `AGENTS.md`, no provenance block, a block that cannot be
 read) names every service; a service whose row names no folder of the workspace is left out,
 because `row-without-folder` reports that row. The scan line counts the verdicts after the
-repositories count and the blind-spot sentence follows it. A run that judges no service prints
-neither, and a run that names a spec judges no freshness.
+repositories count, the two one-sided states only when a service has one, and names the services
+whose shared branch is not known; the blind-spot sentence follows it. A run that judges no service
+prints neither, and a run that names a spec judges no freshness.
 
 Three rules go past what a kind's name says, and each is stated again at its function: a
 contract the change removes must label a message in a Before diagram, since no After diagram
@@ -270,6 +275,9 @@ COUNTED_STATES = (
     provenance.State.CHANGED,
     provenance.State.UNKNOWN,
 )
+# The two states in which one side alone differs from the map: each gets a note (`_one_sided`), and
+# a count only when a service has it.
+ONE_SIDED = (provenance.State.ONLY_CLONE, provenance.State.ONLY_SHARED)
 
 
 @dataclass(frozen=True)
@@ -280,7 +288,7 @@ class Freshness:
     `map_file` is the file that holds the table."""
 
     map_file: Path
-    judged: tuple[tuple[int, provenance.Verdict], ...]
+    judged: tuple[tuple[int, provenance.Judged], ...]
 
     def count(self, state: provenance.State) -> int:
         """How many of the services read `state`."""
@@ -633,6 +641,7 @@ def _read(
     surface.repositories = len(scan.repositories)
     surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)
+    service_index.services_are_here(workspace_folder, block, rows, scan)
     if spec is not None:
         read_spec = _read_spec(workspace_folder, spec, flows, surface)
         return Context(workspace_folder, block, rows, scan, read_spec)
@@ -1013,9 +1022,10 @@ def _changed_since_read(context: Context) -> Iterator[Finding]:
     first row: its subject the service and the text its verdict prints after the state, every
     path masked as the lookup prints it, so a file whose name holds a control character is
     named rather than printed as an unprintable value. The accepted-findings file keys it by
-    the service alone, which no later edit moves. The clone-state sentence
-    (`provenance.clone_state`) is its note, never its subject. Major: only a run that names
-    no spec judges freshness, and such a run touches no service."""
+    the service alone, which no later edit moves. What the verdict says besides the files
+    (`provenance.Judged.note`) is its note, never its subject. A service of which one side alone
+    differs is no finding (`_one_sided`). Major: only a run that names no spec judges freshness,
+    and such a run touches no service."""
     freshness = context.freshness
     if freshness is None:
         return
@@ -1029,7 +1039,7 @@ def _changed_since_read(context: Context) -> Iterator[Finding]:
                 "changed-since-read",
                 subject,
                 keyed_by=verdict.service,
-                note=provenance.clone_state(verdict.service),
+                note=verdict.note,
             )
 
 
@@ -1675,8 +1685,17 @@ def _scan_line(report: Report) -> str:
     freshness = report.freshness
     if freshness is not None:
         read += "; freshness: " + ", ".join(
-            f"{freshness.count(state)} {state.value}" for state in COUNTED_STATES
+            f"{freshness.count(state)} {state.value}"
+            for state in (*COUNTED_STATES, *ONE_SIDED)
+            if state in COUNTED_STATES or freshness.count(state)
         )
+        not_known = [
+            provenance.masked(verdict.service)
+            for _, verdict in freshness.judged
+            if verdict.shared is not None and verdict.shared.not_known
+        ]
+        if not_known:
+            read += f"; shared branch not known: {', '.join(not_known)}"
     if surface.flow_documents is not None:
         read += f", {surface.flow_documents} flow documents, {surface.hops} hops"
     if surface.tasks_absent:
@@ -1709,15 +1728,27 @@ def _unmeasured_freshness(freshness: Freshness, root: Path) -> list[str]:
     return [f"{where}: could not measure: the freshness of {said}"]
 
 
+def _one_sided(freshness: Freshness, root: Path) -> list[str]:
+    """A note for each service of which the clone alone or the shared branch alone differs from the
+    map: no finding, so it sets no exit code and enters no accepted-findings file."""
+    where = shown(freshness.map_file, root)
+    return [
+        f"{where}:{line}: note: {provenance.masked(verdict.service)}: {verdict.text}"
+        for line, verdict in freshness.judged
+        if verdict.state in ONE_SIDED
+    ]
+
+
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line; then, when a
     service's freshness could not be measured, the line that names it and why; then one line
     per finding, its note indented on the next line when it has one, then each finding the
-    accepted-findings file accepts after the word `pre-existing:`, with its note too, then the file's stale or dropped entries; then the scan surface, on every
-    run, with the freshness counts in a run that judged a service, and below it that run's
-    blind-spot sentence; then, only when the run could measure and reached a verdict, the line
-    below it: that the workspace scan ran alone when no spec was given, else the flows'
-    non-service participants. A run that judged no service prints no freshness line, count or
+    accepted-findings file accepts after the word `pre-existing:`, with its note too, then a note
+    per service of which one side alone differs (`_one_sided`), then the file's stale or dropped
+    entries; then the scan surface, on every run, with the freshness counts in a run that judged
+    a service, and below it that run's blind-spot sentence; then, only when the run could measure
+    and reached a verdict, the line below it: that the workspace scan ran alone when no spec was
+    given, else the flows' non-service participants. A run that judged no service prints no freshness line, count or
     sentence, and neither does a run that names a spec."""
     lines: list[str] = []
     if report.unmeasured is not None:
@@ -1733,6 +1764,8 @@ def render(report: Report) -> list[str]:
         lines += _finding_lines(
             finding, report.workspace, accepted_findings.PRE_EXISTING
         )
+    if freshness is not None and report.unmeasured is None:
+        lines += _one_sided(freshness, report.workspace)
     if report.baseline is not None and report.unmeasured is None:
         lines += report.baseline.lines
     lines.append(_scan_line(report))

@@ -228,6 +228,137 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `service-index` no longer advises a member to write their own branch or an unread file into the team map
+- **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says who may
+  accept: only a clone that stands on the branch the whole team merges into, pulled, with no edit or commit of its own and
+  no git-ignored file among those named, and never one of which the lookup says that only it differs from that branch. Any
+  other clone, as on a feature branch or on an old commit, accepts nothing. In a monorepo, whose map travels with the
+  change, the line asks to accept what the branch is to bring. The steps kit-setup gives an agent after a change in a
+  service follow the same rule: they no longer offer to update the map now from a feature branch. A file or folder that
+  the last write could read and this run cannot is named as unread, not as edited or gone, and its service gets no
+  `--accept` until it can be read.
+- **Why:** following the printed line put a feature branch's values into the team's map, or made a service `unknown`
+  for every member.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, kit-setup's `references/workspace-mode.md`,
+  `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `tests/test_service_index.py`, `tests/test_writer_advice.py`
+  (new), Core's two `plugin.json` stamps
+- **Affected workflows:** kit-setup's workspace mode, a member's write of the team map
+- **Adopter action:** none
+
+### INFRA-MODIFIED: `team-project status` names what it passed over, and git ignores the record of an approved lessons clean-up
+- **What:** `team-project status` now names a second team map, or a broken one, that stops sessions in the services,
+  and a team block with no text in it; both count as left. It also names, not counted as left, a committed `CLAUDE.md`
+  that does not import the `AGENTS.md` beside it, a service whose sessions use its own `.ai/` folder for lessons and
+  usage and not the team project's, and a folder name that it cannot print. In `.ai/team-kit.toml` a pack may be
+  written by its plugin name, such as `lemmi-ai-kit-python`, and a value that is no name no longer hides the others.
+  The set-up gives `.ai/consolidation-gates/` an ignore file, and `team-project preflight` refuses a file there.
+- **Why:** the check said `ready` in each of these cases, while sessions in the services stopped, loaded none of the
+  team's rules, or kept their lessons where no teammate sees them. A plain `git add .ai` also took in the record of a
+  clean-up; that is on record twice.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py`, `scaffold.py` and `cli.py`,
+  `tests/test_team_project.py`, `tests/test_scaffold_local_only_folders.py`, `tests/trial_scenarios.py`, kit-setup's
+  `SKILL.md` and `references/team-project.md`, learning-consolidator's `references/consolidation-actions.md`,
+  `README.md`, `docs/faq.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`,
+  Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project and its later checks, the check before a push, kit-setup,
+  `learning-consolidator`
+- **Adopter action:** run kit-setup again for the new ignore file. When the `packs` of `.ai/team-kit.toml` hold a plugin
+  name such as `lemmi-ai-kit-python`, or a `name@marketplace` beside other packs, the team block in `CLAUDE.md` now gets
+  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine, and its lead
+  runs `service-index --write` once and commits, so that the `AGENTS.md` there names the same packs. Where the
+  team files lie around the services, the check names the block `with another text than the installed kit writes`, still
+  `ready`, until the lead runs `service-index --write` and commits it
+
+### INFRA-MODIFIED: Given the specs repository, the map lookup and the spec check name the folder above; a lookup that finds no row says when your copy of the map is behind
+- **What:** where the map stands in a specs repository and the services lie beside it, `team-map` and `spec-check` given
+  that repository now say that the services sit in the folder above and that this is the folder to give. The lookup
+  still prints its rows; `spec-check` exits 2, in place of 1 with one finding for each service. `team-map --service` for
+  a service with no row prints a second line when the map on the team project's shared branch, as last fetched, holds a
+  change that your copy lacks, or when the two cannot be compared. A map that somebody shared with conflict marks in it is
+  called unreadable there, with no command for your own whole copy.
+- **Why:** every service was called missing although all were cloned, and "no row" was read as "not in the team's map"
+  when the row stood there already.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `spec_check.py`, `team_view.py`, `cli.py`, their tests,
+  `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, kit-setup's `references/workspace-mode.md`,
+  spec-driven-dev's `references/multi-service.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** the lookup before work on a service, `spec-check` over a workspace
+- **Adopter action:** if a script or a CI job gives `spec-check` the specs repository, give it the folder above, which
+  holds the services too
+
+### INFRA-ADDED: `team-map --view` prints the lead's table: each service's owner, last change, values, freshness and clone
+- **What:** one new option of `team-map`. It prints the name of the team folder, five counts (services, without an
+  owner, changed, not measured, not cloned here) and one row per service: its owner, the day and commit of the last
+  change of its row, how many of its values the kit read and how many a person or an agent typed, whether the map still
+  agrees with the service's shared branch, and whether this machine holds a clone, with the day that branch was last
+  fetched. Below the table it names the same day for the team project, and says when your copy of the map is behind the
+  shared branch. What could not be measured has words of its own and a line with the reason. It writes nothing, contacts
+  no server and gives no score. The team guide has a section for the lead: what to ask the agent, what each word means
+  and what to do next.
+- **Why:** the question "which of our services need me?" took three commands joined by hand, and no command said when a
+  service's row last changed or how many services have no owner: on two measured workspaces, 6 of 6 rows.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` (new), `cli.py`, `service_index.py`, `team_project.py` and
+  `shared_branch.py`, `tests/test_team_view.py` (new), `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`,
+  kit-setup's `references/workspace-mode.md`, `SECURITY.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** a lead's look at the team's services; the lookup and the checks without the option print as before
+- **Adopter action:** none
+
+### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map, your clone or the team's shared branch
+- **What:** `team-map` and `spec-check` compare a service with the map twice: your clone, as before, and the shared
+  branch, the one the remote `origin` calls its default, as your machine last fetched it. The line reads `unchanged,
+  also on origin/main`, `only your clone differs`, `only the shared branch differs`, or `changed since read` when both
+  do, with the day of the last fetch. When the shared branch differs, the line says to pull the team project first, since
+  a colleague may have updated the row already, and then to fetch in the service. When that branch cannot be compared, as
+  in a service with a submodule, the line says `shared branch not known` and why. Known limit: a folder name that a Mac
+  stores in another Unicode form than git does reads as a difference that stays. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
+  The kit reads that branch from git's own store: it fetches nothing, changes nothing and starts none of the programs a
+  service's git settings can name. In the team project git no longer starts a program that `core.fsmonitor` names nor
+  fetches a missing object in `team-map`, `spec-check` and `service-index`, as in `team-project`. A monorepo's services
+  and a service with no remote `origin` print as before.
+- **Why:** on a measured workspace of four services two read `changed since read` only because a member stood on a
+  feature branch, while the shared branch still matched the map; and a clone left on an old commit read `unchanged`
+  after the shared branch had moved on.
+- **Files:** `plugins/core/src/lemmi_ai_kit/shared_branch.py` (new), `service_index.py`, `provenance.py`, `spec_check.py` and
+  `cli.py`, their tests, kit-setup's `references/workspace-mode.md`, spec-driven-dev's `references/multi-service.md`,
+  `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `SECURITY.md`, Core's two
+  `plugin.json` stamps
+- **Affected workflows:** the lookup before work on a service, the workspace scan, workspace mode when a service changes
+- **Adopter action:** none; the map's format stays, and an earlier release reads it as before
+
+### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
+- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text; there a write that stops part way can still lose text, as before.
+- **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".
+- **Files:** `plugins/core/src/lemmi_ai_kit/workspace.py`, `tests/test_stopped_writes.py`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** kit-setup's workspace mode, joining a team project, `spec-check`
+- **Adopter action:** none. A run now needs room for a second copy of the file and a folder that takes new files. A killed run can leave `.<name>.<number>.lemmi-tmp`: delete it.
+
+### INFRA-MODIFIED: `service-index` no longer writes interfaces of test data into the team map
+- **What:** an OpenAPI or `.proto` file below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures`, in any capitals, is listed with its name, its version and `not written: it lies below a test folder`, and never written into Produces.
+- **Why:** such documents describe test data. They went into the map as interfaces of the service and came back at the next write after a team had taken them out.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** kit-setup's workspace mode
+- **Adopter action:** when every member has this version, take the interfaces that came from test data out of Produces once. A member with an older kit puts them back.
+
+### SKILL-MODIFIED: what the kit's own work taught since 15 December, written into its skills
+- **What:** new and changed texts in 95 files (those under Files, without the tests and `docs/upstream-sync.toml`). What an adopter meets first:
+  - `post-task-review` has a new reference, `rule-text-review.md`, on how to read rule text before it ships; its pages on planted errors, fix rounds, claims and gate output gain rows;
+  - `plan-critic` reads the documents of a Large spec together once before the build starts, and gives the fresh reader of its second run a list of questions; `spec-driven-dev` waits for the reviewer's answer when that read changes the approved scope, or a part of the design the reviewer has not delegated;
+  - `test-case-review` gives its report to one fresh reader who tries to refute the findings before a person sees them, and runs that read later when something stopped it;
+  - `test-planner` runs two implementations of one rule on the same inputs, and names who reads a CI job that cannot block the merge;
+  - `orchestrate` and `agent-delegate` say what to do at a usage limit's reset, after an account switch and with a background job, and what a question to the operator must hold;
+  - `stacked-pr-planner` lists changed files with `--no-renames`, so the old name of a renamed file is no longer missed, and tests pairs of edits that share a file; the seeded guide `.ai/git-stacked-pr-workflow.md` says how to choose between a native stack and one that merges upward;
+  - `plan-critic` takes a fresh reader for its second run also for a plan or a suggestion list that puts a decision to a person (options, rows or questions), where it read the text again itself before; a plan outside its three cases, such as one that asks only for one yes to the whole, gets no extra reader;
+  - `prior-art-review` asks for that reader once, in its first reply, keeps your answer in `scope.md`, and reads the plan again itself when you say no;
+  - `post-task-review`'s `effort-weights.md` names the Core rules known to start a reader of their own, with the cost of one, says when a last commit needs none, and hands you the open findings when the reader of a second or a later fix round still finds a serious one, in place of one more round;
+  - `consolidation-critic` keeps about 70 lessons a reader and says when to take smaller packs, with one measurement of what the large ones missed, and the landing audit of `learning-consolidator` prints the same report on every run;
+  - `parallel-deep-research` asks in every run whether another deep run is active, except on an account with no usage window, and waits for one that is unless you say go; its verifiers may answer "partly" with the corrected wording;
+  - the worker preamble starts no parallel batch of calls with `cd`, and `agent-delegate` says what to check before a successor takes over a stopped worker's task;
+  - the seeded `AGENTS.md` answers a direct question first, from what is already measured, and looks further afterwards; a question about AI model internals is still looked up first;
+  - `skill-creator`'s script patterns gain the start line for an environment you do not trust, a script's own check of its Python version, and rules for scripts that hide, protect or copy files.
+- **Why:** each text comes from a lesson a session wrote after its work. Sentences that a run or a vendor's page showed to be wrong were corrected: the renamed files above, `git grep` with `\b`, `cd` with an empty variable, the safe way to print a diff, and what Claude Code does when a usage limit resets. Lessons first set aside were read a second time, and those that change what a reader does are in this entry too.
+- **Files:** `.ai/git-stacked-pr-workflow.md`; `AGENTS.md`, `CONTRIBUTING.md`, `README.md`; `docs/adoption-guide.md`, `authoring-a-pack.md`, `working-on-the-kit.md`; `plugins/core/skills/ai-changelog/SKILL.md`; `plugins/core/skills/ai-docs-lookup/SKILL.md`; `plugins/core/skills/ai-improvement-tracker/SKILL.md`; `plugins/core/skills/consolidation-critic/SKILL.md`; `plugins/core/skills/hypothesis-validator/SKILL.md`; `plugins/core/skills/kit-setup/SKILL.md`; `plugins/core/skills/kit-setup/references/team-project.md`, `workspace-mode.md`; `plugins/core/skills/learning-consolidator/SKILL.md`; `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`; `plugins/core/skills/learning-consolidator/scripts/drain_audit.py`; `plugins/core/skills/metric-validity-check/references/join-diagnostics.md`; `plugins/core/skills/plan-critic/SKILL.md`; `plugins/core/skills/plan-critic/references/review-dimensions.md`; `plugins/core/skills/post-task-review/SKILL.md`; `plugins/core/skills/post-task-review/references/claim-boundaries.md`, `doc-impact-matrix.md`, `effort-weights.md`, `fix-rounds.md`, `fixture-design.md`, `fresh-context-review.md`, `reading-gate-output.md`, `review-checklist.md`, `rule-text-review.md`; `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `run-design.md`; `plugins/core/skills/spec-driven-dev/SKILL.md`; `plugins/core/skills/spec-driven-dev/references/bruno-collection.md`, `design-guide.md`, `overview-and-changes.md`, `spec-folder.md`; `plugins/core/skills/task-learnings/SKILL.md`; `plugins/core/skills/task-learnings/references/learnings-format.md`; `plugins/core/skills/team-docs/SKILL.md`; `plugins/core/skills/team-progress/references/sharing-a-change.md`; `plugins/core/skills/test-case-review/SKILL.md`; `plugins/core/skills/test-case-review/references/gate.md`, `report-format.md`; `plugins/core/skills/test-planner/SKILL.md`; `plugins/core/skills/test-planner/references/design-techniques.md`, `written-cases.md`; `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`; `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`; `plugins/core/src/lemmi_ai_kit/checks.py`, `cli.py`, `service_index.py`, `workspace.py`; `plugins/orchestration/skills/agent-delegate/SKILL.md`; `plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md`; `plugins/orchestration/skills/initiative-cleanup/SKILL.md`; `plugins/orchestration/skills/initiative-cleanup/references/retirement-sweep.md`; `plugins/orchestration/skills/initiative-planner/references/dispatch-economics.md`; `plugins/orchestration/skills/orchestrate/references/brief-template.md`, `dispatch-gates.md`, `fan-out-budget.md`, `limit-recovery.md`, `operator-questions.md`, `reading-returns.md`, `scratch-cleanup.md`; `plugins/orchestration/skills/parallel-session-safety/SKILL.md`; `plugins/orchestration/skills/parallel-session-safety/references/shared-index-protocol.md`; `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`; `plugins/orchestration/skills/pr-review-concise/references/posting-protocol.md`; `plugins/orchestration/skills/stacked-pr-planner/SKILL.md`; `plugins/orchestration/skills/stacked-pr-planner/references/layer-mechanics.md`, `layer-triggers.md`; `plugins/prior-art/README.md`; `plugins/prior-art/skills/extension-plan/references/plan-format.md`; `plugins/prior-art/skills/practice-fit/references/target-index.md`, `verdicts.md`; `plugins/prior-art/skills/practice-fit/scripts/check_catalogue.py`; `plugins/prior-art/skills/practice-inventory/references/area-protocol.md`, `source-kinds.md`, `taxonomy.md`; `plugins/prior-art/skills/practice-inventory/scripts/acquire_local.py`, `scan_hidden_text.py`; `plugins/prior-art/skills/prior-art-review/SKILL.md`; `plugins/prior-art/skills/prior-art-review/references/briefs.md`, `run-protocol.md`; `plugins/prior-art/skills/rescan-compare/references/delta.md`, `scoring.md`; `plugins/prior-art/skills/rescan-compare/scripts/score_rescan.py`; `plugins/python/skills/python-conventions/references/coding-patterns.md`; `plugins/python/skills/test-conventions/references/vacuous-coverage.md`; `plugins/research/skills/parallel-deep-research/SKILL.md`; `plugins/research/skills/parallel-deep-research/references/orchestration.md`; `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`; `tests/test_drain_audit.py`, `test_publication_hygiene.py`, `test_shared_tree_recipes.py`, `test_stacked_pr_planner_layer_wording.py`, `upstream_sync.py`; `docs/upstream-sync.toml`
+- **Affected workflows:** `post-task-review`, `plan-critic`, `spec-driven-dev`, `test-planner`, `test-case-review`, delegated briefs and waves, stacked pull requests, clean-ups of the lessons, prior-art reviews, parallel research, skill authoring
+- **Adopter action:** none for the skills; a Large spec starts one more reader than before, or two when its findings change the documents, and a test-case review and a plan or suggestion list that puts a decision to a person start one more each. Your seeded files stay as they are until you act. In `AGENTS.md`, replace the lines that begin "End each turn with a reply", "Large tasks: present requirements" and "**One-command path:**" with those of `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md` (a project without the section "Replying to the user" copies it whole). For the new `.ai/git-stacked-pr-workflow.md` run `scaffold --force`, which overwrites every kit-managed file of yours that differs, the hand-off template aside: look first with `scaffold --force --dry-run --diff`
+
 ### SKILL-ADDED: A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
 - **What:** two Core skills for a team project, the repository that holds a team map. `team-progress` adds, starts, blocks,
   finishes, drops and reopens a task, links its pull request, builds and refreshes the page `PROGRESS.md`, and compares the

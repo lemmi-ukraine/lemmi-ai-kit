@@ -265,7 +265,7 @@ git -C "<target checkout>" ls-tree --name-only "<target pin>" -- .specs/ tasks/
 # a spec folder or task file: its first heading and Decision line (a spec's overview.md, else its first Markdown file)
 grep -m 2 -h -e '^# ' -e '^Decision:' "<the overview, the spec's first Markdown file, or the task file>"
 # a branch: its changed paths (the first 10 and the count), then its commit subjects, newest first
-git -C "<target checkout>" diff --name-only "<target pin>...<branch>"
+git -C "<target checkout>" diff --name-only --no-renames "<target pin>...<branch>"
 git -C "<target checkout>" log --format=%s "<target pin>..<branch>"
 # open pull requests, only with the engineer's word: owner and repository from the first line,
 # then number, branch and title (the default limit is 30)
@@ -330,6 +330,7 @@ Decision: <what this run informs>
 | Network | <the remote reads the engineer allowed, or "source fetch only"> |
 | Host | <"sub-agents", or "sequential: no sub-agent tool"> |
 | Start question | <the answer, with its UTC time; after a yes, the engineer's choice, wait or proceed anyway, with its time> |
+| Fresh reader (phase 7) | <yes or no, with its UTC time; "no answer" or "nobody to ask"; at quick depth "not asked", until a deeper one is proposed> |
 | Run folder | <"<run root>/<slug>/<YYYY-MM-DD>-<mode>/" as created; the run root, ".specs/" or ".prior-art/", with the check-ignore result that chose it> |
 
 ## Earlier runs
@@ -429,6 +430,11 @@ reply, and the engineer may keep the depth they named.
    checker where the phase says; write the state, the launches and the host-reported tokens into its
    row. A return with no file is "no result", never "found nothing".
 
+When one table matches the rows of several lists (two readers, an earlier run), check by command that
+every row of every list stands in exactly one line with a verdict: over three lists, 25 rows sat in an
+"all three" line that nobody had compared. One wide row can join two rows that do not match each
+other, so have the matcher list each row that joined more than one row of another list.
+
 **The facts and the inherited claims (phases 3 and 4).** At standard and deep depth the pilot writes, per
 area, five facts a reader can settle only by reading the area's files (what a file holds, a count, a
 behaviour), each cited at the pin, into `<facts folder>/area-facts.md`, and none of them into `map.md`.
@@ -447,8 +453,8 @@ all, into `target-index.md` before any area brief is rendered. Every reader judg
 class against the counterpart in that role: the target's own CI, release and tooling are compared
 with the source's, so `Compared with` decides where a suggestion lands, never which source practices
 are judged. In a scored rescan of a repository, two missed findings had been rejected for what the
-target does not ship ("not a registry upload", "CI for an adopter's stack"), while the target tags
-releases and runs a CI of its own. In a delta from an old run folder, which has no pilot, you carry
+target does not ship, while the target plays the same role for itself. In a delta from an old run
+folder, which has no pilot, you carry
 the old `map.md`'s table into the new one with each counterpart re-read at the new target pin, or
 write it as the pilot would when the old map has none.
 
@@ -462,7 +468,13 @@ What goes in, and why:
   the row id, whose practice and source citation name the job and the source's own tokens (paths,
   flags, marker words) the checker searches with. In a scored rescan, 5 of 12 missed findings were
   rows judged `have` or `better` on a kit mechanism that exists but misses a surface the source
-  practice handles, and the claim checker had confirmed each citation without asking that;
+  practice handles, and the claim checker had confirmed each citation without asking that. Readers
+  who agree take no row off this list, because both can have matched the topic and not the content:
+  in one analysis with two independent readers, 294 `have` rows were each asked what the cited text
+  leaves out, and 92 held, 159 were partly right and 43 refuted; 201 of those 202 rows left the status.
+  The plan's method says for how many of the reopened rows the target's own records were searched for a
+  failure (there the 14 likeliest gaps, with none found, and that plan took up no reopened row without
+  one);
 - the kit citation or `searched:` cell of every `adopt` and `adapt` row: each one sends work to the
   target;
 - in onboarding, the kit citation of every `conflict: ` row: a wrong one sends a team to settle a
@@ -531,6 +543,13 @@ Save each plan-critic run as `<run>/reviews/plan-critic-<YYYY-MM-DD>-run<n>.md`,
 `date -u`, and copy its record line into `CHECKPOINT.md`, so the closing reply quotes it from the file.
 Rerun the checker with `--plan` after every edit a finding caused.
 
+Before the plan is final, look at the work in flight once more (not in score mode: the run is blind),
+because the list was taken in phase 1 and ages for the whole run. List the files under the target's
+`tasks/` and `.specs/`, `<run>/` left out, that are newer than `<run>/work-in-flight.md`, and with phase
+1's commands the branches that are new or have moved since (pull requests only where that read was
+allowed). Search both for the files and commands the plan changes, and open each hit: a peer's new plan
+once refuted a safety rule that two reviews had passed.
+
 ## Phase 9
 
 List the temporary items for the closing reply: `<run>/briefs/` and the run's temp area, which holds
@@ -598,6 +617,9 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    installed kit: each installed pack exported and indexed as target-index.md says for the installed
    kit (a snapshot pin, each pack's version, the Skills table with its Read column), and
    `work-in-flight.md` says `none: an installed kit has no refs`.
+   The session runs in the team's repository, so the team's own instruction files load as its rules.
+   Name in `scope.md` the files that loaded, and read the run's behaviour with that in mind: one such
+   run closed itself without being asked.
 2. A pack of the kit not installed is the one scope question: judge against the installed packs (a row
    matched only by a not-installed skill's manifest summary stays `partial`, citing the manifest line,
    and that skill stays in the plan's list of kit skills the team lacks), or name a kit checkout with

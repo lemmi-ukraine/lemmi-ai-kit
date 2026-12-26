@@ -43,7 +43,8 @@ nothing in a repository is ever run, imported or executed.
   segment as the version, and the package itself is never a name. GraphQL root types (`Query`,
   `Mutation`, `Subscription` in `*.graphql` or `*.gql`) and route tables (a Method and Path table
   under a heading containing "Routes" in the root `AGENTS.md` or `README.md`) declare no name and
-  no version of their own, so they are always listed for the team, never written.
+  no version of their own, so they are always listed for the team, never written. Neither is an
+  interface of a file below a test folder of the service (`TEST_FOLDERS`).
 - Owner, Consumes, event contracts and shared-library contracts have no declared source: they
   are listed on every run for the team to fill or confirm.
 
@@ -115,7 +116,8 @@ differ, that this can mean the clone is at another commit than the last writer's
 uncommitted edits or a file git ignores, each cell accepting it would change
 (`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
-`--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
+`--accept "<service>"`, behind the lookup that says whether only this clone differs: the stamp is
+per service, so the flag names a service, never a column;
 every name a printed flag carries is in double quotes, so it runs as printed, and a name with a
 character some shell reads there gets no flag to paste (`SHELL_READS_RE`). An `--accept`
 that names no service of the map stops the run, nothing written, and one that names a service
@@ -299,6 +301,7 @@ from lemmi_ai_kit import (
     checks,
     provenance,
     scaffold,
+    shared_branch,
     team_project,
     team_setup,
     workspace,
@@ -318,6 +321,7 @@ from lemmi_ai_kit.spec_tables import (
     Section,
     SourceLine,
     TeamMapRow,
+    document_of,
     parse_document,
     read_document,
     read_team_map_table,
@@ -387,9 +391,16 @@ LOCK_FILES: tuple[tuple[str, str], ...] = (
 OPENAPI_NAME_RE = re.compile(r"(?:openapi|swagger|.+\.openapi)\.(?:ya?ml|json)")
 PROTO_SUFFIX = ".proto"
 GRAPHQL_SUFFIXES = (".graphql", ".gql")
+# The folders of a repository that hold test data, compared in lower case. An interface declared
+# below one is listed with this reason and never written.
+TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "testdata", "fixtures"})
+TEST_DATA = "not written: it lies below a test folder"
 ROUTES_WORD = "Routes"
 ROUTE_COLUMNS = ("Method", "Path")
 # The agents' limit on an instruction file: a result this large or larger is never written.
+# It is Codex's default for `project_doc_max_bytes`. Before relying on it, read
+# `codex-rs/config/defaults.toml` in openai/codex (its `docs/config.md` does not name the setting),
+# and change this constant first when it has moved.
 SIZE_LIMIT = 32768
 
 SERVICE, OWNER, LANGUAGE, RULES, TEST_COMMAND, PRODUCES, CONSUMES = TEAM_MAP_COLUMNS
@@ -663,8 +674,13 @@ def _walk(root: Path, inner: Collection[Path] = ()) -> _Walk:
     return walked
 
 
+def _skipped(name: str) -> bool:
+    """Whether no walk enters a folder of this name, on the disk or on a branch."""
+    return name.startswith(".") or name in SKIPPED_FOLDERS
+
+
 def _entered(folder: Path, walked: _Walk, inner: Collection[Path] = ()) -> bool:
-    if folder.name.startswith(".") or folder.name in SKIPPED_FOLDERS:
+    if _skipped(folder.name):
         return False
     if folder in inner:
         return False
@@ -811,14 +827,20 @@ def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
         raise CouldNotMeasure(path, None, OUTSIDE)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, NOT_REGULAR)
-    if _parts_kind(root, path) is not None:
-        return parts_digest(_file_parts(root, path, opened))
     try:
         data = opened.read_bytes()
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
+    return digest_bytes(root, path, data)
+
+
+def digest_bytes(root: Path, path: Path, data: bytes) -> str:
+    """The digest of `digest_file`, from the bytes `data` of the read file at `path`: the one digest
+    rule for a file on the disk and for the same file as git holds it on a branch."""
+    if _parts_kind(root, path) is not None:
+        return parts_digest(_file_parts(root, path, data))
     return stamp_digest(data)
 
 
@@ -834,22 +856,18 @@ def _parts_kind(root: Path, path: Path) -> str | None:
     return None
 
 
-def _file_parts(root: Path, path: Path, opened: Path) -> dict[str, object]:
+def _file_parts(root: Path, path: Path, data: bytes) -> dict[str, object]:
     """The parts the value readers take of the `package.json` or root Markdown file at `path`,
-    read from `opened`, the path the workspace guard returned, with the readers' own functions:
-    `read_document`, as Markdown for the two Markdown files only, then `_json_object`,
-    `_declares_typescript` and `_test_script` for a `package.json`, the last for the root one
-    only, and `_labelled` and `_routes_part` for a Markdown file. A content fault (bytes that are
-    not UTF-8 text or hold a byte `read_document` refuses, a code block that never closes, a
-    `package.json` that is no JSON object) gives the fixed marker: `parsed` or `readable` false,
-    no test and no routes. A file whose bytes cannot be read is could not measure, as
-    `read_document` says it: its error then names no line, where a content fault names one."""
+    read from its bytes `data` with the readers' own functions: `document_of`, as Markdown for the
+    two Markdown files only, then `_json_object`, `_declares_typescript` and `_test_script` for a
+    `package.json`, the last for the root one only, and `_labelled` and `_routes_part` for a
+    Markdown file. A content fault (bytes that are not UTF-8 text or hold a byte `document_of`
+    refuses, a code block that never closes, a `package.json` that is no JSON object) gives the
+    fixed marker: `parsed` or `readable` false, no test and no routes."""
     markdown = _parts_kind(root, path) == MARKDOWN_PARTS
     try:
-        document: Document | None = read_document(path, opened, markdown=markdown)
-    except CouldNotMeasure as problem:
-        if problem.line is None:
-            raise
+        document: Document | None = document_of(path, data, markdown=markdown)
+    except CouldNotMeasure:
         document = None
     if markdown:
         label = None if document is None else _labelled(document)
@@ -1212,7 +1230,14 @@ class _Reader:
             self.found.append(Found(TEST_COMMAND, f"`{command}`", path, line))
 
     def _produces(self, matched: Sequence[Path]) -> None:
-        for path in sorted(matched, key=lambda found: self._relative(found).as_posix()):
+        # Test data last: whether a real document declares a name is then known (`_interface`).
+        for path in sorted(
+            matched,
+            key=lambda found: (
+                self._in_test_data(found),
+                self._relative(found).as_posix(),
+            ),
+        ):
             name = path.name
             if OPENAPI_NAME_RE.fullmatch(name):
                 self._openapi(path)
@@ -1229,19 +1254,31 @@ class _Reader:
                     for line in _route_tables(document)
                 ]
 
+    def _in_test_data(self, path: Path) -> bool:
+        """Whether `path` lies below one of `TEST_FOLDERS` inside this repository; a folder
+        above the repository's own never counts."""
+        return any(
+            folder.lower() in TEST_FOLDERS for folder in self._relative(path).parts[:-1]
+        )
+
     def _interface(
         self, path: Path, line: int | None, name: str | None, version: str | None
     ) -> None:
-        """Write `name@version` when it fits the grammar; list it for the team otherwise, with
-        the name it declares."""
+        """Write `name@version` when it fits the grammar and is no test data; list it for the
+        team otherwise, with the name it declares. That name keeps a value an older kit wrote
+        from test data, so for test data it is left out once a real document declares it."""
         values = [value for value in (name, version) if value is not None]
         if any(UNPRINTABLE_RE.search(value) for value in values):
             self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
-        if name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
+        what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
+        if self._in_test_data(path):
+            what = f"{what}, {TEST_DATA}"
+            if any(_interface_name(found.value) == name for found in self.found):
+                name = None
+        elif name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
-        what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
         self.listed.append(Listed(path, line, what, PRODUCES, name))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
@@ -1785,7 +1822,10 @@ def _tracked_files(root: Path) -> frozenset[str]:
     """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
     project only. Could not measure when git cannot say."""
     try:
-        listed = _git(root, "ls-files", "-z")
+        # Each setting may lead git to a program that the repository names: the first before it reads
+        # the index, the second in place of a transport it does not have (`_git_environment`).
+        settings = ("-c", "core.fsmonitor=false", "-c", "help.autocorrect=0")
+        listed = _git(root, *settings, "ls-files", "-z")
     except _Stop as stop:
         raise CouldNotMeasure(
             root, None, f"the files git tracks could not be listed: {stop}"
@@ -2009,6 +2049,33 @@ def service_scan(
     return replace(scan, repositories=repositories, service_folders=lines)
 
 
+SERVICES_ABOVE = (
+    "the services sit in the folder above {name}, as the Spec location line here says; "
+    "give that folder as --workspace"
+)
+
+
+def services_are_here(
+    workspace_folder: Path,
+    block: workspace.MarkedBlock,
+    rows: Iterable[TeamMapRow],
+    scan: workspace.WorkspaceScan,
+) -> None:
+    """Could not measure when `workspace_folder` is the specs repository, which holds the team map's
+    `block` and none of its services: the map says that they sit beside it, so a service that `scan`
+    does not find there is not a missing one. A map with no Spec location line, and a folder that
+    holds a service of the map whatever that line says, are judged as they are."""
+    if {row.service for row in rows} & {found.name for found in scan.repositories}:
+        return
+    try:
+        services = team_project.services_folder(block)
+    except CouldNotMeasure:
+        return
+    if not workspace.same_path(services, workspace_folder):
+        what = SERVICES_ABOVE.format(name=workspace_folder.name)
+        raise CouldNotMeasure(block.path, None, what)
+
+
 # --- each service's freshness ----------------------------------------------------------------
 
 # What makes a `file` record of the provenance block disagree with the source classes, which
@@ -2023,12 +2090,12 @@ def verdicts(
     block: workspace.MarkedBlock,
     services: Sequence[str],
     scan: workspace.WorkspaceScan | None = None,
-) -> dict[str, provenance.Verdict]:
+) -> dict[str, provenance.Judged]:
     """The freshness of each of `services`, keyed in the order given and once each, judged from
-    the provenance block of the file that holds the team map's `block` and from the files on
-    disk now. `scan` is the workspace's scan when the caller already holds one; else the
-    workspace is scanned with `block`'s tracked location, so the specs repository is never a
-    service.
+    the provenance block of the file that holds the team map's `block`, from the files on disk now
+    and from the service's shared branch as this machine last fetched it. `scan` is the
+    workspace's scan when the caller already holds one; else the workspace is scanned with
+    `block`'s tracked location, so the specs repository is never a service.
 
     What holds for the whole map is decided first, the same for every service: `block` stands in
     `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
@@ -2040,13 +2107,21 @@ def verdicts(
     is walked as a write walks it, with the same source rule, and the facts go to
     `provenance.compare`.
 
+    The shared branch (`shared_branch.read`) is asked, and its files go through the same rules to
+    the same `provenance.compare`, for a service that has a repository of its own with a remote
+    named `origin`, and whose clone gave a verdict other than `unknown`: also when the clone
+    agrees with the map, since only the branch can then say that the map is behind. A monorepo is
+    not asked: its map and its services are one commit, so an old clone's map is as old as its
+    files.
+
     Besides the map file, the only files opened are the stamped files the stamp holds a digest
     for that the walk lists and that no `unread` record covers, each through the workspace guard
     and only when it is a regular file (`digest_file`). That guard bounds the workspace, not the
     service's folder: a stamped path that is a link to a file elsewhere in the workspace is
     followed as far as the workspace boundary, as the write follows it, and one that leaves the
     workspace is never opened. A file the stamp holds no digest for, a file it does not list,
-    and a path read from the block are never opened. Nothing is printed, written or run.
+    and a path read from the block are never opened. Nothing is printed or written, and git is the
+    only program that runs, with the read-only commands of `git_objects` that fetch nothing.
 
     Only the failures that give a reason for `unknown` are caught: a refusal of the block at a
     line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
@@ -2058,7 +2133,7 @@ def verdicts(
         if scan is None:
             scan = service_scan(workspace_folder, block.tracked_location)
         folders = {repository.name: repository for repository in scan.repositories}
-    judged: dict[str, provenance.Verdict] = {}
+    judged: dict[str, provenance.Judged] = {}
     for service in dict.fromkeys(services):
         repository, entry = folders.get(service), entries.get(service)
         if whole_map is not None:
@@ -2069,8 +2144,108 @@ def verdicts(
             facts = provenance.Facts(folder_found=True)
         else:
             facts = _facts(workspace_folder, repository, entry)
-        judged[service] = provenance.compare(service, facts)
+        verdict = provenance.compare(service, facts)
+        shared = None
+        if (
+            repository is not None
+            and repository.top is None
+            and entry is not None
+            and verdict.state is not provenance.State.UNKNOWN
+        ):
+            shared = _shared(repository, entry)
+        judged[service] = provenance.Judged(verdict, shared)
     return judged
+
+
+def _shared(
+    repository: workspace.Repository, entry: provenance.Entry
+) -> provenance.Shared | None:
+    """What the shared branch says of the service `repository`: the map's entry for it compared, by
+    the rules of `compare`, with the files that branch holds (`_branch_facts`), or why nothing can
+    be said. None when it has no shared branch."""
+    branch = shared_branch.read(repository.path, Path(repository.name))
+    if branch is None:
+        return None
+    if isinstance(branch, shared_branch.NotKnown):
+        return provenance.Shared(here=branch.here, reason=branch.reason)
+    reason = ""
+    try:
+        facts = _branch_facts(branch, repository.path, entry)
+        verdict = provenance.compare(repository.name, facts)
+        if verdict.reason is provenance.Reason.NOTHING_TO_COMPARE:
+            # The map records no file and the branch holds none: they say the same.
+            verdict = provenance.Verdict(repository.name, provenance.State.UNCHANGED)
+    except shared_branch.NotWhole as problem:
+        verdict, reason = None, str(problem)
+    return provenance.Shared(branch.name, branch.here, branch.fetched, verdict, reason)
+
+
+def _branch_facts(
+    branch: shared_branch.Branch, root: Path, entry: provenance.Entry
+) -> provenance.Facts:
+    """`_facts` of the files the branch holds: the same walk rule, source rule and digests, over
+    git's list of its files, nothing read from the disk. A submodule, and a link that cannot be
+    followed for certain, count as folders that cannot be listed; a file whose checkout may hold
+    other bytes than git does counts as one that cannot be read, also where git's bytes are the
+    stamp's, since a fresh clone would then hold others."""
+    walked: dict[str, Path] = {}
+    unlisted: set[str] = set()
+    for name, held in branch.files.items():
+        parts = name.split("/")
+        submodule = held.mode == shared_branch.SUBMODULE
+        if any(_skipped(folder) for folder in (parts if submodule else parts[:-1])):
+            continue
+        if submodule:
+            unlisted.add(_stamp_path(root, root / name))
+        else:
+            walked[name] = root / name
+    targets = branch.targets(
+        name for name, path in walked.items() if is_source(root, path)
+    )
+    # The names of source files only: the one name `_counted` looks for is a source's, and a link
+    # to a folder, which `targets` leaves out, is no file of that name. Whether a link that cannot
+    # be followed is one is not known, so neither is whether the file beside it counts.
+    maybe = {(str(walked[name].parent), walked[name].name) for name in targets}
+    sure = {
+        (str(walked[name].parent), walked[name].name)
+        for name, target in targets.items()
+        if target is not None
+    }
+    # Each source file the branch lists, by its escaped path: its path, and the file git reads for
+    # it, which is another one for a link.
+    listed: dict[str, tuple[Path, str]] = {}
+    for name, target in targets.items():
+        if not _counted(walked[name], maybe):
+            continue
+        escaped = _stamp_path(root, walked[name])
+        if target is None or not _counted(walked[name], sure):
+            unlisted.add(escaped)
+        else:
+            listed[escaped] = walked[name], target
+    stamped = {
+        escaped: listed[escaped]
+        for escaped, file in entry.files.items()
+        if escaped in listed
+        and file.digest is not None
+        and not _waits(escaped, entry.unread)
+    }
+    rewritten = branch.rewritten(target for _, target in stamped.values())
+    content = branch.content(
+        target for _, target in stamped.values() if target not in rewritten
+    )
+    digests = {
+        escaped: digest_bytes(root, path, content[target])
+        if target in content
+        else None
+        for escaped, (path, target) in stamped.items()
+    }
+    return provenance.Facts(
+        folder_found=True,
+        entry=entry,
+        listed=frozenset(listed),
+        unlisted=frozenset(unlisted),
+        digests=digests,
+    )
 
 
 def _whole_map(
@@ -3644,6 +3819,27 @@ def _cells_of(row: TeamMapRow) -> dict[str, str]:
     }
 
 
+def origins(row: TeamMapRow, entry: provenance.Entry | None) -> tuple[int, int, int]:
+    """How many values of `row` the provenance block's `entry` records as read from files, how many
+    it does not, so that a person or an agent typed them, and how many cells are empty. Each
+    interface is a value of its own. Clone URL and a column of the team's are left out: the block
+    records no origin of theirs."""
+    read = typed = empty = 0
+    cells = _cells_of(row)
+    for column in TEAM_MAP_COLUMNS[1:]:
+        if _empty(cells[column]):
+            empty += 1
+            continue
+        held = () if entry is None else entry.values.get(column, ())
+        listed = column in (PRODUCES, CONSUMES)
+        for value in split_values(cells[column], EMPTY) if listed else (cells[column],):
+            if any(_same(column, value, one) for one in held):
+                read += 1
+            else:
+                typed += 1
+    return read, typed, empty
+
+
 def merge(
     existing: Sequence[TeamMapRow],
     indexes: Sequence[RepositoryIndex],
@@ -4103,6 +4299,7 @@ FRONT_MATTER_RE = re.compile(r"---[ \t]*")
 # An opening line of front matter that ends in a carriage return alone, which opens none.
 CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
 MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # The line that makes a heading of the text above it, an unfinished `<!--` right below that text
 # included, which then opens no comment.
 UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
@@ -4114,13 +4311,15 @@ INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
     """`Team kit: <release>, packs <list>`, then `, other plugins <list>` when the file names
-    some, from the team kit file's values once both passed their checks; None otherwise, and no
-    value that failed is ever copied."""
+    some, from the team kit file's values once both passed their checks; None otherwise. No value
+    that failed is ever copied: the line says that there is one."""
     if kit.release is None or kit.packs is None:
         return None
     line = f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
     if kit.others:
         line += f", other plugins {', '.join(kit.others)}"
+    if kit.packs_problem:
+        line += ", and a value that is no pack name"
     return line
 
 
@@ -4448,7 +4647,8 @@ def _may_be_a_link(data: bytes, tracked: Path) -> bool:
 
 def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     """Whether the workspace folder's `CLAUDE.md` at `path`, whose bytes are `data`, imports the
-    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold; not when it
+    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold, or the one beside
+    it when `tracked` is that folder; not when it
     cannot be read as text. In doubt the answer is no: that costs one more import line, which
     Claude Code loads once, and a wrong yes costs the team's rules.
 
@@ -4465,13 +4665,15 @@ def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     document = _claude_document(path, data)
     if document is None or CR_FRONT_MATTER_RE.match(data):
         return False
-    if _may_be_a_link(data, tracked):
+    beside = workspace.same_path(path.parent, tracked)
+    if not beside and _may_be_a_link(data, tracked):
         return False
     lines = [line.text for line in document.lines]
-    alone = LONE_SIGN_RE.search(tracked.name) is not None
-    prefix = re.escape(_needed_prefix(tracked)) or r"(?:\./)?"
+    alone = not beside and LONE_SIGN_RE.search(tracked.name) is not None
+    prefix = ("" if beside else re.escape(_needed_prefix(tracked))) or r"(?:\./)?"
+    name = "" if beside else f"{re.escape(_import_name(tracked))}/"
     imported = re.compile(
-        rf"(?<![^ \t])(?<!\\ )@{prefix}{re.escape(_import_name(tracked))}/"
+        rf"(?<![^ \t])(?<!\\ )@{prefix}{name}"
         rf"{re.escape(RULES_FILE)}(?![^ \t])"
     )
     for run in _text_runs(lines, data.startswith(BYTE_ORDER_MARK)):
@@ -4673,6 +4875,16 @@ def _no_import_reason(folder: Path, tracked: Path) -> str:
     return "" if workspace.is_file(tracked / RULES_FILE) else NO_RULES_FILE
 
 
+def _says_something(block: workspace.MarkedBlock) -> bool:
+    """Whether the team block `block` tells a session anything: a line that is neither blank nor a
+    heading is left once its comments are out."""
+    text = COMMENT_RE.sub("", "\n".join(line.text for line in block.body))
+    return any(
+        line.strip() and not MARKDOWN_HEADING_RE.match(line)
+        for line in text.splitlines()
+    )
+
+
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
@@ -4715,6 +4927,11 @@ def parent_claude(
                 refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
                 present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
+    elif before is not None and workspace.is_file(tracked / RULES_FILE):
+        # That `CLAUDE.md` is committed and the import the team's to add, so no write adds it.
+        rules = team_project.RulesImport(
+            f"@{RULES_FILE}", _imports_rules(path, before, tracked)
+        )
     diff = _file_diff(shown(path, workspace_folder), before, after)
     document = None if before is None else _claude_document(path, before)
     return team_project.ParentClaude(
@@ -4724,7 +4941,9 @@ def parent_claude(
         tuple(diff),
         absent=before is None,
         block_there=document is not None
-        and bool(workspace.blocks_in(document, scaffold.TEAM_BLOCK)),
+        and any(
+            map(_says_something, workspace.blocks_in(document, scaffold.TEAM_BLOCK))
+        ),
         block_current=before == alone,
         rules_import=rules,
     )
@@ -4791,7 +5010,8 @@ def _cell_safe(value: str) -> bool:
 
 
 def _git_environment() -> dict[str, str]:
-    """The environment without the variables that point git at another repository."""
+    """The environment without the variables that point git at another repository, and in which git
+    fetches no missing object: `ls-files` would, for a folder of a sparse index."""
     redirecting = {
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -4800,7 +5020,10 @@ def _git_environment() -> dict[str, str]:
         "GIT_OBJECT_DIRECTORY",
         "GIT_CEILING_DIRECTORIES",
     }
-    return {key: value for key, value in os.environ.items() if key not in redirecting}
+    kept = {key: value for key, value in os.environ.items() if key not in redirecting}
+    # A git older than 2.45 ignores the first. The second then allows only a transport that git does
+    # not have; an empty list would allow one with an empty name, which a setting can define.
+    return kept | {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"}
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -5302,7 +5525,9 @@ def _stamp_changes(
 ) -> tuple[tuple[str, str], ...]:
     """The files whose records differ between the entry the last write recorded and this run's
     stamp of the same service, by escaped path: gone, appeared, edited (a digest that differs),
-    and a path read by one and not by the other. None when the stamps are equal."""
+    and a path read by one and not by the other. A path this run could not read, or below a
+    folder it could not list, is unread now and nothing else: what it holds is not known. None
+    when the stamps are equal."""
     now = {
         record.path: record.digest
         for record in index.stamp
@@ -5323,7 +5548,13 @@ def _stamp_changes(
         (path, UNREAD_NOW if path in unread_now else READ_NOW)
         for path in unread_now ^ set(recorded.unread)
     ]
-    return tuple(sorted(changes))
+    return tuple(
+        sorted(
+            (path, change)
+            for path, change in changes
+            if change == UNREAD_NOW or not _waits(path, unread_now)
+        )
+    )
 
 
 def _differing(
@@ -5461,18 +5692,49 @@ def _changed_file(service: str, path: str, change: str) -> str:
     return f"{service}/{name} ({change})"
 
 
-def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
-    """Per held service: why it is held, with each file whose record differs and the
-    clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`)."""
+# Who may accept a held service. No condition alone is enough: a clone that checks out a part of the
+# files meets the second sentence, and only the lookup knows that the shared branch matches the map.
+WHO_MAY_ACCEPT = (
+    "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
+    "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
+    "In every other case accept only if your clone stands on the branch your whole team merges "
+    "into, pulled, with no edit or commit of your own, and git ignores none of the files named "
+    "above; else accept nothing."
+)
+IN_A_MONOREPO = (
+    "in a monorepo the map goes to the team on your branch, with the change: look at the files "
+    "named above and accept only what your branch is to bring to the team, and no file git ignores."
+)
+KEEPS_ITS_FORM = (
+    'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
+    "references/workspace-mode.md says what a write would do for every member"
+)
+
+
+def _held_lines(
+    holds: Mapping[str, _Hold], root: Path, folders: Collection[str]
+) -> list[str]:
+    """Per held service: why it is held, with each file whose record differs and, unless each of
+    them only cannot be read now, the clone-state sentence; each value accepting it would change,
+    with the file and line read; and the flag that applies it, for a name no shell reads
+    (`SHELL_READS_RE`). The writer runs no git in a service, so only the lookup knows whether the
+    shared branch matches the map: the line sends the reader there first. Whatever the lookup says,
+    only a clone that holds the branch the team merges into, as the team has it, may change the
+    team's values, and the lookup cannot tell which branch that is: it compares the remote's
+    default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
+    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
             _changed_file(name, path, change) for path, change in hold.files
         )
+        unread = [item for item in hold.files if item[1] == UNREAD_NOW]
+        # A file that cannot be read says nothing about the clone's commit or its edits.
+        only_unread = bool(unread) and len(unread) == len(hold.files)
+        state = "" if only_unread else f"{provenance.clone_state(name)}; "
         lines.append(
             f"{name}: your clone differs from the last write's: {files}; "
-            f"{provenance.clone_state(name)}; its row and recorded values are kept"
+            f"{state}its row and recorded values are kept"
         )
         lines += [
             f"{name}: {item.column} {item.old} -> {item.new} not applied; "
@@ -5495,6 +5757,13 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             for item in hold.differences
         ]
         lines += [_filled_line(name, item, root) for item in hold.filled]
+        if unread:
+            named = ", ".join(_changed_file(name, *item) for item in unread)
+            lines.append(
+                f"{name}: {named}: make it readable, `could not read` above says why it is "
+                f"not, then run again; accept nothing before. For {KEEPS_ITS_FORM}"
+            )
+            continue
         changes = (
             hold.rewrites,
             hold.removals,
@@ -5504,10 +5773,16 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         )
         if not any(changes):
             lines.append(f"{name}: no value differs; only the stamp would change")
+        if SHELL_READS_RE.search(name):
+            lines.append(f"{name}: {SHELL_READS}")
+            continue
+        who = (
+            IN_A_MONOREPO
+            if name in folders
+            else WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
+        )
         lines.append(
-            f"{name}: {SHELL_READS}"
-            if SHELL_READS_RE.search(name)
-            else f"{name}: to apply this and record your clone's stamp, write again with "
+            f"{name}: {who} To apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
         )
     return lines
@@ -5753,7 +6028,9 @@ def run(
     # The sections of several writers stand after these, so `listed for the team` keeps its
     # place right after `kit values changed`, where every reader of the run looks for it.
     if holds:
-        lines += _section(HELD, _held_lines(holds, root))
+        repositories = prepared.scan.repositories
+        folders = {found.name for found in repositories if found.top is not None}
+        lines += _section(HELD, _held_lines(holds, root, folders))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)
     if kept:

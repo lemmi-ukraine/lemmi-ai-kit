@@ -112,8 +112,8 @@ Your project owns the first two files, the `.ai/` intake and logs, and two
 registers it fills in, `.ai/critical-journeys.md` and `.ai/review-rules.md`. The kit
 manages the spec templates, the hand-off template, the stacked-PR workflow note
 and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
-`.ai/retrospectives/` and `.ai/usage/`, so git ignores the scratch files,
-hand-offs, retrospective reports and usage ledger kept there.
+`.ai/retrospectives/`, `.ai/usage/` and `.ai/consolidation-gates/`, so git ignores the scratch files,
+hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there.
 Installing a plugin does not touch your source code.
 
 ## Will it overwrite my existing `AGENTS.md`?
@@ -207,8 +207,8 @@ Codex's documentation and are unverified: nobody has run them here.
 - **`.ai/`**: your lessons, logs and templates are plain markdown, so keep them or delete
   them. The same goes for specs and task files you wrote with the kit's skills. **Before
   you delete the folder, look inside it.** Some folders, such as `.ai/handoffs/`,
-  `.ai/retrospectives/`, `.ai/tmp/` and `.ai/usage/` (it holds the usage ledger, with
-  session ids and task slugs), hide their files from git with a `.gitignore` of their
+  `.ai/retrospectives/`, `.ai/consolidation-gates/`, `.ai/tmp/` and `.ai/usage/` (it
+  holds the usage ledger, with session ids and task slugs), hide their files from git with a `.gitignore` of their
   own, so git holds no copy of those files. `git rm -r .ai` deletes that
   `.gitignore` and leaves the hidden files on your disk, where the next `git add -A` would
   commit them. Move or delete those files first.
@@ -365,7 +365,8 @@ becomes the kit's, and a value of the kit's follows its source; with the table s
 `AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
 not read, it keeps every value and only fills empty cells. A service whose source files read
 differently from what the map last recorded keeps its row as it is until you run
-the command with `--write --accept "<service>"`.
+the command with `--write --accept "<service>"`. The run says who may: only a clone that
+stands on the branch your whole team merges into, pulled and with no edit of its own.
 
 Run it after you change package manager, add CI, or rename your test command.
 
@@ -505,8 +506,8 @@ those hosts and are marked unverified.
 
 No. Hand-offs stay local by design. `.ai/handoffs/` carries a self-ignoring `.gitignore`,
 and the kit's check before the first push refuses a file under it, as it refuses one under
-`.ai/tmp/`, `.ai/retrospectives/` or `.ai/usage/`. Lessons, specs and the team map are what
-the team shares through the team project.
+`.ai/tmp/`, `.ai/retrospectives/`, `.ai/usage/` or `.ai/consolidation-gates/`. Lessons,
+specs and the team map are what the team shares through the team project.
 
 ## Is this free? What is the license?
 

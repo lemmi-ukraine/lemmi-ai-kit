@@ -11,11 +11,15 @@ as a stage of its own, or it fires on every compliant branch. The store's `READM
 so the stage keeps it a stray path:
 
 ```bash
-git diff --name-only <base>...<layer> | grep -vE '<declared files regex>' | awk '!/^\.ai\/(learnings\.md|learnings\/[^\/]+\.md|ai-changelog\.md)$/ || /^\.ai\/learnings\/README\.md$/'
+git diff --name-only --no-renames <base>...<layer> | grep -vE '<declared files regex>' | awk '!/^\.ai\/(learnings\.md|learnings\/[^\/]+\.md|ai-changelog\.md)$/ || /^\.ai\/learnings\/README\.md$/'
 ```
 
 Fires when the output is non-empty. A correction to one layer's guard is a topology revision: grep
 every other layer's guard and the table's rows for the old pattern in the same edit.
+
+Before a layer that rewords a message is approved, search the tree for the old message's key words
+and declare each hit's file, or name it as left out: a review found two paraphrases outside the
+declared set, so that layer could not fix them.
 
 ## The class counters have an accepted mixed reading
 
@@ -53,6 +57,27 @@ nothing. Run it from the repository's root and read its errors: from a subfolder
 print another file's, and with a base or layer git does not know it prints none, each time with exit 0.
 Both commands compare endpoints, so a rebase of the target does not inflate them the way it inflates a
 commit count.
+
+When a pull request merges into the target, read the tests and rules it adds too
+(`git diff --diff-filter=A --name-only --no-renames <pin> origin/<target> -- <tests>`): a
+repository-wide test binds layers that share no path with it. One new census made three planned layers
+edit its counts. When it binds a layer, add that test to the layer's declared files, log the change,
+and derive again how many layers can be built in parallel.
+
+Open pull requests are the other delta. List their files with
+`gh pr list --limit 1000 --json number,changedFiles,files` and compare the length of `files` with
+`changedFiles`: `gh pr diff` refuses a pull request above 20,000 changed lines, so a loop that hid its
+errors skipped exactly the largest. List a pull request whose `files` is shorter, or holds a
+`changeType` of `RENAMED` (its `path` is the new name only), or prints no `changeType` (`gh` before
+2.88), with
+`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | .filename, .previous_filename // empty'`,
+and count the answers
+against the pull requests you asked about. On an Enterprise host add `--hostname <host>`, the host in
+the link that `gh pr view <n> --json url` prints: `gh pr` takes its host from the remote, while `gh api`
+without it goes to github.com when the user is signed in to both (gh 2.106.1). `--hostname` takes an ssh
+alias literally: `gh auth status` then answers that you are not logged in, and `gh api` fails with
+`error connecting to <alias>`. A `GH_TOKEN` is not sent to an Enterprise Server: that takes
+`GH_ENTERPRISE_TOKEN`, with `GH_HOST`.
 
 ## A claim that the target did not move lists every path class
 

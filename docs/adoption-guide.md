@@ -385,7 +385,7 @@ told to establish every fact from a real file and to leave an honest
 | `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
-| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
+| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 
 Every file in that table, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
@@ -517,23 +517,50 @@ Only the pointer loads in every session; in a session started inside a service, 
 carries it. The table sits in a file that no instruction file loads, so a session reads it when
 it needs it: the pointer says where it is, and the kit's `team-map` command prints the whole
 table or one service's row and writes nothing. Below the table it gives each printed service's
-freshness: `unchanged`, `changed since read` with the files
-that changed, or `unknown` with the reason it could not compare, then one sentence on what
-freshness cannot see, such as a change to the service's code. `changed since read` means that a
-file the kit read to fill the row has changed since the last write, not that a value has. In a
+freshness: whether the files the kit read to fill the row still match the map. It looks at two
+copies of the service: your clone, and the *shared branch*, the one that the remote named `origin`
+calls its default, such as `origin/main`, as your machine last fetched it. It reads that branch
+through git and fetches nothing. The line starts with one of these:
+
+- `unchanged`: your clone matches the map, and so does the shared branch when the line says
+  `also on` it. When the shared branch could not be compared, the line says
+  `shared branch not known` and why.
+- `only your clone differs`: the shared branch matches the map. The row still holds, and you write
+  nothing.
+- `only the shared branch differs`: your clone matches the map and the shared branch does not.
+- `changed since read`: both differ, or your clone does and there is no shared branch, or none that
+  could be compared.
+- `unknown`, with the reason it could not compare.
+
+The line names the files that differ and, when it compared the shared branch, the day of its last
+fetch, or `day not known`. One sentence follows on what freshness cannot see, such as a change to
+the service's code. At `only the shared branch differs`, and at `changed since read` with a branch
+named, pull the team project first, because a colleague may have updated the row already. Then run the
+two git commands the line prints in the service, or let your agent run them on your yes, and look
+again. The second one matters after your team has moved its default branch on the host: until it has
+run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
+branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
+file), not on your disk, and update the map from a clone that stands on that branch:
+`git status --ignored` there shows the branch, up to date, with no edits and no ignored file that the
+kit would read, such as a generated `openapi.yaml`.
+
+A file that differs is one the kit read to fill the row; a value need not have changed. In a
 service's root `AGENTS.md` or `README.md` only the command on the first `Test command:` line that
-gives one and the sections whose heading holds `Routes` count, and in a `package.json` only
-whether it parses as a JSON object, whether it declares `typescript` in `dependencies` or
-`devDependencies` and the root one's `scripts.test`: an edit of any of these, such as a row added
-to a Routes table, reads `changed since read` until a `service-index` run with
-`--write --accept "<service>"`, and so does every edit of an OpenAPI document, a `.proto` file or
-the root `Makefile` that changes more than its line endings (a CRLF reads as LF), and a root
-`README.md` left with a code block that never closes or with bytes that are not UTF-8 text; a root
-`AGENTS.md` left so gives no verdict: the lookup, the workspace scan and `service-index` stop with
-exit 2 at its line. A Routes section runs to the next heading of its level or above, so a line added
-at its end, even the blank line above a new heading placed directly below it, counts. A prose-only
-edit of a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that
-gives one and its Routes sections, reads `unchanged`. The cost of keeping the table out of every
+gives one and the sections whose heading holds `Routes` count, and in a `package.json` only whether
+it parses as a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies`
+and the root one's `scripts.test`: an edit of any of these, such as a row added to a Routes table,
+is a difference, and so is every edit of an OpenAPI document, a `.proto` file or the root `Makefile`
+that changes more than its line endings (a CRLF reads as LF), and a root `README.md` left with a
+code block that never closes or with bytes that are not UTF-8 text; a root `AGENTS.md` left so in
+your clone gives no verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at
+its line. A Routes section runs to the next heading of its level or above, so a line added at its
+end, even the blank line above a new heading placed directly below it, counts. A prose-only edit of
+a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
+and its Routes sections, is no difference. An edit in your own clone reads `only your clone differs`
+and needs no write. Once it is on the shared branch, a clone without it reads
+`only the shared branch differs`, until the map is written from a clone that stands on that branch.
+
+The cost of keeping the table out of every
 session is that a session which does not look may plan without facts the table holds, which is why
 spec-driven-dev's multi-service reference tells a session to print the whole table before it
 classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the write
@@ -556,12 +583,17 @@ still on an earlier one can see it and move.
 **Several members writing the map.** Any member the lead allows may run the write. Each run keeps
 what it cannot see and changes nothing silently:
 
-- **A service whose clone differs from the last write's is held.** Its row and recorded values
-  stay as they were. The dry run lists each value your clone would change, with the file and line
-  it read it from, and says why: your clone may be at another commit than the last writer's, or
-  hold uncommitted edits, or a file git ignores, such as a generated document. Check your clone with
-  `git status --ignored`; when it is at the commit the map should describe, write again with
-  `--accept <service>`, never for an ignored file. The kit runs no git in a service.
+- **A service whose clone differs from the last write's is held.** Its row and recorded values stay
+  as they were. The dry run lists each value your clone would change, with the file and line it read
+  it from, and says why: your clone may be at another commit than the last writer's, or hold
+  uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it names
+  first, and take its steps: when it says that only your clone differs, and your whole team merges
+  into the branch it names, accept nothing. In every other case accept only if your clone stands on
+  the branch your whole team merges into, pulled, with no edit or commit of your own, and git
+  ignores none of the files named above; else accept nothing. In a monorepo the map goes to the team
+  on your branch, with the change, so accept there what the branch is to bring. The write runs no
+  git in a service, so this check is yours: `git fetch`, then `git status --ignored`, in the
+  service. To apply the values, write again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row
@@ -835,7 +867,8 @@ under `kept N project-owned seed file(s)` instead.
 > milder — it touches only the kit-managed files, which are everything the scaffold
 > places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
 > `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
-> `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. It never touches a seed
+> `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/`, `.ai/usage/` and
+> `.ai/consolidation-gates/`. It never touches a seed
 > file, and it keeps a hand-off template that differs from the kit's (edited, or an
 > older kit version), writing the kit's copy beside it as
 > `.ai/templates/handoff.md.kit-new` instead.)
@@ -1276,7 +1309,8 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   same, so a teammate would not get an edited skill. With no `version`, each commit counts
   as a new one. To take an update, each person runs
   `claude plugin marketplace update <your-marketplace>`, then
-  `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
+  `claude plugin update <your-plugin>@<your-marketplace> --scope <scope>`, with the scope the
+  plugin was installed at (`user` unless you named another). A marketplace added from a local
   folder is read in place and needs neither. The Codex commands are under
   [When the base plugin changes](#when-the-base-plugin-changes).
 
@@ -1387,7 +1421,7 @@ when they run these and start a new session:
 
 ```sh
 claude plugin marketplace update your-company
-claude plugin update company-base
+claude plugin update company-base --scope user
 ```
 
 - **With a fixed `version` in the manifest, an edit stays hidden.** In the run, the second command
@@ -1428,7 +1462,7 @@ the contradiction out of the text. How often a session then follows your rule wa
 #### What the kit does not know about it
 
 `.ai/team-kit.toml` can name a company plugin in its `packs` list, by its bare name: with
-`@<marketplace>` after it the kit reads no pack from the list at all. The kit does not know where
+`@<marketplace>` after it the kit leaves that name out and says so. The kit does not know where
 the plugin comes from. The release check and a member's join name it apart from the kit's packs and
 print no command that installs it, so the lead tells the members to install it.
 [Working as a team](working-as-a-team.md#set-up-the-lead) says how.

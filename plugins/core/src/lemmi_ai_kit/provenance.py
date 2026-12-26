@@ -53,6 +53,11 @@ difference. Paths are compared as escaped text and decoded only where a verdict 
 decode them, then masked as the lookup masks a table line. A verdict holds its paths sorted by
 that printed text, and paths that print alike by their escaped text.
 
+`compare` knows one side at a time. `Judged` puts two of its verdicts together, the one over the
+clone and the one over the service's shared branch (`Shared`, or why that branch is not known), and
+words what follows: `only your clone differs`, `only the shared branch differs`, or the clone's own
+state with what the shared branch says of it.
+
 Standard library and the kit's `workspace` and `spec_tables` only, so the indexer can import this
 module with no cycle.
 """
@@ -373,6 +378,9 @@ class State(Enum):
 
     UNCHANGED = "unchanged"
     CHANGED = "changed since read"
+    # The next two never come from `compare`, which knows one side only: `Judged.state`.
+    ONLY_CLONE = "only your clone differs"
+    ONLY_SHARED = "only the shared branch differs"
     UNKNOWN = "unknown"
 
 
@@ -398,6 +406,11 @@ class Reason(Enum):
     UNREADABLE = 8
     NOTHING_TO_COMPARE = 9
 
+
+# What `Shared` says of paths that git's list of a branch does not show the content of.
+NEVER_COMPARED = (
+    "{paths}: a submodule, or a link git's list cannot follow, which is not compared"
+)
 
 # What each reason prints after `unknown: `: `{service}` is the service's name, `{paths}` the
 # reason's paths, joined by `, `, and `{where}` the block's defect with its map file and line.
@@ -507,8 +520,13 @@ class Verdict:
         finding's note line."""
         return self._detail(None)
 
+    @property
+    def paths(self) -> str:
+        """`unread`, each path as the verdict prints it."""
+        return ", ".join(_named(self.service, path) for path in self.unread)
+
     def _detail(self, said: str | None) -> str:
-        paths = ", ".join(_named(self.service, path) for path in self.unread)
+        paths = self.paths
         if self.state is State.CHANGED:
             files = ", ".join(
                 f"{_named(self.service, changed.path)} ({changed.change.value})"
@@ -537,6 +555,149 @@ class Verdict:
     @property
     def line(self) -> str:
         """`freshness <service>: <text>`, the service name masked as a table line is."""
+        return f"freshness {masked(self.service)}: {self.text}"
+
+
+@dataclass(frozen=True)
+class Shared:
+    """What the shared branch says of one service: its name (`origin/dev`), the branch the clone
+    stands on (empty for none, None when git could not say), the day of the last fetch (empty when
+    not known), and the verdict `compare` gives over the files that branch holds, or `reason`, why
+    there is none."""
+
+    branch: str = ""
+    here: str | None = ""
+    fetched: str = ""
+    verdict: Verdict | None = None
+    reason: str = ""
+
+    @property
+    def state(self) -> State:
+        return State.UNKNOWN if self.verdict is None else self.verdict.state
+
+    @property
+    def not_known(self) -> str:
+        """Why the branch could not be compared; empty when it was. What git's list of a branch
+        cannot show stays so until the branch changes, so its text has no `now`."""
+        if self.state is not State.UNKNOWN:
+            return ""
+        if self.verdict is None:
+            return masked(self.reason)
+        if self.verdict.reason is Reason.UNLISTED:
+            return NEVER_COMPARED.format(paths=self.verdict.paths)
+        return self.verdict.detail
+
+    @property
+    def day(self) -> str:
+        """The day of the last fetch, as a line prints it."""
+        return self.fetched or "day not known"
+
+    @property
+    def dated(self) -> str:
+        """The branch with that day."""
+        return f"{masked(self.branch)} (last fetched: {self.day})"
+
+    @property
+    def standing(self) -> str:
+        """Where the clone stands."""
+        return f"on {masked(self.here)}" if self.here else "on no branch"
+
+
+@dataclass(frozen=True)
+class Judged:
+    """One service's freshness: `clone`, the map compared with the files on this machine, and
+    `shared`, the map compared with the shared branch as last fetched. None when there is none to
+    ask or nothing to ask it: the service has no remote named `origin`, it is a folder of the
+    repository that holds the map, or the clone's own verdict is `unknown`. The lines then say what
+    the clone's verdict alone says."""
+
+    clone: Verdict
+    shared: Shared | None = None
+
+    @property
+    def service(self) -> str:
+        return self.clone.service
+
+    @property
+    def reason(self) -> Reason | None:
+        return self.clone.reason
+
+    @property
+    def state(self) -> State:
+        """The clone's state, but where the shared branch is known and says the other thing: then
+        which of the two differs from the map."""
+        states = (self.clone.state, None if self.shared is None else self.shared.state)
+        if states == (State.CHANGED, State.UNCHANGED):
+            return State.ONLY_CLONE
+        if states == (State.UNCHANGED, State.CHANGED):
+            return State.ONLY_SHARED
+        return self.clone.state
+
+    @property
+    def measured(self) -> str:
+        """The files that differ: those of the shared branch when it differs, else the clone's."""
+        shared = self.shared
+        if (
+            shared is not None
+            and shared.verdict is not None
+            and shared.state is State.CHANGED
+        ):
+            return f"{shared.verdict.measured} on {masked(shared.branch)}"
+        return self.clone.measured
+
+    @property
+    def note(self) -> str:
+        """What stands behind the files of a service that differs: which branch says so, where the
+        clone stands, and what to do. It is the note of spec-check's `changed-since-read`."""
+        shared = self.shared
+        if shared is None:
+            return clone_state(self.service)
+        if shared.state is State.CHANGED:
+            clone = (
+                "matches the map"
+                if self.clone.state is State.UNCHANGED
+                else "differs too"
+            )
+            return (
+                f"last fetched: {shared.day}; your clone, {shared.standing}, {clone}; a colleague "
+                "may have updated the row already: pull the team project, then in "
+                f"{masked(self.service)} run git fetch origin, then git remote set-head origin "
+                "--auto, and look again: if this stays and your team works on "
+                f"{masked(shared.branch)}, the row may be out of date; update it from a clone "
+                f"that stands on {masked(shared.branch)}, pulled"
+            )
+        if shared.state is State.UNCHANGED:
+            return f"you are {shared.standing}; {shared.dated} matches the map"
+        standing = "" if shared.here is None else f"you are {shared.standing}; "
+        return (
+            f"{clone_state(self.service)}; {standing}"
+            f"shared branch not known: {shared.not_known}"
+        )
+
+    @property
+    def detail(self) -> str:
+        """The text after the state; empty for `unchanged`, whose words about the shared branch
+        belong to the state (`text`)."""
+        if self.shared is None or self.state is State.UNCHANGED:
+            return self.clone.detail
+        return f"{self.measured}; {self.note}"
+
+    @property
+    def text(self) -> str:
+        """What the lookup prints after `freshness <service>: `."""
+        shared = self.shared
+        if self.state is State.UNCHANGED and shared is not None:
+            if shared.state is State.UNCHANGED:
+                return f"{self.state.value}, also on {shared.dated}"
+            return (
+                f"{self.state.value} in your clone; "
+                f"shared branch not known: {shared.not_known}"
+            )
+        detail = self.detail
+        return f"{self.state.value}: {detail}" if detail else self.state.value
+
+    @property
+    def line(self) -> str:
         return f"freshness {masked(self.service)}: {self.text}"
 
 

@@ -135,6 +135,12 @@ git -C "<tmp>/src" log --format='%h %ad %s' --date=short -M --name-status -- ':(
 git -C "<tmp>/src" log --format='%h %ad %s' --date=short -M --name-status -- ':(glob,icase)**/changelog*' ':(glob,icase)**/changes*' ':(glob,icase)**/history*' ':(glob,icase)**/release*' ':(glob)**/package.json' ':(glob)**/pyproject.toml' ':(glob)**/setup.py' ':(glob)**/setup.cfg' ':(glob)**/Cargo.toml' ':(glob)**/*.gemspec' ':(glob)**/.*-plugin/**' ':(glob)**/.releaserc*' ':(glob)**/.goreleaser.y*ml' ':(glob)**/release-please-config.json' ':(glob)**/.changeset/**' ':(glob)**/install.sh' ':(glob)**/install.ps1'
 ```
 
+- **First, how much history the lines see:** run `git -C "<tmp>/src" rev-list --count HEAD`, then
+  the same with `--all`, and record both. One or a few commits against many means a squashed default
+  branch: 0 reverts there says that the history stands on tags or other branches, not that the
+  source learned nothing. Read it there, with `--all` after `log` in each line, and leave out
+  commits later than the pin. Never clone with `--no-tags`, which hides that history from both
+  counts.
 - **Reverts and removals** (the first two lines): what the source said it undid, and every file
   it deleted.
 - **The CI and release files, by path** (the last two): every commit that touched a CI workflow,

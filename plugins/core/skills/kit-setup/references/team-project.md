@@ -171,7 +171,7 @@ git ls-remote origin                                             # run on GitHub
   and stage by path as A2 does, because `preflight` lists every tracked file and does not mark the
   ones that hold unfinished edits.
 - Run `preflight` again after the `git add` line and before the commit. Step 6 waits for
-  `preflight: ready`, and for `git -c core.quotePath=false diff --cached --name-only` to name exactly
+  `preflight: ready`, and for `git -c core.quotePath=false diff --cached --name-only --no-renames` to name exactly
   the files of the table's `first commit` row (`preflight` prints a character outside ASCII as `?`; A2
   says what to leave out of that comparison). On a difference commit nothing: show the table again and
   wait for a new yes.
@@ -289,7 +289,7 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
 
 - **One path per line in the table, and each path by name in `git add`:** never a folder such as
   `.ai/`, which hides what is in it.
-- **Then compare** `git diff --cached --name-only` with the paths of that list that
+- **Then compare** `git diff --cached --name-only --no-renames` with the paths of that list that
   `git status --porcelain -- <each path of that list>` shows changed or new: they must match. A
   file git already holds unchanged, such as a `.ai/service-folders.txt` the lead committed
   earlier, stages nothing and is left out of the comparison. Never take the
@@ -502,12 +502,17 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `release: unknown: <reason>`, which is never a match. Report it as printed. Moving is the
   member's choice, and it changes the kit in every project of theirs.
 - **The packs:** `packs: <list>`, then `; other plugins, no packs of the installed kit: <list>` when
-  the team's file names some, such as a company's own. The kit gives no command for those. When the
+  the team's file names some, such as a company's own, and `; unknown: <reason>` when it holds a value
+  that is no name, such as one with `@<marketplace>` after it. The kit gives no command for those. When the
   releases differ, one may be a pack of the team's newer release: look there first. Else look for
   their marketplace in the team's rules, else tell the member to ask the lead.
 - **One line per service:** `present`, `present, other folder: <folder>: ...`,
   `present, other remote`, `present, no remote`,
-  `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`.
+  `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
+  service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
+  so, not counted as left: tell the member, and leave the folder.
+- **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
+  map of a second team project beside the first. The member moves that one out, or repairs the file named.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
   for each missing service whose values passed the checks. When that folder is the one above the folder
   the member named, the team project is a specs repository cloned one level too high: stop, clone
@@ -517,7 +522,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **Parent and monorepo layouts, on the team project's own `CLAUDE.md`,** which is committed, so a
   member never writes it:
   - `team block: current`.
-  - `team block: not current ...`: the file, or the block in it, is not there. It counts as left. The
+  - `team block: not current ...`: the file, or a block with text in it, is not there. It counts as left. The
     lead writes the map again and commits.
   - `team block: in <path>, with another text than the installed kit writes ...`: the team's rules may
     have changed since the last write, or the lead's kit may be another build of the same release. It
@@ -527,6 +532,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   - `team block: could not measure: ...`: that `CLAUDE.md`, or a file the block is made from, cannot be
     read or breaks a rule, such as team rules over their limit, and the line names it. `status` ends with
     exit 2. The lead repairs the file and commits; a file only this machine cannot open is the member's.
+  - `rules import: missing in <path>: ...`: that `CLAUDE.md` does not import the `AGENTS.md` beside it. It
+    does not count as left, since a team may mean it. Else the lead adds `@AGENTS.md` and commits.
 - **Specs layout, on the workspace folder's `CLAUDE.md`:** `team block: current` or
   `team block: not current ...; parent-claude --write writes it`. Then
   `rules import: present in <path>` or

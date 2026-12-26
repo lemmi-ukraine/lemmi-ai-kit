@@ -1090,12 +1090,15 @@ def test_compare_applies_each_rule_the_table_leaves_unseparated(
 
 
 def test_a_changed_verdict_keeps_each_file_with_its_change() -> None:
-    """team-map-provenance#AC-07: the three states, the three changes, and row 7's files with
-    their changes in the order the verdict names them; the could-not-read paths and the reason
-    as the verdict holds them, the negative being the clean service."""
+    """team-map-provenance#AC-07: the states, the three `compare` gives and the two that
+    `Judged` adds, the three changes, and row 7's files with their changes in the order the verdict
+    names them; the could-not-read paths and the reason as the verdict holds them, the negative
+    being the clean service."""
     assert [state.value for state in provenance.State] == [
         "unchanged",
         "changed since read",
+        "only your clone differs",
+        "only the shared branch differs",
         "unknown",
     ]
     assert [change.value for change in provenance.Change] == [
@@ -1434,6 +1437,129 @@ def test_unread_marks_that_print_alike_stand_in_escaped_order() -> None:
     assert verdict.unread == ("caf%C3%A9.proto", "caf%E9.proto")
     assert text_of(verdict) == (
         f"unknown: {UNREAD.format('svc/caf?.proto, svc/caf?.proto')}"
+    )
+
+
+def differing(path: str, *unread: str) -> provenance.Verdict:
+    """billing with `path` edited, and with `unread` that could not be read."""
+    edited = provenance.ChangedFile(path, provenance.Change.EDITED)
+    changed_since = provenance.State.CHANGED
+    return provenance.Verdict("billing", changed_since, (edited,), unread)
+
+
+AGREES = provenance.Verdict("billing", provenance.State.UNCHANGED)
+NOT_WHOLE = (
+    "git could not read all of origin/main on this machine, as in a partial clone; "
+    "nothing was fetched"
+)
+
+
+def on_main(
+    verdict: provenance.Verdict | None, here: str = "feature/x", day: str = "2026-12-25"
+) -> provenance.Shared:
+    """What `origin/main` says to a clone on `here`; with no verdict, that git could not read it all."""
+    reason = "" if verdict is not None else NOT_WHOLE
+    return provenance.Shared("origin/main", here, day, verdict, reason)
+
+
+# The lines freshness-shared-branch's spec approved, L1 to L6, whole and word for word.
+JUDGED_LINES: dict[str, tuple[provenance.Judged, str]] = {
+    "L1": (
+        provenance.Judged(AGREES, on_main(AGREES)),
+        "unchanged, also on origin/main (last fetched: 2026-12-25)",
+    ),
+    "L1, day not known": (
+        provenance.Judged(AGREES, on_main(AGREES, day="")),
+        "unchanged, also on origin/main (last fetched: day not known)",
+    ),
+    "L2": (
+        provenance.Judged(AGREES, on_main(None)),
+        "unchanged in your clone; shared branch not known: git could not read all of origin/main "
+        "on this machine, as in a partial clone; nothing was fetched",
+    ),
+    "L3": (
+        provenance.Judged(differing("openapi.yaml"), on_main(AGREES)),
+        "only your clone differs: billing/openapi.yaml (edited); you are on feature/x; "
+        "origin/main (last fetched: 2026-12-25) matches the map",
+    ),
+    "L3, on no branch": (
+        provenance.Judged(differing("openapi.yaml"), on_main(AGREES, here="")),
+        "only your clone differs: billing/openapi.yaml (edited); you are on no branch; "
+        "origin/main (last fetched: 2026-12-25) matches the map",
+    ),
+    "L4": (
+        provenance.Judged(AGREES, on_main(differing("openapi.yaml"), here="main")),
+        "only the shared branch differs: billing/openapi.yaml (edited) on origin/main; last "
+        "fetched: 2026-12-25; your clone, on main, matches the map; a colleague may have updated "
+        "the row already: pull the team project, then in billing run git fetch origin, then git "
+        "remote set-head origin --auto, and look again: if this stays and your team works on "
+        "origin/main, the row may be out of date; update it from a clone that stands on "
+        "origin/main, pulled",
+    ),
+    "L4, a file could not be read as well": (
+        provenance.Judged(AGREES, on_main(differing("openapi.yaml", "sub"), here="")),
+        "only the shared branch differs: billing/openapi.yaml (edited); could not read: "
+        "billing/sub on origin/main; last fetched: 2026-12-25; your clone, on no branch, matches "
+        "the map; a colleague may have updated the row already: pull the team project, then in "
+        "billing run git fetch origin, then git remote set-head origin --auto, and look again: if "
+        "this stays and your team works on origin/main, the row may be out of date; update it from "
+        "a clone that stands on origin/main, pulled",
+    ),
+    "L5": (
+        provenance.Judged(
+            differing("proto/a.proto"), on_main(differing("openapi.yaml"))
+        ),
+        "changed since read: billing/openapi.yaml (edited) on origin/main; last fetched: "
+        "2026-12-25; your clone, on feature/x, differs too; a colleague may have updated the row "
+        "already: pull the team project, then in billing run git fetch origin, then git remote "
+        "set-head origin --auto, and look again: if this stays and your team works on origin/main, "
+        "the row may be out of date; update it from a clone that stands on origin/main, pulled",
+    ),
+    "L6": (
+        provenance.Judged(differing("openapi.yaml"), on_main(None)),
+        "changed since read: billing/openapi.yaml (edited); this can mean your billing clone is "
+        "at another commit than the last writer's, or holds uncommitted edits or a file git "
+        "ignores there, such as a generated one; you are on feature/x; shared branch not known: "
+        "git could not read all of origin/main on this machine, as in a partial clone; nothing "
+        "was fetched",
+    ),
+}
+
+
+@pytest.mark.parametrize("line", list(JUDGED_LINES))
+def test_the_six_lines_of_a_clone_and_its_shared_branch(line: str) -> None:
+    """freshness-shared-branch#TC-11"""
+    judged, text = JUDGED_LINES[line]
+    assert judged.line == f"freshness billing: {text}"
+
+
+def test_a_branch_name_reaches_no_line_as_it_is() -> None:
+    """freshness-shared-branch#TC-11: git takes a sign in a branch's name that a terminal reads as
+    an order (here U+202E, which turns the text around). Each line that names a branch masks it."""
+    named = "origin/\u202emain"
+    for clone, theirs in (
+        (AGREES, AGREES),
+        (differing("openapi.yaml"), AGREES),
+        (AGREES, differing("openapi.yaml")),
+        (differing("openapi.yaml"), differing("openapi.yaml")),
+    ):
+        shared = provenance.Shared(named, "\u202ehere", "2026-12-25", theirs)
+        line = provenance.Judged(clone, shared).line
+        assert "main" in line and "\u202e" not in line, line
+
+
+def test_a_line_break_or_a_control_character_in_a_name_stays_on_one_line() -> None:
+    """freshness-shared-branch#TC-12: the branch the clone stands on, the shared branch and a file,
+    each with such a character, in the line that names all three."""
+    verdict = differing(provenance.escape("api/line\nbreak.proto"))
+    shared = provenance.Shared("origin/ma\nin", "x\x1b[31m", "", verdict)
+    line = provenance.Judged(verdict, shared).line
+    assert "billing/api/line?break.proto (edited) on origin/ma?in; " in line
+    assert "; your clone, on x?[31m, differs too; " in line
+    assert all(" " <= char <= "~" for char in line), line
+    unknown = provenance.Shared(here="x\r", reason="a\nreason")
+    assert provenance.Judged(verdict, unknown).line.endswith(
+        "; you are on x?; shared branch not known: a?reason"
     )
 
 

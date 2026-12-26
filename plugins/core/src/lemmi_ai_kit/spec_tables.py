@@ -224,6 +224,12 @@ def read_document(
         raise CouldNotMeasure(
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
+    return document_of(path, data, markdown=markdown)
+
+
+def document_of(path: Path, data: bytes, *, markdown: bool = True) -> Document:
+    """The document whose bytes are `data`, as `read_document` reads the file at `path`: the one
+    text rule for a file on the disk and for a file that git holds in a commit."""
     body = data.removeprefix(BYTE_ORDER_MARK)
     fault = _first_fault(body)
     if fault is not None:

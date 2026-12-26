@@ -155,7 +155,7 @@ and the plain words say so ("a rule for the kit's maintainers, in the repository
 |---|---|
 | Change | the files, skills or rules it changes, by name |
 | Already shipped or in flight | what the target holds or has under way: the rows' kit evidence, and the branch, pull request or spec from the work-in-flight list; "none found" with the phrasings searched; for each `partial` row of From, its `covers:` clause (below) |
-| Problem in the target | the measured problem with its citation, or the words "no measured evidence" and what the value rests on instead |
+| Problem in the target | the measured problem with its citation, or the words "no measured evidence" with what was searched in the target's own lessons, retrospectives and hand-offs, and the known word that showed the search can find a hit (or "not searched") and what the value rests on instead; search them for each row before you rank, because of 94 rows at least 15 that were listed without a case had one on record |
 | Source mechanism | what the source does, cited at its pin, the forces that make it work there, and each row's evidence grade ("A.03 B2, C.07 C2") |
 | Why it fits | the five attributes, one line each: relative advantage against the named target practice; compatibility with the target's hard constraints; complexity, build plus upkeep; trialability, whether it can ship report-only or opt-in; observability, what shows that it worked |
 | Counter-argument and answer | the strongest reason not to build it, and the answer |

@@ -102,6 +102,7 @@ from lemmi_ai_kit.spec_tables import (
     shown,
     split_values,
 )
+from lemmi_ai_kit.whole_file import write_whole
 
 TEAM_MAP = "team-map"
 OVERVIEW = "workspace-overview"
@@ -1015,6 +1016,10 @@ def guard(workspace: Path, cited: str | Path, base: Path | None = None) -> Guard
     first, and a path that leaves is never resolved; one that stays is then resolved, links
     and junctions included, and checked again. Only a path that passes both comes back with
     `path` set, and only that path may be opened.
+
+    The check compares spellings: on a disk that ignores letter case, a path inside that a link spells
+    in other letters comes back with `path` None. A caller that must accept every inside path also asks
+    the disk, as `scaffold._inside` does; only a run on macOS or Windows tests that.
     """
     as_cited = str(cited)
     root = os.path.normpath(os.path.abspath(workspace))
@@ -1747,12 +1752,19 @@ def _inserted(
 
 def write_file(workspace: Path, path: Path, data: bytes) -> int:
     """Write `data` to `path` through the guard and return the file's size on disk; a path
-    that resolves outside the workspace is could not measure and never opened."""
+    that resolves outside the workspace is could not measure and never opened. A write that
+    stops leaves the file as it was, except a file with a second name (a hard link), which is
+    written in place."""
     opened = guard(workspace, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, NOT_OPENED)
     try:
-        opened.write_bytes(data)
+        if opened.exists() and opened.stat().st_nlink > 1:
+            # `write_whole` renames, which would leave the old text under the other name, such
+            # as a `CLAUDE.md` that is a hard link of `AGENTS.md`.
+            opened.write_bytes(data)
+        else:
+            write_whole(opened, data)
         return os.path.getsize(opened)
     except OSError as error:
         raise CouldNotMeasure(

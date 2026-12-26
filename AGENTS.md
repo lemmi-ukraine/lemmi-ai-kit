@@ -43,6 +43,10 @@ uv run python -B -m lemmi_ai_kit lint learnings
 
 There is nothing to run or serve: the kit is a plugin plus a support CLI.
 
+Before you change shipped text, write code or a test, try a skill, start a long run, work in a clone,
+land patches or release, open the table at the top of `docs/working-on-the-kit.md`: it names the section
+to read.
+
 ## Conventions
 
 Shared conventions live in the installed coding, architecture, and testing
@@ -205,7 +209,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
 - Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
-- Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → implement.
+- Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
@@ -263,7 +267,7 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - These routes apply when Research is enabled. With Core alone, use a single-agent
   lookup; if the user requests this parallel workflow, report `lemmi-ai-kit-research@lemmi`
   as a prerequisite before starting it.
-- **One-command path:** `/lemmi-ai-kit-research:parallel-deep-research <question>` runs the whole flow automatically — scope → plan sources (planner) → fan out one sub-agent per owner (claim protocol) → synthesize a cited report.
+- **One-command path:** `/lemmi-ai-kit-research:parallel-deep-research <question>` runs the whole flow after one question, whether another deep run is active — scope → plan sources (planner) → fan out one sub-agent per owner (claim protocol) → synthesize a cited report.
 - **Manual path / pre-step:** before any hand-rolled parallel/multi-session fan-out, run `/lemmi-ai-kit-research:research-source-planner <question>` first. It builds a deduplicated `source-manifest.md` that assigns each source to exactly one owner.
 - Each fan-out worker then follows `research-source-claim`: workers touch ONLY their assigned rows.
 - Skip for single-agent lookups (1 owner → no overlap to prevent).
@@ -487,7 +491,9 @@ paths and nothing else" above is about sessions that write here.
   of 39 against 17 of 186 digests, 2026-12-03). Read a file with the Read tool right before its
   first Edit and after any other writer (a script, a resume, a peer); never `sleep N`; write
   multi-line scripts and briefs with the Write tool, not a heredoc or `bash -c`. Misses: 94
-  edit-before-read errors, 27 sleep denials.
+  edit-before-read errors, 27 sleep denials. In any session, start no call of a parallel batch with
+  `cd` (absolute paths, or `git -C <repo>`): in auto mode the later calls can come back "no verdict"
+  (seen 2026-12-15); then send exactly the named call again, alone.
 
 #### Answering the operator
 
@@ -495,7 +501,10 @@ paths and nothing else" above is about sessions that write here.
   sessions they need and the time, labelled an estimate and taken from measured earlier durations,
   never from a guess; and post that line unasked at each milestone and after each wave.** In at
   least 5 of 41 sessions of the 2026-11-08 retrospective the operator did not understand what was
-  left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one.
+  left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one. Any direct
+  question gets its answer first too, from what is already measured: say what a lookup would add, and
+  run it afterwards. With nothing measured, say so and look it up before you answer; a question about
+  AI model internals is always looked up first (AI provider knowledge).
 - **Never call a task finished, or a session safe to close, before the close is computed:** run the
   completion checklist, then paste the line post-task-review's `close_state.py` prints. In 8 of 8
   sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the
@@ -506,6 +515,9 @@ paths and nothing else" above is about sessions that write here.
   goes wrong and defining in one plain sentence every id or name the operator may not know (a
   package, a project, a version). 7 answers in 5 sessions said a question was not understood
   (2026-12-03).
+- **When the operator asks to be challenged on a measured question, derive and attack each finding again
+  before the first answer, and give each one's verdict in it (kept, corrected, retracted).** Until then a
+  conclusion is a draft: one had to ask twice, and the second pass corrected or withdrew several.
 
 #### This repository is public
 
@@ -530,7 +542,11 @@ paths and nothing else" above is about sessions that write here.
 #### Documents
 
 - **Run every command before you write it into a document.** A shipped guide contained a
-  marketplace command the Claude CLI rejects outright; only running it caught that.
+  marketplace command the Claude CLI rejects outright; only running it caught that. In which states to
+  run it: [Commands and claims in a document](docs/working-on-the-kit.md#commands-and-claims-in-a-document).
+- **Never state how a host loads, ranks or updates something without its vendor's page linked or a run
+  that shows it, host by host.** Three public pages promised that a project's rules win over the kit's;
+  Claude Code's own page says it may pick either.
 - **A rule that has never been executed has not been tested.** The commit-pathspec rule
   above was wrong twice, and both defects were found by the first session that followed it
   literally rather than by anyone reading it.

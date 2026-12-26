@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 import pytest
+from test_shared_branch import not_reading, starts_recorded
 from test_spec_check import (
     FOUR_LANGUAGE,
     MAP_FILE,
@@ -1574,6 +1575,54 @@ def test_a_version_outside_the_grammar_is_listed_and_two_interfaces_share_a_cell
         {"openapi.yaml": _openapi("billing-api", "v1"), "proto/billing.proto": proto},
     )
     assert index.cell("Produces") == "billing-api@v1, BillingApi@v1"
+
+
+_FIXTURE_PROTO = (
+    'syntax = "proto3";\n\npackage billing.v1;\n\nservice BillingApi {\n}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "real"),
+    [
+        ("test/openapi.yaml", False),
+        ("tests/fixtures/demo/openapi.yaml", False),
+        ("web/__tests__/openapi.yaml", False),
+        ("internal/testdata/openapi.yaml", False),
+        ("spec/fixtures/openapi.yaml", False),
+        ("src/test/resources/openapi.yaml", False),
+        ("Tests/Data/openapi.yaml", False),
+        ("tests/billing.proto", False),
+        # The controls: the service's own document, a file only named after a test, and a folder
+        # whose name only holds one of the words.
+        ("api/openapi.yaml", True),
+        ("api/tests.openapi.yaml", True),
+        ("contest/openapi.yaml", True),
+        ("proto/billing.proto", True),
+    ],
+)
+def test_an_interface_below_a_test_folder_is_listed_and_never_written(
+    tmp_path: Path, path: str, real: bool
+) -> None:
+    """An OpenAPI document or a `.proto` file below a test folder describes test data: its name
+    and version are listed for the team, and Produces does not hold them. The service itself is
+    called `tests`, below a workspace folder `fixtures`: a folder above the service's own files
+    never counts."""
+    proto = path.endswith(".proto")
+    name = "BillingApi" if proto else "billing-api"
+    content = _FIXTURE_PROTO if proto else _openapi("billing-api", "v1")
+    index = one_repository(tmp_path / "fixtures", {path: content}, name="tests")
+    assert index.cell("Produces") == (f"{name}@v1" if real else "-")
+    lines = [line for line in listed(index) if line.startswith(f"{path}:")]
+    assert len(lines) == (0 if real else 1), listed(index)
+    assert all(f"name {name}, version v1" in line for line in lines), lines
+    # The file still counts for the stamp, so an older kit and this one record the same files.
+    assert [record.path for record in _stamp_of(tmp_path / "fixtures")] == [path]
+
+
+def _stamp_of(tmp_path: Path) -> Sequence[service_index.StampRecord]:
+    (index,) = service_index.index_workspace(tmp_path / "ws", stamp=True)
+    return [record for record in index.stamp if record.kind == "file"]
 
 
 # --- C-411: values no declared source holds --------------------------------------------------
@@ -6087,6 +6136,14 @@ def test_a_way_back_stopped_at_the_emptied_ai_folder_says_both_files_are_done(
     ws = first_write(tmp_path, capsys)
     agents, map_file = ws / "AGENTS.md", map_of(ws)
     folder = map_file.parent
+    if os.name != "nt":
+        # The hold refuses every new file in the team's folder, a write's temporary file too: so
+        # `AGENTS.md` links to a file in another folder, and no `CLAUDE.md` is there to write.
+        rules = ws / "rules" / "AGENTS.md"
+        rules.parent.mkdir()
+        agents.rename(rules)
+        agents.symlink_to(rules)
+        (ws / "CLAUDE.md").unlink()
     with _folder_held(folder) as held:
         if not held:
             pytest.skip(
@@ -11398,11 +11455,7 @@ def test_a_file_record_that_disagrees_with_the_class_table_stops_no_write(
     assert map_of(ws).read_bytes() != aside
     held = si(capsys, ws)
     assert held.code == 0, held.out
-    to_apply = (
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"'
-    )
-    assert to_apply in held.lines, held.out
+    assert APPLY_ORDERS in held.lines, held.out
     dry = si(capsys, ws, "--accept", "orders")
     assert dry.code == 0, dry.out
     assert "could not measure" not in dry.out
@@ -11905,14 +11958,14 @@ def judged(
     services: Sequence[str] = W2_SERVICES,
     scan: workspace.WorkspaceScan | None = None,
     block: workspace.MarkedBlock | None = None,
-) -> dict[str, provenance.Verdict]:
+) -> dict[str, provenance.Judged]:
     """`verdicts` of `services` over the team map's block as the lookup finds it, or over
     `block`, found before a recorder starts, so the search's own opens are not recorded."""
     found = workspace.find_team_map(ws) if block is None else block
     return service_index.verdicts(ws, found, services, scan)
 
 
-def texts(found: Mapping[str, provenance.Verdict]) -> dict[str, str]:
+def texts(found: Mapping[str, provenance.Judged]) -> dict[str, str]:
     """Each verdict's text after `freshness <service>: `, by service, in the order given."""
     return {service: verdict.text for service, verdict in found.items()}
 
@@ -12772,29 +12825,16 @@ def test_the_verdicts_open_only_the_stamped_read_files_of_the_services_judged(
     assert snapshot(ws) == before
 
 
-def popens_recorded(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """The arguments of every process started through `subprocess.Popen` from now on."""
-    calls: list[object] = []
-    real = cast("Callable[..., object]", subprocess.Popen)
-
-    def recording(*args: object, **kwargs: object) -> object:
-        calls.append(args[0] if args else kwargs.get("args"))
-        return real(*args, **kwargs)
-
-    # Replaces code, to prove a guard bites: that judging a service runs nothing. The recorder
-    # passes every call through, so a run that starts a process is the real one.
-    monkeypatch.setattr(subprocess, "Popen", recording)
-    return calls
-
-
 def test_the_verdicts_run_nothing_a_service_holds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """team-map-provenance#TC-140 at the function level (team-map-provenance#NFR-03): W2's build
-    with a root `orders/Makefile` whose `test` target would leave a marker file if run, written
-    once. Positive precondition: the Makefile is a stamped read file, and judging opens it.
-    Judging both services starts no process and leaves no marker; the control, a write, starts
-    at least one (it asks git about the tracked location), so the recorder is not blind."""
+    """team-map-provenance#TC-140 at the function level (team-map-provenance#NFR-03, as
+    freshness-shared-branch#NFR-02 changed it): W2's build with a root `orders/Makefile` whose
+    `test` target would leave a marker file if run, written once. Positive precondition: the
+    Makefile is a stamped read file, and judging opens it. Judging both services starts git alone,
+    only with the commands that read a repository (`not_reading`), and leaves no marker; the
+    control, a write, starts git with others (it asks about the tracked location), so the check is
+    not blind."""
     ws = w2_before_its_write(tmp_path)
     marker = tmp_path / "EXECUTED"
     write(ws / "orders" / "Makefile", f"test:\n\ttouch {marker.as_posix()}\n")
@@ -12803,13 +12843,14 @@ def test_the_verdicts_run_nothing_a_service_holds(
         line.startswith("file Makefile sha256:") for line in entry_of(ws, "orders")
     )
     block = workspace.find_team_map(ws)
-    calls = popens_recorded(monkeypatch)
+    starts = starts_recorded(monkeypatch)
     seen = opens_recorded(monkeypatch)
     assert texts(judged(ws, block=block)) == dict.fromkeys(W2_SERVICES, "unchanged")
     assert "Makefile" in opened_under(seen, ws / "orders")
-    assert calls == [] and not marker.exists()
+    assert starts and not_reading(starts) == []
+    assert not marker.exists()
     assert si(capsys, ws, "--write").code == 0
-    assert calls
+    assert not_reading(starts)
 
 
 def modules_under(folder: Path) -> set[str]:
@@ -12953,7 +12994,7 @@ def test_a_source_file_named_outside_ascii_or_with_a_line_break_is_compared_by_i
     ]
     write(ws / "orders" / "api" / accented, f"{proto}// edited\n")
     (ws / "orders" / "api" / "line\nbreak.proto").unlink()
-    found = judged(ws)["orders"]
+    found = judged(ws)["orders"].clone
     assert (found.state, found.changes) == (
         provenance.State.CHANGED,
         (
@@ -14108,6 +14149,15 @@ HELD_SECTION = "held, your clone differs from the last write's"
 KEPT_SECTION = "kept without a folder"
 STRAY_SECTION = "git folders with no row"
 NOT_IN_MAP = "not in the team map"
+# The last line of a held orders: the lookup to run first, then the flag.
+APPLY_ORDERS = (
+    'orders: first run the kit\'s `team-map` with --service "orders", and take the steps it '
+    "names: when it says that only your clone differs, and your whole team merges into the branch it "
+    "names, accept nothing. In every other case accept only if your clone stands on the branch your "
+    "whole team merges into, pulled, with no edit or commit of your own, and git ignores none of the "
+    "files named above; else accept nothing. "
+    'To apply this and record your clone\'s stamp, write again with --accept "orders"'
+)
 
 
 def section_lines(run: Run, title: str) -> list[str]:
@@ -14168,8 +14218,7 @@ def test_a_value_the_members_clone_reads_differently_is_held_and_named(
         "and recorded values are kept",
         f"orders: Produces {API1} -> {API2} not applied; "
         f"orders/openapi.yaml:{line - 2} reads {API2}",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert kit_changes(dry) == []
     run = si(capsys, ws, "--write")
@@ -14211,8 +14260,7 @@ def test_a_stamp_that_differs_with_no_value_held_names_no_value(
     held = held_lines(dry)
     assert held[1:] == [
         "orders: no value differs; only the stamp would change",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert " not applied" not in dry.out
 
@@ -14238,11 +14286,67 @@ def test_a_hold_names_the_interface_a_clone_lost_and_the_one_it_gained(
     assert rest == [
         f"orders: Produces {API1} not removed, though no source in your clone declares it",
         "orders: Produces orders-admin@v1 not added; orders/api/admin.openapi.yaml:2 reads it",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert si(capsys, ws, "--write").code == 0
     assert map_of(ws).read_bytes() == before
+
+
+FIXTURE_OPENAPI = "orders/api/tests/openapi.yaml"  # sorts before the real one
+FIXTURE_API = "fixture-api@v1"
+
+
+def _older_kit_wrote(ws: Path, cell: str, *interfaces: str) -> None:
+    """The map as a kit wrote it that took `interfaces` from test data: in orders' Produces cell
+    and in its `kit` records."""
+    path = map_of(ws)
+    record = f"kit {PRODUCES_COLUMN} {API1}\n"
+    assert record in written(path)
+    set_cell(path, "orders", PRODUCES_COLUMN, cell)
+    added = "".join(f"kit {PRODUCES_COLUMN} {value}\n" for value in interfaces)
+    edit(path, record, record + added)
+
+
+def test_an_interface_an_older_kit_took_from_test_data_stays_until_the_team_clears_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map holds an interface that an older kit read below orders' test folder. This kit
+    alone changes nothing: the service is not held, its row and its entry stay. Once the team
+    takes the value out, no later write puts it back, and no line offers to."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("fixture-api", "v1"))
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    _older_kit_wrote(ws, f"{API1}, {FIXTURE_API}", FIXTURE_API)
+    before = table_row(map_of(ws), "orders"), entry_of(ws, "orders")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert held_lines(run) == [] and kit_changes(run) == [], run.out
+    assert (table_row(map_of(ws), "orders"), entry_of(ws, "orders")) == before
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, API1)
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 0, run.out
+        assert kit_changes(run) == [], run.out
+        assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+
+
+def test_a_copy_of_the_own_document_in_test_data_does_not_keep_the_old_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """orders keeps a copy of its own OpenAPI document below its test folder. When the real one
+    moves to v2, the accepted write puts v2 in the place of v1 and does not leave both."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("orders-api", "v1"))
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    p_edit(ws)
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == [
+        f"kit {PRODUCES_COLUMN} {API2}"
+    ]
 
 
 def test_a_hold_names_a_file_the_member_can_no_longer_read(
