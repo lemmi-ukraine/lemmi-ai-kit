@@ -759,10 +759,14 @@ the pointer and the team's rules with no import.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
-still plain markdown you may edit, except the provenance block, which only
-`service-index` writes: a hand edit there can make every service's freshness
-`unknown` and stop the next write until the block is deleted. Content
-**outside** every block is never touched by a refresh.
+still plain markdown you may edit, except in four blocks of workspace mode. In
+`team-map` you may edit the table's cells; text of your own beside the table or
+in the pointer stops the next write, which names the line, until you move it
+below the block. A write composes `workspace-overview` and `team-block` anew, so
+an edit there is lost. Only `service-index` writes `workspace-provenance`: a hand
+edit there can make every service's freshness `unknown` and stop the next write
+until the block is deleted. Content **outside** every block is never touched by a
+refresh.
 
 To re-run detection later — you changed package manager, added CI, renamed your
 test command:
