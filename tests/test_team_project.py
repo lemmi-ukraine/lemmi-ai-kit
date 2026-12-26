@@ -581,6 +581,10 @@ def test_a_team_block_that_says_nothing_is_left(
     assert any(x.startswith("team block: ") for x in run.lines), run.out
 
 
+HTTPS_8443 = "https://example.test:8443/team/orders.git"
+SSH_2222 = "ssh://git@example.test:2222/team/orders.git"
+
+
 @pytest.mark.parametrize(
     ("mapped", "origin", "same"),
     [
@@ -594,6 +598,17 @@ def test_a_team_block_that_says_nothing_is_left(
         (url("orders"), "git@example.test:other/orders.git", False),
         (url("orders"), "https://example.test/team/Orders.git", False),
         (url("orders"), "../orders.git", False),
+        # Two ports for one scheme are two servers, and https without a port means 443.
+        (HTTPS_8443, "https://example.test:9443/team/orders.git", False),
+        (HTTPS_8443, url("orders"), False),
+        (HTTPS_8443, "https://git@EXAMPLE.test:8443/team/orders", True),
+        (url("orders"), "https://example.test:443/team/orders.git", True),
+        (SSH_2222, "ssh://git@example.test:2200/team/orders.git", False),
+        # The port of an ssh address without one can stand in the settings of ssh.
+        (SSH_2222, "ssh://git@example.test/team/orders.git", True),
+        (SSH_2222, "git@example.test:team/orders.git", True),
+        # One server takes https and ssh on two ports.
+        (HTTPS_8443, SSH_2222, True),
     ],
 )
 def test_the_forms_of_one_address_are_one_remote(
@@ -605,7 +620,8 @@ def test_the_forms_of_one_address_are_one_remote(
 ) -> None:
     """team-project-collaboration#TC-114, team-project-collaboration#TC-115: a member who cloned
     over ssh what the map names by https, or the other way round, has the map's repository. The
-    controls: another host, another path, a path in another letter case and a local path."""
+    controls: another host, another path, a path in another letter case, a local path and another
+    port."""
     project = team(tmp_path, [("orders", mapped)])
     repository(project / "orders", origin=origin)
     with_team_block(project, "orders")
@@ -693,6 +709,11 @@ SCM = "https://git.example.test/scm/shop/api.git"
             "https://github.com/acme/api",
             "ssh://git@ssh.github.com:443/acme/web.git",
             False,
+        ),
+        (
+            "ssh://git@github.com:22/acme/api.git",
+            "ssh://git@ssh.github.com:443/acme/api.git",
+            True,
         ),
         (
             "https://example.test/acme/api",

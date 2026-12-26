@@ -53,6 +53,7 @@ from lemmi_ai_kit.workspace import (
     find_team_map,
     kit_project,
     resolve_kit_project,
+    usage_project,
 )
 
 # The planted folders, by what each is (team-project-collaboration#TC-43 to #TC-47, #TC-137,
@@ -542,6 +543,84 @@ def test_a_worktree_that_leads_to_no_listed_main_folder_answers_as_before(
     assert expected == {name: find_project_root(planted[name].asked) for name in names}
     assert {name: kit_project(planted[name].asked) for name in names} == expected
     assert _answers(planted, GIT_FILE_SERVICE)[0] == planted[GIT_FILE_SERVICE].answer
+
+
+# --- a bare repository, read as git reads it ------------------------------------------------------
+
+# The end of a repository's configuration, after an open `[core]` section, and whether git takes the
+# repository for bare.
+_BARE_FORMS = {
+    "as git writes it": ("\tbare = true", True),
+    "on the line of its section": ("[core] bare = true", True),
+    "a number": ("\tbare = 2", True),
+    "the key alone": ("\tbare", True),
+    "false": ("\tbare = false", False),
+    "a later line says false": ("\tbare = true\n[core]\n\tbare = false", False),
+    "of another section": ("[other]\n\tbare = true", False),
+    "a file it includes says true": (
+        "\tbare = false\n[include]\n\tpath = included",
+        False,
+    ),
+    "more than 64 KiB before it": (
+        '[branch "b"]\n\tmerge = refs/heads/b\n' * 2000 + "[core]\n\tbare = true",
+        True,
+    ),
+}
+
+
+def _unlisted_with_a_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository in a team folder that no map lists, its git folder called `.git`, and a linked
+    worktree of it."""
+    team = tmp_path.resolve() / "team"
+    (team / ".ai").mkdir(parents=True)
+    private = _repository(team / "private")
+    _git(private, "commit", "-q", "--allow-empty", "-m", "first")
+    return private, linked_worktree(private, team / "fix")
+
+
+def _git_takes_it_for_bare(repository: Path) -> bool:
+    """What git itself says of the repository, asked in its folder."""
+    asked = ["git", "rev-parse", "--is-bare-repository"]
+    done = subprocess.run(asked, cwd=repository, capture_output=True, check=True)
+    return done.stdout == b"true\n"
+
+
+@pytest.mark.parametrize("form", _BARE_FORMS)
+def test_whether_a_repository_is_bare_is_read_as_git_reads_it(
+    tmp_path: Path, form: str
+) -> None:
+    """A bare one has no main folder, so its worktree keeps its own usage; of any other the main
+    folder keeps it."""
+    text, bare = _BARE_FORMS[form]
+    private, fix = _unlisted_with_a_worktree(tmp_path)
+    files = {
+        "included": "[core]\n\tbare = true\n",
+        "config": f"[core]\n\trepositoryformatversion = 0\n{text}\n",
+    }
+    for name, held in files.items():
+        (private / ".git" / name).write_text(held, encoding="utf-8", newline="\n")
+    assert _git_takes_it_for_bare(private) == bare, "the premise"
+
+    assert usage_project(fix) == (fix if bare else private)
+
+
+@pytest.mark.parametrize("switched_on", [True, False])
+@pytest.mark.parametrize("says", [True, False])
+def test_the_configuration_of_the_worktrees_overrules_once_it_is_switched_on(
+    tmp_path: Path, says: bool, switched_on: bool
+) -> None:
+    """`config.worktree` says one thing and the repository's `config` the other. Git reads the first
+    only once `extensions.worktreeConfig` says so."""
+    private, fix = _unlisted_with_a_worktree(tmp_path)
+    git_folder = private / ".git"
+    _git(private, "config", "extensions.worktreeConfig", str(switched_on).lower())
+    own = ("config", "--file", "config.worktree", "core.bare", str(says).lower())
+    _git(git_folder, *own)
+    _git(private, "config", "core.bare", str(not says).lower())
+    bare = says if switched_on else not says
+    assert _git_takes_it_for_bare(private) == bare, "the premise"
+
+    assert usage_project(fix) == (fix if bare else private)
 
 
 # --- maps the kit refuses ------------------------------------------------------------------------

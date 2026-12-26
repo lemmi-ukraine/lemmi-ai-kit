@@ -12,6 +12,42 @@
 
 ## 2026-12-26
 
+### INFRA-MODIFIED: the scaffold keeps a `CLAUDE.md` that `AGENTS.md` links to, and lists the files under a broken link
+- **What:**
+  - where `AGENTS.md` is a link to `CLAUDE.md`, `scaffold` no longer writes the kit's `@AGENTS.md` into that file, with `--reseed` or on a plain run where the `CLAUDE.md` is not there yet. The file is listed as skipped, with the reason;
+  - a `.ai` folder, or a folder in it, that is a link to nothing or to a file no longer ends the run. Its files are listed as skipped, the rest is written, and the dry run says the same;
+  - the reason for a link that loops also names a chain of links too deep, and the help of `--force` and `--reseed` names the files that a link keeps from being written.
+- **Why:** both names are one file there, so `--reseed` replaced the project's rules by an import of itself. A broken link ended the run with the system's `File exists`, in part after files were written, while the dry run had promised all of them.
+- **Limits:**
+  - on a disk that ignores letter case, an `AGENTS.md` that links to a `claude.md` that is not there yet still gets the import of itself, as before; no text is lost;
+  - a team setup whose `.ai` is a broken link ends with the advice to run again with `--team-pack`, though it was given: repair the link first.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `cli.py` there, `plugins/core/skills/kit-setup/SKILL.md`, `docs/working-on-the-kit.md`, `tests/test_scaffold_links.py`
+- **Affected workflows:** `kit-setup`, in a new project and on a refresh
+
+### INFRA-MODIFIED: the team project checks tell two servers on one host name apart, and `where` names the folder to ask from
+- **What:**
+  - `team-project status`, `team-project where` and `team-docs stale` compare the port too when a clone's remote and the Clone URL in the team map have one scheme and one host name. https without a port means 443. An ssh address without one still matches any, since each machine's ssh settings can hold the port, and between https and ssh no port is compared;
+  - from a repository beside the services that the team map does not list, `where` names the team project's main checkout, the folder to ask from;
+  - a `.git` that is a link into a folder the system closes is "could not measure" on every Python version;
+  - after the host deleted the only branch and a pruning fetch, the answer names that branch, and no longer says that nothing was fetched;
+  - `SECURITY.md` says that `team-project preflight`, and `board --page` when it reads the files on disk, can start a content filter, such as git-lfs's, as `git status` does. Both did so before.
+- **Why:** a clone from a second server on one host name read as the team's own, and `team-docs stale` could call a doc unchanged over it. The filter stays on, because switching it off was measured to be worse: a pushed file that only got a new time was then judged by its raw content, and a project that was ready to push was refused.
+- **Limits:** when the main checkout of the team project stands on a commit without the team map, and another checkout beside it holds the map, `where` names the main checkout, which does not answer either.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `git_objects.py` there, `SECURITY.md`, `docs/working-on-the-kit.md`, `tests/test_team_project.py`, `tests/test_team_project_where.py`, `tests/test_shared_branch.py`
+- **Affected workflows:** `kit-setup` in a team project (`status`, `where`, `preflight`); `team-docs` and `team-progress`, which start from `where`
+
+### INFRA-MODIFIED: `learnings-file` starts no program that a project's git settings name, and git itself says whether a repository is bare
+- **What:**
+  - `learnings-file` asks git about the task's lessons file with the file monitor, every content filter and the fetch of a missing object switched off, also where the project's folder itself holds a git folder's files. The repository that holds the project answers, also when a git hook sets `GIT_DIR` for another one;
+  - the runner that several commands share for git no longer passes `GIT_CONFIG` on, because that variable hid a project's filters from the list of those to switch off;
+  - whether a repository is bare, which decides where the usage records of a linked worktree go, is read by `git config` from the files that git itself goes by, in place of a pattern of the kit's own.
+- **Why:** a project that came as an archive or a copied folder brings its `.git/config` along. When the task's lessons file was there already, `learnings-file` ran a plain `git status`, which starts the programs that this file names. A planted one started in 29 of the 100 repository layouts tried, and starts in none now. The kit's own pattern missed `[core] bare = true` on one line, a number and a file longer than 64 KiB, and took a `bare` of any other section, so usage records could go to the wrong folder.
+- **Limits:**
+  - in a project with a content filter for Markdown files, such as git-crypt's, a committed lessons file counts as held once git has to read it again, as in a fresh clone. Sessions that each ask from a fresh clone can so climb from `<slug>--2.md` to `<slug>--9.md`, and the one after that gets exit 1 and no file;
+  - the same happens, session by session, in a project that git knows only through `GIT_DIR` and `GIT_WORK_TREE`, since neither is used.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `git_objects.py` and `workspace.py` there, `SECURITY.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `plugins/core/skills/task-learnings/references/learnings-format.md`, `tests/test_learnings_file.py`, `tests/test_kit_project.py`, `tests/test_program_lookup.py`
+- **Affected workflows:** `task-learnings` and every skill that asks `learnings-file` for its path; the usage records of a linked worktree
+
 ### SKILL-MODIFIED: the clean-up gates look for readers in every repository around the project, no longer pass a target that is not there, and take no name for another
 - **What:** in the script of `initiative-cleanup`,
   - what keeps a file counts in every repository around the working folder and around the target, up to the outermost: `refs`, `fundep`, `extraction` and `evidence` search them all and print each folder. What lets a file go (code that implements it, a settled record that cites it) counts only in the project; a record in a worktree or a clone that lies inside the project counts as the project's. Where the script lies no longer decides what is searched: before, the plugin's own repository was read when `~/.claude` is under git, and a workspace or a parent project was not read when the plugin lay outside it;
@@ -210,7 +246,7 @@
 - **Why:** git sets these variables for a hook, and they win over the folder git runs in. Started from a hook of another repository, `buffer_table.py` called a committed lesson uncommitted, the drain audit read every staged new home of a lesson as a loss or could not measure, `validate_register.py` called a tracked path untracked, and `usage lessons` wrote a ledger that git tracks. A probe run in a hook committed into the hook's own repository. Opening a named pipe waits for the other end for ever: `usage lessons` did not come back when one stood at `.ai/learnings.md`. Release 1.4.0 has these faults too.
 - **Limits:**
   - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
-  - `review_core.py`, `audit_cleanup_targets.py evidence` and `learnings-file` still obey `GIT_DIR`;
+  - `review_core.py` and `audit_cleanup_targets.py evidence` still obey `GIT_DIR`;
   - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same path, that checkout is asked. `buffer_table.py` then says `yes` for a lesson that the project never committed, and `validate_register.py` passes a path that the project does not track. Release 1.4.0 said no, and nothing says that `GIT_DIR` is not used;
   - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
   - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.

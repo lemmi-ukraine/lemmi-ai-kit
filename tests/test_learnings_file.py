@@ -20,6 +20,7 @@ before this call's create.
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -677,6 +678,191 @@ def test_when_git_cannot_say_what_the_refs_hold_the_working_tree_decides_and_one
     (line,) = err.splitlines()
     assert line.startswith("note: "), line
     assert "another branch" in line, line
+
+
+# --- how git is asked about a file that is here: it starts no program, in the project's repository --
+
+# The settings of a repository that can name a program for this question, each with the file the
+# command then picks. `-c` cannot switch off a filter with `=` in its name, so git is not asked.
+_NAMES_A_PROGRAM = {
+    "core.fsmonitor": _DEFAULT,
+    "filter.planted.clean": _DEFAULT,
+    "filter.planted.process": _DEFAULT,
+    "filter.a=b.clean": _part(2),
+    "remote.origin.uploadpack": _DEFAULT,
+}
+
+
+def _program(path: Path, body: str) -> str:
+    """A shell script at `path`, as a git setting names it."""
+    path.write_text(f"#!/bin/sh\n{body}\n", encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    return shlex.quote(path.as_posix())
+
+
+def _changed_since_git_looked(root: Path) -> None:
+    """Give the default file another time than the one git noted, so that git reads it again."""
+    path = root.joinpath(*_DEFAULT.split("/"))
+    earlier = path.stat().st_mtime - 5
+    os.utime(path, (earlier, earlier))
+
+
+@pytest.mark.parametrize("setting", _NAMES_A_PROGRAM)
+def test_no_program_that_the_projects_git_settings_name_is_started(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    setting: str,
+) -> None:
+    """A project unpacked from an archive brings its `.git/config` along. The program planted there
+    only leaves a mark. The control, a plain `git status`, starts it."""
+    name = "a=b" if "=" in setting else "planted"
+    attributes = {".gitattributes": f"*.md filter={name}\n"}
+    root = _repo(tmp_path / "project", {_DEFAULT: _COMMITTED, **attributes})
+    mark = tmp_path / "started"
+    program = _program(tmp_path / "planted.sh", f": > {shlex.quote(mark.as_posix())}")
+    settings = {setting: program}
+    if setting.startswith("filter."):
+        settings[f"filter.{name}.required"] = "true"
+    if setting == "remote.origin.uploadpack":
+        # The committed content is not here, as in a partial clone. Git reads it for its line ends,
+        # and would fetch it.
+        gone = _run_git(root, "rev-parse", f"HEAD:{_DEFAULT}")
+        (root / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+        settings |= {
+            "core.autocrlf": "true",
+            "core.repositoryFormatVersion": "1",
+            "extensions.partialClone": "origin",
+            "remote.origin.promisor": "true",
+            "remote.origin.url": root.as_uri(),
+        }
+    for key, value in settings.items():
+        _run_git(root, "config", key, value)
+    _changed_since_git_looked(root)
+    # `git config` alone reads the file it names, so a list of the filters would miss these.
+    monkeypatch.setenv("GIT_CONFIG", os.devnull)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert not mark.exists(), "the command started the program"
+    assert (code, out, err) == (0, f"{_NAMES_A_PROGRAM[setting]}\n", "")
+    subprocess.run(["git", "status"], cwd=root, capture_output=True, check=False)
+    assert mark.exists(), "the premise: git starts it"
+
+
+def test_a_git_folder_in_the_projects_own_folder_starts_no_program_either(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project is a folder below its repository's top and holds what a `.git` holds, `HEAD` and
+    `config` among it: git takes it for a repository of its own and reads its settings. Such files
+    can come with a clone, as any others."""
+    top = _repo(tmp_path / "mono", {f"service/{_DEFAULT}": _COMMITTED})
+    root = write_files(top / "service", {".gitattributes": "*.md filter=planted\n"})
+    mark = tmp_path / "started"
+    program = _program(tmp_path / "planted.sh", f": > {shlex.quote(mark.as_posix())}")
+    _run_git(root, "init", "-q", "--bare", ".")
+    _run_git(root, "config", "core.bare", "false")
+    _run_git(root, "config", "core.worktree", str(root))
+    _run_git(root, "add", _DEFAULT)
+    _run_git(root, "commit", "-q", "-m", "a lesson")
+    _run_git(root, "config", "filter.planted.clean", program)
+    _changed_since_git_looked(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert not mark.exists(), "the command started the program"
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+    subprocess.run(["git", "status"], cwd=root, capture_output=True, check=False)
+    assert mark.exists(), "the premise: git starts it"
+
+
+def test_a_peers_change_holds_the_file_of_a_project_typed_in_other_letter_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disk that ignores letter case opens `service` as the folder `Service`; git compares the
+    paths it is asked about letter by letter."""
+    top = _repo(tmp_path, {f"Service/{_DEFAULT}": _COMMITTED})
+    _append(top / "Service", _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    typed = top / "service"
+    if not typed.is_dir():
+        pytest.skip("this disk tells letter case apart, so the path names nothing")
+
+    held = (0, f"{_part(2)}\n", "")
+    assert _pick_with_err(capsys, typed, "--task", _SLUG) == held
+
+
+def test_a_change_in_a_folder_that_the_projects_name_matches_does_not_hold_its_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project in a folder of its repository, `a[1]`, which as a pattern names `a1` too."""
+    top = _repo(tmp_path, {f"{name}/{_DEFAULT}": _COMMITTED for name in ("a[1]", "a1")})
+    _append(top / "a1", _DEFAULT, _lesson("A peer's uncommitted lesson"))
+
+    default = (0, f"{_DEFAULT}\n", "")
+    assert _pick_with_err(capsys, top / "a[1]", "--task", _SLUG) == default
+
+
+def test_a_project_whose_files_go_through_a_filter_keeps_its_default_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A filter in real use, such as one that encrypts: git keeps another form of the file than the
+    one here. As long as git's own note of the file is right, the file is given; after a change it
+    is held, because the filter that could tell is not started."""
+    root = _repo(tmp_path, {".gitattributes": "*.md filter=turned\n"})
+    turn = _program(tmp_path / ".git" / "turn.sh", "tr 'a-z' 'n-za-m'")
+    for key, value in {"clean": turn, "smudge": turn, "required": "true"}.items():
+        _run_git(root, "config", f"filter.turned.{key}", value)
+    write_files(root, {_DEFAULT: _COMMITTED})
+    # Older than the index: git reads a file again that is as new as its note.
+    _changed_since_git_looked(root)
+    _run_git(root, "add", "-A")
+    _run_git(root, "commit", "-q", "-m", "a lesson")
+    assert _run_git(root, "show", f"HEAD:{_DEFAULT}") != _COMMITTED.strip()
+
+    assert _pick_with_err(capsys, root, "--task", _SLUG) == (0, f"{_DEFAULT}\n", "")
+
+    _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert (code, out, err) == (0, f"{_part(2)}\n", "")
+
+
+@pytest.mark.parametrize("here", ["committed", "changed"])
+def test_a_hooks_git_variables_do_not_choose_the_repository_that_is_asked(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    here: str,
+) -> None:
+    """A git hook of another repository starts the command, so `GIT_DIR` names that one. It knows
+    the default file only as it is after the change here, and its answer would be the wrong one
+    both times: held for a committed file, and free for one with a peer's uncommitted lesson."""
+    changed = _COMMITTED + _lesson("A peer's uncommitted lesson")
+    root = _repo(tmp_path / "project", {_DEFAULT: _COMMITTED})
+    other = _repo(tmp_path / "other", {"README.md": "# project\n", _DEFAULT: changed})
+    if here == "changed":
+        write_files(root, {_DEFAULT: changed})
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    picked = _DEFAULT if here == "committed" else _part(2)
+    assert (code, out, err) == (0, f"{picked}\n", "")
+
+
+def test_the_reason_says_that_a_git_dir_is_not_used(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project that git knows only through `GIT_DIR`: with every part file taken, the reason
+    names the variable, or nobody would see why git finds no repository."""
+    root = _not_a_checkout(tmp_path / "project", tmp_path, monkeypatch)
+    write_files(root, {_DEFAULT: _COMMITTED})
+    write_files(root, {_part(number): "taken\n" for number in range(2, 10)})
+    monkeypatch.setenv("GIT_DIR", str(_repo(tmp_path / "other", {}) / ".git"))
+
+    code, out, _ = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert code == 1, out
+    assert "GIT_DIR is set and is not used" in out, out
 
 
 # --- TC-121: asked again, the session's own file is held ----------------------------------------

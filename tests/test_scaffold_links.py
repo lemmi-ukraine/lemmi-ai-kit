@@ -3,7 +3,8 @@
 A write the scaffold would make (written, overwritten, seeded, kept-kit-new) to a path that
 is a symbolic link, a dangling one included, that is a hard link, or that resolves outside the
 project through a parent folder that is a link, is not made: the file is listed in the
-report's skipped-link block with its reason instead. A path the run would not write is not
+report's skipped-link block with its reason instead. So is one under a parent link that leads to
+no folder, and the CLAUDE.md that AGENTS.md is a link to, whose import would name itself. A path the run would not write is not
 checked, so a plain run over a CLAUDE.md that links to AGENTS.md keeps the base's report
 (`tests/test_scaffold_foreign_seeds.py`), and a parent link that stays inside the project is
 followed. Every write goes to a temporary file beside its destination and then replaces it,
@@ -52,6 +53,8 @@ SYMBOLIC: scaffold.LinkReason = "symbolic link"
 HARD: scaffold.LinkReason = "hard link"
 OUTSIDE: scaffold.LinkReason = "outside the project"
 LOOP: scaffold.LinkReason = "link loop"
+BROKEN: scaffold.LinkReason = "broken link"
+READ_AS_AGENTS: scaffold.LinkReason = "read as AGENTS.md"
 
 # The pattern `tests/test_cli.py` reads an absolute path with: a drive letter or a leading
 # slash that does not continue a word or a relative path.
@@ -237,6 +240,81 @@ def test_reseed_does_not_write_through_an_agents_md_symlink_that_leaves_the_proj
     assert (result.action, result.link_reason) == ("skipped-link", SYMBOLIC)
 
 
+# --- AGENTS.md is the link, CLAUDE.md the file -------------------------------------------------
+
+
+@pytest.mark.parametrize("absolute", [False, True])
+@pytest.mark.parametrize("held", ["the project's own text", "the kit's AGENTS.md"])
+def test_reseed_keeps_the_claude_md_that_agents_md_is_a_link_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: str, absolute: bool
+) -> None:
+    """The base wrote `@AGENTS.md` into CLAUDE.md, so the AGENTS.md that links to it held only an
+    import of itself and the project's instructions were gone. With the kit's own AGENTS.md in the
+    file, AGENTS.md counts as unchanged, and the import would still replace it."""
+    kits = held == "the kit's AGENTS.md"
+    text = _planned()[AGENTS] if kits else ADOPTER
+    _plant(tmp_path, CLAUDE, text)
+    _symlink(tmp_path / CLAUDE if absolute else CLAUDE, tmp_path / AGENTS)
+    assert os.path.samefile(tmp_path / AGENTS, tmp_path / CLAUDE)
+
+    code, out = _run(tmp_path, capsys, "--reseed")
+
+    assert (tmp_path / CLAUDE).read_bytes() == text
+    assert os.path.islink(tmp_path / AGENTS)
+    expected = [] if kits else [_item(AGENTS, SYMBOLIC)]
+    expected.append(_item(CLAUDE, READ_AS_AGENTS))
+    assert (code, _skipped_links(out)) == (0, expected), out
+    code, out = _run(tmp_path, capsys, "--reseed", DRY_RUN)
+    assert (code, _skipped_links(out, DRY_PREFIX)) == (0, expected), out
+
+
+def test_reseed_keeps_the_claude_md_that_agents_md_links_to_in_other_letter_case(
+    tmp_path: Path,
+) -> None:
+    """On a disk that ignores letter case, a link to `claude.md` leads to CLAUDE.md."""
+    if not _ignores_letter_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the layout cannot be made")
+    _plant(tmp_path, CLAUDE, ADOPTER)
+    _symlink(CLAUDE.lower(), tmp_path / AGENTS)
+
+    report = scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
+
+    assert (tmp_path / CLAUDE).read_bytes() == ADOPTER
+    assert _result(report, CLAUDE).link_reason == READ_AS_AGENTS
+
+
+def test_a_first_run_makes_no_claude_md_that_agents_md_already_links_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """AGENTS.md links to a CLAUDE.md that is not there yet: the base made it, and AGENTS.md then
+    held an import of itself."""
+    _symlink(CLAUDE, tmp_path / AGENTS)
+
+    code, out = _run(tmp_path, capsys)
+
+    assert not os.path.lexists(tmp_path / CLAUDE)
+    assert code == 0
+    assert _skipped_links(out) == [
+        _item(AGENTS, SYMBOLIC),
+        _item(CLAUDE, READ_AS_AGENTS),
+    ], out
+
+
+def test_reseed_writes_claude_md_where_agents_md_links_to_another_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The control: AGENTS.md is a link, but not to CLAUDE.md, so the import names another file."""
+    _plant(tmp_path, "docs/rules.md", ADOPTER)
+    _symlink(os.path.join("docs", "rules.md"), tmp_path / AGENTS)
+    _plant(tmp_path, CLAUDE, ADOPTER)
+
+    code, out = _run(tmp_path, capsys, "--reseed")
+
+    assert (tmp_path / CLAUDE).read_bytes() == _planned()[CLAUDE]
+    assert (tmp_path / "docs" / "rules.md").read_bytes() == ADOPTER
+    assert (code, _skipped_links(out)) == (0, [_item(AGENTS, SYMBOLIC)]), out
+
+
 # --- a hard-linked pair ----------------------------------------------------------------------
 
 
@@ -382,6 +460,62 @@ def test_a_parent_link_that_loops_is_named_as_a_loop(
     assert [
         relative for relative in others if not (tmp_path / relative).is_file()
     ] == []
+
+
+def test_a_chain_of_parent_links_too_deep_to_follow_is_skipped_as_a_loop_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The system gives a chain of links that is only too long the same error as a loop, so the two
+    share one reason. 41 links are one more than Linux follows and nine more than macOS does; where a
+    system follows them all, such as Windows, the chain is no such case."""
+    (tmp_path / "ai").mkdir()
+    before = "ai"
+    for number in range(40):
+        _symlink(before, tmp_path / f"link-{number}", folder=True)
+        before = f"link-{number}"
+    _symlink(before, tmp_path / ".ai", folder=True)
+    if (tmp_path / ".ai").exists():
+        pytest.skip("this system follows a chain of 41 links")
+
+    code, out = _run(tmp_path, capsys)
+
+    assert code == 0
+    assert _skipped_links(out) == [_item(name, LOOP) for name in _planned_ai()], out
+    assert list((tmp_path / "ai").iterdir()) == []
+
+
+# --- a parent link that leads to no folder ------------------------------------------------------
+
+
+@pytest.mark.parametrize("linked", [".ai", TEMPLATES])
+@pytest.mark.parametrize("target", ["nothing", "a file"])
+def test_a_parent_link_that_leads_to_no_folder_is_reported_and_the_run_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], linked: str, target: str
+) -> None:
+    """The base ended with the bare system error `File exists`, for `.ai/templates` after a part of
+    the files was written, and its dry run promised to write all of them."""
+    end = tmp_path / "moved"
+    if target == "a file":
+        end.write_bytes(ADOPTER)
+    (tmp_path / linked).parent.mkdir(exist_ok=True)
+    _symlink(end, tmp_path / linked, folder=True)
+    assert os.path.islink(tmp_path / linked) and not os.path.isdir(tmp_path / linked)
+    under = [name for name in _planned() if name.startswith(f"{linked}/")]
+    assert under, f"the plan holds no file under {linked}/"
+
+    code, out = _run(tmp_path, capsys)
+
+    assert code == 0, out
+    if target == "a file":
+        assert end.read_bytes() == ADOPTER
+    else:
+        assert not os.path.lexists(end)
+    written = {name for name in _planned() if (tmp_path / name).is_file()}
+    assert written == set(_planned()) - set(under)
+    expected = [_item(name, BROKEN) for name in under]
+    assert _skipped_links(out) == expected, out
+    code, out = _run(tmp_path, capsys, DRY_RUN)
+    assert (code, _skipped_links(out, DRY_PREFIX)) == (0, expected), out
 
 
 # --- `.ai` linked inside the project, the control ---------------------------------------------

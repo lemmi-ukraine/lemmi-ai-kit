@@ -353,6 +353,39 @@ def test_a_folder_of_no_team_is_told_so_and_nothing_changes(
     assert_found(where(capsys, team.services / "api"), answer(team))
 
 
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_repository_beside_the_services_is_told_which_team_project_to_ask(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A new service that the map does not list yet, and a clone of one under another name: the answer
+    names the folder to ask from, and that folder answers, also for a worktree of the new service that
+    lies elsewhere. An extra checkout of the team project beside them is not named. The control: a
+    repository elsewhere is told of no team project."""
+    team = made(root, layout)
+    new = repository(team.services / "billing", commit=True)
+    renamed = clone(root / "hosts" / "web.git", team.services / "web-clone")
+    away = root / "away" / "billing-change"
+    git(new, "worktree", "add", "-q", "-b", "change", str(away))
+    for extra in (False, True):
+        if extra:
+            checkout = str(team.services / "extra")
+            git(team.project, "worktree", "add", "-q", "-b", "change", checkout)
+        for folder, name in (
+            (new, "billing"),
+            (renamed, "web-clone"),
+            (renamed / "src", "web-clone"),
+            (away, away.name),
+        ):
+            run = where(capsys, folder)
+            assert_no_team(run, name)
+            named = f"own folder, which may be {team.project}: "
+            assert named in run.lines[1], (extra, run.out)
+    assert_found(where(capsys, team.project), answer(team))
+    alone = where(capsys, repository(root / "alone", commit=True))
+    assert_no_team(alone)
+    assert str(team.project) not in alone.out, alone.out
+
+
 def test_a_folder_that_only_holds_a_team_project_does_not_belong_to_it(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -858,6 +891,33 @@ def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
 
     monkeypatch.setattr(os, "stat", refusing(os.stat))
     monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+
+
+@CLOSES
+@pytest.mark.parametrize("asked", ["service", "neighbour"])
+def test_a_git_link_into_a_closed_folder_is_could_not_measure(
+    root: Path, capsys: pytest.CaptureFixture[str], asked: str
+) -> None:
+    """`.git` is a link to a store that another tool keeps in a folder of its own, and the system does
+    not say what is there. The answer names the link: no bare system error, as on Python 3.11 from the
+    service, and no word that there is no team project, as on 3.14. The control: with the folder open
+    the service is found."""
+    team = made(root, "parent")
+    alone = repository(root / "elsewhere" / "alone", commit=True)
+    linked = team.services / "api"
+    if asked == "neighbour":
+        linked = repository(alone.parent / "store", commit=True)
+    stores = root / "stores"
+    stores.mkdir()
+    (linked / ".git").rename(stores / "one.git")
+    (linked / ".git").symlink_to(stores / "one.git", target_is_directory=True)
+    start = linked if asked == "service" else alone
+    assert where(capsys, start).code == (0 if asked == "service" else 1)
+    stores.chmod(0)
+    try:
+        assert_not_measured(where(capsys, start), f"in {linked}, .git")
+    finally:
+        stores.chmod(0o755)
 
 
 @pytest.mark.parametrize(
@@ -2102,6 +2162,26 @@ def test_an_origin_of_which_nothing_is_here_gets_both_ways_out(
         git(team.project, "push", "-q", "origin", "main")
     fetch_and_set_head(team.project)
     assert_found(where(capsys, team.project), answer(team))
+
+
+def test_an_only_branch_that_the_host_deleted_is_named_and_not_called_unfetched(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After `git fetch --prune` no branch of origin is left here, and `origin/HEAD` still names the one
+    that was: the project was pushed, so nobody is told to publish it. With a new branch on the host the
+    way out works."""
+    team = made(root, "parent")
+    git(team.host, "update-ref", "-d", "refs/heads/main")
+    git(team.project, "fetch", "-q", "--prune")
+    assert git(team.project, "for-each-ref", "refs/remotes/origin/") == ""
+    run = where(capsys, team.services / "api")
+    assert_branch_not_known(run, team)
+    assert "origin/HEAD names the branch main" in run.lines[2], run.out
+    assert "publish" not in run.out and "fetched here yet" not in run.out, run.out
+    git(team.project, "push", "-q", "origin", "main:trunk")
+    git(team.host, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    fetch_and_set_head(team.project)
+    assert_found(where(capsys, team.project), answer(team, branch="trunk"))
 
 
 def test_a_worktree_of_a_plain_bare_clone_gets_a_way_out_that_works(

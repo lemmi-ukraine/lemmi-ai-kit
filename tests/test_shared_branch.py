@@ -1530,6 +1530,30 @@ def test_no_program_that_a_monorepos_settings_name_is_started(
     assert marker.exists()
 
 
+def test_preflight_starts_only_the_filter_that_the_settings_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What `SECURITY.md` says of `team-project preflight`, in the monorepo of the test above with one
+    file whose time is new: it starts none of the other programs, and the filter it does start."""
+    top = monorepo(tmp_path, capsys)
+    marker = tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    put(top.clone / ".git", {"info/attributes": "* filter=planted diff=planted\n"})
+    filters = [name for name in PROGRAM_SETTINGS if name.startswith("filter.")]
+    for setting in PROGRAM_SETTINGS:
+        if setting not in filters:
+            git(top.clone, "config", setting, program)
+    for hook in HOOKS:
+        shutil.copy(program, top.clone / ".git" / "hooks" / hook)
+    os.utime(top.clone / "package.json", (1, 1))
+    preflight = ["team-project", "preflight", "--project", str(top.clone)]
+    assert main(preflight) == 0, capsys.readouterr().out
+    assert not marker.exists()
+    git(top.clone, "config", "filter.planted.clean", program)
+    main(preflight)
+    assert marker.exists()
+
+
 def clone_of_a_part(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
     """A clone of a monorepo that holds a part of the folders and of the objects. Its list of tracked
     files names a folder it does not hold, which git fetches by itself. What git answers without the
