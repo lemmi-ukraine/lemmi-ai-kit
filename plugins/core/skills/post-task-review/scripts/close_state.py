@@ -57,9 +57,11 @@ given in other letters still matches nothing.
 dropped without a word.
 
 Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started,
-such as a fetch's ssh. SIGKILL and SIGQUIT do not, also when they are sent to the script's whole
-process group: a fetch goes on without it. A signal that comes in the moment in which git starts can
-leave one running too.
+such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and with SIGKILL whatever
+still runs 5 seconds later. As after a Ctrl-C on `git fetch` itself, the one lock that git is making
+in that moment can stay. SIGKILL and SIGQUIT end no git, also when they are sent to the script's
+whole process group: a fetch goes on without it. A signal that comes in the moment in which git
+starts can leave one running too.
 
 THE SCRATCH NOTE
 ----------------
@@ -192,6 +194,7 @@ import ntpath
 import os
 import posixpath
 import re
+import selectors
 import signal
 import stat
 import subprocess
@@ -205,6 +208,9 @@ from types import FrameType
 from typing import NoReturn
 
 FETCH_SECONDS = 30
+# How long git, and what it started, may take to end by themselves before they are killed: git needs
+# about 4 seconds to remove the locks of a fetch that writes 50,000 refs.
+END_SECONDS = 5
 # Settings that point git at another repository, and those that change how git reads a path. Every
 # git here names its own folder and says how each path is read, so none is passed on: an exported
 # GIT_DIR and GIT_WORK_TREE would answer for the repository they name, and GIT_LITERAL_PATHSPECS
@@ -316,8 +322,7 @@ def git(
             try:
                 output, errors = started.communicate(timeout=timeout)
             except BaseException:  # the time is up, or a signal
-                with suppress(AttributeError, OSError):  # Windows has no `killpg`
-                    os.killpg(started.pid, signal.SIGKILL)  # with what git started
+                end_group(started)
                 started.kill()
                 raise
     except FileNotFoundError as exc:
@@ -325,6 +330,30 @@ def git(
     return subprocess.CompletedProcess(
         started.args, started.returncode, output, errors
     )
+
+
+def end_group(started: subprocess.Popen[str]) -> None:
+    """End git with what it started, all in the session of its own that `git` gave it: SIGTERM, at
+    which git removes its lock files, then SIGKILL for what is left. SIGKILL alone left them behind,
+    and every later git that needs the same lock stopped at it.
+
+    In between it waits until nothing holds git's two pipes any more, `END_SECONDS` at most; a
+    second signal cuts the wait short. It never collects git before the last signal: the number of
+    a process that is not collected, here also the group's, is given to nobody else."""
+    with suppress(AttributeError, OSError):  # Windows has no `killpg`
+        try:
+            os.killpg(started.pid, signal.SIGTERM)
+            until = time.monotonic() + END_SECONDS
+            with selectors.DefaultSelector() as pipes:
+                for pipe in (started.stdout, started.stderr):
+                    if pipe is not None and not pipe.closed:
+                        pipes.register(pipe, selectors.EVENT_READ)
+                while pipes.get_map() and (left := until - time.monotonic()) > 0:
+                    for ready, _ in pipes.select(left):
+                        if not os.read(ready.fd, 65_536):
+                            pipes.unregister(ready.fileobj)
+        finally:
+            os.killpg(started.pid, signal.SIGKILL)
 
 
 def is_lessons_path(root: Path, path: str) -> bool:

@@ -3220,37 +3220,10 @@ def test_a_fetch_cut_short_leaves_nothing_running(
     )
     program.chmod(0o755)
     monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
-    # A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
-    # test run there passes that on: the runner sets each back to what a plain start has.
-    runner = (
-        "import runpy, signal, sys; "
-        "signal.signal(signal.SIGINT, signal.default_int_handler); "
-        "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
-    )
-    if end == "the limit":  # the shipped one is 30 s: lowered
-        runner += (
-            "module = runpy.run_path(sys.argv.pop(1)); "
-            "module['main'].__globals__['FETCH_SECONDS'] = 3; "
-            "sys.exit(module['main']())"
-        )
-    else:
-        runner += "runpy.run_path(sys.argv.pop(1), run_name='__main__')"
-    closing = subprocess.Popen(
-        [sys.executable, "-B", "-c", runner, str(_SCRIPT)]
-        + ["--slug", _SLUG, "--paths", "task.py"],
-        cwd=root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-    )
+    closing = _closing(root, 3 if end == "the limit" else None)
     waiting: list[int] = []
     try:
-        until = time.monotonic() + 60
-        while not started.exists() or not started.read_text("utf-8").endswith("\n"):
-            assert closing.poll() is None and time.monotonic() < until, "no ssh started"
-            time.sleep(0.05)
-        waiting = [int(pid) for pid in started.read_text("utf-8").split()]
+        waiting = [int(pid) for pid in _written(started, closing).split()]
         if end != "the limit":
             closing.send_signal(getattr(signal, end))
         output, errors = closing.communicate(timeout=60)
@@ -3271,6 +3244,159 @@ def test_a_fetch_cut_short_leaves_nothing_running(
     else:
         assert (output, errors) == ("", ""), end
         assert closing.returncode == 128 + getattr(signal, end)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("end", ["the limit", "SIGTERM", "SIGINT twice"])
+def test_what_does_not_end_at_the_first_signal_is_killed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    """git and its ssh end at SIGTERM, and a child of the ssh lets it pass. The wait for it is
+    bounded, a second Ctrl-C cuts it short, and it is killed in the end. Until then git is not
+    collected: its process number, which is also the group's, belongs to nobody else, so the last
+    signal cannot reach a stranger's group."""
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
+    program, started = tmp_path / "ssh", tmp_path / "started"
+    program.write_text(
+        "#!/bin/sh\ntrap '' TERM\nsleep 100 &\ntrap - TERM\n"
+        f"echo $(ps -o pgid= -p $$) $$ $! >> '{started}'\nexec sleep 100\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
+    closing = _closing(root, 3 if end == "the limit" else None)
+    waiting: list[int] = []
+    guarded, again = True, False
+    try:
+        group, *waiting = (int(pid) for pid in _written(started, closing).split())
+        if end != "the limit":
+            closing.send_signal(getattr(signal, end.split()[0]))
+        until = time.monotonic() + 60
+        while closing.poll() is None and time.monotonic() < until:
+            there, ran_on = _alive([group]), _alive(waiting)  # in this order
+            guarded = guarded and not (ran_on and not there)
+            if end == "SIGINT twice" and not again and _state(group).startswith("Z"):
+                closing.send_signal(signal.SIGINT)
+                again = True
+            time.sleep(0.02)
+        output, errors = closing.communicate(timeout=60)
+        until = time.monotonic() + 10
+        while (left := _alive(waiting)) and time.monotonic() < until:
+            time.sleep(0.05)
+    finally:
+        closing.kill()
+        for pid in waiting:
+            with suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert left == [], f"still running: {left}\n{output}{errors}"
+    assert guarded, "git was collected while its group still had to be ended"
+    assert again == (end == "SIGINT twice"), "git did not end before the ssh's child"
+    if end == "the limit":
+        assert "push state unknown (fetch timed out)" in output, (output, errors)
+    elif end == "SIGTERM":
+        assert (output, errors, closing.returncode) == ("", "", 143)
+    else:
+        assert output == "" and "KeyboardInterrupt" in errors, (output, errors)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
+def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
+    """A fetch locks every ref that it writes, and git asks a hook before it writes them: a hook
+    that waits holds the fetch there. git ended by SIGKILL left the locks behind, and no later fetch
+    could write those refs. What git started gets the time to clean up too: the hook has a lock of
+    its own, and needs a moment to remove it."""
+    other, root = _repo(tmp_path / "other"), _repo(tmp_path)
+    _git(root, "remote", "add", "origin", str(other))
+    hook, started = tmp_path / "hooks/reference-transaction", tmp_path / "started"
+    hook.parent.mkdir()
+    _git(root, "config", "core.hooksPath", str(hook.parent))
+    hook.write_text(
+        f"#!/bin/sh\n[ $1 = prepared ] || exit 0\nown='{root}/.git/hook.lock'\n"
+        "trap 'sleep 0.5; rm \"$own\"; exit 1' TERM\n"
+        f": > \"$own\"\necho $$ > '{started}'\nwhile :; do sleep 0.1; done\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+    closing = _closing(root, 3 if end == "the limit" else None)
+    waiting: list[int] = []
+    try:
+        waiting = [int(_written(started, closing))]
+        held = _locks(root)
+        if end != "the limit":
+            closing.send_signal(getattr(signal, end))
+        closing.communicate(timeout=60)
+    finally:
+        closing.kill()
+        for pid in waiting:
+            with suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert len(held) == 2 and "hook.lock" in held, held  # else this shows nothing
+    assert _locks(root) == []
+    hook.unlink()
+    _git(root, "fetch", "-q")
+
+
+def _closing(root: Path, limit: int | None) -> subprocess.Popen[str]:
+    """The close of `task.py` in `root` with its fetch, started and not waited for; `limit` stands
+    in for the fetch's 30 seconds, and then 1 second for the wait after the first signal.
+
+    A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
+    test run there passes that on: the runner sets each back to what a plain start has."""
+    runner = (
+        "import runpy, signal, sys; "
+        "signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
+    )
+    if limit is None:
+        runner += "runpy.run_path(sys.argv.pop(1), run_name='__main__')"
+    else:
+        runner += (
+            "module = runpy.run_path(sys.argv.pop(1)); "
+            f"module['main'].__globals__.update(FETCH_SECONDS={limit}, END_SECONDS=1); "
+            "sys.exit(module['main']())"
+        )
+    return subprocess.Popen(
+        [sys.executable, "-B", "-c", runner, str(_SCRIPT)]
+        + ["--slug", _SLUG, "--paths", "task.py"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+def _written(started: Path, closing: subprocess.Popen[str]) -> str:
+    """The line that a program git started writes to `started`, once it is there."""
+    until = time.monotonic() + 60
+    while not started.exists() or not started.read_text("utf-8").endswith("\n"):
+        assert closing.poll() is None and time.monotonic() < until, "nothing started"
+        time.sleep(0.05)
+    return started.read_text("utf-8")
+
+
+def _locks(root: Path) -> list[str]:
+    """Every lock file in the repository, by its path in `.git`."""
+    found = (root / ".git").rglob("*.lock")
+    return sorted(path.relative_to(root / ".git").as_posix() for path in found)
+
+
+def _state(pid: int) -> str:
+    """The state that ps shows for a process: "Z" for one that ended and is not collected yet."""
+    return subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the helper is a shell script")
