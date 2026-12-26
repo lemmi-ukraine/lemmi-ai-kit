@@ -21,24 +21,25 @@ USAGE (from anywhere inside the repository)
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
     --plan FILE      the plan's file list, one path per line, absolute or relative to the
                      repository's root: a trailing `/` covers a directory, `#` starts a comment.
-                     A line is read for each path in backticks that is there, and for the first one also
-                     when it is not. Without backticks it is read for the path it starts with after a
+                     A line is read for each path in backticks that is there, one it only mentions too,
+                     and for the first one also when it is not. Without backticks it is read for the path it starts with after a
                      bullet, a number (`1.`) or a checkbox (`[x]`), and for the list that goes on from it
                      (`a.py, b.py and c.py`). In a table row, each cell is read so. The text around a path
                      is ignored, and so is a list without spaces (`a.py,b.py`, `{a,b}.py`), a path with a
-                     mark at it (`a.py(new)`, `@a.py`) and, without backticks, a path further on in a
-                     sentence or behind an arrow, a `&` or a `/`.
+                     mark at it (`a.py(new)`, `@a.py`), a pattern in another letter case (`*.MD`) and,
+                     without backticks, a path further on in a sentence, in bold of its own or behind
+                     an arrow, a `&` or a `/`.
                      A name that nothing on disk or in git has is a path when its first folder is
                      there, when it ends like `.py` or in a `/`, when it is one such as Makefile, or
                      when it is typed `./NAME`. A folder in a list or a table is written `src/`. A line
                      with no path covers nothing, and one output line counts those lines and shows the
                      first ones.
-                     `Files NOT to modify` (also `Not to modify:`, `Do not modify:`, and change, touch or
-                     edit) marks the paths behind it in its line; at the start of a line, those below it
-                     too, up to a blank line or, in a list, to the next item; as a heading, those of its
-                     section; in a table's first row, its column. A marked path is in the review like any
-                     other, one output line names each that changed, and it does not count as the
-                     plan's work: a plan that covers no other change exits 2
+                     Words such as `NOT to modify`, `do not touch` or `never edit` mark the paths behind
+                     them in their line. In a line such as `Files NOT to modify:` they mark those of the
+                     list below it too, up to a blank line or the next label; in a heading, those of its
+                     section; in a table's first row, those of its column. A marked path is in the review
+                     like any other, one output line names each that changed, and it does not count as
+                     the plan's work: a plan that covers no other change exits 2
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
@@ -88,9 +89,9 @@ EXIT CODES
        git-ignored files could not be listed, a plan path in another spelling than git's (in another
        letter case on a disk that ignores case, or through a link) where a change was missed or
        cannot be told (where nothing changed, a NOTE names git's spelling), a plan none of whose
-       changes was read and a path of which a link leads out of the repository, no Commands section to
-       read, a changed test file that git printed no hunk for, more names or rows than a cap allows,
-       a --roots entry under which git lists no file on disk or that lies outside the repository, a
+       changes was read and a path of which a link leads out of the repository, a plan path behind
+       links that lead to each other, no Commands section to read, a changed test file that git
+       printed no hunk for, more names or rows than a cap allows, a --roots entry under which git lists no file on disk or that lies outside the repository, a
        --tests entry that matches no such file and no changed path, a changed file or a folder this
        account may not open, or a repository inside this one that no section read (above). A blank
        --roots or --tests entry is refused, exit 2 too, and so is any option given twice but --symbol
@@ -264,17 +265,17 @@ _BARE_NAMES = frozenset(
 )
 _OTHER_LINES = 5
 _OTHER_WIDTH = 60
-# What a task must not change. Without the word `files` it is a label only before a colon: the file of
-# `do not edit a.py by hand` may be one that the task changes.
+# What a task must not change: the words, a line that is no more than such a label, and one with a
+# label of its own (`**Tests:** ...`; `src/a.py: ...` is a path with a note).
 _FORBIDS = re.compile(
-    r"files\s+not\s+to\s+(?:modify|change|touch|edit)\b"
-    r"|(?:not\s+to|do\s+not)\s+(?:modify|change|touch|edit)(?=(?:,[^`:]*|[*_\s]*):)",
+    r"\b(?:not(?:\s+to)?|don['’]t|never)\s+(?:modify|change|touch|edit)\b",
     re.IGNORECASE,
 )
-_LABEL_END = re.compile(r"[*_]*\s*:?(?:[*_]*(?:\s+|$))?")  # leaves `__init__.py` whole
-# Nothing behind the label, or `(every task)`.
-_STANDS_ALONE = re.compile(r"[*_:\s]*(?:\([^()]*\)\W*)?")
-_LABELLED = re.compile(r"[^`:]+:(?:\W|$)")  # `**Tests:** ...`
+_ONLY_FORBIDS = re.compile(
+    rf"\W*(?:files\s+)?(?:to\s+|do\s+)?{_FORBIDS.pattern}\W*(?:\([^()]*\)\W*)?",
+    re.IGNORECASE,
+)
+_LABELLED = re.compile(r"(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
 # Git's own words in the C locale. The name can hold an apostrophe or a line break.
 _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
@@ -503,13 +504,12 @@ class _Plan(NamedTuple):
 
 
 class _PlanPath(NamedTuple):
-    """One path of a plan's line: its entry, whether it was typed relative, where it ends, and the
-    table cell it stands in."""
+    """One path of a plan's line: its entry, whether it was typed relative, and its place."""
 
     entry: str
     relative: bool
     end: int
-    cell: int = 0
+    start: int = 0
 
 
 def _names_in(folder: Path) -> list[str]:
@@ -595,7 +595,7 @@ class _PlanReader:
         """The path that begins at `start` and the list that goes on from it."""
         found: list[_PlanPath] = []
         while path := self.path_at(text, start, loose and not found):
-            found.append(path)
+            found.append(path._replace(start=start))
             more = _LIST_GOES_ON.match(text, path.end)
             if more is None:
                 break
@@ -608,8 +608,8 @@ class _PlanReader:
         line starts with; and the list that goes on from each. In a table each cell is read so."""
         row = line.startswith("|")
         found: list[_PlanPath] = []
-        loose = True
-        for number, cell in enumerate(line.split("|") if row else [line]):
+        loose, behind = True, 0
+        for cell in line.split("|") if row else [line]:
             text = _LINE_START.sub("", cell.strip())
             named: list[_PlanPath] = []
             for tick in _QUOTED.finditer(text):
@@ -618,49 +618,54 @@ class _PlanReader:
                 if not named or any(self.is_there(path.entry) for path in paths):
                     named += paths
             named = named or self.list_at(text, 0, loose=not row and "`" not in line)
-            found += [path._replace(cell=number) for path in named]
+            shift = behind + len(cell.rstrip()) - len(text)
+            found += [path._replace(start=path.start + shift) for path in named]
+            behind += len(cell) + 1
         return found
 
 
-def _after_label(text: str) -> str | None:
-    """What follows `Files NOT to modify:` at the start of a line or a cell, or None without it."""
-    bare = _LINE_START.sub("", text.strip()).lstrip("#>|*_.0123456789 \t")
-    label = _FORBIDS.match(bare)
-    return _LABEL_END.sub("", bare[label.end() :], count=1) if label else None
-
-
-def _forbidden_cells(lines: list[str]) -> list[set[int]]:
-    """The cells of each line that name what the task must not change; a line that is no table row is
-    one cell. It is no more than a mark, so an end told wrong hides no file."""
-    found: list[set[int]] = []
-    section = under = item = alone = False
-    depth = 0
+def _forbidding(lines: list[str]) -> list[tuple[bool, set[int]]]:
+    """For each line, whether it stands below a line or a heading such as `Files NOT to modify`, and the
+    cells of a table's row that do. It is no more than a mark, so an end told wrong hides no file."""
+    found: list[tuple[bool, set[int]]] = []
+    section = depth = 0
+    under = item = alone = False
     columns: set[int] | None = None
     for line in lines:
         text = line.strip()
-        cells = text.split("|") if text.startswith("|") else [text]
-        if len(cells) == 1:
+        words = _FORBIDS.search(text)
+        label = re.match(r"[^`:]*:", text[words.end() :]) if words else None
+        begins = _LINE_START.match(text)
+        indent = len(line) - len(line.lstrip())
+        if not text.startswith("|"):
             columns = None
         elif columns is None:  # the first row of a table
-            columns = {
-                at for at, cell in enumerate(cells) if _after_label(cell) is not None
-            }
-        begins = len(cells) > 1 or _LINE_START.match(text) is not None
-        indent = len(line) - len(line.lstrip())
-        rest = _after_label(text)
+            cells = enumerate(text.split("|"))
+            columns = {at for at, cell in cells if _FORBIDS.search(cell)}
+        below = under
         if text.startswith("#"):
-            section = rest is not None and _STANDS_ALONE.fullmatch(rest) is not None
-            under = False
-        elif rest is not None:
-            under, item, depth = True, begins, indent
-            alone = _STANDS_ALONE.fullmatch(rest) is not None
+            level = len(text) - len(text.lstrip("#"))
+            # One `#` can start a comment, as in `# DO NOT EDIT`.
+            if words and (level > 1 or "files" in text.lower()):
+                section = level
+            elif level <= section:
+                section = 0
+            under = below = False
+        elif words and columns is None and (label or _ONLY_FORBIDS.fullmatch(text)):
+            under, item, depth = True, begins is not None, indent
+            rest = text[words.end() + label.end() :] if label else ""
+            alone = re.search(r"[\w`]", rest) is None
+            below = False
         elif not text:
             under = under and alone  # a blank line right below the label
         else:
-            goes_on = not item and (begins or not _LABELLED.match(text))
-            under = under and (indent > depth or goes_on)
+            if alone and indent <= depth:  # a list at the label's own indent
+                item = False
+            bare = text[begins.end() :] if begins else text
+            goes_on = not item and not _LABELLED.match(bare)
+            under = below = under and (indent > depth or goes_on)
             alone = False
-        found.append(set(range(len(cells))) if section or under else columns or set())
+        found.append((bool(section) or below, columns or set()))
     return found
 
 
@@ -670,24 +675,31 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
     lines = path.read_text(encoding="utf-8-sig").splitlines()
-    marked = _forbidden_cells(lines)
-    for number, raw in enumerate(lines, start=1):
+    for number, (raw, (below, columns)) in enumerate(
+        zip(lines, _forbidding(lines), strict=True), start=1
+    ):
         line = raw.strip()
         if line.startswith("#"):
             continue
-        rest = _after_label(line)
-        later = None if rest is not None or line[:1] == "|" else _FORBIDS.search(line)
-        paths = reader.line(line[: later.start()] if later else rest or line)
-        barred = [path for path in paths if path.cell in marked[number - 1]]
-        planned = [path.entry for path in paths if path not in barred]
-        barred += reader.line(line[later.end() :]) if later else []
+        named = reader.line(line)
+        words = _FORBIDS.search(line)
+        # Without backticks, what the words name stands right behind them or their colon.
+        if words and "`" not in line and line[:1] != "|":
+            label = re.match(r"(?:[^:/.]*:)?[*_]*(?:\s+|$)", line[words.end() :])
+            shift = words.end() + (label.end() if label else 0)
+            behind = reader.line(line[shift:])
+            named += [it._replace(start=it.start + shift) for it in behind]
+        planned: list[str] = []
+        for it in named:
+            barred = below or line.count("|", 0, it.start) in columns
+            barred = barred or (words is not None and it.start > words.start())
+            (plan.forbidden if barred else planned).append(it.entry)
         plan.planned.extend(planned)
-        plan.forbidden.extend(path.entry for path in barred)
-        plan.entries.extend([*planned, *(path.entry for path in barred)])
+        plan.entries.extend(it.entry for it in named)
         # On one line with an absolute path, which may be a mistyped one, a relative one is no
         # sign of a file that is still to come.
-        plan.relative.update(planned if all(path.relative for path in paths) else [])
-        if not planned and not barred and re.search(r"\w", line):
+        plan.relative.update(planned if all(it.relative for it in named) else [])
+        if not named and re.search(r"\w", line):
             plan.other.append((number, line))
     return plan._replace(entries=list(dict.fromkeys(plan.entries)))
 
@@ -737,9 +749,18 @@ def _folded(path: str) -> str:
     return unicodedata.normalize("NFC", path).casefold()
 
 
+def _loops(link: Path) -> bool:
+    try:
+        link.stat()
+    except OSError as exc:
+        return exc.errno == errno.ELOOP
+    return False
+
+
 def _on_disk(root: Path, entry: str) -> str | None:
     """A plan entry as the folders on its way list it, with every link on that way resolved, or None
-    when nothing is there. A pattern is followed as far as its first part that is not on disk."""
+    when nothing is there. A pattern is followed as far as its first part that is not on disk, and
+    links that lead to each other lead to an empty text."""
     at = root
     parts = entry.split("/")
     for number, part in enumerate(parts):
@@ -752,10 +773,12 @@ def _on_disk(root: Path, entry: str) -> str | None:
             alike = (name for name in names if _folded(name) == _folded(part))
             part = next(alike, part)
         # The link itself is git's to list, and nothing beyond it is.
-        try:
-            at = at / part if number == len(parts) - 1 else (at / part).resolve()
-        except (OSError, RuntimeError):  # links that lead to each other
-            return None
+        if number == len(parts) - 1:
+            at = at / part
+        elif _loops(at / part):
+            return ""
+        else:
+            at = (at / part).resolve()
     return _from_root(root, at).as_posix()
 
 
@@ -776,6 +799,11 @@ def _respelled(root: Path, entries: list[str], held: set[str]) -> dict[str, str]
         if other is not None and other != typed:
             found[entry] = other
     return found
+
+
+def _right_spelling(entry: str, name: str) -> str:
+    alike = unicodedata.normalize("NFC", entry) == unicodedata.normalize("NFC", name)
+    return f"`{name}`, not `{entry}`" + (" (another Unicode form)" if alike else "")
 
 
 def _in_plan(entries: list[str], path: str) -> bool:
@@ -1792,11 +1820,13 @@ def main(argv: list[str] | None = None) -> int:
             if not report.hides(entry) and not _in_inner_repository(root, entry)
         ]
         respelled = _respelled(root, [entry for entry in read if entry in local], known)
+        looped = sorted(entry for entry in respelled if not respelled[entry])
         away = [entry for entry, name in respelled.items() if not _in_work_tree(name)]
         missed = {
             entry: name
             for entry, name in respelled.items()
-            if entry not in away
+            if name
+            and entry not in away
             and (_in_any(name, outside) or not _in_any(name, sorted(known)))
         }
         idle = [
@@ -1825,6 +1855,11 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
         )
+        if looped:
+            report.fail(
+                f"plan: {len(looped)} path(s) behind links that lead to each other, so nothing there can "
+                f"be read; mend the link, or take the path out of the plan: {', '.join(looped)}"
+            )
         diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
         done = any(_in_plan(planned, path) for path in diffable)
         if away:
@@ -1843,22 +1878,21 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if against:
             print(f"changed, though the plan says not to modify: {', '.join(against)}")
-        told = [f"{name} (not {entry})" for entry, name in sorted(missed.items())]
+        told = [_right_spelling(entry, name) for entry, name in sorted(missed.items())]
         if told:
             report.fail(
                 f"plan: {len(told)} path(s) in another spelling than git's, where a change was not read "
-                "or cannot be told (a git-ignored file); write each as git lists it: "
-                f"{', '.join(told)}"
+                f"or cannot be told (a git-ignored file); write {'; '.join(told)}"
             )
         told = [
-            f"{name} (not {x})"
+            _right_spelling(x, name)
             for x, name in sorted(respelled.items())
-            if x not in missed and x not in away
+            if name and x not in missed and x not in away
         ]
         if told:
             print(
                 f"NOTE: plan: {len(told)} path(s) in another spelling than git's; no change there was "
-                f"missed, but write each as git lists it: {', '.join(told)}"
+                f"missed, but write {'; '.join(told)}"
             )
         if unlisted is not None:
             report.fail(

@@ -1792,6 +1792,14 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["__Files not to change:__ __init__.py, src/app.py"],
         ["3. [x] Do not edit: `src/app.py`"],
         ["- `src/user.py` (files NOT to modify: `src/app.py`)"],
+        ["Do not modify these files:", "- src/app.py"],
+        ["Do not touch the following files: src/app.py"],
+        ["Never edit src/app.py: its API stays"],
+        ["- Don't touch:", "- `src/user.py`", "- `src/app.py`"],
+        ["**Files to NOT modify:** `src/app.py`"],
+        ["Files NOT to modify in this task - shared:", "", "- src/app.py"],
+        ["## Files NOT to modify", "", "### Readers", "", "- src/app.py"],
+        ["- Do not edit `src/app.py` by hand, run the generator"],
         [
             "**Files NOT to modify**",
             "",
@@ -1851,10 +1859,10 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["### Files NOT to modify", "- src/user.py", "### Files", "- src/app.py"],
         ["Files NOT to modify:", "- src/user.py", "## Files to modify", "- src/app.py"],
         ["| Files NOT to modify |", "| src/user.py |", "", "| src/app.py |"],
-        ["# Do not edit: made by a script", "src/app.py"],
+        ["# DO NOT EDIT", "src/app.py"],
+        ["## Files NOT to modify", "- src/user.py", "## Files", "- src/app.py"],
         ["`src/app.py` is not changed by hand, the generator writes it"],
-        ["- Do not edit `src/app.py` by hand, run the generator"],
-        ["- The task promises", "  not to change what `src/app.py` prints"],
+        ["- `src/app.py` keeps its name: do not touch `src/user.py`"],
     ],
 )
 def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
@@ -1869,7 +1877,8 @@ def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
 
 
 def test_a_mark_that_goes_too_far_hides_no_file(tmp_path: Path) -> None:
-    """`anything outside src/` forbids nothing in it, which no reader of lines can tell."""
+    """`anything outside src/` forbids nothing in it, which no reader of lines can tell. A file in a
+    folder that the plan names is named itself."""
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
     text = "- **Files NOT to modify**: anything outside `src/`"
@@ -1877,6 +1886,11 @@ def test_a_mark_that_goes_too_far_hides_no_file(tmp_path: Path) -> None:
     assert run.result.returncode == 0, run.lines
     assert _listed(run) == set(_BOTH), run.lines
     assert _FORBIDDEN + ", ".join(_BOTH) in run.lines, run.lines
+    text = "- **Files NOT to modify**: `src/app.py`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/", text)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(_BOTH), run.lines
+    assert _FORBIDDEN + "src/app.py" in run.lines, run.lines
 
 
 def test_a_file_that_the_plan_says_not_to_modify_excuses_no_empty_plan(
@@ -1915,16 +1929,44 @@ def test_each_path_in_backticks_that_is_there_is_read(
 
 
 @_needs_links
-def test_a_plan_path_through_links_that_lead_to_each_other_is_not_there(
+def test_a_plan_path_behind_links_that_lead_to_each_other_is_not_checked(
     tmp_path: Path,
 ) -> None:
-    """Resolving it ended the run in a traceback on Python 3.11 and 3.12."""
+    """Following them ended the run in a traceback on Python 3.11 and 3.12."""
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
     (repo / "one").symlink_to("two")
     (repo / "two").symlink_to("one")
     run = _run(repo, "--plan", str(_plan_file(tmp_path, "- one/a.py", "- src/app.py")))
-    assert run.result.returncode == 0, (run.lines, run.result.stderr)
+    told = _not_checked(run)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    assert len(told) == 1 and "links that lead to each other" in told[0], told
+    assert told[0].endswith(": one/a.py"), told
+
+
+def test_a_plan_path_in_another_unicode_form_than_gits_is_told(tmp_path: Path) -> None:
+    """The two forms look the same, so the line says what differs."""
+    repo = _base_repo(tmp_path / "repo")
+    composed, decomposed = "src/caf\u00e9.py", "src/cafe\u0301.py"
+    _write(repo / composed, "def milk():\n    return 1\n")
+    if not (repo / decomposed).exists():
+        pytest.skip("this disk tells the two Unicode forms of a name apart")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a name with an accent")
+    assert composed in _git(repo, "-c", "core.quotePath=false", "ls-files")
+    _do_task(repo)
+    plan = str(_plan_file(tmp_path, decomposed, "src/app.py"))
+    way_out = f" write `{composed}`, not `{decomposed}` (another Unicode form)"
+    unchanged = _run(repo, "--plan", plan)
+    assert unchanged.result.returncode == 0, unchanged.lines
+    assert [
+        x for x in unchanged.lines if x.startswith("NOTE: ") and x.endswith(way_out)
+    ]
+    _write(repo / composed, "def milk():\n    return 2\n")
+    changed = _run(repo, "--plan", plan)
+    told = _not_checked(changed)
+    assert changed.result.returncode == 2 and len(told) == 1, changed.lines
+    assert told[0].endswith(way_out), told
 
 
 @pytest.mark.parametrize("name", ["Foo.bar", "os.path", "Next.js", "release/1.2.x"])
@@ -2024,9 +2066,9 @@ def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
         if not entry.startswith("linked/") and not (repo / "SRC").exists():
             assert not told, "a disk that tells letter case apart has nothing there"
             continue
-        assert len(told) == 1 and told[0].endswith(f": {git_has} (not {entry})"), (
-            run.lines
-        )
+        assert len(told) == 1 and told[0].endswith(
+            f" write `{git_has}`, not `{entry}`"
+        ), run.lines
         assert run.result.returncode == 2, run.lines
         assert "in plan, not changed (0): none" in run.lines, run.lines
 
@@ -2065,7 +2107,7 @@ def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
             assert not told, "a disk that tells letter case apart has nothing there"
             continue
         assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
-        assert told[0].endswith(f": {git_has} (not {entry})"), run.lines
+        assert told[0].endswith(f" write `{git_has}`, not `{entry}`"), run.lines
 
 
 @_needs_links
@@ -2106,7 +2148,9 @@ def test_another_spelling_of_a_path_that_the_plan_names_right_too_is_a_note(
     assert _listed(run) == {"src/app.py"}, run.lines
     if (repo / "SRC").exists():
         assert "in plan, not changed (0): none" in run.lines, run.lines
-        assert any(line.endswith(": src/app.py (not Src/App.py)") for line in run.lines)
+        assert any(
+            line.endswith(" write `src/app.py`, not `Src/App.py`") for line in run.lines
+        )
 
 
 @pytest.mark.parametrize(
