@@ -44,7 +44,7 @@ skills run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), publishing or sharing a team project on GitHub, unless the lead uses the web interface, and Core's two team skills: opening the pull request for a changed task or team doc, and comparing the tasks with their pull requests |
+| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup, finding a fork's parent repository when a branch is reviewed), publishing or sharing a team project on GitHub, unless the lead uses the web interface, and Core's two team skills: opening the pull request for a changed task or team doc, and comparing the tasks with their pull requests |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 

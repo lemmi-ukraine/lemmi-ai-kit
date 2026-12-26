@@ -87,6 +87,14 @@ banned operation.
 
 ## Step 1 — Establish the input, and state what it excludes
 
+**In a fork's clone `origin` is the fork**, whose copy of the base branch is often old, so a branch
+that is behind reads as up to date. There, wherever this page says `origin`, fetch and read `<base>`
+from the remote of the parent repository, as `git remote -v` shows it. When that does not settle it,
+`gh repo view <origin url> --json parent` prints the parent, or `null` when `origin` is no fork. With
+no remote for the parent, run `git fetch <parent url> +<base>:refs/link/<base>` and read
+`refs/link/<base>`; run it again at every later fetch, because a fetch of `origin` does not renew it,
+and remove the ref at the end with `git update-ref -d refs/link/<base>`.
+
 ```bash
 git fetch origin <base>                      # never review against an unfetched ref
 git rev-parse --verify origin/<base>         # resolve it explicitly; a || fallback cannot

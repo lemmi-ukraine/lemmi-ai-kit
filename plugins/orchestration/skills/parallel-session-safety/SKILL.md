@@ -367,10 +367,10 @@ everything in §6 (torn-tree verdicts) applies.
   healthy stack sitting on a base that is no longer the one the brief was written against. Only an
   exact OID comparison detects it, which is why the brief must **record** the expected base and head
   OIDs rather than describing the layer in prose (§9).
-- **Without the fetch, every line below it reads a stale local copy.** `origin/<branch>` is a
-  remote-tracking ref updated only by a fetch; `git ls-remote` queries the remote but does **not**
-  update it. After a cascade rewrite, the stale refs satisfy the OID comparison too — so the fetch
-  is what makes the OID check mean anything, and the OID check is what makes the fetch worth doing.
+- **Without the fetch, every line below it reads a stale local copy.** Only a fetch updates
+  `origin/<branch>`, `git ls-remote` does **not**, and after a cascade rewrite the stale refs satisfy
+  the OID comparison too. **In a fork's clone `origin` is the fork**, whose trunk is often old: a
+  `<base>` that is the trunk comes from the parent repository, as `branch-diff-review` step 1 reads it.
 
 - **Moved base or plan mismatch ⇒ stop and report.** Never rebase unilaterally, never build on a
   stale base. A failing precondition before the first edit is the cheap outcome; a layer built on

@@ -77,7 +77,9 @@ placeholders; do not improvise leaner prompts — the guardrails in them are the
   If the diff is empty, say so and stop. Note its base revision for the deep
   reviewers' brief: `HEAD` for the working tree, `git rev-parse <ref>` for a branch,
   `gh pr view <link> --json baseRefOid` for a PR (the base branch's tip, as
-  `pr-review-concise` pins it).
+  `pr-review-concise` pins it). The reviewers search that commit, and a clone can lack it, a
+  fork's above all: `git fetch <url of the link's repository> <baseRefOid>` brings it. In a
+  fork's clone `origin` is the fork: read a branch's `<ref>` as `branch-diff-review` step 1 does.
 - Build a **review profile** — the domain-specific bar for this repo. **Start from
   the team's review-rules register** (`.ai/review-rules.md`) when it exists: read it
   whole, and each rule block that is not retired enters the profile as written, with
