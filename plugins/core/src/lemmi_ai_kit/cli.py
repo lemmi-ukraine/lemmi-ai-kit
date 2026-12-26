@@ -2108,13 +2108,20 @@ def _repository_top(folder: Path) -> Path | None:
     )
 
 
-def _without_filters(top: Path) -> tuple[str, ...]:
-    """The `settings` of one git call in the repository `top` that starts no content filter: each
-    filter that git's settings name, emptied, and required no more, or git would stop where it needs
-    one. A file that git reads again, because its size or time changed, then counts as changed when
-    the filter gives it another form. Raises `_GitFailed` for a filter with `=` in its name: `-c`
-    cuts a setting at the first one, so git would start that filter all the same."""
-    names = os.fsdecode(_git(top, "config", "--list", "--name-only", "-z"))
+def _without_filters(top: Path, place: Path) -> tuple[str, ...]:
+    """The `settings` of one git call from `place`, a folder of the repository `top`, that starts no
+    content filter: each filter that git's settings name, emptied, and required no more, or git
+    would stop where it needs one. A file that git reads again, because its size or time changed,
+    then counts as changed when the filter gives it another form. Raises `_GitFailed` for a filter
+    with `=` in its name: `-c` cuts a setting at the first one, so git would start that filter
+    all the same.
+
+    The list is asked from `place` too: git takes a folder on the way up that holds what a `.git`
+    holds for the repository, and then reads the settings of that one, which `top` does not name."""
+    here = ("-C", str(place))
+    names = os.fsdecode(
+        _git(top, "config", "--list", "--name-only", "-z", settings=here)
+    )
     filters = {
         name.rpartition(".")[0]
         for name in names.split("\0")
@@ -2123,7 +2130,7 @@ def _without_filters(top: Path) -> tuple[str, ...]:
     if any("=" in name for name in filters):
         raise _GitFailed("a filter with `=` in its name cannot be switched off")
     emptied = ("clean=", "process=", "required=false")
-    return tuple(
+    return here + tuple(
         word
         for name in sorted(filters)
         for value in emptied
@@ -2148,11 +2155,12 @@ def _held(root: Path, relative: str, path: Path) -> str | None:
     if top is None:
         nothing = f"no git repository holds it{checks.unused_git_dir()}"
         return unanswered.format(nothing)
-    asked = f":(literal){(place.relative_to(top) / relative).as_posix()}"
     listing = ("--porcelain", "--untracked-files=all", "--ignored")
     try:
-        settings = _without_filters(top)
-        changed = _git(top, "status", *listing, "--", asked, settings=settings)
+        # From the project's own folder, so that git finds the way down to it: `root` may be typed in
+        # other letter case than the disk's, and such a path from the top matches nothing.
+        settings = _without_filters(top, place)
+        changed = _git(top, "status", *listing, "--", relative, settings=settings)
     except _GitFailed as problem:
         return unanswered.format(problem)
     if changed.strip():

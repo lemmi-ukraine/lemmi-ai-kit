@@ -750,6 +750,47 @@ def test_no_program_that_the_projects_git_settings_name_is_started(
     assert mark.exists(), "the premise: git starts it"
 
 
+def test_a_git_folder_in_the_projects_own_folder_starts_no_program_either(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project is a folder below its repository's top and holds what a `.git` holds, `HEAD` and
+    `config` among it: git takes it for a repository of its own and reads its settings. Such files
+    can come with a clone, as any others."""
+    top = _repo(tmp_path / "mono", {f"service/{_DEFAULT}": _COMMITTED})
+    root = write_files(top / "service", {".gitattributes": "*.md filter=planted\n"})
+    mark = tmp_path / "started"
+    program = _program(tmp_path / "planted.sh", f": > {shlex.quote(mark.as_posix())}")
+    _run_git(root, "init", "-q", "--bare", ".")
+    _run_git(root, "config", "core.bare", "false")
+    _run_git(root, "config", "core.worktree", str(root))
+    _run_git(root, "add", _DEFAULT)
+    _run_git(root, "commit", "-q", "-m", "a lesson")
+    _run_git(root, "config", "filter.planted.clean", program)
+    _changed_since_git_looked(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert not mark.exists(), "the command started the program"
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+    subprocess.run(["git", "status"], cwd=root, capture_output=True, check=False)
+    assert mark.exists(), "the premise: git starts it"
+
+
+def test_a_peers_change_holds_the_file_of_a_project_typed_in_other_letter_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disk that ignores letter case opens `service` as the folder `Service`; git compares the
+    paths it is asked about letter by letter."""
+    top = _repo(tmp_path, {f"Service/{_DEFAULT}": _COMMITTED})
+    _append(top / "Service", _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    typed = top / "service"
+    if not typed.is_dir():
+        pytest.skip("this disk tells letter case apart, so the path names nothing")
+
+    held = (0, f"{_part(2)}\n", "")
+    assert _pick_with_err(capsys, typed, "--task", _SLUG) == held
+
+
 def test_a_change_in_a_folder_that_the_projects_name_matches_does_not_hold_its_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
