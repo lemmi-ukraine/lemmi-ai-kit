@@ -47,8 +47,9 @@ layout when all your services already live in one repository.
 
 **A service you set up on its own stays its own kit project.** If you say yes when workspace mode
 offers to set up one service with the kit, that service gets its own `.ai/` folder. Lessons, usage
-and close lines of sessions started there then stay in that service, not in the team project. The
-kit's check names each such service, as it does one whose `.ai/` folder came another way.
+and close lines of sessions started there then stay in that service, not in the team project. In the
+parent and the specs layout the kit's check names each such service, as it does one whose `.ai/` folder
+came another way. In a monorepo it lists no service, so look for such a folder yourself.
 
 ## Set up, publish, share and join
 
@@ -311,7 +312,9 @@ Why a service is not unchanged: team-map --workspace <this folder> prints a line
 last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
 again. A further line says when the copy is behind what you fetched: then pull too. When that line says
 that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
-history only, and `git fetch --unshallow` brings the rest. The left part is the same for everyone only
+history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read as
+`origin/main` holds it, somebody shared a damaged map: your own copy is whole, so do not pull before the person who
+shared it has repaired it. The left part is the same for everyone only
 when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
 you have not pushed, are yours alone. `history cut`, `no history`
 and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
@@ -328,8 +331,8 @@ branch that the service's remote named `origin` calls its default.
 | Last change `not known` | git could not give the day; a line below the table says why | the other columns still hold. In place of a link, commit the file itself; when git cannot read something, a new clone of the team project often helps |
 | `3 read, 1 typed, 2 empty` | three values were read from the service's files, one was written by a person or an agent, two cells are empty | check the typed ones by hand when the service changes. A value was read when, in the map file, a line that begins with `kit` under the service's name holds the same value |
 | Values `not known` | nothing records where a value came from: the map was written by an older kit, stands in `AGENTS.md`, or its record is damaged | the next write of the map into its own file adds the record; when it stops at a damaged one, it says what to repair |
-| `unchanged` | the map agrees with the service's shared branch, as your machine last fetched it | none, if the day in the last column is recent enough for you; if not, `git fetch origin` in that service and look again |
-| `changed` | the shared branch differs from the map | in that service run `git fetch origin`, then `git remote set-head origin --auto`, and look again. If it stays, follow the steps below the table |
+| `unchanged` | the map agrees with the service's shared branch, as your machine last fetched it | none, if the day in the last column is recent enough for you; if not, run `git fetch origin`, then `git remote set-head origin --auto` in that service and look again; without the second, the row stays compared with the old branch after your team has moved its default branch on the host |
+| `changed` | the shared branch differs from the map | pull the team project first: a teammate may have updated the row already. Then in that service run `git fetch origin`, then `git remote set-head origin --auto`, and look again. If it stays, follow the steps below the table |
 | `only yours` | your clone differs from the map, the shared branch does not | none, and write nothing: the row still matches the shared branch |
 | `not measured` | the kit could not compare: no clone here, a shared branch git does not know here, or no record in the map. Neither good nor bad | the same command without `--view` says why, in one line for each service |
 | `yes, 2026-06-25` | the service is cloned here, and the day is the last fetch of its shared branch: Freshness knows nothing newer | fetch when you need a newer answer |

@@ -473,8 +473,8 @@ The line says which of the two differs from the map, which here means that stamp
 freshness billing: unchanged, also on origin/main (last fetched: 2026-12-25)
 freshness billing: unchanged in your clone; shared branch not known: <reason>
 freshness billing: only your clone differs: billing/openapi.yaml (edited); you are on feature/x; origin/main (last fetched: 2026-12-25) matches the map
-freshness billing: only the shared branch differs: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on main, matches the map; in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main
-freshness billing: changed since read: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on feature/x, differs too; in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main
+freshness billing: only the shared branch differs: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on main, matches the map; a colleague may have updated the row already: pull the team project, then in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main, pulled
+freshness billing: changed since read: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on feature/x, differs too; a colleague may have updated the row already: pull the team project, then in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main, pulled
 freshness billing: changed since read: billing/openapi.yaml (edited); this can mean your billing clone is at another commit than the last writer's, or holds uncommitted edits or a file git ignores there, such as a generated one; you are on feature/x; shared branch not known: <reason>
 ```
 
@@ -520,8 +520,13 @@ service with no remote named `origin` get it. Read the named files in your clone
 the row.
 
 **An old day.** When the printed day is old or `day not known`, and your plan rests on the row, ask
-the person to fetch first. When the reason after `shared branch not known` names git commands, they
-make the shared branch known: ask before you run them too.
+the person to fetch first, with both commands of "Fetch and look again" below. The fetch alone is not
+enough after the team has moved or renamed its default branch on the host: the line then goes on
+naming the old branch, `unchanged, also on` it included, until `git remote set-head origin --auto`
+has run. `day not known` that stays after a fetch can mean that the old branch is gone there. When the
+reason after `shared branch not known` names git commands, they make the shared branch known: ask
+before you run them too. A service that holds a submodule outside the folders the kit skips is never
+compared with its shared branch, and the line names the submodule.
 
 **What counts as a difference.** A copy matches the map when its source files are the ones the stamp
 lists, and each file whose content can change a value still has the digest the stamp records, which
@@ -549,16 +554,21 @@ is not known, the edit reads `changed since read` at once; there too, write the 
 clone is at the commit the map should describe.
 
 **Fetch and look again.** At `only the shared branch differs`, and at `changed since read` with a
-branch named, the line prints two commands for the service's folder: `git fetch origin`, then
-`git remote set-head origin --auto`. Name both and ask the person; run them only on a yes, because
-they use the network and write in the service's `.git` folder. Then run the lookup again. When it
-now says that the shared branch matches the map, the row holds: a colleague may have updated the map
-before you fetched. When the line stays, read the named files on that branch, not on the disk: in
+branch named, the map may be the old copy: a colleague may have changed the service and updated the
+map, and your copy of the team project may lack that. So the line first says to pull the team project,
+and then prints two commands for the service's folder: `git fetch origin`, then
+`git remote set-head origin --auto`. Name all three and ask the person; run them only on a yes, because
+they use the network and write in the team project and in the service's `.git` folder. Then run the
+lookup again. When it now says that the shared branch matches the map, the row holds: the map or the
+branch had moved on. When the line stays, read the named files on that branch, not on the disk: in
 the service's folder, `git show 'origin/main:<file>'`, with the branch the line names and the file
 without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
 update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no ignored source file.
+date, with no edit and no ignored source file. Where the printed name of a file holds a `?`, the line
+could not print a character of it, such as a letter outside ASCII: take the real name from
+`git -c core.quotePath=false ls-tree -r --name-only origin/main`, because `git show` prints nothing for the
+name with the `?`.
 
 - At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
   ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
@@ -566,6 +576,10 @@ date, with no edit and no ignored source file.
   it stands on another branch, pull nothing, since that would merge the named branch into the
   person's own: ask whether to switch to the named branch first, or leave the write to a clone that
   stands on it.
+- A file marked `(gone)` on the shared branch that your clone still holds after the pull is one git
+  ignores there, such as a generated document: the map was written from a clone that held it. Neither a
+  pull nor `--accept` ends that line. Ask the person to move the file away, or write from a clone without
+  it.
 - At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
   In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
   because that records your own files as the team's map: leave the write to a clone that stands on

@@ -93,9 +93,11 @@ lines whole. What to do at each:
 Each file comes with `(edited)`, `(appeared)` or `(gone)`, and after `could not read:` comes each
 file or folder that the last write could not read or that cannot be listed or read now. The day
 reads `day not known` where git has no record of a fetch, as in a new clone. When the day is old or
-`day not known` and the plan rests on that row, ask the person to fetch first. When the reason after
-`shared branch not known` names git commands, they make the branch known: ask before you run them
-too.
+`day not known` and the plan rests on that row, ask the person to fetch first, with both commands of
+"Fetch and look again" below: after the team has moved or renamed its default branch on the host, the
+fetch alone leaves the old branch in the line, `unchanged, also on` it included, until
+`git remote set-head origin --auto` has run. When the reason after `shared branch not known` names git
+commands, they make the branch known: ask before you run them too.
 
 A file that differs is one the kit read to fill the row; a value need not have changed. Every edit
 of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more than its line
@@ -119,12 +121,15 @@ branch. Where the line names no shared branch, or says it is not known, the edit
 `changed since read` at once.
 
 **Fetch and look again.** At `only the shared branch differs`, and at `changed since read` with a
-branch named, the line prints two commands for the service's folder: `git fetch origin`, then
-`git remote set-head origin --auto`. Name both and ask the person; run them only on a yes, because
-they use the network and write in the service's `.git` folder. Then run the lookup again. When it
-now says that the shared branch matches the map, rely on the row. When the line stays, read the
-named files on that branch, not on the disk: in the service's folder, `git show 'origin/main:<file>'`,
-with the branch the line names and the file without the service's name in front. Then tell the
+branch named, a colleague may have updated the row already, and your copy of the team project may lack
+that. So the line first says to pull the team project, and then prints two commands for the service's
+folder: `git fetch origin`, then `git remote set-head origin --auto`. Name all three and ask the person;
+run them only on a yes, because they use the network and write in the team project and in the service's
+`.git` folder. Then run the lookup again. When it now says that the shared branch matches the map, rely
+on the row. When the line stays, read the named files on that branch, not on the disk: in the service's
+folder, `git show 'origin/main:<file>'`, with the branch the line names and the file without the
+service's name in front; a name printed with a `?` is not the real one, which
+`git -c core.quotePath=false ls-tree -r --name-only origin/main` prints. Then tell the
 person and offer the update (kit-setup's [workspace
 mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
@@ -135,7 +140,8 @@ date, with no edit and no ignored source file.
   person's yes; the line then reads `changed since read`, and your clone stands on the branch. When
   it stands on another branch, pull nothing, since that would merge the named branch into the
   person's own: ask whether to switch to the named branch first, or leave the write to a clone that
-  stands on it.
+  stands on it. A file marked `(gone)` that your clone still holds after the pull is one git ignores
+  there: the write must come from a clone without it.
 - At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
   In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
   because that records your own files as the team's map.
@@ -657,7 +663,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     other character (tildes around backticks);
   - a path the run reads through a link that loops or leads out of the workspace (a child of
     the workspace that is a link is not read: it is named on the scan line);
-  - a folder directly inside the workspace that the run may not look into, a repository or not.
+  - a folder directly inside the workspace that the run may not look into, a repository or not;
+  - the services, when the run is given the specs repository and they lie in the folder above it: the line
+    names that folder, and no `row-without-folder` is reported. Give that folder as `--workspace`.
 
   A run that finds nothing also exits 2 when it read nothing: no service repository in the workspace or, with
   `--spec`, no row in the design's Services table. Its first line names the empty input. A run with findings prints

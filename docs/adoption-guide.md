@@ -535,8 +535,10 @@ through git and fetches nothing. The line starts with one of these:
 The line names the files that differ and, when it compared the shared branch, the day of its last
 fetch, or `day not known`. One sentence follows on what freshness cannot see, such as a change to
 the service's code. At `only the shared branch differs`, and at `changed since read` with a branch
-named, the line prints two git commands: run them in the service, or let your agent run them on your
-yes, and look again. If the line stays, the row may be out of date. Read the named files on that
+named, pull the team project first, because a colleague may have updated the row already. Then run the
+two git commands the line prints in the service, or let your agent run them on your yes, and look
+again. The second one matters after your team has moved its default branch on the host: until it has
+run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
 branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
 file), not on your disk, and update the map from a clone that stands on that branch:
 `git status --ignored` there shows the branch, up to date, with no edits and no ignored file that the

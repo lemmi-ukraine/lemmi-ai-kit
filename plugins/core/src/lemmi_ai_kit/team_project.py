@@ -903,16 +903,16 @@ def _compared(kit: TeamKit, installed: str) -> tuple[Release, str]:
     return Release.DIFFERS, f"release: differs: installed {own}, team {kit.release}"
 
 
-def _move_lines(
-    release: str, packs: tuple[str, ...] | None, others: tuple[str, ...]
-) -> list[str]:
+def _move_lines(kit: TeamKit, release: str) -> list[str]:
     """The host's own commands to move to the team release; `release` has passed its check.
     Claude Code's are the steps of the adoption guide's "Stay on a numbered release"; Codex's
     pin, `--ref`, is from its documentation and was never run. `others`, the names the installed
     kit has no pack for, get no command: one can be a pack of the team's newer release, so the
     line that names them says where to look. With such names alone no command is printed, since
-    its placeholder would invite one of them."""
-    plugins = [_PLUGIN_NAMES[pack] for pack in packs or ()]
+    its placeholder would invite one of them. A value left out as no name is said too: the steps
+    remove the marketplace first, so a pack missing from the list would stay away unseen."""
+    others = kit.others
+    plugins = [_PLUGIN_NAMES[pack] for pack in kit.packs or ()]
     if not plugins and not others:
         plugins = ["<plugin of each pack>"]
     reinstall = [
@@ -925,6 +925,11 @@ def _move_lines(
             f"release:     {lead}: {', '.join(others)}: a pack of the kit's release "
             f"{release}, or a plugin of the team's own; look in that release first, then in the "
             "team's rules"
+        )
+    if kit.packs is not None and kit.packs_problem:
+        reinstall.append(
+            f"release:     not in this list: a value of packs in {TEAM_KIT_FILE} that is no pack "
+            "name, such as one with its marketplace; look in the file"
         )
     return [
         'release: to move on Claude Code (the adoption guide\'s "Stay on a numbered release"):',
@@ -965,7 +970,7 @@ def release_check(team_project: Path, installed: str = __version__) -> ReleaseCh
     state, line = _compared(kit, installed)
     lines = [line]
     if state is Release.DIFFERS and kit.release is not None:
-        lines += _move_lines(kit.release, kit.packs, kit.others)
+        lines += _move_lines(kit, kit.release)
     if not kit.problem:
         lines.append(_packs_line(kit))
     return ReleaseCheck(state, tuple(lines))

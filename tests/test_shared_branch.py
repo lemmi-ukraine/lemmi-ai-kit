@@ -324,6 +324,7 @@ REPAIR = (
     'git remote set-branches --add origin "*" (only if the clone is bare or follows one branch), '
     "then git fetch origin, then git remote set-head origin --auto"
 )
+NEVER = "a submodule, or a link git's list cannot follow, which is not compared"
 NOT_WHOLE = (
     "git could not read all of origin/main on this machine, as in a partial clone; "
     "nothing was fetched"
@@ -345,9 +346,10 @@ def no_default(name: str = "billing") -> str:
 
 def what_to_do(branch: str, name: str = "billing") -> str:
     return (
+        "a colleague may have updated the row already: pull the team project, then "
         f"in {name} run git fetch origin, then git remote set-head origin --auto, and look again: "
         f"if this stays and your team works on {branch}, the row may be out of date; update it "
-        f"from a clone that stands on {branch}"
+        f"from a clone that stands on {branch}, pulled"
     )
 
 
@@ -573,7 +575,7 @@ def test_a_submodule_cannot_be_compared(
     cloned(billing, "--recurse-submodules")
     assert (billing.clone / "sub" / "openapi.yaml").is_file()
     written(capsys, billing.ws)
-    assert said(capsys, billing.ws) == l2("billing/sub cannot be listed now")
+    assert said(capsys, billing.ws) == l2(f"billing/sub: {NEVER}")
 
 
 def test_a_link_is_followed_only_where_it_leads_for_certain(
@@ -599,14 +601,12 @@ def test_a_link_is_followed_only_where_it_leads_for_certain(
     git(billing.clone, "merge", "-q", "--ff-only", "origin/main")
     written(capsys, billing.ws, "--accept", "billing")
     none = "billing/b/b.proto, billing/c/c.proto, billing/out/openapi.yaml"
-    assert said(capsys, billing.ws) == l2(f"{none} cannot be listed now")
+    assert said(capsys, billing.ws) == l2(f"{none}: {NEVER}")
     beside = {"d/package.json": Link("../way"), "d/tsconfig.json": "{}\n"}
     billing.push({**beside, "way": Link("..")})
     billing.fetch()
     none = f"{none[: none.index(', billing/out')]}, billing/d/package.json, billing/d/tsconfig.json"
-    assert f"{none}, billing/out/openapi.yaml cannot be listed now" in (
-        said(capsys, billing.ws)
-    )
+    assert f"{none}, billing/out/openapi.yaml: {NEVER}" in (said(capsys, billing.ws))
 
 
 def test_a_file_that_git_rewrites_at_checkout_is_not_compared(

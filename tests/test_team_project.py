@@ -2824,6 +2824,28 @@ def test_a_pack_value_that_is_no_name_is_never_printed(
     assert "packs: unknown: a pack value that is no name" in alone.lines, alone.out
 
 
+def test_a_pack_value_left_out_is_said_where_the_packs_are_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: the commands to move to the team release install each
+    pack again after the marketplace is removed, and the `Team kit:` line tells every session the
+    team's packs; beside a value that is no name, both say that one is missing there."""
+    project = ready_team(tmp_path, release="0.0.1", packs='["core", "base@acme"]')
+    run = cli(capsys, "status", project)
+    at = run.lines.index(
+        "release:     not in this list: a value of packs in .ai/team-kit.toml that is no pack "
+        "name, such as one with its marketplace; look in the file"
+    )
+    assert "claude plugin install lemmi-ai-kit-core@lemmi" in run.lines[at - 1], run.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    line = "Team kit: 0.0.1, packs core, and a value that is no pack name"
+    assert line in team_block_body(project), team_block_body(project)
+    assert not any(
+        "acme" in text for text in (run.out, written.out, *team_block_body(project))
+    )
+
+
 def test_two_rows_naming_one_folder_are_both_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
