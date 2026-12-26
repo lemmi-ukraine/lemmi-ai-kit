@@ -13049,6 +13049,61 @@ def test_a_refusal_of_the_map_file_that_names_no_line_leaves_verdicts(
             target.chmod(saved)
 
 
+def extra_checkout(tracked: Path, place: Path) -> workspace.MarkedBlock:
+    """Everything of the team project `tracked` committed and checked out once more at `place`, a
+    linked worktree, in which no service is cloned; the map's block there."""
+    git_done(tracked, "add", "-A")
+    assert git_exit(tracked, *FIRST_COMMIT) == 0
+    git_done(tracked, "worktree", "add", "-q", "-b", "second", str(place))
+    return workspace.marked_blocks(place, map_of(place), workspace.TEAM_MAP)[0]
+
+
+@pytest.mark.parametrize("place", ["inside the project", "outside it"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_the_map_of_an_extra_checkout_is_judged_with_the_services_of_the_main_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, place: str
+) -> None:
+    """`verdicts` with `map_folder`: the map file is read in the folder of its own, a worktree of
+    the team project, and the services are looked for where the main checkout has them. Without it
+    a map outside the services' folder is refused, as before. What proves that this copy of the map
+    is the one read: orders' entry taken out of it alone, and a damaged line of its block, which is
+    named from its own folder."""
+    ws = w2_before_its_write(tmp_path)
+    tracked = ws
+    if layout == "specs":
+        for name in (".git", ".ai"):
+            _remove_tree(ws / name)
+        tracked = specs_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 0, run.out
+    extra = tmp_path / "second"
+    if place == "inside the project":
+        extra = tracked / ".worktrees" / "second"
+    block = extra_checkout(tracked, extra)
+    scan = service_index.service_scan(ws, tracked)
+
+    def seen() -> dict[str, str]:
+        return texts(
+            service_index.verdicts(ws, block, W2_SERVICES, scan, map_folder=extra)
+        )
+
+    if place == "outside it":
+        with pytest.raises(spec_tables.CouldNotMeasure, match="outside the workspace"):
+            judged(ws, scan=scan, block=block)
+    else:
+        assert texts(judged(ws, scan=scan, block=block)) == seen()
+    assert seen() == dict.fromkeys(W2_SERVICES, "unchanged")
+    p_edit(ws)
+    assert "orders/openapi.yaml (edited)" in seen()["orders"]
+    entry_removed(extra, "orders")
+    assert seen()["orders"] != texts(judged(ws))["orders"]
+    assert seen()["billing"] == "unchanged"
+    number = line_of(map_of(extra), "service billing")
+    edit(map_of(extra), "service billing", "servise billing")
+    refused = block_refused(number, provenance.UNKNOWN_RECORD)
+    assert seen() == dict.fromkeys(W2_SERVICES, refused)
+
+
 def test_a_source_file_named_outside_ascii_or_with_a_line_break_is_compared_by_its_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

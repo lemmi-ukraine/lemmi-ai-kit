@@ -2096,12 +2096,19 @@ def verdicts(
     block: workspace.MarkedBlock,
     services: Sequence[str],
     scan: workspace.WorkspaceScan | None = None,
+    *,
+    map_folder: Path | None = None,
 ) -> dict[str, provenance.Judged]:
     """The freshness of each of `services`, keyed in the order given and once each, judged from
     the provenance block of the file that holds the team map's `block`, from the files on disk now
     and from the service's shared branch as this machine last fetched it. `scan` is the
     workspace's scan when the caller already holds one; else the workspace is scanned with
     `block`'s tracked location, so the specs repository is never a service.
+
+    `map_folder` is for a map in an extra checkout of the team project, which has no service in it
+    or beside it: the map file is read, and named, within that folder, and the services are those of
+    `workspace_folder`, where the main checkout has them. Such a caller gives `scan` too, made with
+    the main checkout, since `block`'s tracked location is the extra one.
 
     What holds for the whole map is decided first, the same for every service: `block` stands in
     `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
@@ -2133,7 +2140,7 @@ def verdicts(
     line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
     exception leaves this function, a refusal of the map file with no line and a workspace that
     cannot be scanned included, so no defect of the kit reads as a verdict."""
-    whole_map, entries = _whole_map(workspace_folder, block)
+    whole_map, entries = _whole_map(map_folder or workspace_folder, block)
     folders: dict[str, workspace.Repository] = {}
     if whole_map is None and services:
         if scan is None:
@@ -2255,22 +2262,23 @@ def _branch_facts(
 
 
 def _whole_map(
-    workspace_folder: Path, block: workspace.MarkedBlock
+    map_folder: Path, block: workspace.MarkedBlock
 ) -> tuple[provenance.Facts | None, Mapping[str, provenance.Entry]]:
     """The facts every service shares when a reason holds for the whole map, else None and the
-    block's entries by service. A refusal of the block names the map file as the run shows it
-    and the line; one that names no line is no reason of the list and is raised again."""
+    block's entries by service. The map file is opened only within `map_folder`. A refusal of the
+    block names the map file as the run shows it and the line; one that names no line is no reason
+    of the list and is raised again."""
     if not block.in_map_file:
         return provenance.Facts(whole_map=provenance.Reason.OLD_LAYOUT), {}
     try:
-        entries = provenance.read(workspace_folder, block.path)
+        entries = provenance.read(map_folder, block.path)
         if entries is None:
             return provenance.Facts(whole_map=provenance.Reason.NO_BLOCK), {}
         _disagreeing(block.path, entries)
     except CouldNotMeasure as refused:
         if refused.line is None:
             raise
-        where = shown(refused.path, workspace_folder)
+        where = shown(refused.path, map_folder)
         defect = provenance.BlockDefect(where, refused.line, refused.what)
         return provenance.Facts(whole_map=defect), {}
     return None, entries
