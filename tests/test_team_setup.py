@@ -36,6 +36,7 @@ from lemmi_ai_kit import (
     checks,
     cli,
     progress_page,
+    scaffold,
     service_index,
     task_files,
     team_project,
@@ -43,12 +44,13 @@ from lemmi_ai_kit import (
     workspace,
 )
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.manifest import assets_root, skills_root
+from lemmi_ai_kit.manifest import assets_root, load_manifest, skills_root
 from lemmi_ai_kit.spec_tables import parse_document
 
 SERVICES = ("api", "web")
 FOLDERS = ("flows", "journeys", "reference", "decisions")
 PAGE = "CONTRIBUTING.md"
+TEAM_RULES = ".ai/team-rules.md"
 OWN_PAGE = "# How we work\n\nAsk in the team's channel first.\n"
 NOT_A_WINDOWS_NAME = pytest.mark.skipif(
     sys.platform == "win32", reason="Windows forbids `*` and `?` in a name"
@@ -846,10 +848,10 @@ def ignore_lines(run: Run, team: Team) -> list[str]:
 
 
 def named(run: Run, team: Team) -> list[str]:
-    """The places that are offered or asked about, without the lines for `.gitignore` and what an
-    earlier release offered already."""
-    earlier = (".gitignore", "AGENTS.md", "CLAUDE.md", ".ai/team-map.md")
-    return [place for place, _ in offers(run, team) if place not in earlier]
+    """The places that are offered or asked about, without the lines for `.gitignore`, for the texts of
+    the kit and for what an earlier release offered already."""
+    others = (".gitignore", "AGENTS.md", "CLAUDE.md", ".ai/team-map.md", TEAM_RULES)
+    return [place for place, _ in offers(run, team) if place not in others]
 
 
 def ready(root: Path, layout: str) -> Team:
@@ -865,6 +867,103 @@ def add_lines(project: Path, lines: Sequence[str]) -> None:
     ignore = project / ".gitignore"
     held = ignore.read_text(encoding="utf-8") if ignore.exists() else ""
     write(ignore, held + "".join(f"{line}\n" for line in lines))
+
+
+def said_of(run: Run, team: Team, place: str, about: str = "") -> list[str]:
+    """What this release adds to `place`, the lines that hold `about`."""
+    return [said for at, said in offers(run, team) if at == place and about in said]
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize(
+    ("held", "told"),
+    [
+        (None, ["none yet"]),
+        ("", ["empty"]),
+        ("\n  \n", ["empty"]),
+        # It holds none of the kit's rules, and only a reader can tell that.
+        ("- Ask before a release.\n", []),
+    ],
+    ids=["missing", "empty", "blank lines", "a rule"],
+)
+def test_the_dry_run_names_a_rules_file_without_a_rule_and_judges_no_rule(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: str,
+    held: str | None,
+    told: list[str],
+) -> None:
+    team = made(root, layout)
+    if held is not None:
+        write(team.project / TEAM_RULES, held)
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, TEAM_RULES)
+    assert [line.partition(";")[0] for line in said] == told, run.out
+
+
+INDEX = scaffold.render_skills_index(load_manifest())
+OWN_CLAUDE = "# CLAUDE.md\n@AGENTS.md\n\nOur own line.\n"
+AN_ITEM = next(line for line in INDEX.splitlines() if line.startswith("- `/"))
+OTHER_VERSION = re.sub(r"\(version [^,]+,", "(version 1.0.0,", INDEX, count=1)
+OF_THE_KIT = scaffold.render_claude_md(load_manifest())
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+@pytest.mark.parametrize(
+    ("held", "told"),
+    [
+        (OWN_CLAUDE + INDEX.replace(f"{AN_ITEM}\n", ""), "another text"),
+        (OWN_CLAUDE, "no skills-index block"),
+        (OF_THE_KIT.replace(f"{AN_ITEM}\n", ""), "no skills-index block"),
+        (OWN_CLAUDE + INDEX.replace("<!-- lemmi-ai-kit:end", "<!-- "), "not compared"),
+        (OWN_CLAUDE + INDEX, None),
+        (OWN_CLAUDE + OTHER_VERSION, None),
+        ((OWN_CLAUDE + INDEX).replace("\n", "\r\n"), None),
+        (OF_THE_KIT + "\n### Project skills\n- `ours`\n", None),
+        (None, None),
+    ],
+    ids=[
+        *("an older block", "no block", "an older index without markers"),
+        *("a block without an end", "the block of today", "only another version"),
+        *("other line endings", "seeded today", "no file"),
+    ],
+)
+def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: str,
+    held: str | None,
+    told: str | None,
+) -> None:
+    """The `CLAUDE.md` of the team project, which kit-setup works on. Only the text between the
+    markers counts, as its refresh compares it, and the index that the scaffold seeds has none."""
+    assert INDEX not in (OTHER_VERSION, INDEX.replace(f"{AN_ITEM}\n", ""))
+    team = made(root, layout)
+    if held is not None:
+        write(team.project / "CLAUDE.md", held)
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert [told in line for line in said if told] == ([True] if told else []), said
+    assert bool(said) == bool(told), said
+
+
+def test_a_claude_md_that_is_agents_md_is_offered_no_skills_index(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-setup offers none there: Codex reads the file too. The control: a file of its own."""
+    team = made(root, "monorepo")
+    write(team.project / "AGENTS.md", "# AGENTS.md\n")
+    link = team.project / "CLAUDE.md"
+    write(link, OWN_CLAUDE)
+    assert said_of(dry_run(capsys, team), team, "CLAUDE.md", "skills")
+    link.unlink()
+    try:
+        link.symlink_to("AGENTS.md")
+    except OSError as error:
+        pytest.skip(f"no link can be made here ({type(error).__name__})")
+    assert said_of(dry_run(capsys, team), team, "CLAUDE.md", "skills") == []
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)

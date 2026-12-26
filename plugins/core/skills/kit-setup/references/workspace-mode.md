@@ -115,7 +115,11 @@ The proposal also shows what a team project needs; show each line to the team le
   reason. The table is committed and shared, so read every address before the yes.
 - **What this release adds** to a map an earlier release wrote, under `this release adds:`: the
   Clone URL column, the team block, the `Team kit:` line, and `.ai/team-kit.toml` when it is
-  missing. Every value the team wrote is kept.
+  missing. Every value the team wrote is kept. The section names two texts of the kit too, which this
+  command never writes: `.ai/team-rules.md` while it is missing or empty (step 4, "The team's rules"),
+  and the tracked location's `CLAUDE.md` when its `skills-index` block has another text than the
+  installed kit's (kit-setup's Step 5 shows the difference; a colleague's newer kit may have written it)
+  or when it holds neither the block nor that index (Step 3 offers the block).
 - **The places for tasks and docs,** in the same section, once a team map exists (on a first setup, run
   this dry run once more after step 5's write): each one missing, a `docs/` that nobody named the docs
   home yet, a `CONTRIBUTING.md` of the team's own, which is kept, with the kit's text below to take from
@@ -134,7 +138,8 @@ The proposal also shows what a team project needs; show each line to the team le
   1. **That line, then step 4's scaffold with `--docs-home`.**
   2. **This dry run again.** Put the lines for `.gitignore` that it gives now at the end of that file. Show
      the lead each one that was not in the list first.
-  3. **The team's rules** that the kit proposes (step 4). This run does not name them.
+  3. **The team's rules** that the kit proposes (step 4). This run names the file only while it is
+     missing or empty. Which rules a file with rules lacks is yours to read.
   4. **This dry run once more:** of the places, it names only what the lead did not want.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
