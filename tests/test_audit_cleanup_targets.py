@@ -28,6 +28,7 @@ skill files is trusted.
 
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -1105,6 +1106,54 @@ def _skill_section(heading: str) -> str:
 
 def _evidence_commands(section: str) -> list[str]:
     return _EVIDENCE_COMMAND.findall(_logical(section))
+
+
+_CENSUS_ELSEWHERE = re.compile(
+    r"`(\(cd \.specs && <command> census --root <initiative>\))`"
+)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the page's line in a POSIX shell")
+def test_the_page_measures_a_specs_repository_and_leaves_the_later_gates_in_the_root(
+    consumer: Consumer,
+) -> None:
+    """A `.specs` that is a repository of its own is measured from inside. The agent's shell keeps
+    a folder it was sent to, and from there `refs` finds no reader of a file that a program reads."""
+    form = _CENSUS_ELSEWHERE.search(_fold(_skill_section("## Step 0")))
+    assert form is not None, "Step 0 shows no census call for a .specs of its own"
+    page = (_SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(r"(?<!\()\bcd ", page) is None, "a `cd` that stays in force"
+
+    _write(consumer.repo, ".gitignore", ".specs/\n")
+    _write(consumer.repo, "src/run.py", 'BRIEF = ".specs/init1/briefs/run.md"\n')
+    _commit(consumer.repo, "a program reads a brief")
+    specs = _repository(consumer.repo / ".specs")
+    _write(specs, "init1/briefs/run.md", "brief\n")
+    _commit(specs, "the brief")
+    audit = shlex.join([sys.executable, "-B", str(consumer.script)])
+    census = form[1].replace("<command>", audit).replace("<initiative>", "init1")
+
+    done = subprocess.run(
+        [
+            "/bin/sh",
+            "-c",
+            f"{audit} census --root .specs; echo from the root: $?\n"
+            f"{census}; echo from inside: $?\n"
+            f"{audit} refs --target .specs/init1; echo refs: $?\n",
+        ],
+        cwd=consumer.repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+    exits = re.findall(r"^(from the root|from inside|refs): (\d+)$", done.stdout, re.M)
+    assert exits == [("from the root", "1"), ("from inside", "0"), ("refs", "1")], (
+        done.stdout + done.stderr
+    )
 
 
 def test_the_scan_surface_is_every_tracked_file_of_the_skill() -> None:

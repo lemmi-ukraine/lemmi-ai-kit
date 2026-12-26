@@ -77,7 +77,7 @@ you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orch
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular. It leaves out, without a word, every file in a
 `backups`, `node_modules`, `__pycache__` or `.ai/tmp` folder: look into those yourself before you delete.
-It fails when `.specs` is itself a repository, worktree or submodule: `cd .specs` first, then `--root <initiative>`:
+It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census --root .specs
