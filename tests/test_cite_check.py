@@ -32,7 +32,7 @@ What each part holds:
   cited line, an identifier flag that orders the tasks, the document's own text cleaned of control
   characters and lone surrogates, a title paragraph that states the limits `--help` states, and a
   `--tasks` file that is never replaced, and is refused, naming the error's type and no message,
-  when the system refuses the write.
+  when the system refuses the write; a refusal hides nothing the run found.
 
 WHAT KEEPS IT HONEST. Every finding kind is fired at a planted positive, and every quiet result sits
 beside a case in the same repository that does draw its finding, so a result is quiet because of its
@@ -3641,7 +3641,7 @@ def test_tc33_tasks_never_replaces_a_file_and_a_refusal_writes_nothing(
         )
 
         assert code == 2, (target, lines)
-        assert len(lines) == 1 and lines[0].startswith("error: --tasks"), lines
+        assert lines[0].startswith("error: --tasks"), lines
         assert reason in lines[0], lines
 
     assert (repo.root / "existing.md").read_text(encoding="utf-8") == "KEEP"
@@ -3652,6 +3652,48 @@ def test_tc33_tasks_never_replaces_a_file_and_a_refusal_writes_nothing(
         capsys, "doc.md", "--project", str(repo.root), "--tasks", "docs/new-tasks.md"
     )
     assert code == 0 and (repo.root / "docs" / "new-tasks.md").is_file()
+
+
+# A file that exists, the document itself, a folder that is not there, a name the system refuses. The
+# last is refused at the write, which a run that could not read its document never comes to.
+_REFUSED_TARGETS = ("kept.md", "doc.md", "nosuch/t.md", "t" * 300 + ".md")
+_REFUSED_RUNS = [
+    pytest.param(document, alone, target, id=f"{found}-{target[:12]}")
+    for document, alone, found, targets in (
+        ("doc.md", 1, "a finding", _REFUSED_TARGETS),
+        ("clean.md", 0, "no finding", _REFUSED_TARGETS),
+        ("open.md", 2, "not measured", _REFUSED_TARGETS[:3]),
+    )
+    for target in targets
+]
+
+
+@pytest.mark.parametrize(("document", "alone", "target"), _REFUSED_RUNS)
+def test_a_refused_tasks_file_hides_nothing_the_run_found(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    document: str,
+    alone: int,
+    target: str,
+) -> None:
+    """A second run on one day names the task file of the first, and the refusal was all it printed,
+    over a document with a dead line. The refusal is still the first line and the exit still 2,
+    whatever the run found; under it stands every line that the run without `--tasks` prints."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "kept.md", "KEEP")
+    _write(repo.root / "doc.md", "See docs/a.md:99.\n")
+    _write(repo.root / "clean.md", "See docs/a.md:3.\n")
+    _write(repo.root / "open.md", "```\nSee docs/a.md:3.\n")
+    project = ("--project", str(repo.root))
+    before = _contents(repo)
+
+    alone_code, alone_lines = _cli(capsys, document, *project)
+    code, lines = _cli(capsys, document, *project, "--tasks", target)
+
+    assert (alone_code, code) == (alone, 2)
+    assert lines[0].startswith(f"error: --tasks {target}"), lines
+    assert lines[1:] == alone_lines
+    assert _contents(repo) == before
 
 
 def test_tasks_names_the_document_by_any_spelling_of_its_path(
@@ -4633,9 +4675,9 @@ def test_a_tasks_file_in_a_folder_the_system_refuses_is_a_usage_error_with_no_fi
         locked.chmod(0o700)
 
     assert code == 2, lines
-    assert lines == [
+    assert lines[0] == (
         "error: --tasks locked/t.md: could not be written (PermissionError)"
-    ]
+    )
     assert not (locked / "t.md").exists()
     # The control: the same run into a folder that takes a file writes it.
     code, lines = _cli(
@@ -4659,7 +4701,7 @@ def test_a_tasks_file_name_the_system_refuses_is_a_usage_error_not_a_raw_message
     code, lines = _cli(capsys, "doc.md", "--project", str(repo.root), "--tasks", name)
 
     assert code == 2, lines
-    (line,) = lines
+    line = lines[0]
     match = re.fullmatch(
         rf"error: --tasks {name}: could not be written \((\w+)\)", line
     )
@@ -4803,17 +4845,15 @@ def test_a_partial_tasks_file_that_cannot_be_removed_is_said_to_remain(
     stuck = _TargetThatCannotBeRemoved(repo.root / "t.md")
     gone = _TargetWithAFailingWrite(repo.root / "u.md")
 
-    with pytest.raises(cite_check.FlagRefused) as left:
-        cite_check.check(document, repo.root, tasks=stuck)
-    with pytest.raises(cite_check.FlagRefused) as taken_back:
-        cite_check.check(document, repo.root, tasks=gone)
+    left = cite_check.check(document, repo.root, tasks=stuck)
+    taken_back = cite_check.check(document, repo.root, tasks=gone)
 
-    assert str(left.value) == (
+    assert left.tasks_refused == (
         "--tasks t.md: could not be written (OSError); "
         "a partial file remains at that path"
     )
     assert (repo.root / "t.md").is_file() and (repo.root / "t.md").stat().st_size > 0
-    assert str(taken_back.value) == "--tasks u.md: could not be written (OSError)"
+    assert taken_back.tasks_refused == "--tasks u.md: could not be written (OSError)"
     assert not (repo.root / "u.md").exists()
 
 

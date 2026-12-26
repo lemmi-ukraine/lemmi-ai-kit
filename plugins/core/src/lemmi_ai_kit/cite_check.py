@@ -39,7 +39,8 @@ for each way it is written, to the commit's full id, which every read, tree list
 and count then uses: one commit written in three lengths is classified once, read once per path
 and counted once. Each place and path is read once per run.
 The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails,
-or says so when the system will not let it take back a partial one.
+or says so when the system will not let it take back a partial one. A `--tasks` file it cannot write
+hides nothing the run found: the refusal is the first line printed, the report follows, and the exit is 2.
 
 Standard library only.
 """
@@ -957,6 +958,7 @@ class Report:
     surfaces: tuple[CommitSurface, ...]
     in_comments: int = 0
     written: str | None = None
+    tasks_refused: str | None = None
 
     @property
     def findings(self) -> tuple[Finding, ...]:
@@ -1066,7 +1068,10 @@ class Report:
     def exit_code(self) -> int:
         """0 only for a run that read the document, read at least one citation and measured
         every one of them; 1 for a finding, which decides over a citation not checked; 2 for
-        anything that could not be measured."""
+        anything that could not be measured, and for a `--tasks` file that was not written,
+        whatever the run found."""
+        if self.tasks_refused is not None:
+            return 2
         match self.outcome:
             case Outcome.PASSED:
                 return 0
@@ -1666,18 +1671,34 @@ def check(
     maps `OWNER/REPO` to a local clone that pinned GitHub URLs of that repository are read in.
     An input that cannot be read ends the run before any check, and the report says so.
 
-    `tasks` is the file the reading tasks are written to: a flag refused before the document
-    is read (`FlagRefused`) when it exists, is the document, or has no folder. Nothing else is
-    written, and nothing at all by a run that could not read its inputs.
+    `tasks` is the file the reading tasks are written to: refused when it exists, is the
+    document, or has no folder, and when the system refuses the write. The report says so in
+    `tasks_refused` and holds all the run found. Nothing else is written, and nothing at all by a
+    run that could not read its inputs.
     """
     path = document if document.is_absolute() else root / document
-    target = None if tasks is None else _tasks_target(tasks, root, path)
+    report = _report(path, root, at, clones or {})
+    if tasks is None:
+        return report
+    try:
+        target = _tasks_target(tasks, root, path)
+        if report.unmeasured is not None:
+            return report
+        return replace(report, written=_write_tasks(report, target))
+    except FlagRefused as error:
+        return replace(report, tasks_refused=str(error))
+
+
+def _report(
+    path: Path, root: Path, at: str | None, clones: Mapping[str, Path]
+) -> Report:
+    """What `check` finds in the document at `path`; it writes nothing."""
     name = shown(path, root)
     read_at = WORKING_TREE_NAME if at is None else f"commit {at}"
     json_document = _is_json(path)
     try:
         read = read_claim_units(path)
-        run = _Run(root, at, clones or {})
+        run = _Run(root, at, clones)
     except CouldNotMeasure as error:
         return Report(name, root, error, json_document, 0, (), read_at, at, None, ())
     claims = tuple(
@@ -1692,7 +1713,7 @@ def check(
         for repository in run.repositories()
         if (surface := repository.surface()) is not None
     )
-    report = Report(
+    return Report(
         name,
         root,
         None,
@@ -1705,7 +1726,6 @@ def check(
         surfaces,
         read.in_comments,
     )
-    return report if target is None else _write_tasks(report, target)
 
 
 # --- reading tasks --------------------------------------------------------------------------
@@ -1942,8 +1962,7 @@ def _same_place(first: Path, second: Path) -> bool:
 
 def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
     """Where `--tasks` writes, or `FlagRefused`. A reader's verdicts are never overwritten, so
-    a file that exists, the document itself and a folder that is not there are refused before
-    the document is read."""
+    a file that exists, the document itself and a folder that is not there are refused."""
     target = tasks if tasks.is_absolute() else root / tasks
     named = checks.ascii_safe(shown(target, root))
     if _same_place(target, document):
@@ -1955,15 +1974,15 @@ def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
     return target
 
 
-def _write_tasks(report: Report, target: Path) -> Report:
-    """Write the task file as UTF-8 with LF endings, by creating it: a file that appeared since
-    the check is never replaced. The text is rendered before the file exists, so a render that
-    fails leaves no file, and a write that fails takes back the file it created. A write the
-    system refuses is refused as the other `--tasks` faults are, naming the error's type and
-    not its message, which holds the absolute path. When the system refuses to take the partial
-    file back too, as a scanner that holds a new file does on Windows, the refusal says that a
-    partial file remains at that path: the next run refuses it as a file that is never replaced,
-    and a reader must not take it for a complete one."""
+def _write_tasks(report: Report, target: Path) -> str:
+    """Write the task file as UTF-8 with LF endings, by creating it, and return its name as the
+    report shows it: a file that appeared since the check is never replaced. The text is rendered
+    before the file exists, so a render that fails leaves no file, and a write that fails takes
+    back the file it created. A write the system refuses is refused as the other `--tasks` faults
+    are, naming the error's type and not its message, which holds the absolute path. When the
+    system refuses to take the partial file back too, as a scanner that holds a new file does on
+    Windows, the refusal says that a partial file remains at that path: the next run refuses it as
+    a file that is never replaced, and a reader must not take it for a complete one."""
     text = render_tasks(report)
     created = False
     try:
@@ -1989,7 +2008,7 @@ def _write_tasks(report: Report, target: Path) -> Report:
             f"written ({type(error).__name__})"
             + ("; a partial file remains at that path" if remains else "")
         ) from None
-    return replace(report, written=shown(target, report.root))
+    return shown(target, report.root)
 
 
 # --- flags ----------------------------------------------------------------------------------
@@ -1999,7 +2018,8 @@ _CLONE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 class FlagRefused(ValueError):
-    """A flag the run refuses before it reads the document: exit 2, `error: <what>`."""
+    """A flag the run refuses: exit 2, `error: <what>`. For a `--clone` value that is all it
+    prints; for a `--tasks` file the report follows."""
 
 
 def parse_clones(values: Sequence[str], root: Path) -> dict[str, Path]:
@@ -2091,14 +2111,16 @@ def _located_line(
 
 
 def render(report: Report) -> list[str]:
-    """The lines a run prints: the surface, the findings, what was not checked, a summary line
-    and the verdict. An input that could
+    """The lines a run prints: a `--tasks` file it refused, the surface, the findings, what was not
+    checked, a summary line and the verdict. An input that could
     not be read ends the run before any check, so it prints its own line and the verdict, and
     no finding beside them."""
+    refused = report.tasks_refused
+    lines = [] if refused is None else [f"error: {refused}"]
     if report.unmeasured is not None:
-        lines = [report.unmeasured.render(report.root), report.verdict()]
+        lines += [report.unmeasured.render(report.root), report.verdict()]
         return [_printable(line) for line in lines]
-    lines = [_first_line(report), _citations_line(report), *_pinned_lines(report)]
+    lines += [_first_line(report), _citations_line(report), *_pinned_lines(report)]
     lines.extend(
         _located_line(
             report,

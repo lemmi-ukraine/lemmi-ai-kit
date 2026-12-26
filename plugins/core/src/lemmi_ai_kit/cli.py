@@ -1067,7 +1067,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "write one reading task per claim that cites something to OUT, as Markdown in "
             "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
             "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
-            "missing, so a reader's verdicts are never overwritten"
+            "missing, so a reader's verdicts are never overwritten; the report is still printed"
         ),
     )
 
