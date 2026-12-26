@@ -1795,6 +1795,7 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["## Do not touch", "- src/app.py"],
         ["| Do not change | `src/app.py` |"],
         ["- `src/user.py`: do **not touch** it, and never edit `src/app.py`"],
+        ["- Never edit `src/user.py`, `src/app.py`"],
         ["Do not touch the following files: src/app.py"],
         ["Never edit src/app.py: its API stays"],
         ["- Don't touch:", "- `src/user.py`", "- `src/app.py`"],
@@ -1836,6 +1837,7 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
     _do_task(repo)
     alone = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
     assert (alone.result.returncode, _covers_none(alone)) == (2, True), alone.lines
+    assert "reword the line that forbids one" in _not_checked(alone)[0], alone.lines
     beside = _run(
         repo, "--plan", str(_plan_file(tmp_path, "- src/new_feature.py", "", *lines))
     )
@@ -1861,6 +1863,11 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["### Files NOT to modify", "- src/user.py", "### Files", "- src/app.py"],
         ["Files NOT to modify:", "- src/user.py", "## Files to modify", "- src/app.py"],
         ["| Files NOT to modify |", "| src/user.py |", "", "| src/app.py |"],
+        [
+            "| Files NOT to modify | Files to modify |",
+            "|---|---|",
+            "| `src/user.py` | `src/app.py` |",
+        ],
         ["# DO NOT EDIT", "src/app.py"],
         ["## Files NOT to modify", "- src/user.py", "## Files", "- src/app.py"],
         ["`src/app.py` is not changed by hand, the generator writes it"],
@@ -1893,6 +1900,7 @@ def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
         ["<!-- do not edit -->", "- src/app.py"],
         ["Do not edit.", "- src/app.py"],
         ["- src/user.py (do not change its API), src/app.py"],
+        ["- The new walk must not change `src/app.py` for its callers"],
     ],
 )
 def test_words_about_change_that_name_no_path_forbid_nothing(
@@ -1933,9 +1941,28 @@ def test_a_path_that_a_line_only_mentions_is_no_sign_of_the_plans_work(
     if "`{1}`" in line or other == "| {0} | {1} |":
         assert _listed(run) == {"src/app.py"}, run.lines
         assert "but what its lines only mention" in _not_checked(run)[0], run.lines
+        assert "put the one a line is about first in it" in _not_checked(run)[0]
     plan = _plan_file(tmp_path, *(x.format("src/app.py", "src/user.py") for x in lines))
     run = _run(repo, "--plan", str(plan))
     assert run.result.returncode == 0, run.lines
+
+
+@pytest.mark.parametrize(
+    ("lines", "code"),
+    [
+        (["| src/gone.py | mirrors `src/user.py` |"], 2),
+        (["- `os.path` in `src/app.py`", "- src/user.py"], 0),
+    ],
+)
+def test_a_name_that_is_no_file_of_the_line_decides_nothing(
+    tmp_path: Path, lines: list[str], code: int
+) -> None:
+    """A file still to come excuses no tracked one in the row's first backticks, which alone were read
+    before, and `os.path` does not stand for the file behind it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert run.result.returncode == code, run.lines
 
 
 def test_a_forbidden_file_in_a_planned_folder_is_named(tmp_path: Path) -> None:
