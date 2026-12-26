@@ -3,11 +3,11 @@ name: team-progress
 description: >
   Keep a team's task status by asking: add, track, start, block, unblock, finish, drop or reopen a
   task, link its pull request, show or refresh the progress page, compare tasks with pull
-  requests. Each change is one pull request, after a yes. Needs a repository with a team map.
+  requests. Each change is one pull request, after a yes. Needs a team map.
 when_to_use: >
-  "start the refund task" (status first, before any plan or code, also in a service), "block it,
-  we wait for the client", "track the file tasks/BUG-late-refund.md", "what is in progress", "which
-  merged tasks are not marked done". Not for a spec's plan or an issue tracker.
+  In a team project or one of its services: "start the refund task" (status before plan or code),
+  "block it, we wait for the client", "track the file tasks/BUG-late-refund.md", "what is in
+  progress", "which merged tasks are not marked done". Not for a spec's tasks or an issue tracker.
 argument-hint: "[what to do, and with which task]"
 metadata:
   type: task
@@ -59,7 +59,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 | Exit | What you do |
 |---|---|
 | 0 | take `team project`, `default branch` and `services folder` from its lines |
-| 1 | say that the folder belongs to no team project, and stop. Change nothing, also when you have seen a team project near it: name that one and ask, because it can be another team's. Only a folder that the member names goes into the command in place of the session's |
+| 1 | this folder belongs to no team project. When you have seen one near it, name that one and ask, because it can be another team's; only a folder that the member names goes into the command in place of the session's. Else, for "start": say in one line that there is no team project here, so no status is kept, and go on with the request as one to do the work, by the project's own rules; nothing else on this page holds for it. For any other request: say so and stop, and change nothing |
 | 2 | the `default branch` line says that the branch is not known: go on, step 1 of sharing-a-change.md asks the host. That line says to rename the branch, or anything else is wrong: give the member the line and stop |
 
 A `note:` line says that the remote of this service is not the one in the team map, as with a fork or an ssh alias in the
@@ -110,7 +110,7 @@ and is a change of its own. When the words can mean both, ask.
 otherwise the page still says "ready" while somebody works. When the change is shared or put off, offer to begin with the work.
 
 A request that does not fit its row, such as finishing a task that is done, changes nothing: say what the
-status is and which requests fit.
+status is and which requests fit. "Start" for a task that is in progress and already this member's: say so, and offer to begin with the work.
 
 **Ask before you write,** all of it in one message, and write nothing until the answer:
 
