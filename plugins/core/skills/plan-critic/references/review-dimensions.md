@@ -72,6 +72,12 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Does the change say that a skill or a tool works on a host, a platform or a version? Run each of
   its commands there, the untouched ones too (`git grep -n 'gh ' -- <skill folder>`), or name what
   was not run: the older `gh api` calls of one skill went to the wrong host, past two plan reviews.
+- Did another plan, whose work is not finished, promise to leave alone a file or test file that this
+  one changes? Search the specs and tasks of the project and of its workspace for each file's name,
+  and for its folder's (`find .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`). In
+  each unfinished plan it lists, read the "Files NOT to modify" entries and the requirements that
+  promise unchanged output. A clash this document does not name is Major: a yes to it changes the
+  other plan too. A paper with ten repairs named one such plan; a fresh reader found a second.
 - Does the plan answer test-planner's affected-area questions on the screens and roles that show or
   use the changed data and on backward compatibility (its `references/design-techniques.md`,
   questions 4, 5 and 7)? Minor, report-only.
@@ -126,6 +132,9 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   name each test that changes. Sort the failures by the rule behind them: 138 failures behind one
   rule meant a wrong rule, not stale tests. Claim "no other test turns red" only from a run of the
   whole suite; after a smaller one, name the test files that ran.
+- Does each check read the file its row speaks of? Open what the command reads before you accept the
+  row: two plans gave `lint changelog`, which reads only `.ai/ai-changelog.md`, as the check of a new
+  `CHANGELOG.md` entry.
 - Does each acceptance check name the step after which it must hold? Read the builder's steps once in
   order, and ask at each check which files exist by then: a check on the whole set of changed files
   stood where 4 of 7 existed, so a builder told to stop at any difference would have stopped on a
