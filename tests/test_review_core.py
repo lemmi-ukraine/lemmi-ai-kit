@@ -1791,6 +1791,7 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["Files not to touch: src/app.py"],
         ["__Files not to change:__ __init__.py, src/app.py"],
         ["3. [x] Do not edit: `src/app.py`"],
+        ["- `src/user.py` (files NOT to modify: `src/app.py`)"],
         [
             "**Files NOT to modify**",
             "",
@@ -1892,13 +1893,47 @@ def test_a_file_that_the_plan_says_not_to_modify_excuses_no_empty_plan(
         assert not [line for line in run.lines if line.startswith(_FORBIDDEN)]
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- **Files to modify:** the reader `src/app.py`, new `src/new_feature.py`",
+        "- `src/app.py`, and (T3) `src/new_feature.py`",
+        "Move the helper from `src/app.py` to `src/new_feature.py`, see `gone.py`",
+        "| `src/app.py` + `src/new_feature.py` | - |",
+    ],
+)
+def test_each_path_in_backticks_that_is_there_is_read(
+    tmp_path: Path, line: str
+) -> None:
+    """Only the first one was, and nothing said that the changed file behind it was not reviewed."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(_BOTH), run.lines
+    assert "in plan, not changed (0): none" in run.lines, run.lines
+
+
+@_needs_links
+def test_a_plan_path_through_links_that_lead_to_each_other_is_not_there(
+    tmp_path: Path,
+) -> None:
+    """Resolving it ended the run in a traceback on Python 3.11 and 3.12."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "one").symlink_to("two")
+    (repo / "two").symlink_to("one")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- one/a.py", "- src/app.py")))
+    assert run.result.returncode == 0, (run.lines, run.result.stderr)
+
+
 @pytest.mark.parametrize("name", ["Foo.bar", "os.path", "Next.js", "release/1.2.x"])
 def test_a_name_that_only_looks_like_a_path_does_not_hide_the_one_behind_it(
     tmp_path: Path, name: str
 ) -> None:
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
-    line = f"- Rename `{name}` in `src/app.py`, as `src/user.py` has it"
+    line = f"- Rename `{name}` in `src/app.py`"
     run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
     assert run.result.returncode == 0, run.lines
     assert _listed(run) == {"src/app.py"}, run.lines
@@ -1989,7 +2024,7 @@ def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
         if not entry.startswith("linked/") and not (repo / "SRC").exists():
             assert not told, "a disk that tells letter case apart has nothing there"
             continue
-        assert len(told) == 1 and told[0].endswith(f": {entry} for {git_has}"), (
+        assert len(told) == 1 and told[0].endswith(f": {git_has} (not {entry})"), (
             run.lines
         )
         assert run.result.returncode == 2, run.lines
@@ -2030,7 +2065,7 @@ def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
             assert not told, "a disk that tells letter case apart has nothing there"
             continue
         assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
-        assert told[0].endswith(f": {entry} for {git_has}"), run.lines
+        assert told[0].endswith(f": {git_has} (not {entry})"), run.lines
 
 
 @_needs_links
@@ -2071,7 +2106,7 @@ def test_another_spelling_of_a_path_that_the_plan_names_right_too_is_a_note(
     assert _listed(run) == {"src/app.py"}, run.lines
     if (repo / "SRC").exists():
         assert "in plan, not changed (0): none" in run.lines, run.lines
-        assert any(line.endswith(": Src/App.py for src/app.py") for line in run.lines)
+        assert any(line.endswith(": src/app.py (not Src/App.py)") for line in run.lines)
 
 
 @pytest.mark.parametrize(

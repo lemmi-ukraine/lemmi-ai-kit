@@ -21,22 +21,22 @@ USAGE (from anywhere inside the repository)
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
     --plan FILE      the plan's file list, one path per line, absolute or relative to the
                      repository's root: a trailing `/` covers a directory, `#` starts a comment.
-                     A line is read for its first path in backticks (when that one is not there, for the
-                     first one that is, too), else for the path it starts with after a bullet, a number
-                     (`1.`) or a checkbox (`[x]`), and for the list that goes on from it (`a.py, b.py
-                     and c.py`); in a table row, each cell is read so. The text around a path is ignored,
-                     and so is a path further on in a sentence, a list without spaces (`a.py,b.py`,
-                     `{a,b}.py`), a path with a mark at it (`a.py(new)`, `@a.py`), and a second one
-                     behind an arrow, a `&` or a `/`, or in bold of its own.
+                     A line is read for each path in backticks that is there, and for the first one also
+                     when it is not. Without backticks it is read for the path it starts with after a
+                     bullet, a number (`1.`) or a checkbox (`[x]`), and for the list that goes on from it
+                     (`a.py, b.py and c.py`). In a table row, each cell is read so. The text around a path
+                     is ignored, and so is a list without spaces (`a.py,b.py`, `{a,b}.py`), a path with a
+                     mark at it (`a.py(new)`, `@a.py`) and, without backticks, a path further on in a
+                     sentence or behind an arrow, a `&` or a `/`.
                      A name that nothing on disk or in git has is a path when its first folder is
                      there, when it ends like `.py` or in a `/`, when it is one such as Makefile, or
                      when it is typed `./NAME`. A folder in a list or a table is written `src/`. A line
                      with no path covers nothing, and one output line counts those lines and shows the
                      first ones.
-                     `Files NOT to modify` at the start of a line, of a heading or of a table's column
-                     (also `Not to modify:`, `Do not modify:`, and change, touch or edit) marks the paths
-                     of that line and of the lines below it, up to a blank line or, in a list, to the
-                     next item; a heading marks its section. A marked path is in the review like any
+                     `Files NOT to modify` (also `Not to modify:`, `Do not modify:`, and change, touch or
+                     edit) marks the paths behind it in its line; at the start of a line, those below it
+                     too, up to a blank line or, in a list, to the next item; as a heading, those of its
+                     section; in a table's first row, its column. A marked path is in the review like any
                      other, one output line names each that changed, and it does not count as the
                      plan's work: a plan that covers no other change exits 2
                      A readable plan limits every section to the changed paths it covers, plus the
@@ -603,9 +603,9 @@ class _PlanReader:
         return found
 
     def line(self, line: str) -> list[_PlanPath]:
-        """What a line names: its first path in backticks, else the path it starts with, and the list
-        that goes on from it. In a table each cell is read so. A text in backticks that has the form
-        of a path and is not there, such as `os.path`, does not end the search for one that is."""
+        """What a line names: each text in backticks that is a path and is there, and the first one that
+        has the form of a path (a file to come, or a name such as `os.path`), else the path that the
+        line starts with; and the list that goes on from each. In a table each cell is read so."""
         row = line.startswith("|")
         found: list[_PlanPath] = []
         loose = True
@@ -615,11 +615,8 @@ class _PlanReader:
             for tick in _QUOTED.finditer(text):
                 paths = self.list_at(text, tick.start(), loose)
                 loose = False
-                there = any(self.is_there(path.entry) for path in paths)
-                if there or not named:
+                if not named or any(self.is_there(path.entry) for path in paths):
                     named += paths
-                if there:
-                    break
             named = named or self.list_at(text, 0, loose=not row and "`" not in line)
             found += [path._replace(cell=number) for path in named]
         return found
@@ -679,17 +676,18 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
         if line.startswith("#"):
             continue
         rest = _after_label(line)
-        paths = reader.line(line if rest is None else rest)
-        planned = [path.entry for path in paths if path.cell not in marked[number - 1]]
-        plan.entries.extend(path.entry for path in paths)
+        later = None if rest is not None or line[:1] == "|" else _FORBIDS.search(line)
+        paths = reader.line(line[: later.start()] if later else rest or line)
+        barred = [path for path in paths if path.cell in marked[number - 1]]
+        planned = [path.entry for path in paths if path not in barred]
+        barred += reader.line(line[later.end() :]) if later else []
         plan.planned.extend(planned)
-        plan.forbidden.extend(
-            path.entry for path in paths if path.cell in marked[number - 1]
-        )
+        plan.forbidden.extend(path.entry for path in barred)
+        plan.entries.extend([*planned, *(path.entry for path in barred)])
         # On one line with an absolute path, which may be a mistyped one, a relative one is no
         # sign of a file that is still to come.
         plan.relative.update(planned if all(path.relative for path in paths) else [])
-        if not paths and re.search(r"\w", line):
+        if not planned and not barred and re.search(r"\w", line):
             plan.other.append((number, line))
     return plan._replace(entries=list(dict.fromkeys(plan.entries)))
 
@@ -754,7 +752,10 @@ def _on_disk(root: Path, entry: str) -> str | None:
             alike = (name for name in names if _folded(name) == _folded(part))
             part = next(alike, part)
         # The link itself is git's to list, and nothing beyond it is.
-        at = at / part if number == len(parts) - 1 else (at / part).resolve()
+        try:
+            at = at / part if number == len(parts) - 1 else (at / part).resolve()
+        except (OSError, RuntimeError):  # links that lead to each other
+            return None
     return _from_root(root, at).as_posix()
 
 
@@ -1842,7 +1843,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if against:
             print(f"changed, though the plan says not to modify: {', '.join(against)}")
-        told = [f"{entry} for {name}" for entry, name in sorted(missed.items())]
+        told = [f"{name} (not {entry})" for entry, name in sorted(missed.items())]
         if told:
             report.fail(
                 f"plan: {len(told)} path(s) in another spelling than git's, where a change was not read "
@@ -1850,7 +1851,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"{', '.join(told)}"
             )
         told = [
-            f"{x} for {name}"
+            f"{name} (not {x})"
             for x, name in sorted(respelled.items())
             if x not in missed and x not in away
         ]
