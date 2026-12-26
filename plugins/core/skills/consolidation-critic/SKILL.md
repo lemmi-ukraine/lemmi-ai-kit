@@ -269,9 +269,19 @@ such as "not run" or "only".
 Spawn one fresh reader per about 70 promoted entries (a starting value, uncalibrated), who checks
 every clause of each entry's Finding and Impact, with one planted claim in each brief. The fix
 round's cap of four claims a brief does not hold here: one drain of 296 promotions would have needed
-74 readers. A promotion passes only when the read lists none. The read does not replace C1 to C8. A
-paragraph read beside its source entry when its batch was accepted (the consolidator's delegated
-promotion) and unchanged since counts as read here, and the Fidelity read line counts its entry.
+74 readers. Take smaller packs where a lost clause would cost much: in the one drain that compared
+them, readers with about 65 entries a pack missed gaps that packs of about 33 then found (68 in the
+195 entries read only once, 17 of which would have misled a session). A promotion passes only when
+the read lists none. The read does not replace C1 to C8. A paragraph read beside its source entry
+when its batch was accepted (the consolidator's delegated promotion) and unchanged since counts as
+read here, and the Fidelity read line counts its entry.
+
+Before you restore a clause that the read found dropped, search its target file for the rule the
+clause speaks to, and where two source entries disagree keep the later ruling: one restored clause
+allowed what a newer rule of the same batch forbids. The reviewer of such a fix compares each
+restored clause with the rest of its file. Where the drain also closes as a batch (`post-task-review`'s
+`references/effort-weights.md`, section 1), the cold read of its step 5 runs after this read,
+never before it.
 
 A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
 source entry of each of its paragraphs in its brief in place of the snapshot's path, the

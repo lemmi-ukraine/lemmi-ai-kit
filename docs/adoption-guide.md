@@ -1309,7 +1309,8 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   same, so a teammate would not get an edited skill. With no `version`, each commit counts
   as a new one. To take an update, each person runs
   `claude plugin marketplace update <your-marketplace>`, then
-  `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
+  `claude plugin update <your-plugin>@<your-marketplace> --scope <scope>`, with the scope the
+  plugin was installed at (`user` unless you named another). A marketplace added from a local
   folder is read in place and needs neither. The Codex commands are under
   [When the base plugin changes](#when-the-base-plugin-changes).
 
@@ -1420,7 +1421,7 @@ when they run these and start a new session:
 
 ```sh
 claude plugin marketplace update your-company
-claude plugin update company-base
+claude plugin update company-base --scope user
 ```
 
 - **With a fixed `version` in the manifest, an edit stays hidden.** In the run, the second command

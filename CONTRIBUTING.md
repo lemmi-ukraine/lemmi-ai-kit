@@ -73,6 +73,15 @@ pack whose payload changed since the commit that set its version, so write one n
 `tests/test_changelog_adopter_action.py` fails on an entry with none or two. Every version tag
 also needs its own `### RELEASE:` entry, which `tests/test_release_entries.py` checks.
 
+The test reads only the line's form, and passes `none` beside an `Upgrading` line that asks for a
+step. So write the Adopter action after the `Upgrading` line, read the two together, and name a
+conditional step too (`none; to keep X, do Y`). For a step that copies lines, give each line's first
+words and its section, with a condition the adopter can see in the file ("a project without that
+section copies it whole"), never the release that seeded the project: one that followed an earlier
+entry may already hold the section. Try the step by hand on a project seeded by each release whose
+template differs. Quote a rule meant for `### Project rules`, worded as a do-not with its reason:
+that section stands under `## Do not`, so a positive sentence there reads as a ban.
+
 **The `lint` commands check the entries of this repository's own ledgers.** Each `ERROR`
 line names the file, the line and what is wrong. If the base branch shows the same `ERROR`
 without your change, say so in the pull request and leave the entry alone. An `ERROR` about a

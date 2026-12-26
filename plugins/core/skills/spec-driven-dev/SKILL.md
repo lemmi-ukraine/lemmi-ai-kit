@@ -222,7 +222,7 @@ same approved design, and neither is an input to the other until they are reconc
      the two documents are written blind to each other — without this pass they never meet
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
-5. Proceed to implementation only after all four documents are approved.
+5. Once all four documents are approved, have them read together once (the `plan-critic` skill, When This Skill Activates). Log each fix as a `CH-` row. When the fixes changed the documents, first have that diff read once more and log its fixes too. Then, if a row is a `scope` change, or a `design` change in no class the reviewer delegated, put these to the reviewer in one message and wait for the answer. Only then proceed to implementation.
 
 **Skip step 4** when the design touches no executable code (documentation-only or pure-config
 changes). Say so explicitly rather than silently omitting it.
@@ -367,7 +367,7 @@ When implementing from a spec (phased or non-phased):
 
 - Work through tasks in dependency order
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
-- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
+- If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
 

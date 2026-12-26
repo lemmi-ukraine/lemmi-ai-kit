@@ -96,7 +96,8 @@ finding or one where two owners conflict on the same `id`/topic. When you do, sp
 briefed to **refute** it (≥2 refutations kill the finding); the `importance` rating lets you target
 `central` claims first (verify all `central` findings only if the user wants built-in-style rigor).
 Verifiers are a **read-only exception** to single-owner fetching: they may re-fetch the disputed source
-to check it, do not own it, write no analysis, and return only a refute/uphold vote — ownership stays
+to check it, do not own it, write no analysis, and return only a vote: `uphold`, `partly` with the
+corrected wording, or `refute` (SKILL.md, Phase 4, says how the votes settle a finding). Ownership stays
 disjoint.
 
 ## Phase 5 — synthesis report shape

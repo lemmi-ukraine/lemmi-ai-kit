@@ -2363,6 +2363,9 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
             skills_dir,
             # Native plugin manifests own registration; a consumer's CLAUDE index
             # may list only the catalog available when it was scaffolded.
+            # Every folder with no manifest beside it is audited as a project's, a personal
+            # skill root and a pack copied without its manifest included: gate a check meant
+            # for projects on `claude_md is not None`, and read its text against those two.
             claude_md=(
                 None
                 if any(

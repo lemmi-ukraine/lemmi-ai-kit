@@ -72,6 +72,10 @@ file and the deliverable path before auto-dispatching.
   grows** — three instances in one initiative. `wc -l == 7` meant "the corpus is present"; write
   `>= 7`, or an existence loop over the seven names. Encode the predicate you mean, never an
   incidental measurement of it.
+  Where another session may add or remove one (a worktree, a branch, a pull request), "my start count
+  plus one" fails too: check by name that your own is
+  listed and that each one recorded at the start still is; one that is gone is a question for its
+  owner, not yet a fault.
 - **"Read at dispatch" is not "current."** In a many-writer tree a worker's source documents can be
   rewritten hours later — by the very orchestrator that dispatched it — and the worker will keep
   arguing from the stale copy. Staleness has no minimum elapsed time; tell workers to re-read
@@ -85,12 +89,15 @@ revised; a decision, a returned spec or a revised plan has no such trigger. Evid
 observed in one cluster of hand-off notes, not yet repeated; defaults to adopt and re-measure, not
 calibrated rules. Each check is a command or a comparison:
 
-- **Sweep on the change.** In the same edit session, grep every dispatched and pending prompt for
-  the old wording and for the name of each row or file the change touches (a search for the old
-  wording misses a prompt that names the row by id only). The step that receives a returned spec
-  runs this as a "conflicts with the spec" pass over the dispatch prompts. Before a prompt names a
-  note, glob that note's folder for a newer note of the same family: one prompt named a note that a
-  second note, written the same day with 28 items against its 10, had already superseded.
+- **Sweep on the change.** In the same edit session, grep every dispatched and pending prompt, and
+  every approved spec and plan, for the old wording and for the name of each row or file the change
+  touches (a search for the old wording misses a prompt that names the row by id only). A builder
+  works from its spec: after two rules changed, the prompts were corrected and the old start commit
+  still stood in 11 places in specs and plans. Fix or mark each hit, and keep the rule in one file
+  that the others point to. The step that receives a returned spec runs this as a "conflicts with
+  the spec" pass over the dispatch prompts. Before a prompt names a note, glob that note's folder
+  for a newer note of the same family: one prompt named a note that a second note, written the same
+  day with 28 items against its 10, had already superseded.
 - **Date the plan a session follows.** Record the modification time of each plan file when a
   session starts and again before it hands back, and have the session say which plan version its
   work follows; a plan that changed in between is reconciled before the hand-back is accepted.
@@ -126,7 +133,7 @@ re-measure, not calibrated rules.
   own explicit answer (the Open questions rule of `spec-driven-dev`'s `references/overview-and-changes.md`).
 - **An answer that picks no option is a deferral.** The one question a bare "proceed" draws is
   asked once: a reply that picks none of its options (a remark, a rule, another bare "proceed")
-  leaves it open. Record the deferral, with the path each option would take, and do not ask the
+  leaves it open; a question back is answered, and the question asked again. Record the deferral, with the path each option would take, and do not ask the
   same question again unless the operator gives a clear yes.
 - **When a default was offered and no answer arrives, take exactly the default and say so.** A
   tighter option you would have preferred goes into the report as a suggestion, not into the work.

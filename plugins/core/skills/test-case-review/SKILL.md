@@ -161,7 +161,8 @@ and What it prints: [references/checker.md](references/checker.md)
 
 ### Step 7 — STOP: the person decides each finding
 
-Send the pause message: the report's path, the checker's lines quoted as printed (the `earlier:`
+First have one fresh reader try to refute the findings ([The stop](references/gate.md#the-stop-step-7)).
+Then send the pause message: the report's path, the checker's lines quoted as printed (the `earlier:`
 line included), the case kinds as set, the three most serious findings with the anchor first, and
 how to decide. Then wait. You write no decision the person did not state, and approving a merge
 never approves a deletion. [references/gate.md](references/gate.md)

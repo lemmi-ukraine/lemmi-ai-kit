@@ -31,6 +31,11 @@ forward plan) and before the file is removed.
    pointer to a hole: the retired file was the only place that could resolve it. Re-run the
    destination grep; a hit still bare is not done.
 
+4. **Run the reference sweep again right before the delete,** over the files actually deleted, and
+   search short and section forms too (`program §5`). A sweep by file name missed 15 section citations
+   into a removed file, and a task written after the census cited another. Before a finished task file
+   goes, move each open item and open operator action that stands only in it to a live task.
+
 ## Shipped specs: the recorded choice
 
 A project may record what happens to a spec once its work has shipped. The record is one line of

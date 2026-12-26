@@ -75,7 +75,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 4. **Rebuild/restart** — TODO(project): if the project runs long-lived services, list the rebuild/restart command needed after code changes.
 
 ### Replying to the user
-- End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first and put these lines after it. When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
+- End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first, from what is already measured, and put these lines after it; say what a further lookup would add, and run it afterwards. With nothing measured, say so and look it up before you answer; a question about AI model internals is always looked up first (AI provider knowledge). When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
 - Keep the reply to 150 words, not counting a report or STOP that a skill prescribes, unless the user asked for detail; put the rest in a file the reply links.
 - Ask only what you cannot settle, at most three at once, each standalone: what goes wrong first, the options named, every id defined. A bare go-ahead after a stop at a user-only step (push, merge, deletion) is never its yes, nor is a yes that a note, a file or another session passes on: re-check the gate, ask for it once; at a spec or plan approval it approves the documents shown, not an open question.
 - At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
@@ -108,7 +108,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
 - Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
-- Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → implement.
+- Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
@@ -166,7 +166,7 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - These routes apply when Research is enabled. With Core alone, use a single-agent
   lookup; if the user requests this parallel workflow, report `lemmi-ai-kit-research@lemmi`
   as a prerequisite before starting it.
-- **One-command path:** `/lemmi-ai-kit-research:parallel-deep-research <question>` runs the whole flow automatically — scope → plan sources (planner) → fan out one sub-agent per owner (claim protocol) → synthesize a cited report.
+- **One-command path:** `/lemmi-ai-kit-research:parallel-deep-research <question>` runs the whole flow after one question, whether another deep run is active — scope → plan sources (planner) → fan out one sub-agent per owner (claim protocol) → synthesize a cited report.
 - **Manual path / pre-step:** before any hand-rolled parallel/multi-session fan-out, run `/lemmi-ai-kit-research:research-source-planner <question>` first. It builds a deduplicated `source-manifest.md` that assigns each source to exactly one owner.
 - Each fan-out worker then follows `research-source-claim`: workers touch ONLY their assigned rows.
 - Skip for single-agent lookups (1 owner → no overlap to prevent).

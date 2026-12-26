@@ -273,8 +273,10 @@ dialog, and the index says which ran.
    `git worktree list --porcelain` lists each with its `HEAD`; a `detached` one whose HEAD is not
    merged into the pin is work in flight, cited by its branch when it has one.
 3. **One branch's state**: `git merge-base --is-ancestor <branch> <pin>` exits 0 when the branch is
-   merged into the pin and 1 when it is not.
-4. **What a branch changes**: `git diff --name-only <pin>...<branch>` lists the files it changed
+   merged into the pin and 1 when it is not. For a pull request's number or state, read the project's own
+   landing queue first, where it keeps one, and not a hand-off's build table, which was stale within a
+   day; then check the state with this command.
+4. **What a branch changes**: `git diff --name-only --no-renames <pin>...<branch>` lists the files it changed
    since it left the pin's history. Search those files at the branch's tip with the same phrasings
    as the pin, as fixed text and case-insensitive:
 
@@ -286,6 +288,10 @@ dialog, and the index says which ran.
    the checkout (they are often untracked, so an export does not hold them): open task files, spec
    overviews with their decision rows, and earlier analyses of the same source with their pins.
    Their text is searched with the same phrasings as the pin.
+   A spec folder does not say whether its work shipped: before you call one open, run
+   `git log --oneline --grep=<slug> <pin>`. One plan listed four specs as unbuilt whose merges stood
+   inside its own target commit. Before a suggestion waits for a pull request, test its head with
+   `git merge-base --is-ancestor` against the commit a new branch would start from.
 6. **The age of the refs**: local refs are as old as the last fetch. Record the modification time
    of `FETCH_HEAD` in the folder `git rev-parse --git-common-dir` prints. When it is older than a
    day, say so in the index; a fresh fetch is a remote read and needs the engineer's word.
