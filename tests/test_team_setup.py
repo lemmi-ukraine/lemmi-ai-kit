@@ -1619,6 +1619,7 @@ def test_a_write_and_the_old_layout_offer_no_places(
     team = made(root, "monorepo")
     run = dry_run(capsys, team, *options)
     assert (run.code, named(run, team)) == (0, []), run.out
+    assert said_of(run, team, TEAM_RULES) == [], run.out
 
 
 # --- a draft of the team rules (AC-26) ---------------------------------------------------------
