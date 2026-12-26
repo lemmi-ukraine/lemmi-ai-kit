@@ -2736,7 +2736,7 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
     """Without `--repo` a removal that was staged matched nothing, so a person who then left the name
     out got a `yes` over it. A name that the last commit alone holds is measured in both forms, also
     beside a clean path. Control: with the removal committed the name matches nothing, and the message
-    says what to do."""
+    says what to do: a folder above it is measured."""
     root = _spelled_repo(tmp_path)
     _git(root, *removal)
     for beside in ([], ["old/kept.py"]):
@@ -2747,8 +2747,15 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
         assert "matches nothing" not in done.stdout, done
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
-    hint = "check the name, and leave a deleted file out once its removal is committed"
+    hint = (
+        "check the name, and leave a deleted file out once its removal is committed, or give a "
+        "folder above it"
+    )
     _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "the rest")
+    done = _close_of(root, form, ".")
+    assert done.stdout.startswith("Safe to close: yes - "), done
 
 
 @pytest.mark.usefixtures("isolated_git")

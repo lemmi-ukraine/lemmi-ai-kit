@@ -40,12 +40,13 @@ A task path is the plain name of a file or folder, and git is asked about exactl
 `:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
 while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that
 very name. For more than one file give the folder, or name each file. Name a deleted file until its
-removal is committed, and then leave it out: its name matches nothing any more. Without quotes the
-shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git would
-read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one is
-refused, unless a file or folder on disk, in the index or in the last commit has exactly that name.
-Refused too are an empty path, and one that goes up with `..` from a link or from a folder that is
-not there, which the disk and git read as two different paths.
+removal is committed, and then leave it out, because its name matches nothing any more; when no
+other path is left, give a folder above it. Without quotes the shell expands the pattern, and leaves
+out a deleted file and one in a folder further down. Git would read a path that starts with `:` as an
+instruction (`:!docs` is everything but `docs`), so one is refused, unless a file or folder on disk,
+in the index or in the last commit has exactly that name. Refused too are an empty path, and one that
+goes up with `..` from a link or from a folder that is not there, which the disk and git read as two
+different paths.
 
 It is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py` as the
 `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
@@ -424,7 +425,10 @@ def nothing_matches(paths: list[str]) -> str:
             "out"
         )
     else:
-        hint = "check the name, and leave a deleted file out once its removal is committed"
+        hint = (
+            "check the name, and leave a deleted file out once its removal is committed, or give a "
+            "folder above it"
+        )
     return f"task path matches nothing: {', '.join(paths)} ({hint})"
 
 
