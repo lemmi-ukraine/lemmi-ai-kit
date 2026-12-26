@@ -724,6 +724,74 @@ def test_an_absolute_root_in_a_closed_folder_is_told_as_the_relative_one(
 
 
 @_needs_a_closed_path
+@pytest.mark.parametrize(
+    ("root", "hidden"),
+    [
+        ("lib", True),
+        ("src/../lib", True),
+        ("src/../lib/shut", True),
+        ("src/../docs/../lib/", True),
+        ("src/..", True),
+        ("missing/../li*", True),
+        ("ROOT/lib/deep/../shut", True),
+        ("lib/shut/../../src", True),
+        ("lib/../src", False),
+        ("ROOT/lib/../src", False),
+    ],
+)
+def test_a_root_with_two_dots_names_the_closed_folder_it_leads_to(
+    tmp_path: Path, root: str, hidden: bool
+) -> None:
+    """Git lists nothing in the untracked `lib/shut` and exits 0, and the plan leads elsewhere, so
+    only the root can say that a reader may be in there. `lib` alone is a control, and so is the way
+    through the closed folder: a link may stand there, so it stays not checked."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "lib" / "use.py", "beta()\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "lib")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    _write(repo / "lib" / "shut" / "x.py", "alpha(1)\n")
+    top = _git(repo, "rev-parse", "--show-toplevel").strip()
+    plan = str(_plan_file(tmp_path, "src/app.py"))
+    (repo / "lib" / "shut").chmod(0)
+    try:
+        run = _run(repo, "--plan", plan, "--roots", root.replace("ROOT", top))
+    finally:
+        (repo / "lib" / "shut").chmod(0o755)
+    told = _not_checked(run)
+    assert (run.result.returncode, len(told)) == ((2, 1) if hidden else (0, 0)), told
+    assert all(line.endswith(": lib/shut/") for line in told), told
+
+
+@_needs_links
+@pytest.mark.parametrize("typed", ["way/../src", "ROOT/way/../src"])
+@pytest.mark.parametrize(
+    ("target", "differ"),
+    [("docs/deep", True), ("../other/deep", True), ("docs", False)],
+)
+def test_a_root_that_a_link_leads_elsewhere_than_git_is_not_checked(
+    tmp_path: Path, typed: str, target: str, differ: bool
+) -> None:
+    """Git takes `way/..` out of the path by its text. On disk `..` is the folder above the link's
+    target. What git reads is searched as before, and one line says that it may be the wrong place."""
+    repo = _base_repo(tmp_path / "repo")
+    (repo / "docs" / "deep").mkdir()
+    (tmp_path / "other" / "deep").mkdir(parents=True)
+    (repo / "way").symlink_to(target)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "link")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    typed = typed.replace("ROOT", _git(repo, "rev-parse", "--show-toplevel").strip())
+    run = _run(repo, "--roots", typed)
+    lines = _section(run, 3)
+    told = _not_checked(run)
+    assert (run.result.returncode, len(told)) == ((2, 1) if differ else (0, 0)), told
+    assert "  UNKNOWN\tsrc/user.py\t2 hit(s)" in lines, lines
+    for line in told:
+        assert line in lines and f" --roots {typed} " in line and "`src`" in line, line
+
+
+@_needs_a_closed_path
 @pytest.mark.parametrize("beside", [[], ["src"], ["closed"]])
 def test_a_root_git_refuses_ends_no_run_when_a_folder_is_closed(
     tmp_path: Path, beside: list[str]

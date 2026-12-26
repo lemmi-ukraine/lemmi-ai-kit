@@ -31,8 +31,8 @@ USAGE (from anywhere inside the repository)
                      file, and the way to list the readers of a name the diff adds
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
                      it narrows where names are searched, not which are derived (a plan limits those).
-                     Write `lib`, not `src/../lib`: an untracked folder this account may not open is
-                     not named when only a relative path with `..` in it leads there
+                     Git takes a `..` out by the text. Where a link before it leads elsewhere on
+                     disk, a NOT CHECKED line says so
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
     --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
                      printed as NOT CHECKED
@@ -68,12 +68,12 @@ EXIT CODES
        (unless it holds a path relative to the root and none of its paths names a tracked file: they
        are git-ignored or not there yet), a plan whose git-ignored files could not be listed, no
        Commands section to read, a changed test file that git printed no hunk for, more names or
-       rows than a cap allows, a --roots entry under which git lists no file on disk or that lies
-       outside the repository, a --tests entry that matches no such file and no changed path, a
-       changed file or a folder this account may not open, or a repository inside this one that no
-       section read (above). A blank --roots or --tests entry is refused, exit 2 too, and so is any
-       option given twice but --symbol and --assertion: argparse would keep the last one and drop
-       the first unsaid.
+       rows than a cap allows, a --roots entry under which git lists no file on disk, that lies
+       outside the repository or whose `..` a link leads elsewhere, a --tests entry that matches no
+       such file and no changed path, a changed file or a folder this account may not open, or a
+       repository inside this one that no section read (above). A blank --roots or --tests entry is
+       refused, exit 2 too, and so is any option given twice but --symbol and --assertion: argparse
+       would keep the last one and drop the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -358,6 +358,11 @@ def _from_root(root: Path, path: Path) -> Path:
         if os.path.isdir(above) and os.path.samefile(above, root):
             return path.relative_to(above)
     return path
+
+
+def _root_to_git(root: Path, given: str) -> str:
+    """A --roots entry relative to the root, each `..` in it taken out by the text, as git does it."""
+    return _from_root(root, Path(os.path.normpath(given))).as_posix()
 
 
 def _repository_of(root: Path, path: str) -> str | None:
@@ -1393,7 +1398,9 @@ def main(argv: list[str] | None = None) -> int:
     changed = [path for path in changed if path not in unopened]
     # A closed folder can hide a change and a reader alike, so it counts where either is looked for.
     planned = ["."] if entries is None else local
+    # A root counts as typed too: nobody can say whether a link stands before a `..` in a closed one.
     looked = [*planned, *(_from_root(root, Path(at)).as_posix() for at in args.roots)]
+    looked += [_root_to_git(root, at) for at in args.roots]
     closed = [
         folder
         for folder in _closed_folders(root, index, warned)
@@ -1571,7 +1578,7 @@ def main(argv: list[str] | None = None) -> int:
     names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
     roots: list[str] = []
     for folder in args.roots:
-        at = _from_root(root, Path(folder)).as_posix()
+        at = _root_to_git(root, folder)
         try:
             # Git is asked before `hides`, which a root that git refuses can satisfy too.
             held = (
@@ -1590,6 +1597,12 @@ def main(argv: list[str] | None = None) -> int:
             report.fail(
                 f"dependents: git lists no file on disk under --roots {folder} (missing, empty, "
                 "git-ignored or a link), so nothing there was searched"
+            )
+        typed = os.path.join(root, folder)
+        if os.path.realpath(typed) != os.path.realpath(os.path.normpath(typed)):
+            report.fail(
+                f"dependents: --roots {folder} was searched as `{at}`, as git reads it, and on disk a link "
+                "before the `..` leads elsewhere; write the path without `..`"
             )
     roots = roots or [_NO_FILE]
     code_specs = _code_pathspecs(roots)
