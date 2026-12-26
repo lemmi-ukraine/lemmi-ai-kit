@@ -353,6 +353,28 @@ def test_a_folder_of_no_team_is_told_so_and_nothing_changes(
     assert_found(where(capsys, team.services / "api"), answer(team))
 
 
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_repository_beside_the_services_is_told_which_team_project_to_ask(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A new service that the map does not list yet, and a clone of one under another name: the answer
+    names the folder to ask from, and that folder answers. An extra checkout of the team project beside
+    them is not named. The control: a repository elsewhere is told of no team project."""
+    team = made(root, layout)
+    extra = team.services / "extra"
+    git(team.project, "worktree", "add", "-q", "-b", "change", str(extra))
+    new = repository(team.services / "billing", commit=True)
+    renamed = clone(root / "hosts" / "web.git", team.services / "web-clone")
+    for folder in (new, renamed, renamed / "src"):
+        run = where(capsys, folder)
+        assert_no_team(run, folder.relative_to(team.services).parts[0])
+        assert f"own folder, which may be {team.project}: " in run.lines[1], run.out
+    assert_found(where(capsys, team.project), answer(team))
+    alone = where(capsys, repository(root / "alone", commit=True))
+    assert_no_team(alone)
+    assert str(team.project) not in alone.out, alone.out
+
+
 def test_a_folder_that_only_holds_a_team_project_does_not_belong_to_it(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -858,6 +880,33 @@ def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
 
     monkeypatch.setattr(os, "stat", refusing(os.stat))
     monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+
+
+@CLOSES
+@pytest.mark.parametrize("asked", ["service", "neighbour"])
+def test_a_git_link_into_a_closed_folder_is_could_not_measure(
+    root: Path, capsys: pytest.CaptureFixture[str], asked: str
+) -> None:
+    """`.git` is a link to a store that another tool keeps in a folder of its own, and the system does
+    not say what is there. The answer names the link: no bare system error, as on Python 3.11 from the
+    service, and no word that there is no team project, as on 3.14. The control: with the folder open
+    the service is found."""
+    team = made(root, "parent")
+    alone = repository(root / "elsewhere" / "alone", commit=True)
+    linked = team.services / "api"
+    if asked == "neighbour":
+        linked = repository(alone.parent / "store", commit=True)
+    stores = root / "stores"
+    stores.mkdir()
+    (linked / ".git").rename(stores / "one.git")
+    (linked / ".git").symlink_to(stores / "one.git", target_is_directory=True)
+    start = linked if asked == "service" else alone
+    assert where(capsys, start).code == (0 if asked == "service" else 1)
+    stores.chmod(0)
+    try:
+        assert_not_measured(where(capsys, start), f"in {linked}, .git")
+    finally:
+        stores.chmod(0o755)
 
 
 @pytest.mark.parametrize(

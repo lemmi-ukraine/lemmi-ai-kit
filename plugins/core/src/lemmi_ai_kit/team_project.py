@@ -2579,10 +2579,10 @@ class TeamProject:
 
 def _is_checkout(folder: Path) -> bool:
     """Whether `folder` is the top of a checkout or a worktree. Could not measure when the system
-    refuses to say: some Python versions take that for an absent `.git`, and it may be the team
-    project."""
+    refuses to say, of the `.git` or of what it is a link to: some Python versions take that for an
+    absent one, and it may be the team project."""
     entry = folder / ".git"
-    return workspace.present(entry) and checks.marks_a_project(entry)
+    return workspace.is_folder(entry) or workspace.is_file(entry)
 
 
 def _repository_around(folder: Path) -> Path | None:
@@ -3014,6 +3014,22 @@ def project_branch(project: Path) -> str:
     raise CouldNotMeasure(project, None, what)
 
 
+def _team_projects_beside(repository: Path) -> list[Path]:
+    """The main checkout of each team project whose services lie in the folder around `repository`, as
+    the map of that folder itself or of a repository directly inside it says. One whose map does not
+    read is left out."""
+    around = repository.parent
+    found: list[Path] = []
+    for holder in (around, *_repositories_in(around, [])):
+        with contextlib.suppress(CouldNotMeasure):
+            block = own_team_map(holder)
+            if block is not None:
+                folder, checkout = _place_of_services(block)
+                if workspace.same_path(folder, around):
+                    found.append(checkout)
+    return found
+
+
 def _looked_at(start: Path) -> tuple[str, str]:
     """What to print when no rule finds a team project for `start`. It does not say that there is
     none: the folder may lie in a service in a way the rules do not see."""
@@ -3033,10 +3049,13 @@ def _looked_at(start: Path) -> tuple[str, str]:
             "; no repository found directly inside the folder holds the team map of a service that "
             "lies there"
         )
+    beside = {path: None for one in checkouts for path in _team_projects_beside(one)}
+    named = " or ".join(printed(str(path)) for path in beside)
     return (
         f"no team project found from {start}: {looked}",
-        "if it is part of a team, ask from the team project's own folder: a service counts only by "
-        "its folder name as the map file spells it, and no link is followed",
+        "if it is part of a team, ask from the team project's own folder"
+        f"{f', which may be {named}' if named else ''}: a service counts only by its folder name as "
+        "the map file spells it, and no link is followed",
     )
 
 
