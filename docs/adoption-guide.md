@@ -470,14 +470,22 @@ The skill asks before it writes, in this order:
    in the parent folder. A session started inside a service loads the parent `CLAUDE.md` too,
    but not what it imports: Claude Code counts an import outside the session's folder as
    external, and in a terminal it asks once per repository whether to allow it. So the write also
-   puts a *team block* into that `CLAUDE.md` (step 5), which loads whatever the answer is. On a no to
+   puts a *team block* into that `CLAUDE.md` (step 6), which loads whatever the answer is. On a no to
    this question, that write still puts the team block into a parent `CLAUDE.md`.
-4. **One question about an API request collection.** Once the tracked location is set up, the skill
+4. **The places for tasks and docs, and the team's rules.** The skill lists what is missing and makes it on
+   your yes: `tasks/`, a docs home with `flows/`, `journeys/`, `reference/` and `decisions/`, and
+   `CONTRIBUTING.md`, the page for a member without the kit. The docs home is `docs/`; only when you have a
+   `docs/` of your own does it ask which folder to take. A folder or a contribution page of yours stays as it
+   is. Where git ignores one of these places, it shows you the line for `.gitignore` before it adds it; on a
+   first set-up that is after the map is written (step 6). On a no to question 3 none of this is made. It also offers a
+   draft of rules for tasks and docs, says how large the team block would be with it, and adds to
+   `.ai/team-rules.md` only what you say yes to.
+5. **One question about an API request collection.** Once the tracked location is set up, the skill
    asks once, for the whole project and not for each service, whether its services use one. On a
    yes it writes one line in the tracked location's `AGENTS.md` that every service without a line
    of its own uses; on "not now" it writes nothing, and asks again the next time you run the setup.
    It writes nothing into a service.
-5. **The map file and the pointer.** On a yes, the team map and the overview go into
+6. **The map file and the pointer.** On a yes, the team map and the overview go into
    `.ai/team-map.md` of the tracked location, and its `AGENTS.md` gets a short pointer to that
    file, ahead of the kit's rules. Later runs keep each value your team put in a cell, though one
    that equals what its source declares becomes the kit's; a value of the kit's follows its source,
@@ -498,7 +506,7 @@ The skill asks before it writes, in this order:
    through a `CLAUDE.md` that is a link. The pointer in `AGENTS.md` gets the same `Team kit:` line.
    Every run that finds its team project prints the release check that `team-project status` prints,
    and only reports a difference.
-6. **The services.** Nothing is written into a service you do not approve. For each one whose
+7. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
    offer of its own setup, which you can decline. A service set up on its own yes gets its own
@@ -1472,7 +1480,7 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **The Codex route for a team project** | Codex was not run for any team step. A Codex session started in a service reads only that service's `AGENTS.md`: Codex's project root is the nearest `.git`, and a committed setting cannot change that. The two routes, starting Codex in the team folder (parent layout) or a member's own `project_root_markers` setting, come from Codex's documentation and source. Codex never reads `CLAUDE.md`, so it never gets the team block; a Codex member reads `.ai/team-rules.md`. The Codex command to move a release (`--ref <tag>`) is unverified too. See [Working as a team](working-as-a-team.md) |
-| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's commands for sharing were not run on GitHub, and the roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
+| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's commands for sharing were not run on GitHub. For a change to a task or a doc, the commands that read were run on GitHub on 2026-12-25, and the one that opens a pull request in a slightly different form; the one that asks for a review was not. The roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
 | **Team projects on Windows** | Team setup, the team block, the clone plan and the monorepo service folders were built and run by hand on macOS only. On Windows only the test suite runs them, in CI's portability report, which reports and never gates |
 
 If you hit one of these, an issue naming your language or framework is the most

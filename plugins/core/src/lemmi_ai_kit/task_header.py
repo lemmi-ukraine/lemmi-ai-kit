@@ -32,7 +32,8 @@ with its line and how to fix it. Three rules hold, because the page counts what 
    text or a NUL. Every other file is without a header.
    One of the six names with a capital letter, as a phone types `Status`, is still not read, and the
    file is not readable: its author sees the field filled in, so the line and the spelling are named.
-   Not seen: a `---` block below an empty line.
+   Not seen: a `---` block below the first line, also when only an empty line stands above it. For a
+   file without a header `header_below` says where one stands, so that the file can be named.
 
 What needs another file is not checked here: whether the team map has a service, whether a task has
 the slug that another waits for, and tasks that wait for each other.
@@ -512,6 +513,31 @@ def _title(lines: Sequence[SourceLine]) -> str | None:
         heading = None if line.fenced else spec_tables.HEADING_RE.fullmatch(line.text)
         if heading is not None and heading[2]:
             return str(heading[2])
+    return None
+
+
+def header_below(content: bytes) -> int | None:
+    """The line where a header starts that is not at the top of the file, for `content` that `read_task`
+    finds without a header; None when there is none. It is a block between two `---` lines, outside a
+    code block, that begins with a name and a colon and holds one of the six names. So a line across the
+    page above a text is none, and neither is a block of other names."""
+    body = content.removeprefix(spec_tables.BYTE_ORDER_MARK).decode("utf-8")
+    lines = [
+        line
+        for line in spec_tables.parse_document(Path(), body).lines
+        if not line.fenced
+    ]
+    rules = [at for at, line in enumerate(lines) if line.text.rstrip() == _RULE]
+    opened = 0
+    while opened + 1 < len(rules):
+        start, end = rules[opened], rules[opened + 1]
+        inside = [line.text for line in lines[start + 1 : end] if line.text.strip()]
+        if not inside or _UNKNOWN_FIELD_RE.fullmatch(inside[0]) is None:
+            opened += 1
+        elif any(map(_NAME_IN_ANY_CASE_RE.fullmatch, inside)):
+            return lines[start].number
+        else:  # its last line opens no other block
+            opened += 2
     return None
 
 

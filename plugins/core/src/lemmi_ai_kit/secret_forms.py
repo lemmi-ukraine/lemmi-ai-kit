@@ -11,7 +11,8 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    tests/test_secret_forms.py compares them. Not taken over is what the script masks by the words
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
-   hexadecimal texts, which are masked too.
+   hexadecimal texts, which are masked too. The other way round, only this module reads a `\\_` as `_`:
+   the script leaves a key that Markdown shows so as it is, and does not report it.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -53,7 +54,8 @@ class SecretForm:
     run: re.Pattern[str] | None = None
 
 
-# What is not found, for a caller to print, one sentence on a line. None of them holds a value.
+# What is not found, for a caller to print, one sentence on a line. None of them holds a value. The
+# session report's script misses one thing more, a key with `\_` for `_`: see rule 2 above.
 LIMITS: tuple[str, ...] = (
     "A key of a form that is not in the list is not found.",
     "A key that is split over two lines is not found.",
@@ -70,10 +72,13 @@ LIMITS: tuple[str, ...] = (
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
-# so no key begins there. The three exceptions are texts that end in a letter or digit and stand right
-# before a value: a written escape sequence such as `\n`, one such as `\u003d`, and a colour code of a
-# terminal, which ends in `m`.
-_START = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=[0-9;\[]m))"
+# so no key begins there. The four exceptions are texts that end in a letter or digit and stand right
+# before a value: a written escape sequence such as `\n`, one such as `\u003d`, a sign in an address such
+# as `%3D`, and a colour code of a terminal, which ends in `m`.
+_START = (
+    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})"
+    r"|(?<=[0-9;\[]m))"
+)
 # A value that is, after at most 14 characters, one repeated character to its end, at least 12 times.
 _PLACEHOLDER = re.compile(r"(?s).{0,14}?(.)\1{11,}+")
 # The example keys in the pages of AWS (the IAM user guide, the STS API reference) end so.
@@ -204,10 +209,17 @@ FORMS: tuple[SecretForm, ...] = (
         letters=("GOCSPX-",),
         harmless=re.compile(r"GOCSPX(?:-[a-z]++)++"),
     ),
+    # The first line of a file with a private key. The name of a kind can hold a digit (ED25519), and in
+    # PGP `BLOCK` follows. SSH2 has four hyphens and a space, as in OpenSSH's source (ssh-keygen.c), and
+    # PuTTY a line of its own (its manual, appendix C, "PPK file format").
     SecretForm(
         "private key block",
-        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-        letters=("-----BEGIN ",),
+        re.compile(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+            r"|---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----"
+            r"|PuTTY-User-Key-File-[0-9]+:"
+        ),
+        letters=("-----BEGIN ", "---- BEGIN SSH2 ", "PuTTY-User-Key-File-"),
     ),
     SecretForm(
         "JSON web token",
@@ -261,6 +273,7 @@ _NAMES: tuple[tuple[str, str], ...] = (
     (".pgpass", _LOGIN),
     ("pgpass.conf", _LOGIN),
     (".pypirc", _LOGIN),
+    (".git-credentials", _LOGIN),
     ("id_rsa", _SSH),
     ("id_dsa", _SSH),
     ("id_ecdsa", _SSH),
@@ -307,6 +320,9 @@ def secrets_in(content: bytes) -> tuple[Finding, ...]:
     mark says that it is, in both byte orders and from an even and an odd position, because such a text
     can lie anywhere in a file. Of these readings only the first with a finding counts: a key that only
     a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
+
+    Markdown can write a `_` as `\\_`, and its page shows the key all the same. So each reading that
+    holds a `\\_` is searched a second time with `_` in its place.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
@@ -329,6 +345,15 @@ def _wide_readings(content: bytes) -> Iterator[str]:
 
 
 def _findings(text: str) -> list[Finding]:
+    """The values of `text`, then its values with each `\\_` read as `_`. One that both hold is given
+    twice."""
+    found = _values(text)
+    if "\\_" in text:
+        found += _values(text.replace("\\_", "_"))
+    return found
+
+
+def _values(text: str) -> list[Finding]:
     """Each value of a known form in `text`, in its order, named by the first of `FORMS` it matches."""
     taken: list[list[tuple[int, int]]] = []
     for form in FORMS:

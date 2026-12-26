@@ -175,6 +175,8 @@ def _difference(task: TeamTask, known: Mapping[str, str]) -> str:
     still_open = [address for address, state in known.items() if state == _OPEN]
     if still_open and task.status in _NONE_OPEN:
         return f"it has an open pull request: {codes(still_open)}"
+    if task.status == "done" and _MERGED not in known.values():
+        return f"none of its pull requests is merged: {codes(known)}"
     return ""
 
 
