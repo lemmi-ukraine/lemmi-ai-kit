@@ -1827,6 +1827,35 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
             "|---|---|",
             "| src/user.py | src/app.py |",
         ],
+        # An item with a colon belongs to the list: a file with a note, a word before the path, a remark.
+        ["Files NOT to modify:", "- Makefile: CI reads it", "- src/app.py: it stays"],
+        ["**Files NOT to modify:**", "- Reader module: `src/app.py`"],
+        ["**Files NOT to modify:**", "- **Reader:** `src/app.py`"],
+        ["Files NOT to modify:", "1. NOTE: shared files", "2. src/app.py"],
+        ["- Don't touch:", "- Makefile: CI reads it", "- src/app.py: it stays"],
+        ["- Do not touch:", "- Never edit: `src/user.py`", "- src/app.py: it stays"],
+        ["Files NOT to modify:", "- Shared:", "- src/app.py: it stays"],
+        ["Files NOT to modify:", "- Shared:", "  - src/user.py", "- src/app.py"],
+        ["Do not touch:", "- Never edit: `src/user.py`", "- src/app.py"],
+        ["Do not touch:", "Never edit: `src/user.py`", "Reader: `src/app.py`"],
+        ["Files NOT to modify:", "Makefile: CI reads it", "src/app.py: it stays"],
+        ["Files NOT to modify:", "**Why:** CI reads them", "- src/app.py: it stays"],
+        ["Files NOT to modify:", "Shared:", "src/app.py: it stays"],
+        # Emphasis on a word of the label, or a sign before it, changes no word of it.
+        ["Files **NOT** to modify: `src/app.py`"],
+        ["Files **NOT** to modify:", "- src/app.py: it stays"],
+        ["### Files **not** to modify", "- src/app.py"],
+        ["Files _not_ to modify: src/app.py"],
+        ["**Files** __NOT__ **to modify:**", "- src/app.py"],
+        ["__Files to NOT modify__: src/app.py"],
+        ["Do **not** touch `src/app.py`"],
+        ["- `src/user.py` stays, _do not_ edit `src/app.py`"],
+        ["Do *not* modify these *files*:", "- src/app.py"],
+        ["| Files **NOT** to modify | Why |", "|---|---|", "| src/app.py | - |"],
+        ["\U0001f6ab Files NOT to modify:", "- src/app.py: it stays"],
+        # A label inside the list or the section ends neither.
+        ["- Do not edit:", "  - Do **not** touch: `src/user.py`", "  - src/app.py"],
+        ["## Do not touch", "### Files **not** to edit", "### Rest", "- src/app.py"],
     ],
 )
 def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
@@ -1872,6 +1901,28 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["## Files NOT to modify", "- src/user.py", "## Files", "- src/app.py"],
         ["`src/app.py` is not changed by hand, the generator writes it"],
         ["- `src/app.py` keeps its name: do not touch `src/user.py`"],
+        ["Files NOT to modify:", "- src/user.py", "- Files to modify: `src/app.py`"],
+        ["Files NOT to modify:", "- src/user.py", "- **New files:**", "- src/app.py"],
+        ["- Do not touch:", "- src/user.py", "- Change:", "- src/app.py"],
+        ["**Files NOT to modify:**", "- src/user.py", "**Tests:**", "- src/app.py"],
+        ["Do not touch:", "- Never edit: src/user.py", "**Tests:**", "- src/app.py"],
+        [
+            "Files NOT to modify:",
+            "These are shared.",
+            "- src/user.py",
+            "Tests: the whole file",
+            "- src/app.py",
+        ],
+        ["Files NOT to modify:", "src/user.py", "Files to modify:", "src/app.py"],
+        ["Files NOT to modify:", "src/user.py", "", "Tests:", "src/app.py"],
+        ["- Do not touch:", "  - src/user.py", "- **Tests:**", "  - src/app.py"],
+        ["- **Files NOT to modify:** \u2014", "- **Tests:** `src/app.py`"],
+        [
+            "\U0001f6ab Files **NOT** to modify:",
+            "- src/user.py",
+            "\u2705 Files to modify:",
+            "- src/app.py",
+        ],
     ],
 )
 def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
@@ -1973,6 +2024,23 @@ def test_a_forbidden_file_in_a_planned_folder_is_named(tmp_path: Path) -> None:
     assert run.result.returncode == 0, run.lines
     assert _listed(run) == set(_BOTH), run.lines
     assert _FORBIDDEN + "src/app.py" in run.lines, run.lines
+
+
+def test_a_changed_submodule_that_the_plan_says_not_to_modify_is_named(
+    tmp_path: Path,
+) -> None:
+    """Git tells its change as one path, which no section can read."""
+    root = _base_repo(tmp_path / "workspace")
+    lib = _base_repo(tmp_path / "lib")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(lib), "sub")
+    _git(root, "commit", "-q", "-m", "submodule")
+    plan = str(_plan_file(tmp_path, "- src/app.py", "", "Do not touch:", "- sub"))
+    _do_task(root)
+    clean = _run(root, "--plan", plan)
+    assert not [line for line in clean.lines if line.startswith(_FORBIDDEN)]
+    _write(root / "sub" / "src" / "app.py", "x = 1\n")
+    run = _run(root, "--plan", plan)
+    assert _FORBIDDEN + "sub" in _section(run, 2), run.lines
 
 
 def test_a_file_that_the_plan_says_not_to_modify_excuses_no_empty_plan(

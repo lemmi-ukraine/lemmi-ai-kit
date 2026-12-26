@@ -279,22 +279,34 @@ _OTHER_LINES = 5
 _OTHER_WIDTH = 60
 # What a task must not change. A label starts its line, its heading or its cell with the words, and names
 # no more than files; behind `do not touch` and its like the path follows at once. Any other sentence
-# (`the API does not change`) says nothing about a path.
+# (`the API does not change`) says nothing about a path. Each word can have emphasis of its own, as in
+# `Files **NOT** to modify`, and a sign such as an emoji can stand before the label.
+_GAP = r"[*_]*\s+[*_]*"
+_SIGN = r"[^\w\x00-\x7f]"
+_VERB = r"(?:modify|change|touch|edit)(?![^\W_])"
 _NOT_THESE = re.compile(
-    r"(?:[#|>*_+\s\d.)-]|\[[ xX]\])*"
-    r"(?:(?P<files>files\s+(?:not\s+to|to\s+not)\s+(?:modify|change|touch|edit)\b)[^`:|]*"
-    r"|(?:not\s+to|do\s+not|don['’]t|never)\s+(?:modify|change|touch|edit)\b"
-    r"(?:\s+(?:these|the(?:\s+following)?))?(?:\s+(?:files|paths))?[*_\s]*(?:\([^()]*\)[*_\s]*|,[^`:|.()]*)?)"
+    rf"(?:[#|>*_+\s\d.)-]|\[[ xX]\]|{_SIGN})*"
+    rf"(?:(?P<files>files{_GAP}(?:not{_GAP}to|to{_GAP}not){_GAP}{_VERB})[^`:|]*"
+    rf"|(?:not{_GAP}to|do{_GAP}not|don['’]t|never){_GAP}{_VERB}"
+    rf"(?:{_GAP}(?:these|the(?:{_GAP}following)?))?(?:{_GAP}(?:files|paths))?[*_\s]*(?:\([^()]*\)[*_\s]*|,[^`:|.()]*)?)"
     r"(?P<colon>:(?:[*_]*(?=\s|$))?\s*)?",
     re.IGNORECASE,
 )
 _NEVER = re.compile(
-    r"\b(?:do\s+not|don['’]t|never)\s+(?:modify|change|touch|edit)\b[*_]*\s+",
+    rf"(?<![^\W_])(?:do{_GAP}not|don['’]t|never){_GAP}{_VERB}[*_]*\s+",
     re.IGNORECASE,
 )
 _BUT = re.compile(r"\b(?:but|except|outside|other\s+than)\b", re.IGNORECASE)
 # The next label ends a list (`**Tests:** ...`); `src/a.py: ...` is a path with a note.
-_LABELLED = re.compile(r"(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
+_LABELLED = re.compile(rf"(?:{_SIGN}\s*)*(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
+# A word and a colon begin a line of the list too, as in `- Makefile: CI reads it` or `- NOTE: shared
+# files`. So an item, or a line of a list without bullets, ends it only when it says what to change.
+_TO_CHANGE = re.compile(
+    rf"(?:[*_\s]|{_SIGN})*(?:(?:new|changed)\s+files?\b"
+    r"|files?\s+to\s+(?:be\s+)?(?:modif|chang|edit|creat|add|updat|writ|delet|remov|mov|renam)"
+    r"|(?:to\s+)?(?:modify|change|edit|create|add|update)[*_]*:\W*$)",
+    re.IGNORECASE,
+)
 # Git's own words in the C locale. The name can hold an apostrophe or a line break.
 _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
@@ -678,7 +690,7 @@ def _forbidding(lines: list[str]) -> list[tuple[bool, set[int], int | None]]:
     is no more than a mark, so an end told wrong hides no file."""
     found: list[tuple[bool, set[int], int | None]] = []
     section = depth = 0
-    under = item = lone = False
+    under = item = lone = bulleted = False
     columns: set[int] | None = None
     for line in lines:
         text = line.strip()
@@ -692,26 +704,33 @@ def _forbidding(lines: list[str]) -> list[tuple[bool, set[int], int | None]]:
             cells = enumerate(text.split("|"))
             columns = {at for at, cell in cells if _label_end(cell, True) is not None}
         below = False
+        if lone and text and indent <= depth:  # a list at the label's own indent
+            item = False
         if text.startswith("#"):
             level = len(text) - len(text.lstrip("#"))
             # One `#` can start a comment, as in `# DO NOT EDIT`.
             if ends is not None and (level > 1 or "files" in text.lower()):
-                section = level
+                section = min(section or level, level)
             elif level <= section:
                 section = 0
             under = False
         elif ends is not None and not row:
-            under, item, depth = True, begins is not None, indent
-            lone = re.search(r"[\w`]", text[ends:]) is None
+            # A dash in the field of an item says that there is no such file.
+            says = r"[\w`\u2013\u2014-]" if begins else r"[\w`]"
+            lone = re.search(says, text[ends:]) is None
+            if not under or (item and indent <= depth):  # else a line of an open list
+                item, depth, bulleted = begins is not None, indent, not lone
+            elif begins:
+                bulleted = True
+            under = True
         elif not text:
             under = under and lone  # a blank line right below the label
         else:
-            if lone and indent <= depth:  # a list at the label's own indent
-                item = False
             bare = text[begins.end() :] if begins else text
-            goes_on = not item and not _LABELLED.match(bare)
-            under = below = under and (indent > depth or goes_on)
-            lone = False
+            other = _TO_CHANGE.match(bare) or (bulleted and begins is None)
+            ended = item or (other and _LABELLED.match(bare))
+            under = below = under and (indent > depth or not ended)
+            lone, bulleted = False, bulleted or begins is not None
         found.append((bool(section) or below, columns or set(), ends))
     return found
 
