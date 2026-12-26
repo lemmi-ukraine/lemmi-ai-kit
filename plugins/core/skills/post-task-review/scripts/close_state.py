@@ -72,8 +72,10 @@ as the last commit has it.
 Known limits. The line is silent, as status is, about a file mode with `core.fileMode` off, about any
 other change of a submodule with `ignore = all`, and about a changed file outside a sparse checkout
 with `sparse.expectFilesOutsideOfPatterns` on. In a sparse checkout, a git before 2.41 cannot tell a
-file that a person marked and deleted from one that is left out. A file with ` -> ` in its name counts
-as 2 changes when `git mv` renames it and both names are given.
+file that a person marked and deleted from one that is left out. A clean file marked
+`--assume-unchanged` is a `no` when a sparse checkout leaves out the root `.gitattributes` that sets
+its line ends. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both
+names are given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -1666,7 +1668,8 @@ def expected_on_disk(
 ) -> list[str]:
     """The records of the index at or under the task paths, but those that a sparse checkout leaves
     out of the folder. Git marks these `S` too, so its rules say which files are left out and which
-    a person marked; a git before 2.41 cannot say, and then each one is left out."""
+    a person marked; a git before 2.41 cannot say, and then each one is left out. When git cannot
+    read the rules, none is, so that a file gone from the disk is named."""
     every = index.split("\0")[:-1]
     records = [each for each in every if within(record_path(each), paths)]
     marked = [record_path(each) for each in records if each[0] in "Ss"]
@@ -1675,6 +1678,8 @@ def expected_on_disk(
         return records
     rules = ("-C", folder, "sparse-checkout", "check-rules", "-z")
     kept = git(Path.cwd(), *rules, ceiling=ceiling, given="\0".join([*marked, ""]))
+    if kept.returncode not in (0, 129):  # 129: a git before 2.41, which has no `check-rules`
+        return records
     inside = set(kept.stdout.split("\0"))
     return [each for each in records if each[0] not in "Ss" or record_path(each) in inside]
 
@@ -1683,8 +1688,9 @@ def passed_over(folder: str, records: list[str], ceiling: str | None) -> list[st
     """What differs from the index among these records of it although git status is told to pass over
     it: a marked file, and a submodule whose folder is gone, which `ignoreSubmodules` can hide.
 
-    Git compares them, by an index in a temporary folder that holds these entries with no mark. That
-    write starts no hook, and leaves nothing in the repository."""
+    Git compares them, by an index in a temporary folder that holds these entries with no mark:
+    `core.ignoreStat`, which would mark each one again, is off. That write starts no hook, and leaves
+    nothing in the repository."""
     hidden = [
         each[2:]
         for each in records
@@ -1696,7 +1702,8 @@ def passed_over(folder: str, records: list[str], ceiling: str | None) -> list[st
     try:
         with tempfile.TemporaryDirectory() as scratch:
             own = os.path.join(scratch, "index")
-            here = ("-C", folder, "-c", f"core.hooksPath={scratch}", "-c", "core.splitIndex=false")
+            plain = ("-c", "core.splitIndex=false", "-c", "core.ignoreStat=false")
+            here = ("-C", folder, "-c", f"core.hooksPath={scratch}", *plain)
             write = (*here, "update-index", "-z", "--index-info")
             written = git(
                 Path.cwd(), *write, ceiling=ceiling, index=own, given="\0".join([*hidden, ""])

@@ -2899,6 +2899,61 @@ def test_a_file_that_git_was_told_not_to_look_at_is_compared(
     assert (_files(root / ".git"), ran.exists()) == (before, False)
 
 
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mark", ["--skip-worktree", "--assume-unchanged"])
+def test_a_marked_file_is_compared_where_git_marks_every_file_it_writes(
+    tmp_path: Path, form: str, mark: str
+) -> None:
+    """`core.ignoreStat` marked the entries of the comparison's own index too, so an edited file was
+    a `yes`. Control: a marked file that is as the index has it is a `yes`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "update-index", mark, "src/b.py")
+    _git(root, "config", "core.ignoreStat", "true")
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (root / "src" / "b.py").write_text("2\n", encoding="utf-8", newline="\n")
+    for typed in ("src/b.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    "rules", ["missing", pytest.param("unreadable", marks=_NOT_ROOT)]
+)
+def test_a_marked_and_deleted_file_is_a_no_when_the_sparse_rules_cannot_be_read(
+    tmp_path: Path, form: str, rules: str
+) -> None:
+    """Git fails when it cannot read what a sparse checkout leaves out, and that failure was read as
+    "left out": a `yes`. Control: with the marked file in its place, `yes`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "sparse-checkout", "set", "--no-cone", "/*")
+    if not _knows_sparse_rules(root):
+        pytest.skip("this git cannot say what a sparse checkout leaves out")
+    _git(root, "update-index", "--skip-worktree", "src/b.py")
+    patterns = root / ".git" / "info" / "sparse-checkout"
+    if rules == "missing":
+        patterns.unlink()
+    else:
+        patterns.chmod(0)
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (root / "src" / "b.py").unlink()
+    for typed in ("src/b.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
+
+
 def _files(folder: Path) -> dict[str, bytes]:
     """Every file below a folder, with its bytes."""
     found = (path for path in folder.rglob("*") if path.is_file())
