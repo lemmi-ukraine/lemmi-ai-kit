@@ -75,13 +75,14 @@ EXIT CODES
        unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed paths
        (unless it holds a path relative to the root and none of its paths names a tracked file: they
        are git-ignored or not there yet; a line that names no path is no such path), a plan whose
-       git-ignored files could not be listed, no Commands section to read, a changed test file that
-       git printed no hunk for, more names or rows than a cap allows, a --roots entry under which
-       git lists no file on disk or that lies outside the repository, a --tests entry that matches
-       no such file and no changed path, a changed file or a folder this account may not open, or a
-       repository inside this one that no section read (above). A blank --roots or --tests entry is
-       refused, exit 2 too, and so is any option given twice but --symbol and --assertion: argparse
-       would keep the last one and drop the first unsaid.
+       git-ignored files could not be listed, a plan path in another spelling than git's (in another
+       letter case on a disk that ignores case, or through a link), no Commands section to read, a
+       changed test file that git printed no hunk for, more names or rows than a cap allows, a
+       --roots entry under which git lists no file on disk or that lies outside the repository, a
+       --tests entry that matches no such file and no changed path, a changed file or a folder this
+       account may not open, or a repository inside this one that no section read (above). A blank
+       --roots or --tests entry is refused, exit 2 too, and so is any option given twice but --symbol
+       and --assertion: argparse would keep the last one and drop the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -98,6 +99,7 @@ import re
 import stat
 import subprocess
 import sys
+import unicodedata
 import warnings
 from collections import Counter, defaultdict, deque
 from pathlib import Path
@@ -482,6 +484,17 @@ class _PlanPath(NamedTuple):
     end: int
 
 
+def _names_in(folder: Path) -> list[str]:
+    try:
+        return os.listdir(folder)
+    except OSError:  # closed to this account
+        return []
+
+
+def _folders_above(paths: set[str]) -> set[str]:
+    return {path[: at.start()] for path in paths for at in re.finditer("/", path)}
+
+
 class _PlanReader:
     """Finds the paths in a plan's lines. `held` is every path git lists or the task changed: a text
     that is one, or a folder above one, is a path whatever it looks like."""
@@ -489,11 +502,7 @@ class _PlanReader:
     def __init__(self, root: Path, held: set[str]) -> None:
         self.root = root
         self.files, self.listed = held, sorted(held)
-        top = os.listdir(root) if os.access(root, os.R_OK) else []
-        self.folders = {".", *top}
-        self.folders |= {
-            name[: at.start()] for name in held for at in re.finditer("/", name)
-        }
+        self.folders = {".", *_names_in(root), *_folders_above(held)}
 
     def holds(self, name: str) -> bool:
         name = name.rstrip("/") or name
@@ -633,6 +642,48 @@ def _in_inner_repository(root: Path, entry: str) -> bool:
     as not read, so no comparison may list it as not changed."""
     path = _from_root(root, Path(entry)).as_posix()
     return _in_work_tree(path) and _repository_of(root, path) is not None
+
+
+def _folded(path: str) -> str:
+    return unicodedata.normalize("NFC", path).casefold()
+
+
+def _on_disk(root: Path, entry: str) -> str | None:
+    """A plan entry as the folders on its way list it, with every link on that way resolved, or None
+    when nothing is there. A pattern is followed as far as its first part that is not on disk."""
+    at = root
+    parts = entry.split("/")
+    for number, part in enumerate(parts):
+        if not os.path.lexists(at / part):
+            if number == 0 or not any(char in part for char in "*?["):
+                return None
+            return "/".join([_from_root(root, at).as_posix(), *parts[number:]])
+        names = _names_in(at)
+        if part not in names:
+            alike = (name for name in names if _folded(name) == _folded(part))
+            part = next(alike, part)
+        # The link itself is git's to list, and nothing beyond it is.
+        at = at / part if number == len(parts) - 1 else (at / part).resolve()
+    return _from_root(root, at).as_posix()
+
+
+def _respelled(root: Path, entries: list[str], held: set[str]) -> dict[str, str]:
+    """The plan's entries that lead to a path which git or the disk has under another spelling, each
+    with that spelling: in other letters where the disk ignores case, or through a link. Git lists
+    nothing under such an entry, so a change there would pass for no change."""
+    known = held | _folders_above(held)
+    ignores_case = os.path.lexists(root / ".GIT") and ".GIT" not in _names_in(root)
+    # A deleted file is on no disk, and git knows it still.
+    spelled = {_folded(path): path for path in known} if ignores_case else {}
+    found: dict[str, str] = {}
+    for entry in entries:
+        typed = entry.rstrip("/")
+        if not typed or typed in known or entry.startswith(":"):
+            continue
+        other = spelled.get(_folded(typed)) or _on_disk(root, typed)
+        if other is not None and other != typed:
+            found[entry] = other
+    return found
 
 
 def _in_plan(entries: list[str], path: str) -> bool:
@@ -1457,14 +1508,15 @@ def main(argv: list[str] | None = None) -> int:
     entries: list[str] | None = None
     relative: set[str] = set()
     other: list[tuple[int, str]] = []
+    known: set[str] = set()
     unreadable: OSError | None = None
     plan_name = ""
     if args.plan is not None:
         plan_name = Path(args.plan).name
         try:
-            held = {path for _, path in tracked} | set(untracked)
-            held |= {entry.partition("\t")[2] for entry in index}
-            entries, relative, other = _read_plan(Path(args.plan), root, held)
+            known = {path for _, path in tracked} | set(untracked)
+            known |= {entry.partition("\t")[2] for entry in index}
+            entries, relative, other = _read_plan(Path(args.plan), root, known)
         except OSError as exc:
             unreadable = exc
         except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
@@ -1637,12 +1689,16 @@ def main(argv: list[str] | None = None) -> int:
     elif entries is None or outside is None:
         report.skip("plan comparison (no --plan given)")
     else:
-        idle = [
+        read = [
             entry
             for entry in entries
-            if not _in_any(entry, changed)
-            and not report.hides(entry)
-            and not _in_inner_repository(root, entry)
+            if not report.hides(entry) and not _in_inner_repository(root, entry)
+        ]
+        respelled = _respelled(root, [entry for entry in read if entry in local], known)
+        idle = [
+            entry
+            for entry in read
+            if entry not in respelled and not _in_any(entry, changed)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
         if other:
@@ -1665,6 +1721,12 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
         )
+        if respelled:
+            told = [f"{entry} for {name}" for entry, name in sorted(respelled.items())]
+            report.fail(
+                f"plan: {len(told)} path(s) in another spelling than git's, so no change there was "
+                f"read; write each as git lists it: {', '.join(told)}"
+            )
         if unlisted is not None:
             report.fail(
                 f"plan: the git-ignored files it covers could not be listed ({unlisted})"

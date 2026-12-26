@@ -1822,6 +1822,77 @@ def test_the_plan_lines_that_name_no_path_are_told_in_one_bounded_line(
     assert run.result.returncode == 0, run.lines
 
 
+@pytest.mark.parametrize(
+    ("entry", "git_has"),
+    [
+        ("Src/App.py", "src/app.py"),
+        ("SRC/", "src"),
+        ("Src/*.py", "src/*.py"),
+        ("Docs/Guide.md", "docs/guide.md"),
+        ("Ignored.txt", "ignored.txt"),
+        pytest.param("linked/app.py", "src/app.py", marks=_needs_links),
+        pytest.param("linked/*.py", "src/*.py", marks=_needs_links),
+    ],
+)
+@pytest.mark.parametrize("beside", [(), ("src/new_feature.py",)])
+def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
+    tmp_path: Path, entry: str, git_has: str, beside: tuple[str, ...]
+) -> None:
+    """The disk opens the file and git lists nothing under that name, so the change in it was read as
+    no change, and the run passed. `docs/guide.md` is deleted here: git alone still has it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "docs" / "guide.md").unlink()
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    for typed in (entry, f"{top}/{entry}"):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, typed, *beside)))
+        told = [line for line in _not_checked(run) if "another spelling" in line]
+        if not entry.startswith("linked/") and not (repo / "SRC").exists():
+            assert not told, "a disk that tells letter case apart has nothing there"
+            continue
+        assert len(told) == 1 and told[0].endswith(f": {entry} for {git_has}"), (
+            run.lines
+        )
+        assert run.result.returncode == 2, run.lines
+        assert "in plan, not changed (0): none" in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "src/later.py",
+        "src/*_feature.py",
+        "SRC/LATER.PY",
+        "an empty folder/",
+        ".git/config",
+        "local/Notes.md",
+        pytest.param("linked", marks=_needs_links),
+        pytest.param("linked/later.py", marks=_needs_links),
+        pytest.param("local/linked", marks=_needs_links),
+    ],
+)
+def test_a_plan_path_that_the_disk_spells_so_or_does_not_have_is_no_other_spelling(
+    tmp_path: Path, entry: str
+) -> None:
+    """The near miss: a file to come, one that git lists nowhere, and a link itself."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "an empty folder").mkdir()
+    _write(repo / ".git" / "info" / "exclude", "local/\n")
+    _write(repo / "local" / "Notes.md", "a note\n")
+    if "linked" in entry:
+        (repo / "linked").symlink_to("src")
+        (repo / "local" / "linked").symlink_to("Notes.md")
+    run = _run(
+        repo, "--plan", str(_plan_file(tmp_path, f"- `{entry}`", "docs/", "gone.py"))
+    )
+    assert not [line for line in _not_checked(run) if "another spelling" in line], (
+        run.lines
+    )
+
+
 def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
     tmp_path: Path,
 ) -> None:
