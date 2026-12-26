@@ -651,6 +651,30 @@ def test_a_row_with_no_probe_tokens_exits_one(repo: _Repo) -> None:
     assert _counts(done.stdout)["no probe tokens"] == 1, done.stdout
 
 
+def test_the_report_is_the_same_under_every_hash_seed(repo: _Repo) -> None:
+    """Red before the fix: with more than six tokens of one length, the six that were searched for
+    came out of a set in hash order, so one entry landed in some runs and was a loss in others."""
+    names = [f"token_{letter}" for letter in "abcdefghijkl"]
+    _stage(repo, "docs/sub/y.md", f"The rule names `{names[0]}`.\n")
+    body = "about " + ", ".join(f"`{name}`" for name in names)
+    snapshot = _snapshot(repo, _entry("ties", body))
+    reports = {
+        subprocess.run(
+            [sys.executable, "-B", str(repo.script), str(snapshot), repo.base],
+            cwd=repo.root.parent,
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=_TIMEOUT_SECONDS,
+        ).stdout
+        for seed in range(12)
+    }
+    assert len(reports) == 1, f"{len(reports)} different reports of one input"
+    assert _counts(reports.pop())["landed (>=1 tok)"] == 1
+
+
 def test_a_mixed_snapshot_counts_each_class_once_and_exits_one(repo: _Repo) -> None:
     """Red before the fix (it exited 0). One landed, one lost and one no-probe entry."""
     _stage(repo, "docs/sub/y.md", "The rule names `landed_token`.\n")

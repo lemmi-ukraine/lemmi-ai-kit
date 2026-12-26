@@ -47,3 +47,14 @@ A reviewer's proposed resolutions are claims too: 3 of 15 had defects that a che
 whole document found. Before applying one, check its text, not only its problem, against every
 clause it touches, and quote the corrected text in the run's record; where a finding rests on what
 a command prints, have the verifier run the command rather than read its code.
+
+Try a proposed fix or a rollback on a copy before you apply it, and before a record names it. Run
+one plain case that it must not change, then the finding's own case, and check that an input the
+tool cannot measure still exits non-zero: one proposed line would have undone every mutant of a
+mutation runner, and another turned a crash into exit 0. Try a rollback at the stack's top, run the
+tests that read the reverted code there, and write down its order: first each later merge built on
+the code, then this one. A reader's brief says: give a fix only if you ran it, else mark it
+"proposal, not run". A builder's dispute of a finding is a claim too: give it to the reader of the
+fix round. When the fix is wording, a reviewer's own included, try each of its sentences whole: with
+the old text's planted cases, with one new case for each new clause, and with each instruction
+followed to its end.

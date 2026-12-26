@@ -204,6 +204,12 @@ BAD   global 30 days, project 30, where every rule gives the same answer
 Each pair separates the right rule from every listed wrong one, where either datum alone lets one
 wrong rule pass.
 
+### A second implementation
+
+Where another implementation of the same format or rule exists, run both on the same inputs and
+settle each difference by the requirement, never by either program (a silent requirement leaves the
+case `[UNGROUNDED]`); never write a second one only to compare.
+
 ---
 
 ## Exploratory Charter
@@ -269,6 +275,13 @@ pair it with a positive case that reaches the same stage.
 Z", write one case per member, each with the thing the rule must not do planted under that member,
 and list one mutant per member in the brief.
 
+**A sentence with no test.** Give each sentence of an approved rule its own input and a mutant that
+negates that sentence alone, and name a sentence that gets neither as not covered. Cases grown from
+the code or a prototype share its blind spots: 15 of 15 mutants were caught while three sentences
+had no test. Where a test keeps its own copy of a prose rule in a helper, weaken the helper once for
+each branch and have the reviewer compare the prose with it. Read a prototype against the plan's
+acceptance criteria, and run each planted fault against each kind of output the code prints.
+
 **A decision that changes a component's output** stales every case that counts its lines or asserts
 its silence: sweep those cases, run the component on the base to see what else it prints, and
 neutralise the other cause in the case's preconditions.
@@ -279,3 +292,10 @@ never met or missed), with the population and the unit recorded beside every cou
 **A written scale applied by one scorer.** Before a plan says it applied a written scale, give a
 blind second scorer the scale and the items with a few known-scored controls hidden among them, and
 show both tables; agreement on the controls is the number that matters.
+
+**A parser or refusal rule for hand-written text.** Before its grammar is frozen, run it over every
+real instance and read its refusals grouped by reason: a group of plain, correct text is a gap in
+the grammar. Then run it over the wordings an author would use, since few real files hold them: one
+rule lost 2 of 245 real texts and refused 110 of 160 usual notes. Narrow such a rule to the text
+where the danger is, never by a list of safe words, and follow each refusal's advice once to see
+that the rewrite passes.

@@ -71,6 +71,15 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
    string in the planner prompt (Phase 2) and every owner prompt (Phase 3).
+5. Before Phase 2, except on an account with no usage window (an API key, a cloud provider), look for
+   another deep research run or large agent wave in this project: a `.specs/**/source-manifest.md`
+   other than step 4's whose `status` is `draft`, `ready` or `in-progress` is a sign to ask about, not
+   proof of a run. Ask the operator about it and about runs you cannot see, in another session or
+   project: two or three deep runs started together used up a 5-hour usage window within 6 to 44
+   minutes, twice, one pair 14 seconds apart in two projects, and a note that said "one at a time" had
+   not stopped it. While one is active, start after it ends or the window resets, or earlier only on
+   the operator's word. With no operator to ask, a sign alone does not hold the run back: start, and
+   name it and the runs you cannot see in Phase 5's caveats.
 
 ### Phase 2 — Plan sources (build the manifest)
 Spawn **one** planner sub-agent (Agent tool, `general-purpose`) that **reads and follows**
@@ -128,11 +137,19 @@ verifiers per finding (one finding's verifiers per wave) and count them in the r
 planner and n owners leave 5 − n, so one finding's 3 verifiers fit only with 2 owners or fewer, and fewer
 still after a restarted planner or a Phase 3b wave. When they do not fit, give the operator the token estimate first and verify
 only after they agreed; with no operator to ask, verify only the findings whose 3 verifiers fit in what the cap leaves, and list each finding left
-unverified as a Phase 5 caveat (≥2 refutations kill a verified one); use the `importance` rating to target `central` claims
+unverified as a Phase 5 caveat; use the `importance` rating to target `central` claims
 first (verify *all* `central` findings only if the user wants built-in-style rigor). Verifier agents are
 an explicit **read-only exception** to single-owner fetching: they MAY re-fetch the disputed source to
-check it, but do not own it, write no analysis, and emit only a refute/uphold vote — verification, not a
-second analysis, so ownership disjointness is unaffected.
+check it, but do not own it, write no analysis, and emit only a vote: `uphold`, `partly` with the corrected
+wording, or `refute`. That is verification, not a second analysis, so ownership disjointness is unaffected.
+Ask for `partly` by name: in earlier rounds 26% to 36% of the real claims came back so and 0 to 5 a round were
+refuted outright, so a vote with two answers drops most of what a check finds. Two refutations of three kill
+the finding; otherwise any `partly` rewords it, and Phase 5 writes the corrected wording (the narrower one when
+two differ). Give at least one verifier a facts lens (does the source say it?) and one a judgment lens (does the
+claim follow from it?). One round per finding is enough, since those rounds moved three verdicts one step toward
+caution and none from reject to adopt. Check a finding again only when the first round reworded it and its
+3 verifiers fit in what the cap leaves or the operator agreed to them; else print the corrected wording
+with a Phase 5 caveat that no second check ran.
 
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite

@@ -153,9 +153,13 @@ own (a resume continues its own); the root's check and the run's files: run-prot
 | deep | only on the engineer's word, the estimate shown first | 7: pilot, 4 area readers, writer (strong); claim checker (cheaper) | at most 9 | about 2.5M |
 
 The two additions are the only agents a run may add, each recorded by name in the agents table: the
-claim-check rerun on the strong model (phase 5, when the checker did not refute its planted claim) and
-plan-critic's fresh reader (phase 7, when plan-critic's own rules make its second run one). Each costs
-about 0.37M; ask the engineer first, with that figure, for each one that takes the run past 6 agents.
+claim-check rerun on the strong model (phase 5, when the checker did not refute its planted claim)
+and plan-critic's fresh reader (phase 7: its rules ask for one, because the plan puts rows to the
+owner). Each costs about 0.37M on top of the budget above; ask the engineer first, with that figure,
+for each one that takes the run past 6 agents. The full count of a standard or deep run leaves no
+room for the fresh reader, so ask for it once: in the phase-1 reply, or beside a deeper depth you
+propose later. On a no, with no answer or with nobody to ask, you re-read the plan yourself as run 2,
+and its saved file says so.
 
 - The strong model is Opus on Claude Code and the cheaper one Sonnet (elsewhere the host's strongest
   and a cheaper one); name it on every sub-agent call, because a call that names none inherits yours.
@@ -220,12 +224,14 @@ phase whose exit check fails does not hand on to the next one; a run mode change
    stopped within 5 to 44 minutes, twice." After a yes, start nothing and offer two ways on: wait for
    that run's end, or proceed anyway on the engineer's word, recorded in `scope.md`. The same reply
    says the network default, source fetch only, and what the engineer may allow: `gh` for open pull
-   requests, a fetch of fresh refs, re-reading the host doc pages. When the request named no use, it
+   requests, a fetch of fresh refs, re-reading the host doc pages. At standard and deep depth it also
+   asks for the fresh reader of phase 7 ("Depth and agents"). When the request named no use, it
    adds "Running use <n> (<mode>, <depth>); the others are <the two>; say if you meant one."
 
 Exit check: `scope.md` holds every field run-protocol.md's template lists (an empty field reads
 `none` with its reason); `work-in-flight.md` has a summary on every row, or says `none` with what was
-searched; the start question was answered no, or yes then proceed; `CHECKPOINT.md` has the running line.
+searched; the start question was answered no, or yes then proceed; the `Fresh reader (phase 7)` row
+holds what came of that question; `CHECKPOINT.md` has the running line.
 
 ### Phase 2: acquire the source as untrusted data
 
@@ -331,10 +337,11 @@ lesson's coverage claim (run-protocol.md, "Work added after the claim check" and
 
 Invoke `/lemmi-ai-kit-core:plan-critic` on `plan.md` with `catalogue.md`. Run 1 is its full review;
 fix every Blocker and Major, rerun the checker after each edit, then run it a second time on the
-revised documents. Its own rules decide whether run 2 is a fresh reader; a fresh reader is the second
-of the two additions under "Depth and agents". Save each run as
-`reviews/plan-critic-<YYYY-MM-DD>-run<n>.md` and keep its record line for the closing reply. A Blocker
-or Question that needs the owner goes to the top of the owner page.
+revised documents. By its own rules run 2 is a fresh reader, because the plan puts rows to the
+owner; it is the second of the two additions under "Depth and agents", which says when you re-read
+the plan yourself instead. Save each run as `reviews/plan-critic-<YYYY-MM-DD>-run<n>.md` and keep
+its record line for the closing reply. A Blocker or Question that needs the owner goes to the top of
+the owner page.
 
 Exit check: two record lines and two saved files; the checker exits 0 on the revised plan; each row or
 clause a fix added is settled, and the section holds a `phase 7:` `read:` line or the plan says

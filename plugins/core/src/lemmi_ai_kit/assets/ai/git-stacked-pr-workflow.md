@@ -17,6 +17,17 @@ automatic cascade + retarget when a bottom PR merges, and whole-stack merges. **
 path; the manual sections below are the fallback** — and the verification rules stay mandatory
 either way.
 
+**Decide native or merge-in before the first layer.** GitHub merges a native stack only when its
+history is linear, so layers that each merge the one below stay ordinary pull requests, chained by
+base. Before asking for a merge, read `.stack` in `gh api repos/<owner>/<repo>/pulls/<n>`: missing
+or null means an ordinary pull request; when it is set, `gh pr merge` refuses, and a merge-in stack
+has to be dissolved first (`gh api -X POST repos/<owner>/<repo>/stacks/<number>/unstack`), so ask
+for that in the same question as the merge. On an Enterprise host add `--hostname <host>` to both
+`gh api` calls, the host in the link that `gh pr view <n> --json url` prints: without it they go to
+github.com when you are signed in to both. GitHub's asynchronous merge is untested on a stack that
+holds merge commits. On a native stack an admin bypass works only for the bottom-most unmerged pull
+request, so a merge of several layers at once needs the required review on each of them.
+
 **Prerequisites (probe once per session):** `gh --version` succeeds and `gh extension list`
 shows `gh-stack`. Missing → use the manual workflow below and say which path you used. Install
 (interactive, user-run): `winget install GitHub.cli`, `gh auth login`,
@@ -130,9 +141,10 @@ git log --oneline origin/<trunk>..<top> | grep -c '<your fix marker>'   # must e
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before
+> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before -
+> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static
@@ -296,8 +308,8 @@ So after advancing the root:
 
 ## Deciding whether finished branches may stay independent PRs
 
-Compare each branch's own change, not two tips against `<trunk>`. Per-branch `git diff --name-only`
-finds the shared files; then apply each branch's own change onto the other's tree, in both
+Compare each branch's own change, not two tips against `<trunk>`. Per-branch
+`git diff --name-only --no-renames` finds the shared files; then apply each branch's own change onto the other's tree, in both
 directions, with that branch's own parent as the merge base:
 
 ```bash
@@ -398,9 +410,10 @@ is a private index file, new objects, one create-only ref and that ref's reflog 
 `git write-tree`: the tree stays equal even when someone commits the staged files); (3) reflog
 attribution of any HEAD move (`git reflog --date=iso` says when and which command ran;
 `git log -g --format='%gd %gn %gs'` adds who). Take the read-only snapshots with
-`git --no-optional-locks` so they cannot touch the shared index, and the last one right before the
-ref is created. To show that content, not just paths, did not change, compare content hashes, never
-status rows or counts (see the kit's `parallel-session-safety`).
+`git --no-optional-locks` so they cannot touch the shared index (content by
+`git -c core.fsmonitor= diff-files -p`), and the last one right before the ref is created. To show
+that content, not just paths, did not change, compare content hashes, never status rows or counts
+(see the kit's `parallel-session-safety`).
 
 ### Prove the tip
 
@@ -425,7 +438,8 @@ only if the operator asks.
 ## Editing a file the operator holds uncommitted
 
 The operator edits through the IDE, so a file you must change may carry uncommitted hunks of theirs.
-Read their diff first (`git --no-optional-locks diff -- <path>`), add the new text at least ten
+Read their diff first (`git -c core.fsmonitor= diff-files -p -- <path>`; `git diff` can rewrite the
+shared index over stale file dates, even with `--no-optional-locks`), add the new text at least ten
 unchanged lines away from every pending hunk instead of rewriting paragraphs they own, and prove the
 merge on LF-normalised copies before committing:
 

@@ -627,6 +627,7 @@ def _measure_window(
         "log",
         "--format=",
         "--name-only",
+        "--no-renames",
         "-z",
         f"{record.extraction_base}..{win.base_used_by_refresh}",
         "--",

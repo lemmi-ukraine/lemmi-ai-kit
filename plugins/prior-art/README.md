@@ -69,9 +69,11 @@ a text source or a source of at most 40 files; deep starts only after you agree 
 | deep | 7 | 9 | about 2.5M |
 
 The two additions are a rerun of the claim check on the stronger model, when the cheaper checker did not refute its
-planted false claim, and plan-critic's fresh second reader; each one that takes the run past six agents waits for your
-word. The budget counts sub-agents only: the session that coordinates the run reads on top of it (in two measured
-runs its own reading was a third to a half of the cache-read tokens read in all).
+planted false claim, and plan-critic's fresh second reader; each one that takes the run past six agents waits for
+your word. A standard or deep run asks for the second reader in its first reply (about 0.37M tokens on top of the
+budget); without your yes the session reads the plan again itself. The budget counts sub-agents only: the session
+that coordinates the run reads on top of it (in two measured runs its own reading was a third to a half of the
+cache-read tokens read in all).
 
 ## Rescan, score and resume
 
