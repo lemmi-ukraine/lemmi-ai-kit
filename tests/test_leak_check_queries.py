@@ -1,0 +1,177 @@
+"""A password, a token or a secret in the query of an address, as the leak check finds it.
+
+A finding needs one of four names, whole, behind a `?` or an `&`, and a value that is no placeholder.
+A false one stops a team's first push, and nothing skips a finding, so each harmless text stands here
+beside the values closest to it. The values are made up and joined from parts at run time.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+from test_team_project import cli, refused, set_up, write
+
+from lemmi_ai_kit.leak_check import (
+    HOLDS_A_QUERY,
+    HOLDS_A_URL,
+    looked_for,
+    masked,
+    name_reasons,
+    reasons,
+    way_out,
+)
+
+VALUE = "Zq7" + "rT2x"
+HOST = "https://h.example.test"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(f"{HOST}/cb?password={VALUE}", id="password"),
+        pytest.param(f"{HOST}/cb?pwd={VALUE}", id="pwd"),
+        pytest.param(f"{HOST}/cb?token={VALUE}", id="token"),
+        pytest.param(f"{HOST}/cb?secret={VALUE}", id="secret"),
+        pytest.param(f"{HOST}/cb?user=a&PassWord={VALUE}#top", id="other letter case"),
+        pytest.param(f"GET /cb?token={VALUE} HTTP/1.1", id="an address with no host"),
+        pytest.param(f"curl -d 'user=a&password={VALUE}' x", id="a form that is sent"),
+        pytest.param(
+            f"ws://$HOST:$PORT/db?password=ab@{VALUE}", id="host in variables"
+        ),
+        pytest.param(f"jdbc:mysql://h/db?user=a&amp;password={VALUE}", id="XML"),
+        pytest.param(f'{{"u": "{HOST}/?a=b\\u0026token={VALUE}"}}', id="JSON"),
+        pytest.param(f"{HOST}/?to=https%3A%2F%2Fa%2Fcb%3Ftoken%3D{VALUE}", id="nested"),
+        pytest.param(
+            f"{HOST}/?to=%2Fcb%3Ftoken%3D%7Bt%7D%26password%3D{VALUE}",
+            id="nested, second",
+        ),
+        pytest.param(f"{HOST}/?password=%5A%71{VALUE}", id="percent signs"),
+        pytest.param(f"{HOST}/?password=%26%26{VALUE}", id="begins with an encoded &"),
+        pytest.param(f"{HOST}/?password=%22{VALUE}%22", id="in encoded quotes"),
+        pytest.param(f"{HOST}/?password=$3{VALUE}", id="a $ and no name"),
+        pytest.param(f"{HOST}/?password=$ecret!{VALUE}", id="a $, goes on"),
+        pytest.param(f"{HOST}/?password=\\R{VALUE}", id="a backslash and a letter"),
+        pytest.param(f"{HOST}/?token=<id>{VALUE}", id="behind a placeholder"),
+        pytest.param(f"{HOST}/?token={{id}}-{VALUE}", id="behind a name in braces"),
+        pytest.param(f"{HOST}/?password=xxx{VALUE}", id="xxx and more"),
+        pytest.param(f"{HOST}/?password=your-{VALUE}", id="your- and more"),
+        pytest.param(f"?user\\u003da\\u0026pwd\\u003d{VALUE}", id="JSON, each sign"),
+        pytest.param(
+            f"{HOST}/?password=TOKEN{VALUE}", id="a name in capitals and more"
+        ),
+        pytest.param(f"{HOST}/?password=my_secret", id="a name in small letters"),
+        pytest.param(f"{HOST}/?password=null{VALUE}", id="null and more"),
+        pytest.param(f"{HOST}/?password={VALUE}[1]", id="before brackets"),
+        pytest.param(f"{HOST}/?token=&password={VALUE}", id="behind an empty one"),
+        pytest.param(f"{HOST}/?token=%s&password={VALUE}", id="behind a filled-in one"),
+        pytest.param(f"[open]({HOST}/?token={VALUE}), then", id="a link in Markdown"),
+        pytest.param(f"{HOST}/?token={VALUE}\\nnext", id="before a written line end"),
+    ],
+)
+def test_a_value_in_a_query_is_refused(text: str) -> None:
+    assert reasons(f"first line\n{text}\n".encode()) == {HOLDS_A_QUERY: 2}
+    assert VALUE not in masked(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # Addresses of a sign-in page.
+        f"{HOST}/login?next=/home&error=password",
+        f"{HOST}/login?reset-password=1&token_type=bearer&passwords=2",
+        f"{HOST}/password?user=a {HOST}/token?id=3",
+        f"{HOST}/login?token=&user=a",
+        f"the page reads `?token=`, `&secret=` and '?password=' ({HOST}/?pwd=).",
+        # Placeholders.
+        f"{HOST}/?token=<your token>&password=<password>",
+        f"{HOST}/?token=%3Cyour%20token%3E {HOST}/?token=%7Btoken%7D",
+        f"{HOST}/?to=%2Fcb%3Ftoken%3D%7Bt%7D%26a%3Db {HOST}/?to=%3Ftoken%3D%26a%3Db",
+        f"<code>{HOST}/?token=&lt;token&gt;</code> <a>?token=</a>text",
+        '{"u": "?token=\\u003ctoken\\u003e", "v": "the \\u0027?token=\\u0027 form"}',
+        f"{HOST}/?token=${{TOKEN}} {HOST}/?token=$TOKEN {HOST}/?token=$env:TOKEN",
+        f'`{HOST}/?token=${{window.TOKEN || "0"}}&x=1`',
+        f"{HOST}/?token={{token}} {HOST}/?token={{{{ token | urlencode }}}}",
+        f'f"{HOST}/?token={{user["token"]}}&password={{a}}:{{b}}"',
+        f'"{HOST}/?token=" + token + "&password=" + password',
+        f"'{HOST}/?user=%s&password=%s' % (user, password), '?token=%(token)s'",
+        f"curl {HOST}/?token=$(cat token.txt) {HOST}/?token=%TOKEN%",
+        f"curl {HOST}/?token=$1 {HOST}/?token=$(cat $(token_file)) '?token=%1$s'",
+        f"`{HOST}/?token=${{sign({{id: 1}})}}`",
+        f"{HOST}/?token=*** {HOST}/?token=... {HOST}/?token=\u2026 {HOST}/?token=xxxx",
+        f'<a href="{HOST}/?token=<?= $user->token ?>&x=1">x</a> ?token=***REDACTED***',
+        f"{HOST}/?token=[REDACTED] {HOST}/?token=YOUR_TOKEN {HOST}/?token=your-token",
+        f"{HOST}/?token=TOKEN ?token=__TOKEN__ ?password=PASSWORD&secret=MY_SECRET",
+        f"the page opens {HOST}/?token=undefined, or {HOST}/?token=null&password=None.",
+        f"[{HOST}/?token=<token>](https://h.example.test/page) ?token=#top",
+        f"url({HOST}/b.png?token=<token>)no-repeat {HOST}/?token=<token>;user=a",
+        '{"v": "the form ?token=\\nThen a line"}',
+        f"[![badge]({HOST}/b.svg?token=<token>)](https://h.example.test/page)",
+        # Regular expressions.
+        "/[?&]token=([^&#]*)/ (?:\\?|&)password=(.*)",
+        "\\?token=([^&\"']+) &secret=\\w+ ?pwd=[A-Za-z0-9_-]{20,}$",
+        "\\?token=(?P<token>[^&]+) ?token=(?<token>.+?) (\\?token=|\\?code=)",
+        "\\?token=[\\da-f]{32} \\?token=ey[A-Za-z0-9_-]+ &token=v1_[^&]* \\?pwd=(?:a|b)",
+        # Types and code.
+        "function send(token?: string, password?: string): void {}",
+        "type Login = { token?: string; secret?: string | null }",
+        'string? token = null; void f(const string &token, int &secret = x, bool &pwd="");',
+        "if (a&&token==b || c&password===d) {}",
+        f'"{HOST}/?token=\\(token)&password=\\(form.value(1))" ?token=@(Model.Token)',
+        "row,https://h.example.test/?token=,John",
+    ],
+)
+def test_a_text_with_no_value_in_a_query_passes(text: str) -> None:
+    assert reasons(f"first line\n{text}\n".encode()) == {}
+    assert masked(text) == text
+
+
+def test_a_printed_line_shows_no_value_and_keeps_what_stands_beside_it() -> None:
+    line = f"refused: a?user=b&token={VALUE}|{VALUE}&x=1 is no name"
+    assert masked(line) == "refused: a?user=b&token=[token]&x=1 is no name"
+    assert masked(masked(line)) == masked(line)
+    key = "gh" + "p_" + "Q7w8E9r0T1y2U3i4O5p6A7s8D9f0G1h2J3k4"
+    assert masked(f"x?token=<{key}>") == "x?token=<[GitHub token]>"
+
+
+def test_a_name_with_a_value_in_a_query_is_refused() -> None:
+    """As `wget` names the file it saves."""
+    assert name_reasons(f"docs/index.html?token={VALUE}") == (HOLDS_A_QUERY,)
+    assert name_reasons("docs/index.html?token=<token>") == ()
+
+
+def test_a_url_with_a_password_and_a_query_with_one_are_two_reasons() -> None:
+    text = f"a\nhttps://u:{VALUE}@h.example.test/\n{HOST}/?token={VALUE}\n"
+    assert reasons(text.encode()) == {HOLDS_A_URL: 2, HOLDS_A_QUERY: 3}
+    assert "<your token>" in way_out(HOLDS_A_QUERY)
+    assert "?token=" in looked_for(())[0]
+
+
+def test_a_long_line_is_read_in_a_time_that_grows_with_its_length() -> None:
+    for part in (
+        "?token=",
+        "?token=[",
+        "?token={a",
+        "?token=${",
+        "&",
+        "?token=<",
+        "a?",
+    ):
+        text = (part * (400_000 // len(part))).encode()
+        began = time.monotonic()
+        reasons(text)
+        assert time.monotonic() - began < 5, part
+
+
+def test_preflight_refuses_a_file_with_a_value_in_a_query_and_never_shows_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = set_up(tmp_path, capsys)
+    write(project / "held.md", f"# Sign in\n\nOpen {HOST}/cb?token={VALUE} once.\n")
+    write(project / "free.md", f"# Sign in\n\nOpen {HOST}/cb?token=<token> once.\n")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        f"refused: held.md:3: {HOLDS_A_QUERY}{way_out(HOLDS_A_QUERY)}"
+    ], run.out
+    assert run.code == 1 and VALUE not in run.out, run.out

@@ -64,7 +64,7 @@ it (Join, step 7).
 | 2 | Checks, read-only: the sign-in, the default branch, whether there is a remote, and the files the first commit would hold. | `gh auth status` needs the network approval (unverified) |
 | 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a repository that already has a remote, after A2 (below) has looked whether that remote is empty, and the visibility and any new branch's name are known. | same |
 | 4 | Waits for the lead's yes to that table. | same |
-| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no key or token of a known form, no file whose name says that it holds keys, no URL with a password, no http or https URL with a user name, no absolute home path. It finds no other secret (below). | same (unverified) |
+| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no key or token of a known form, no file whose name says that it holds keys, no URL with a password, no http or https URL with a user name, no password, token or secret in the query of an address, no absolute home path. It finds no other secret (below). | same (unverified) |
 | 6 | Makes the first commit, in the team project only, then runs `preflight` once more: only now can it read that commit's message. | same (unverified) |
 | 7 | Creates the private repository, without pushing. | needs the network approval (unverified) |
 | 8 | Reads the repository's visibility back: it must be private, and internal is not private. | needs the network approval (unverified) |

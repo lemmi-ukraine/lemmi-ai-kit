@@ -1,11 +1,11 @@
 """What a content or a name that a push would send is refused for.
 
 `reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
-(`secret_forms.py`), an http or https URL with user information, any URL with a password, and an
-absolute home path. `name_reasons` judges a name, such as a branch's, and `masked` takes each value
-out of a line before it is printed. `looked_for` says what all of this finds, and that it finds
-nothing else. Which contents a push sends is read in `team_project.py`; this module opens nothing
-and runs nothing.
+(`secret_forms.py`), an http or https URL with user information, any URL with a password, a
+password, a token or a secret in the query of an address, and an absolute home path. `name_reasons`
+judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed.
+`looked_for` says what all of this finds, and that it finds nothing else. Which contents a push sends
+is read in `team_project.py`; this module opens nothing and runs nothing.
 """
 
 from __future__ import annotations
@@ -50,8 +50,7 @@ _NOT_A_HOST = (
 # password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
 # program fills in. A later host may lack its port only before a `/database?option=`, since a
 # password can hold a comma and a `/`; one of that whole shape, as in `u:12,ab/c?d=e@`, is not found
-# either. Nor is one that reads as an address in brackets with its user, as in `[ab:cd]/ef@`, or one
-# in the query, as in `$HOST:$PORT/db?password=ab@cd`.
+# either. Nor is one that reads as an address in brackets with its user, as in `[ab:cd]/ef@`.
 _RAW_PASSWORD_RE = re.compile(
     rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}{_NOT_A_HOST}[^\s/?#@:]*:"
     r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
@@ -61,15 +60,53 @@ _RAW_PASSWORD_RE = re.compile(
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
+# What stands in a query, or in a regular expression that reads one, in the place of a value: a text
+# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `%s` or `%NAME%` that a
+# program fills in, a run of `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or `undefined`, a
+# class such as `\w`, and the letters before a class that is repeated, as in `ey[A-Z]+`. What stands
+# beside one is still a value, as in `$1abc`. The lengths are bounded for the time alone.
+_STANDS_FOR_A_VALUE = (
+    r"(?:<(?!/)(?:[=-]>|[^<>\n]){1,200}>"
+    r"|\$?\{(?:[^{}\n]|\{[^{}\n]{0,80}\}){0,200}\}"
+    r"|[$\\@]\((?:[^()\n]|\([^()\n]{0,80}\)){0,200}\)"
+    r"|\$(?:env:)?[a-z_]\w*|\$[0-9]"
+    r"|%(?:\(\w{1,80}\)|[0-9]\$)?[sdv]|%[a-z_]\w{0,80}%"
+    r"|\[(?:\\.|[^\[\]\\\n]){0,200}\]|\w{1,20}(?=\[[^\[\]\n]{1,200}\][+*{])"
+    r"|\?P(?=<)|\(\?:\w*|\\{1,2}[a-z]"
+    r"|x{3,}|redacted|undefined|null|none|your[-_][a-z_-]*"
+    r"|(?-i:[A-Z_]{0,40}(?:TOKEN|PASSWORD|SECRET)))"
+)
+# One of four names, whole, behind the `?` or `&` before it, and its value; `==` compares two values
+# in code. An address inside another writes those signs and the `=` as `%3F`, `%26` and `%3D`, XML
+# the `&` as `&amp;` and JSON as `\u0026`. A value ends at a space, a quote, `<`, `>`, `&`, `#`, `|`,
+# `,`, `;`, `)` or `]`, a line end that is written `\n`, or the next such name. So a password that
+# begins with one of these signs is not found, nor is one whose name stands behind a `;`, which parts
+# no names for today's clients.
+_QUERY_NAME = (
+    r"(?:[?&]|%3F|%26|&amp;|\\u00(?:3f|26))"
+    r"(?P<{0}>password|pwd|token|secret)(?:=(?!=)|%3D|\\u003d)"
+)
+_QUERY_RE = re.compile(
+    _QUERY_NAME.format("name") + rf"(?P<value>(?:(?!{_QUERY_NAME.format('next')})"
+    r"(?!\\(?:(?-i:[nrt])|u00(?:2[267]|3[ce])))"
+    rf"(?:{_STANDS_FOR_A_VALUE}|[^\s\x00-\x1f\"'`<>&#|,;)\]]))*+)",
+    re.IGNORECASE,
+)
+_STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
+_ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
+# Where a printed line shows again what stands behind such a value: before that it can be its rest.
+_BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
+
 # What a content is refused for beside the forms of `secret_forms.py`.
 HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
+HOLDS_A_QUERY = "holds a password, a token or a secret in the query of an address"
 HOLDS_A_PATH = "holds an absolute home path"
 # The one form of `secret_forms.py` whose way out is not that of the others.
 HOLDS_A_KEY_BLOCK = "holds a private key block"
-# What of these two is not found, for the run to print beside `secret_forms.LIMITS`.
-_WIDE_TEXTS = "A URL or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
+# What of these is not found, for the run to print beside `secret_forms.LIMITS`.
+_WIDE_TEXTS = "A URL, a query or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
 # when the path is absolute, and any folder named `home` when it is relative or a web address.
 _HOME_RE = checks.PATH_PATTERNS[1]
@@ -140,6 +177,18 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
     return min((match.start() for match in found if match is not None), default=None)
 
 
+def _in_queries(text: str) -> Iterator[re.Match[str]]:
+    """Each name in a query of `text` whose value is no placeholder: a letter or a digit stays of it,
+    its `%xx` read, when what stands for a value is taken out. In an address inside another, whose
+    `=` is encoded, an encoded `&` ends the value."""
+    for match in _QUERY_RE.finditer(text):
+        value = _ENCODED_RE.sub(lambda sign: chr(int(sign[1], 16)), match["value"])
+        if text[match.end("name")] == "%":
+            value = value.partition("&")[0]
+        if any(map(str.isalnum, _STANDS_FOR_A_VALUE_RE.sub("", value))):
+            yield match
+
+
 def _first_home_path(text: str) -> int | None:
     """Where the first absolute path of `text`, read as `_PATH_WORDS`, that passes through a home
     folder starts. Only a line that holds the name of one is read so."""
@@ -162,19 +211,21 @@ def reasons(data: bytes) -> dict[str, int]:
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
     patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
-    url = path = 0
+    url = query = path = 0
     for line, text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
         if not url and "://" in plain:
             at = _first(plain, _URL_PATTERNS)
             url = 0 if at is None else line + plain.count("\n", 0, at)
+        if not query and (value := next(_in_queries(text), None)) is not None:
+            query = line + text.count("\n", 0, value.start())
         if not path:
             home = _first(text, (_HOME_RE,)) if binary else _first_home_path(text)
             starts = (_first(text, patterns), home)
             at = min((start for start in starts if start is not None), default=None)
             path = 0 if at is None else line + text.count("\n", 0, at)
-    found = {HOLDS_A_URL: url, HOLDS_A_PATH: path}
+    found = {HOLDS_A_URL: url, HOLDS_A_QUERY: query, HOLDS_A_PATH: path}
     for finding in secrets_in(data):
         found.setdefault(_holds(finding.form), finding.line)
     return {reason: line for reason, line in found.items() if line}
@@ -192,6 +243,8 @@ def way_out(reason: str) -> str:
         return (
             "; write the URL without them, or <your token> in their place, which passes"
         )
+    if reason == HOLDS_A_QUERY:
+        return "; write <your token> in the place of the value, which passes"
     if reason == HOLDS_A_PATH:
         return "; write it relative to the project, or with ~ in the place of the home folder"
     way = "; a placeholder is written <your token>, which passes"
@@ -202,16 +255,26 @@ def way_out(reason: str) -> str:
 
 
 def name_reasons(name: str) -> tuple[str, ...]:
-    """What the name of a file or a branch is refused for: each known form it holds."""
-    return tuple(_holds(form) for form in secrets_in_name(name))
+    """What the name of a file or a branch is refused for: each known form it holds, and a value in
+    a query, as in the name `wget` gives the file it saves."""
+    query = (HOLDS_A_QUERY,) if any(_in_queries(name)) else ()
+    return (*(_holds(form) for form in secrets_in_name(name)), *query)
 
 
 def masked(line: str) -> str:
-    """`line` with the name of the form in brackets in the place of each value it holds. A value
-    that only shows once its neighbour is taken out is taken out too."""
+    """`line` with the name of the form in brackets in the place of each value it holds, for a value
+    in a query the name before it. A value that only shows once its neighbour is taken out is taken
+    out too."""
     before = ""
     while line != before:
         before = line
+        shown, at = "", 0
+        for match in _in_queries(line):
+            if match.start() >= at:
+                shown += f"{line[at : match.start('value')]}[{match['name']}]"
+            rest = _BEHIND_A_VALUE_RE.split(line[match.end() :], maxsplit=1)[0]
+            at = max(at, match.end() + len(rest))
+        line = shown + line[at:]
         for form in FORMS:
             shown, at = "", 0
             for start, end in _places(form, line):
@@ -249,8 +312,9 @@ def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
     `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
-        "looked for: an http or https URL with user information, a URL with a password, an "
-        "absolute home path, and a key or token of these forms: "
+        "looked for: an http or https URL with user information, a URL with a password, a value "
+        "behind ?password=, ?pwd=, ?token= or ?secret= in an address, or behind & and one of these "
+        "names, an absolute home path, and a key or token of these forms: "
         + ", ".join(form.name for form in FORMS),
         f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
         f"{', '.join(endings)} or {last} passes",
