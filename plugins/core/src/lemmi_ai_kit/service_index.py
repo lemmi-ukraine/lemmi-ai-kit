@@ -106,7 +106,9 @@ every service with something the run could not read. Called without the fill-onl
 the merge is fill-only for every service, and called without the block's records it starts
 from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
-row no cell of which changed keeps its line byte for byte.
+row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
+part of the table, its heading or its Spec location line is the team's, and a write composes the
+block anew: the run stops at it, its dry run too, for the team to move it out of the block.
 
 **Several writers.** Each member writes the map from their own clones, so a write never takes
 a clone's state for the team's. A service whose clone's stamp (its source files and digests)
@@ -324,6 +326,7 @@ from lemmi_ai_kit.spec_tables import (
     document_of,
     parse_document,
     read_document,
+    read_table,
     read_team_map_table,
     sections,
     shown,
@@ -461,6 +464,9 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
+# The two lines the kit writes above the table: `_text_beside_table` takes any other for the team's.
+TEAM_MAP_HEADING = "## Team map"
+SPEC_LOCATION = "Spec location: "
 # The map file, `<tracked location>/.ai/team-map.md`, opens with this header; the team map and
 # the overview follow with the markers above, and the provenance block below them with its own
 # (`provenance.BEGIN`). No instruction file loads it.
@@ -4087,9 +4093,9 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
 
 def spec_location(workspace_folder: Path, tracked: Path) -> str:
     if workspace.same_path(tracked, workspace_folder):
-        return "Spec location: the workspace folder, `.specs/`"
+        return f"{SPEC_LOCATION}the workspace folder, `.specs/`"
     name = tracked.name
-    return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
+    return f"{SPEC_LOCATION}the specs repository `{name}`, `{name}/.specs/`"
 
 
 def map_location(workspace_folder: Path, tracked: Path) -> str:
@@ -4115,7 +4121,7 @@ def team_map_block(
     body = [row.text for row in rows]
     return [
         TEAM_MAP_BEGIN,
-        "## Team map",
+        TEAM_MAP_HEADING,
         "",
         location,
         "",
@@ -4140,7 +4146,7 @@ def pointer_block(
     folder."""
     return [
         POINTER_BEGIN,
-        "## Team map",
+        TEAM_MAP_HEADING,
         "",
         location,
         "",
@@ -5287,6 +5293,17 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
+    for block in (found.map_file, found.old_table):
+        if block is None or (line := _text_beside_table(block)) is None:
+            continue
+        # The way back removes the map file, so below the block the text would go with it.
+        goes = in_agents_md and block.in_map_file
+        where = "out of the map file" if goes else "below the block's end marker"
+        raise _Stop(
+            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
+            "block that is no part of its table, which a write would remove; move that text "
+            f"{where}, then run again"
+        )
     if not scan.repositories:
         raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(
@@ -5317,6 +5334,27 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
     return (
         f"{where}: the service {service} holds a pipe, and a line with a pipe in the pointer "
         "reads as a table; rename the service, or keep the old layout with --in-agents-md"
+    )
+
+
+def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
+    """The number of the first line of the `team-map` block `block` that the team wrote beside the
+    table, which a write would drop: none of the lines the kit has ever put there, a blank one, the
+    heading, the Spec location line and the table's. None when there is none."""
+    where = f"the {workspace.TEAM_MAP} block"
+    table = read_table(
+        block.path, where, block.begin_line, block.body, TEAM_MAP_COLUMNS
+    )
+    inside = range(table.line, table.line + 2 + len(table.rows))
+    return next(
+        (
+            line.number
+            for line in block.body
+            if line.number not in inside
+            and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
+            and (line.fenced or not text.startswith(SPEC_LOCATION))
+        ),
+        None,
     )
 
 

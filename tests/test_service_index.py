@@ -6324,6 +6324,65 @@ def assert_stops_at_the_teams_line(
         assert snapshot(tmp_path) == before
 
 
+# A line of the team's own in the block that holds the table, by where it stands: the line it stands
+# before, or None for the block's end marker, and the lines planted there.
+IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
+    "above the table": (HEADER_ROW.removesuffix(" |"), (TEAM_NOTE, "")),
+    "below the table": (None, ("", TEAM_NOTE)),
+    "in a code block below it": (None, ("```text", TEAM_NOTE, "```")),
+}
+
+
+@pytest.mark.parametrize("place", list(IN_THE_BLOCK))
+@pytest.mark.parametrize("table", ["to be moved", "map file", "old layout", "way back"])
+def test_a_line_the_team_wrote_in_the_maps_block_stops_a_run_and_is_never_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str, place: str
+) -> None:
+    """A write composes the block that holds the table anew, so a line in it that is no part of the
+    table would be gone. The dry run and the write stop with exit 2 at that line and write nothing,
+    wherever the table stands and wherever it goes. The line moved as the stop says, the write goes
+    through and the line stands where it was moved to."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    old = table in ("to be moved", "old layout")
+    path = ws / "AGENTS.md" if old else map_of(ws)
+    if old:
+        write(path, old_layout())
+    else:
+        flags = ("--tracked-location", str(tracked), "--write")
+        assert si(capsys, ws, *flags).code == 0
+    option = [IN_AGENTS_MD] if table in ("old layout", "way back") else []
+    before, planted = IN_THE_BLOCK[place]
+    lines = written(path).split("\n")
+    end = TEAM_MAP_END if before is None else before
+    at = next(at for at, line in enumerate(lines) if line.startswith(end))
+    write(path, "\n".join([*lines[:at], *planted, *lines[at:]]))
+    first = at + 1 + next(n for n, line in enumerate(planted) if line)
+    # The way back removes the map file, so there the text has to leave the file.
+    out = (
+        "out of the map file" if table == "way back" else "below the block's end marker"
+    )
+    held = snapshot(tmp_path)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *option, *flags)
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert stop_line(run) == (
+            f"could not measure: {path.relative_to(ws).as_posix()}:{first} holds text inside the "
+            "team-map block that is no part of its table, which a write would remove; move that "
+            f"text {out}, then run again"
+        )
+        assert snapshot(tmp_path) == held
+    write(path, "\n".join(lines))
+    kept = ws / "AGENTS.md" if table == "way back" else path
+    if kept == path:
+        edit(path, TEAM_MAP_END, f"{TEAM_MAP_END}\n\n{TEAM_NOTE}")
+    else:
+        write(kept, f"{written(kept)}\n{TEAM_NOTE}\n")
+    run = si(capsys, ws, *option, "--write")
+    assert run.code == 0, run.out
+    assert written(kept).count(TEAM_NOTE) == 1
+
+
 @pytest.mark.parametrize("gap", ["a blank line", "no blank line"])
 def test_text_the_team_wrote_below_a_provenance_block_stops_the_way_back_at_its_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], gap: str

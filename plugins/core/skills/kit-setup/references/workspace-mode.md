@@ -344,12 +344,13 @@ reads.
   writes it with the `parent-claude` action of `team-project` when they join ([team-project.md](team-project.md),
   Join, step 7).
 
-The run refuses a block with broken markers in either file, a table it cannot read, a provenance
-block it cannot parse, such as one holding a digest that is not `sha256:` and 16 lower-case hex
-digits (it names the line, and deleting the whole block lets the next write start over), a tracked
-location whose repository ignores the map file's path, a row the team wrote for a service whose
-name holds a pipe (the pointer's line naming it would read as a table), and an `AGENTS.md` of
-32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
+The run refuses a block with broken markers in either file, a table it cannot read, text beside the
+table inside the team map's block (it names the line; move the text below the block, or a write would
+remove it), a provenance block it cannot parse, such as one holding a digest that is not `sha256:` and
+16 lower-case hex digits (it names the line, and deleting the whole block lets the next write start
+over), a tracked location whose repository ignores the map file's path, a row the team wrote for a
+service whose name holds a pipe (the pointer's line naming it would read as a table), and an
+`AGENTS.md` of 32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
 but the size check, which runs only with `--write`: the dry run prints the would-be size instead.
 The way back (below) writes no provenance block and no pointer: a provenance block whose markers are
 whole goes with the file whatever it holds, and a service name with a pipe does not stop it; a block
