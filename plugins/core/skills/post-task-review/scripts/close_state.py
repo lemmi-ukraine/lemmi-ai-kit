@@ -414,10 +414,10 @@ def classify_paths(
     Unmatched: absent from disk, index and last commit. `git status -- <path>` prints nothing for a
     path that matches nothing, so a mistyped path read as clean and the line said yes (the cold read
     of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed, and
-    status lists it; a folder of which it holds lessons alone is unmatched, because status is told
-    to leave them out. Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
-    ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
-    line. Measurable: every path that is not unmatched, ignored ones included, because git status
+    `report` counts it, whether status lists it or not; a folder of which it holds lessons alone is
+    unmatched, because they never count. Ignored: present, and git ignores it (`.specs/` and
+    `tasks/` here, by ruling): git can never commit it, so it is named in the notes, where it used to
+    refuse the whole line. Measurable: every path that is not unmatched, ignored ones included, because git status
     still lists a staged change of an ignored path and never lists an untracked ignored file."""
     unmatched: list[str] = []
     ignored: list[str] = []
@@ -1589,14 +1589,19 @@ def held_paths(
     return held if held.returncode == 0 else git(Path.cwd(), *listing, ceiling=ceiling)
 
 
-def removed_names(folder: str, held: str, ceiling: str | None = None) -> list[str]:
-    """The files that the last commit holds and the index does not, the lessons left out, `held`
-    being the output of `held_paths`. Each is a removal that is not committed."""
+def index_paths(
+    folder: str, ceiling: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """`git ls-files -z` in `folder`: every path of the index alone."""
     listing = ("-C", folder, "--no-optional-locks", "ls-files", "-z")
-    index = git(Path.cwd(), *listing, ceiling=ceiling)
-    if index.returncode != 0:
-        raise Unmeasured(f"git ls-files failed: {first_error_line(index)}")
-    gone = set(held.split("\0")) - set(index.stdout.split("\0"))
+    return git(Path.cwd(), *listing, ceiling=ceiling)
+
+
+def removed_names(held: str, index: str) -> list[str]:
+    """The files that the last commit holds and the index does not, the lessons left out, `held`
+    and `index` being the outputs of `held_paths` and `index_paths`. Each is a removal that is not
+    committed."""
+    gone = set(held.split("\0")) - set(index.split("\0"))
     return sorted(
         name
         for name in gone
@@ -1866,13 +1871,13 @@ def group_state(
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
     try:
-        held = held_paths(folder, ceiling)
+        held, index = held_paths(folder, ceiling), index_paths(folder, ceiling)
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git ls-files passed its limit"], []
-    if held.returncode != 0:
-        return [f"{name}: state unknown: {first_error_line(held)}"], []
+    for listing in (held, index):
+        if listing.returncode != 0:
+            return [f"{name}: state unknown: {first_error_line(listing)}"], []
     try:
-        removed = removed_names(folder, held.stdout, ceiling)
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
         status = group_status(folder, ceiling, asked if task_paths else paths)
@@ -1889,7 +1894,7 @@ def group_state(
         if not line.startswith("!! ") and not measured_inside(Path(real), line, nested)
     ]
     if task_paths:
-        dirty += unlisted_removals(asked, removed, dirty)
+        dirty += unlisted_removals(asked, removed_names(held.stdout, index.stdout), dirty)
     ignored_entries = [line[3:] for line in found if line.startswith("!! ")]
     reasons: list[str] = []
     if dirty:
@@ -2048,9 +2053,10 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    held = held_paths(str(root))
-    if held.returncode != 0:
-        raise Unmeasured(f"git ls-files failed: {first_error_line(held)}")
+    held, index = held_paths(str(root)), index_paths(str(root))
+    for listing in (held, index):
+        if listing.returncode != 0:
+            raise Unmeasured(f"git ls-files failed: {first_error_line(listing)}")
     task_paths, asked = spelled_task_paths(root, args.paths, held.stdout)
     nested, unread = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
@@ -2078,7 +2084,7 @@ def report(args: argparse.Namespace) -> int:
             for line in status_entries(status.stdout)
             if not measured_inside(root, line, nested)
         ]
-        dirty += unlisted_removals(asked, removed_names(str(root), held.stdout), dirty)
+        dirty += unlisted_removals(asked, removed_names(held.stdout, index.stdout), dirty)
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")

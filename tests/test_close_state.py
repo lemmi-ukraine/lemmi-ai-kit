@@ -1672,16 +1672,22 @@ def _in_process(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("command", ["status", "ls-files"])
+@pytest.mark.parametrize(
+    ("command", "quick"),
+    [("status", "none"), ("ls-files", "none"), ("ls-files", "--with-tree=HEAD")],
+    ids=["status", "both-listings", "index-listing"],
+)
 def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
+    quick: str,
 ) -> None:
     """team-project-collaboration#TC-59, a repository too slow to answer: the `git` found first on
-    PATH sleeps past the limit on `status`, or on the `ls-files` before it, and is the real one for
-    the rest. Control: with the real `git` first, the same group says `yes`."""
+    PATH sleeps past the limit on `status`, or on the two `ls-files` before it, or on the second of
+    them alone, and is the real one for the rest. The line names the command that was slow. Control:
+    with the real `git` first, the same group says `yes`."""
     team = _three_repositories(tmp_path)
     billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
     module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
@@ -1693,8 +1699,8 @@ def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     slow = tmp_path / "slow"
     slow.mkdir()
     (slow / "git").write_text(
-        f'#!/bin/sh\ncase " $* " in *" {command} "*) exec sleep 60 ;; esac\n'
-        f'exec "{real}" "$@"\n',
+        f'#!/bin/sh\ncase " $* " in *" {quick} "*) ;; '
+        f'*" {command} "*) exec sleep 60 ;; esac\nexec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",
     )
@@ -2864,11 +2870,13 @@ def test_two_folders_that_differ_in_letter_case_are_two_task_paths(
 @pytest.mark.skipif(sys.platform == "win32", reason="the failing git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize("works", ["none", "--with-tree=HEAD"], ids=["both", "index"])
 def test_an_index_git_cannot_list_is_never_a_yes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, works: str
 ) -> None:
-    """With no tracked names there is no spelling to go by: the `git` found first on PATH fails on
-    `ls-files` alone and is the real one for the rest. Control: with the real `git`, `yes`."""
+    """With no tracked names there is no spelling to go by, and without the index's own listing a
+    removal reads as none: the `git` found first on PATH fails on every `ls-files`, or on the
+    index's alone, and is the real one for the rest. Control: with the real `git`, `yes`."""
     root = _spelled_repo(tmp_path)
     done = _close_of(root, form, "src/b.py")
     assert done.stdout.startswith("Safe to close: yes - "), done
@@ -2878,7 +2886,7 @@ def test_an_index_git_cannot_list_is_never_a_yes(
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "git").write_text(
-        '#!/bin/sh\ncase " $* " in\n'
+        f'#!/bin/sh\ncase " $* " in\n*" {works} "*) ;;\n'
         '*" ls-files "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
