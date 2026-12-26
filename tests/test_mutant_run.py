@@ -1191,11 +1191,13 @@ SLEEPS = f'__import__("time").sleep(120)\n    {ADD_BODY}'
 
 
 def processes_holding(text: str) -> list[int]:
-    """The pids of the processes whose command line holds `text`."""
+    """The pids of the processes whose command line holds `text`. `ps` lists every process of the
+    machine, and one whose command line is not UTF-8 is no reason to fail."""
     done = subprocess.run(
         ["ps", "-axww", "-o", "pid=,command="],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     found: list[int] = []

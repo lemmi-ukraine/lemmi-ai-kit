@@ -10,6 +10,9 @@ It is OFF until a project turns it on, and when it is on it refuses three famili
   ASSIGNMENT  a leading `NAME=value`, and its disguises `export`, `readonly`, `declare -x`,
               `typeset -x`, `env NAME=value` and, in PowerShell, `$env:NAME = value`.
 
+One option of its own, `deny_misread_shell`, adds the commands whose wrong answer looks right (see
+MISREAD SHELL below).
+
 Why these. A prefix in front of the command defeats the permission rules that match on the bare
 command, so every allow-listed command prompts again. And the Bash and PowerShell tools keep ONE
 working directory across calls, so one move silently re-bases every later call in the session. A
@@ -31,6 +34,9 @@ the file without running anything. It is a JSON object, and every key is optiona
                                `Push-Location`. (default false)
   deny_powershell_assignment   also refuse a leading `$name = value` in the PowerShell tool;
                                `$env:` assignments are always refused. (default false)
+  deny_misread_shell           also refuse, in the Bash tool, a modifier letter after `$name:` and
+                               `PIPESTATUS`, both in zsh only, and `$?` read straight after a
+                               pipeline whose last command only passes text on. (default false)
   allowed_forms                a list of {tool, folder, then}: the one call shape a strict project
                                lets through although it starts with `cd`. (default: none)
 
@@ -56,6 +62,30 @@ Two projects, by configuration alone:
 A file the hook cannot use (not UTF-8 JSON, not an object, an unknown key, a value of the wrong type,
 a form that is not well formed) never blocks a call and never passes in silence: the call is
 allowed, nothing is judged, and one `systemMessage` per call says what is wrong with the file.
+
+MISREAD SHELL. What `deny_misread_shell` refuses, each with a text of its own:
+
+  in zsh         `$name:` and a modifier letter, bare or in double quotes. With ref=abc123, zsh makes
+                 abc123ests/x of `"$ref:tests/x"`, and the git error that follows looks like a
+                 missing file. The letters are a c e h l q r s t u A P Q, and f g w F, one or
+                 more, when one of those follows. Every other letter passes, and so does
+                 `"${name}:path"`.
+  in every shell `$?` in the statement straight after a pipeline: it is the result of the last
+                 command only, so `<command> | tail -5; echo $?` prints 0 for a command that failed.
+                 Only a last command that passes text on counts: tail, head, cat, cut, sed, tr,
+                 sort (without its check option), uniq, tee and wc. That list is a starting value.
+                 Before the pipe, a listed command and one that only prints (`echo`, `printf`,
+                 `print`, `true`, `:`) have no failure to hide: `echo x | tr a b | tee f; echo $?`
+                 passes.
+  in zsh         `$PIPESTATUS` and `${PIPESTATUS[0]}`, which are empty there. zsh has `pipestatus`,
+                 counted from 1, and a command that names it as well passes.
+
+The shell is the one that the environment variable SHELL of the hook's own process names. Another
+shell set for the Bash tool is not seen. A command that names `pipefail` may read `$?`, and so may
+one that reads the pipeline's own list. Both can give 141 when the last command stops reading early, as
+`head` and `sed 1q` do: that means only that the pipe was closed, and `<command> > <file> 2>&1; rc=$?`
+gives the true result. The PowerShell tool is not judged by this option, and a call that one of the
+three families refuses gets that text.
 
 TURNING IT ON OR OFF. A hook wired into a settings file reached windows that were already open, on
 their next call, in one recorded case in another consumer: the delay was not timed, and for a plugin
@@ -144,7 +174,9 @@ ALLOWED ansi-c-target: a `cd` target quoted in the ANSI-C style that writes its 
 ALLOWED non-heredoc-shift: `echo $[1<<2]` is a shift inside the legacy arithmetic expansion, but
   outside `(( ))` and `$(( ))` the scanner reads `<<2` as the start of a heredoc, and the body of a
   heredoc is data until its marker line, so a `cd` on a later line is not seen. (An unquoted
-  `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.)
+  `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.) The
+  check of `deny_misread_shell` knows a shift in `$(( ))` only, because `((` can also open a group in a
+  group: after `(( f = 1 << 2 ))` it does not see the later lines, where a `cd` is still seen.
 ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text. An
   assignment that is the real first word of the command but not the first word of the text passes:
   one after a comment line (`# note`, then `FOO=1 cmd` on the next line), one after `time` or
@@ -171,7 +203,54 @@ ALLOWED continuation-context: a backslash before a newline is removed from the t
   in a backslash (the shell ends the comment at the newline and runs the next line) and an escaped
   backslash before a newline (the shell does not continue the line). In PowerShell the same two
   with a backtick: a comment that ends in one, and a doubled one before a newline.
+ALLOWED misread-in-script: `bash x.sh` and `source x.sh` run a file this hook does not open.
+ALLOWED misread-in-string: `eval 'git show $ref:tests/x'`, `bash -c 'make | tail; echo $?'` and, in
+  double quotes, `bash -c "make | tail; echo \\$?"`. The commands in a string are text here, whatever
+  runs it later. What the calling shell itself reads in double quotes, such as `$name:`, is judged.
+ALLOWED misread-in-heredoc: zsh reads modifiers in the body of a heredoc with a bare tag too, but a
+  heredoc's body is data to this hook.
+ALLOWED misread-other-form: `$list[1]:tests`, `$@:tests` and `$?:tests` lose text in the same way. So can
+  an F or a W before a character that comes again later in the word: `$ref:Web/etc` becomes `abc123c`,
+  and `$ref:Fixtures/i.py` is an error.
+ALLOWED misread-later-status: `{ make | tail; }; echo $?`, the same after parentheses, a loop or an
+  `if`, `$?` after an assignment from a pipeline (`ls; x=$(make | tail -1); echo $?`), and `$?` after
+  a substitution in one statement, as in `make | tail; echo "$(date) $?"`. In an `else` or `elif`
+  branch `$?` is the result of the condition, so it passes, also when the condition is a pipeline.
+ALLOWED misread-missed-status: three spellings of the `$?` mistake are not seen. In
+  `make | tail; echo "$((1+1)) s, exit $?"` the sum is taken for a substitution, which would set `$?`
+  anew. In `make | tr -d '}'; echo $?` the brace in single quotes is taken for the end of a group. In
+  `for ((i=0;i<3;i++)) do make | tail; echo $?; done`, with no `;` before `do`, the first pipeline is
+  taken for one with a loop before the pipe.
+ALLOWED misread-last-command: a pipeline that ends in a command outside the list passes, a listed one
+  given by its path (`/usr/bin/tail`), after an assignment (`LC_ALL=C sort`) or in a group too.
+ALLOWED misread-listed-first: `cat f | tail; echo $?` prints 0 when `f` is missing. A listed command
+  before the pipe is taken to pass text on there too.
+ALLOWED misread-compound: a group, parentheses, a loop or an `if` before the pipe is not judged, as in
+  `(cd x && make) | tail; echo $?`. Its result is that of the last command that ran in it, and in
+  `(make; echo done) | tee f` that one has no failure to hide.
+ALLOWED misread-case: a command that holds the word `esac`, or zsh's `case $x {`, anywhere, a quoted
+  text included, is not judged at all. A `)` that ends a pattern closes nothing, and telling it from
+  one that does would take a parser.
+ALLOWED misread-named-pipefail: the word `pipefail` or `pipestatus` anywhere in the command, a quoted
+  text included, lets its `$?` pass.
 
+REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
+  a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`,
+  without quotes, because `"${list:t}"` joins an array first and gives the last name only.
+REFUSED meant-last-status: `make | tee f; echo $?` where the result of `tee` is what is meant, or a
+  command before the pipe that cannot fail but is not known here (`seq 3 | tail -1`, or `echo` after a
+  redirect: `2>/dev/null echo x | tee f`). It is written like the mistake. A command that names
+  `pipefail`, or reads the pipeline's own list, passes.
+REFUSED status-after-or: `a && b | tail || echo $?` is a correct way to read the result of `a`: when `a`
+  fails, no pipeline runs. The hook does not look at the `&&`, because `cd x && make | tail || echo $?`
+  is written the same way and says nothing when `make` fails. The denial's reason is not true of this
+  command, but a remedy it names is right for both: `set -o pipefail; a && b | tail || echo $?` passes
+  and prints the result of the one that failed. `if a; then b | tail; else echo $?; fi` passes too, and
+  tells of `a` only.
+REFUSED misread-rare-form: `"$(echo ${x%)} '$ref:tests')"`, where the lone `)` is taken for the end of
+  the substitution, and `else(echo $?)` with no space, where the word `else` is not seen.
+REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without
+  braces, and the hook does not follow options.
 REFUSED ps-job-block: `Start-Job { Set-Location /x }` runs its block in another process, so the
   persistent location is unchanged, but a script block is judged like any other statement list.
 REFUSED ps-escape-letter-in-name: in a command word PowerShell reads a backtick before one of its
@@ -210,7 +289,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 CONFIG_PARTS = (".ai", "shell-prefix-hook.json")
@@ -219,15 +298,19 @@ CONFIG_KEYS = (
     "deny_relative_cd",
     "deny_set_location",
     "deny_powershell_assignment",
+    "deny_misread_shell",
     "allowed_forms",
 )
-_FLAG_KEYS = CONFIG_KEYS[:4]
+_FLAG_KEYS = CONFIG_KEYS[:-1]
 _FORM_KEYS = frozenset({"tool", "folder", "then"})
 _TOOLS = ("Bash", "PowerShell")
 
 MOVE = "move"
 SHADOW = "shadow"
 ASSIGN = "assign"
+MODIFIER = "modifier"
+STATUS = "status"
+PIPESTATUS = "pipestatus"
 
 _TEXTS = {
     MOVE: (
@@ -256,6 +339,28 @@ _TEXTS = {
         "-X utf8) and not an environment variable. A variable set in one call is gone in the next, "
         "so do not plan to set it once and reuse it."
     ),
+    MODIFIER: (
+        'Put braces around the name: "${name}:path". The shell here is zsh, and it reads a letter '
+        'after "$name:" as a modifier, bare and in double quotes: with ref=abc123, "$ref:tests/x" '
+        "becomes abc123ests/x, and the error that follows looks like a missing file. When a "
+        "modifier is what you mean, write it inside the braces and without quotes: ${name:t}. In "
+        "quotes an array is joined into one word first."
+    ),
+    STATUS: (
+        "Read the result of the command itself, not of the pipeline: "
+        "<command> > <file> 2>&1; rc=$? and then print the end of the file and $rc. After a "
+        "pipeline $? is the result of its last command only, here one that just passes text "
+        "through (tail, head, cat and the like), so a command that failed before the pipe reads "
+        "as exit 0. A command that starts with `set -o pipefail;` is let through; after head or "
+        "`sed 1q` a 141 then means only that the pipe was closed early, and the form with the file "
+        "gives the true result."
+    ),
+    PIPESTATUS: (
+        "zsh has no PIPESTATUS: the shell here is zsh, where ${PIPESTATUS[0]} is empty, so a "
+        "failure reads as no answer. Its own name is in lower case and counts from 1: "
+        '"${pipestatus[1]}" is the result of the first command of the pipeline that just ran. Or '
+        "read the result with no pipeline: <command> > <file> 2>&1; rc=$?"
+    ),
 }
 
 
@@ -275,6 +380,7 @@ class Config:
     deny_relative_cd: bool = False
     deny_set_location: bool = False
     deny_powershell_assignment: bool = False
+    deny_misread_shell: bool = False
     allowed_forms: tuple[AllowedForm, ...] = ()
 
 
@@ -474,6 +580,14 @@ def _unquote(kind: str, text: str, powershell: bool) -> str:
     return (_POWERSHELL_ESCAPE if powershell else _BASH_ESCAPE).sub(r"\1", text)
 
 
+def _group_position(words: list[str]) -> bool:
+    """After these words of its statement a Bash brace is a group delimiter. Read from the last word: an
+    argument ends the search at once, so a long run of braces costs no more than its length."""
+    return all(word in _BASH_PREFIXES for word in reversed(words)) or (
+        len(words) == 2 and words[0] == "function"
+    )
+
+
 @dataclass
 class _Statement:
     """One simple command: its words, whether it runs in the persistent shell, and the token that
@@ -505,7 +619,7 @@ class _Scanner:
             return
         word, self.pieces = "".join(self.pieces), []
         # In command position a Bash brace is a group delimiter that stays in this shell.
-        if word in ("{", "}") and not self.powershell and self._group_position():
+        if word in ("{", "}") and not self.powershell and _group_position(self.words):
             self.end_statement(word)
             return
         if not self.words:
@@ -513,11 +627,6 @@ class _Scanner:
             self.in_subshell = self.piped
             self.piped = False
         self.words.append(word)
-
-    def _group_position(self) -> bool:
-        return all(word in _BASH_PREFIXES for word in self.words) or (
-            len(self.words) == 2 and self.words[0] == "function"
-        )
 
     def end_statement(self, end: str, subshell: bool = False) -> None:
         self.end_word()
@@ -829,11 +938,243 @@ def _form_exempts_first(
     )
 
 
+# ------------------------------------------------------- the commands whose answer is misread
+
+# The letters zsh takes for a modifier after `$name:`. Any run of the second set takes the modifier
+# after it along (`$ref:feature/x` loses `fe`, `$ref:fwupd/x` loses `fwu`). A test proves each of them
+# with a real zsh.
+_ZSH_MODIFIERS = "acehlqrstuAPQ"
+_ZSH_MODIFIER_PREFIXES = "fgwF"
+# The commands that only pass text through, so their result says nothing about the pipeline. A
+# starting value: `grep`, `diff`, `cmp`, `xargs`, `test`, `git` and an interpreter answer with it.
+_PASS_THROUGH = frozenset(
+    {"tail", "head", "cat", "cut", "sed", "tr", "sort", "uniq", "tee", "wc"}
+)
+# Before a pipe: the commands whose own result nobody asks for, so the pipe hides nothing.
+_NOTHING_TO_HIDE = _PASS_THROUGH | {"echo", "printf", "print", "true", ":"}
+# The words that begin or end a compound command and are still the first word of a statement when its
+# pipe comes, as in `for ((;;)) do echo x | tee f` or zsh's `if [[ -n $x ]] { echo x | tee f }`.
+_COMPOUND = frozenset(
+    {"[[", "}", "done", "end", "fi", "for", "foreach", "function", "repeat"}
+)
+# After these `$?` is not the result of the pipeline before: the body of a function runs later, an
+# `else` or an `elif` follows the condition, and the last three set it anew.
+_STATUS_ANEW = frozenset({"function", "else", "elif", "repeat", "]]", "}"})
+_SORT_CHECK = re.compile(r"-\w*[cC]|--check")  # `sort -c` answers with its result
+_READS = rf"""
+      (?P<escaped>\\.|\$\$)
+    | (?P<modifier>\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+):[{_ZSH_MODIFIER_PREFIXES}]*[{_ZSH_MODIFIERS}])
+    | (?P<status>\$(?:\?|\{{\?\}}))
+    | (?P<pipestatus>\$\{{?\#?PIPESTATUS(?![A-Za-z0-9_]))
+"""
+_READ = re.compile(_READS, re.VERBOSE | re.DOTALL)
+_QUOTED_TOKEN = re.compile(
+    _READS
+    + r"""
+    | (?P<close>")
+    | (?P<open>\$\(+)
+    | (?P<rest>[^"\\$`]+|.)
+""",
+    re.VERBOSE | re.DOTALL,
+)
+_BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
+_BACKTICKS_ESCAPE = re.compile(r"\\([\\`$\"])")
+_CASE = re.compile(r"\besac\b|\bcase\s+\S+\s+\{")  # the second is a spelling of zsh
+_PIPELINE_RESULT_IS_READ = re.compile(r"pipe_?fail|pipestatus", re.IGNORECASE)
+
+
+def _passes_through(words: list[str]) -> bool:
+    """A `}` among the words ends a group in zsh, and then this was not the statement's only command."""
+    if not words or words[0] not in _PASS_THROUGH or "}" in words:
+        return False
+    return words[0] != "sort" or not any(map(_SORT_CHECK.match, words[1:]))
+
+
+def _hides_a_failure(words: list[str], before: bool) -> bool:
+    """Does a pipe after this command hide a failure, its own or one from `before` it in the pipeline?
+    A compound command is not judged, nor what is piped into it: its result is that of the last command
+    that ran in it, which the text does not settle. The command's name is the first word that is no
+    assignment, without its path."""
+    name = next((word for word in words if not _ASSIGNMENT_WORD.match(word)), "")
+    if name in _COMPOUND or name.startswith("("):
+        return False
+    return before or os.path.basename(name) not in _NOTHING_TO_HIDE
+
+
+@dataclass
+class _Level:
+    """One nesting level of a Bash command: a double-quoted string, or the statements at the top or
+    between parentheses. `hides`: the pipeline being read holds a command that can fail unseen.
+    `passed`: `$?` is, here, the result of such a pipeline, ended by a pass-through command."""
+
+    quoted: bool = False
+    arithmetic: bool = False
+    passed: bool = False
+    hides: bool = False
+    pieces: list[str] = field(default_factory=list)
+    words: list[str] = field(default_factory=list)
+
+    def end_word(self) -> None:
+        if not self.pieces:
+            return
+        word, self.pieces = "".join(self.pieces), []
+        if word in _STATUS_ANEW:
+            self.passed = False
+        if word == "{" and _group_position(self.words):
+            # a group begins, and with it a pipeline of its own
+            self.words, self.hides = [], False
+            return
+        self.words.append(word)
+
+    def end_statement(self, end: str) -> None:
+        self.end_word()
+        if not self.words:  # `|&`, or a line break after `|` or `&&`
+            return
+        words = _skip_prefixes(self.words, powershell=False)
+        self.words = []
+        self.passed = self.hides and end not in ("|", "&") and _passes_through(words)
+        self.hides = end == "|" and _hides_a_failure(words, self.hides)
+
+
+class _MisreadScanner:
+    """Finds the first read of a value that is not what it looks like. It uses the tokens and the
+    heredoc reader of the scanner above, and unlike it follows a double-quoted string into the
+    `$( )` inside: `"$(cat <<'EOF' ... EOF )"` is how a commit message is written, and its text must
+    not be read as code. Quotes that do not pair mean that it lost its place, and a `case` would make it
+    lose its place, for the `)` after a pattern closes nothing: then nothing is refused."""
+
+    def __init__(self, text: str, zsh: bool) -> None:
+        self.text = text
+        self.zsh_modifiers = zsh
+        self.zsh_pipestatus = zsh and "pipestatus" not in text
+        self.status = _PIPELINE_RESULT_IS_READ.search(text) is None
+        self.levels = [_Level()]
+        self.found: str | None = None
+
+    def _statements_level(self) -> _Level:
+        """The innermost level that holds statements: a string always stands directly on one."""
+        return self.levels[-2] if self.levels[-1].quoted else self.levels[-1]
+
+    def _read(self, kind: str | None) -> None:
+        if self.found is not None:
+            return
+        if (
+            (kind == MODIFIER and self.zsh_modifiers)
+            or (kind == PIPESTATUS and self.zsh_pipestatus)
+            or (kind == STATUS and self.status and self._statements_level().passed)
+        ):
+            self.found = kind
+
+    def _open(self, token: str, end: int) -> None:
+        outer = self._statements_level()
+        outer.pieces.append(token)
+        depth = token.count("(")
+        # `((` can also open a group in a group, where a heredoc is no shift: only `$((` counts
+        dollar = end > depth and self.text[end - depth - 1] == "$"
+        arithmetic = outer.arithmetic or (depth >= 2 and dollar)
+        for _ in range(depth):
+            self.levels.append(_Level(arithmetic=arithmetic, passed=outer.passed))
+
+    def _close(self) -> None:
+        self.levels[-1].end_statement(")")
+        if len(self.levels) > 1:
+            self.levels.pop()
+        # what ran between the parentheses has set `$?` anew
+        self._statements_level().passed = False
+
+    def _backticks(self, pos: int) -> int | None:
+        match = _BACKTICKS.match(self.text, pos)
+        if match is None:
+            return None
+        inside = _BACKTICKS_ESCAPE.sub(r"\1", match.group(1))
+        inner = _MisreadScanner(inside, self.zsh_modifiers)
+        inner.zsh_pipestatus, inner.status = self.zsh_pipestatus, self.status
+        level = self._statements_level()
+        inner.levels[0].passed = level.passed
+        found = inner.run()
+        self.found = self.found or found
+        level.pieces.append("`")
+        level.passed = False
+        return match.end()
+
+    def _in_string(self, pos: int) -> int:
+        match = _QUOTED_TOKEN.match(self.text, pos)
+        if match is None:  # cannot happen: the last alternative takes any character
+            return pos + 1
+        if match.lastgroup == "close":
+            self.levels.pop()
+        elif match.lastgroup == "open":
+            self._open(match.group(), match.end())
+        else:
+            self._read(match.lastgroup)
+        return match.end()
+
+    def _in_statements(self, pos: int, pending: list[tuple[str, bool]]) -> int | None:
+        match = _BASH_TOKEN.match(self.text, pos)
+        if match is None:  # cannot happen, as above
+            return pos + 1
+        level = self.levels[-1]
+        kind, piece = match.lastgroup, match.group()
+        if kind == "rest" and piece == "'":
+            return None
+        if kind in _PIECES:
+            if kind == "word":
+                for read in _READ.finditer(piece):
+                    self._read(read.lastgroup)
+            level.pieces.append(_unquote(str(kind), piece, powershell=False))
+        elif kind == "open":
+            self._open(piece, match.end())
+        elif kind == "close":
+            self._close()
+            return match.start() + 1  # the next `)` can be text of the string around
+        elif kind == "heredoc" and level.arithmetic:
+            return match.start() + 2
+        else:
+            level.end_word()
+            if kind == "fndef":  # what follows is the function's body
+                level.end_statement(piece)
+            elif kind == "heredoc":
+                tag = match.group("tag")
+                pending.append(
+                    (
+                        tag if tag is not None else match.group("qtag"),
+                        piece.startswith("<<-"),
+                    )
+                )
+            elif kind == "sep":
+                level.end_statement(piece)
+                if piece == "\n" and pending:
+                    end = _skip_heredoc_bodies(self.text, match.end(), pending)
+                    pending.clear()
+                    return end
+        return match.end()
+
+    def run(self) -> str | None:
+        if _CASE.search(self.text):
+            return None
+        pos: int | None = 0
+        pending: list[tuple[str, bool]] = []
+        while pos is not None and pos < len(self.text):
+            if self.text[pos] == "`":
+                pos = self._backticks(pos)
+            elif self.levels[-1].quoted:
+                pos = self._in_string(pos)
+            elif self.text[pos] == '"':
+                self.levels[-1].pieces.append('"')
+                self.levels.append(_Level(quoted=True))
+                pos += 1
+            else:
+                pos = self._in_statements(pos, pending)
+        if pos is None or any(level.quoted for level in self.levels):
+            return None
+        return self.found
+
+
 def judge(
-    command: str, tool: str, config: Config, project_dir: str
+    command: str, tool: str, config: Config, project_dir: str, zsh: bool = False
 ) -> tuple[str, str] | None:
     """What the hook says about `command`: (family, rule) to deny, None to allow. The switch is not
-    read here; `decide` reads it."""
+    read here; `decide` reads it. `zsh`: the Bash tool's shell is zsh."""
     powershell = tool == "PowerShell"
     text = (_CONTINUATION_POWERSHELL if powershell else _CONTINUATION).sub("", command)
     rule = _leading_assignment(text, powershell, config)
@@ -854,6 +1195,10 @@ def judge(
         rule = _move_rule(words, config, powershell)
         if rule:
             return MOVE, rule
+    if config.deny_misread_shell and not powershell:
+        misread = _MisreadScanner(text, zsh).run()
+        if misread:
+            return misread, misread
     return None
 
 
@@ -1520,7 +1865,8 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return json.dumps({"systemMessage": _warning(problems)})
     if config is None or not config.enabled:
         return ""
-    found = judge(command, tool, config, root)
+    zsh = os.path.basename(environ.get("SHELL") or "") == "zsh"
+    found = judge(command, tool, config, root, zsh)
     if found is None:
         return ""
     family = found[0]

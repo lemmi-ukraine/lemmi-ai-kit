@@ -30,7 +30,6 @@ removed. It never touches another session's uncommitted work.
 state**, so an interrupted or compacted run resumes from the right step. `cleanup-plan.md` = **the
 plan presented at Step 6**, the file `coverage` is pointed at, and the artifact the operator approves.
 
-
 ## The gates are a script, not this document
 
 **The prose in this file has already failed in production.** The 2026-08-09 run violated *"partition
@@ -59,7 +58,6 @@ error on 2026-08-09, in a run that had this whole document in context; per-gate 
 *directories*, and measured 2026-08-19 a plan containing the single string
 one initiative's spec directory dispositioned all 157 files inside it and exited 0.
 
-
 ## Step 0 — Establish what is actually true right now
 
 Run first, every time. Three sessions share this checkout and things move under you.
@@ -77,7 +75,9 @@ initiative's earlier coordinators list the scratch paths and worktrees each left
 you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orchestrate/references/scratch-cleanup.md) section 7.
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
-initiative's own docs happen to mention is circular:
+initiative's own docs happen to mention is circular. It leaves out, without a word, every file in a
+`backups`, `node_modules`, `__pycache__` or `.ai/tmp` folder: look into those yourself before you delete.
+It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census --root .specs
@@ -401,7 +401,7 @@ survived its own audit.
 ### 5.5a — Run every gate. Each must exit 0, or the plan is not ready
 
 ```bash
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # exit 2 = not measured (git or a folder gave no list), never a pass
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
                    --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here

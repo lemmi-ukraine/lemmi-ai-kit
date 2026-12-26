@@ -59,16 +59,21 @@ block a prompt through the reminder, or put a message on every compaction throug
 switched on or off; that is pinned at the end too, beside a gate that still passes the 2 on.
 
 Every launch is a `uv` start plus a shell start, which costs a second on some machines, so all the
-launches run once, concurrently, from one module fixture, and the tests read their results.
+launches run once, concurrently, from one module fixture, and the tests read their results. A launch
+that runs out of time has no result: the tests that read it fail with its name and its shell, and
+every other test keeps its own.
 """
 
 import ast
+import contextlib
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -110,6 +115,7 @@ _NOTE_FILTER = "{tool}(~/.claude/projects/*/memory/*)"
 
 _SHELLS = ("bash", "sh", "powershell", "pwsh")
 _POWERSHELLS = ("powershell", "pwsh")
+_POSIX_SHELLS = ("bash", "sh")
 
 # The hook timeout in hooks.json: a hook that stalls must not stall the call, so it is short.
 _TIMEOUT_CEILING = 10
@@ -158,8 +164,11 @@ else:
 
 
 # A stand-in for a `uv` that starts but cannot do its job: a message on stderr and exit 2, as uv
-# gives for a Python it cannot find or a configuration file it cannot read.
+# gives for a Python it cannot find or a configuration file it cannot read. It is a shell script with
+# no file ending, which Windows cannot start as a program, and PowerShell launches with it ran out of
+# time there. So each job that uses it is `posix_only`.
 _FAILING_UV = "#!/bin/sh\necho 'error: planted uv failure' >&2\nexit 2\n"
+_FAILING_UV_FOLDER = "uv-exits-2"
 _FAILING_UV_MESSAGE = b"planted uv failure"
 
 
@@ -303,7 +312,8 @@ class _Job(NamedTuple):
     """One launch of a registered string: the string, the plugin root it is run with, the payload on
     stdin, and what to add to the environment. `documented_rewrite` runs the string the way the hooks
     reference says the harness writes it for PowerShell (the placeholder becomes `${env:NAME}` and is
-    resolved from the exported environment), so it is launched in PowerShell only."""
+    resolved from the exported environment), so it is launched in PowerShell only. `posix_only` is for
+    a job that needs a POSIX shell, so it is launched in bash and sh only."""
 
     command: str
     root: Path
@@ -311,6 +321,14 @@ class _Job(NamedTuple):
     env: dict[str, str]
     documented_rewrite: bool = False
     cwd: Path | None = None
+    posix_only: bool = False
+
+
+def _launch_shells(job: _Job) -> tuple[str, ...]:
+    """The shells a job is launched in, where they exist."""
+    if job.documented_rewrite:
+        return _POWERSHELLS
+    return _POSIX_SHELLS if job.posix_only else _SHELLS
 
 
 def _mode(mode: str, text: str = "") -> bytes:
@@ -623,14 +641,14 @@ def _jobs(base: Path) -> dict[str, _Job]:
     # A `uv` that starts and exits 2, as one does with no Python 3.11 or newer to be found, a
     # cache it cannot use or a configuration file it cannot read: a folder first on PATH holds a
     # script of that name, which the POSIX shells find before the real one.
-    failing_uv = base / "uv-exits-2"
+    failing_uv = base / _FAILING_UV_FOLDER
     failing_uv.mkdir()
     (failing_uv / "uv").write_text(_FAILING_UV, encoding="utf-8", newline="\n")
     (failing_uv / "uv").chmod(0o755)
     failing_path = {"PATH": f"{failing_uv}{os.pathsep}{os.environ.get('PATH', '')}"}
     if drain is not None:
         jobs["uv exits 2, learnings guard"] = _Job(
-            drain, both, _mode("echo"), failing_path
+            drain, both, _mode("echo"), failing_path, posix_only=True
         )
     if reminder is not None:
         jobs["script missing, README reminder"] = _Job(
@@ -642,6 +660,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
                 real,
                 _prompt(folder),
                 {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
+                posix_only=True,
             )
         jobs["real README reminder, switch file present"] = _Job(
             reminder, real, _prompt(reminder_on), reminder_on_env
@@ -660,6 +679,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
                 real,
                 _compaction(folder),
                 {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
+                posix_only=True,
             )
         jobs["real compaction card, switch file present"] = _Job(
             card, real, _compaction(card_on), card_on_env
@@ -670,12 +690,80 @@ def _jobs(base: Path) -> dict[str, _Job]:
     return jobs
 
 
+# The seconds one launch may take, far above the second or two it needs, and the seconds its
+# processes get to be gone once they were ended.
+_LAUNCH_LIMIT = 120.0
+_KILL_WAIT = 10.0
+
+
+class _Launch:
+    """What one launch gave the harness. One that ran out of time gave nothing, so a test that reads
+    any part of it fails there, by the launch's name and shell, and no other test does."""
+
+    def __init__(
+        self,
+        name: str,
+        shell: str,
+        limit: float,
+        done: "subprocess.CompletedProcess[bytes] | None",
+    ) -> None:
+        self._name = name
+        self._shell = shell
+        self._limit = limit
+        self._done = done
+
+    def _result(self) -> "subprocess.CompletedProcess[bytes]":
+        if self._done is None:
+            pytest.fail(
+                f"no result to read: the launch {self._name!r} in {self._shell} ran out of its "
+                f"{self._limit:g} seconds and was ended"
+            )
+        return self._done
+
+    @property
+    def returncode(self) -> int:
+        return self._result().returncode
+
+    @property
+    def stdout(self) -> bytes:
+        return self._result().stdout
+
+    @property
+    def stderr(self) -> bytes:
+        return self._result().stderr
+
+
+def _end_tree(process: "subprocess.Popen[bytes]") -> None:
+    """End a shell and all it started: `uv` and the Python below it would go on beside the later
+    launches, and hold the output open."""
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        if os.name == "nt":
+            taskkill = Path(os.environ["SYSTEMROOT"], "System32", "taskkill.exe")
+            subprocess.run(
+                [str(taskkill), "/F", "/T", "/PID", str(process.pid)],
+                capture_output=True,
+                timeout=_KILL_WAIT,
+                check=False,
+            )
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        process.kill()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.communicate(timeout=_KILL_WAIT)
+
+
 def _execute(
-    shell: str, job: _Job, stdout: int = subprocess.PIPE
-) -> "subprocess.CompletedProcess[bytes]":
+    shell: str,
+    name: str,
+    job: _Job,
+    stdout: int = subprocess.PIPE,
+    limit: float = _LAUNCH_LIMIT,
+) -> _Launch:
     """Run a registered string the way the harness does: the root substituted into the string and
     exported, the payload on stdin, one shell reading the whole string. `stdout` is a pipe the test
-    reads, unless a case hands it a pipe that nobody reads."""
+    reads, unless a case hands it a pipe that nobody reads. A launch still running after `limit`
+    seconds is ended with all it started, and its result is one that no test can read."""
     argv, _why = _shell_argv(shell)
     assert argv is not None
     root_text = (
@@ -691,16 +779,25 @@ def _execute(
         "PYTHONDONTWRITEBYTECODE": "1",
     }
     env.update(job.env)
-    return subprocess.run(
+    process = subprocess.Popen(
         [*argv, command],
-        input=job.stdin,
+        stdin=subprocess.PIPE,
         stdout=stdout,
         stderr=subprocess.PIPE,
         env=env,
         cwd=job.cwd,
-        timeout=120,
-        check=False,
+        start_new_session=os.name != "nt",
     )
+    try:
+        out, err = process.communicate(job.stdin, timeout=limit)
+    except subprocess.TimeoutExpired:
+        _end_tree(process)
+        return _Launch(name, shell, limit, None)
+    except BaseException:
+        _end_tree(process)
+        raise
+    done = subprocess.CompletedProcess(process.args, process.returncode, out, err)
+    return _Launch(name, shell, limit, done)
 
 
 class _Results:
@@ -709,7 +806,7 @@ class _Results:
     machine's own."""
 
     def __init__(self, base: Path) -> None:
-        self.done: dict[tuple[str, str], subprocess.CompletedProcess[bytes]] = {}
+        self.done: dict[tuple[str, str], _Launch] = {}
         self.jobs: dict[str, _Job] = {}
         if shutil.which("uv") is None:
             return
@@ -722,19 +819,21 @@ class _Results:
                 (shell, name): pool.submit(
                     _execute,
                     shell,
+                    name,
                     job._replace(env={"TMPDIR": str(tmpdir), **job.env}),
                 )
                 for shell in shells
                 for name, job in jobs.items()
-                if not job.documented_rewrite or shell in _POWERSHELLS
+                if shell in _launch_shells(job)
             }
         self.done = {key: future.result() for key, future in futures.items()}
 
-    def get(self, shell: str, name: str) -> "subprocess.CompletedProcess[bytes]":
+    def get(self, shell: str, name: str) -> _Launch:
         _need(shell)
         found = self.done.get((shell, name))
         assert found is not None, (
-            f"no launch was made for {name!r}: is its hook registered in a hooks file?"
+            f"no launch was made for {name!r} in {shell}: is its hook registered in a hooks "
+            "file, and is the job one for this shell?"
         )
         return found
 
@@ -742,6 +841,60 @@ class _Results:
 @pytest.fixture(scope="module")
 def results(tmp_path_factory: pytest.TempPathFactory) -> _Results:
     return _Results(tmp_path_factory.mktemp("reg"))
+
+
+# ------------------------------------------------------- a launch with no result fails its readers
+
+
+def test_a_launch_that_runs_out_of_time_fails_its_readers_and_leaves_nothing_running(
+    tmp_path: Path,
+) -> None:
+    """One launch that hangs once cost every test of the module its result. Now `_execute` returns,
+    each part of that launch fails its reader by the launch's name and shell, and the program the
+    shell had started is ended too (looked for on POSIX, by its process id)."""
+    _need("bash")
+    started = tmp_path / "started"
+    hang = f"sleep 60 & echo $! > '{started.as_posix()}'; wait"
+
+    launch = _execute("bash", "a planted hang", _Job(hang, tmp_path, b"", {}), limit=5)
+
+    for part in ("returncode", "stdout", "stderr"):
+        with pytest.raises(
+            pytest.fail.Exception, match=r"'a planted hang' in bash ran out of its 5 "
+        ):
+            getattr(launch, part)
+    if os.name != "nt":
+        pid = int(started.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + _KILL_WAIT
+        with pytest.raises(ProcessLookupError):
+            while time.monotonic() < deadline:
+                os.kill(pid, 0)
+                time.sleep(0.05)
+
+
+def test_a_launch_that_was_never_made_fails_its_reader(results: _Results) -> None:
+    with pytest.raises(
+        AssertionError, match="no launch was made for 'left out' in bash"
+    ):
+        results.get("bash", "left out")
+
+
+def test_the_failing_stand_in_for_uv_is_launched_in_the_posix_shells_alone(
+    results: _Results,
+) -> None:
+    """The stand-in is found by its folder, first on the job's PATH, so a new job that uses it is
+    judged too."""
+    _need("bash")
+    planted = {
+        name: _launch_shells(job)
+        for name, job in results.jobs.items()
+        if Path(job.env.get("PATH", "").split(os.pathsep)[0]).name == _FAILING_UV_FOLDER
+    }
+    assert planted, "no job uses the stand-in"
+    assert set(planted.values()) == {_POSIX_SHELLS}, planted
+    assert {shell for shell, name in results.done if name in planted} <= {
+        *_POSIX_SHELLS
+    }
 
 
 # ------------------------------------------------------------------------ what is registered
@@ -1225,7 +1378,7 @@ def _listing(folder: Path) -> list[str]:
     return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
 
 
-def _notice(done: "subprocess.CompletedProcess[bytes]") -> str | None:
+def _notice(done: _Launch) -> str | None:
     """The message, when stdout is one JSON object whose only key is `systemMessage`; else None."""
     try:
         reply: Any = json.loads(done.stdout.decode("utf-8"))
@@ -1288,10 +1441,11 @@ class _NoticeRuns:
         # TC-01: the first call of each command; TC-02 and TC-03: the calls after it.
         first = self._tmp("first")
         self.first = self._many(
+            "first call",
             {
                 script: (command, self.missing, _session("s-1"), str(first))
                 for script, command in commands.items()
-            }
+            },
         )
         self.first_markers = [
             (name, (first / name).is_dir() and not any((first / name).iterdir()))
@@ -1299,6 +1453,7 @@ class _NoticeRuns:
         ]
         self.after_first = _listing(self.project)
         later = self._many(
+            "later call",
             {
                 **{
                     f"again {script}": (
@@ -1311,7 +1466,7 @@ class _NoticeRuns:
                 },
                 "another session": (drain, self.missing, _session("s-2"), str(first)),
                 "another script": (drain, self.elsewhere, _session("s-1"), str(first)),
-            }
+            },
         )
         self.again = {script: later[f"again {script}"] for script in commands}
         self.another_session = later["another session"]
@@ -1321,10 +1476,11 @@ class _NoticeRuns:
         at_once = self._tmp("at-once")
         self.at_once = list(
             self._many(
+                "calls at once",
                 {
                     str(n): (drain, self.missing, _session("s-3"), str(at_once))
                     for n in range(8)
-                }
+                },
             ).values()
         )
         self.at_once_markers = _listing(at_once)
@@ -1333,30 +1489,41 @@ class _NoticeRuns:
         blocked = base / "a file"
         blocked.write_text("", encoding="utf-8")
         self.tmp_is_a_file = self._one(
-            drain, self.missing, _session("s-1"), str(blocked)
+            "TMPDIR is a file", drain, self.missing, _session("s-1"), str(blocked)
         )
         self.tmp_control = self._one(
-            drain, self.missing, _session("s-1"), str(self._tmp("control"))
+            "TMPDIR is a folder",
+            drain,
+            self.missing,
+            _session("s-1"),
+            str(self._tmp("control")),
         )
-        self.relative: dict[str, tuple[int, list[str]]] = {}
+        self.relative: dict[str, tuple[_Launch, list[str]]] = {}
         for value in _RELATIVE_TMPDIRS:
-            done = self._one(drain, self.missing, _session("s-4"), value)
+            done = self._one(
+                f"TMPDIR is {value!r}", drain, self.missing, _session("s-4"), value
+            )
             made = [name for name in _listing(self.project) if name not in self.before]
-            self.relative[value] = (done.returncode, made)
+            self.relative[value] = (done, made)
             for name in sorted(made, reverse=True):
                 (self.project / name).rmdir()
 
         # TC-06: payloads with no usable session id, then the control in the same folder.
         unusable = self._tmp("unusable")
         self.unusable = self._many(
+            "no usable session id",
             {
                 label: (drain, self.missing, payload, str(unusable))
                 for label, payload in _NO_SESSION_ID.items()
-            }
+            },
         )
         self.unusable_markers = _listing(unusable)
         self.unusable_control = self._one(
-            drain, self.missing, _session("s-1"), str(unusable)
+            "a session id after those",
+            drain,
+            self.missing,
+            _session("s-1"),
+            str(unusable),
         )
 
         # TC-07: the reading end of the output pipe is closed before the launch.
@@ -1364,7 +1531,12 @@ class _NoticeRuns:
         os.close(read)
         try:
             self.closed = self._one(
-                drain, self.missing, _session("s-1"), str(self._tmp("closed")), write
+                "nobody reads the output",
+                drain,
+                self.missing,
+                _session("s-1"),
+                str(self._tmp("closed")),
+                write,
             )
         finally:
             os.close(write)
@@ -1372,10 +1544,11 @@ class _NoticeRuns:
         # TC-08 to TC-10: the script is there and decides alone.
         verdict = self._tmp("verdict")
         self.verdict = self._many(
+            "script present",
             {
                 mode: (drain, self.present, _session("s-1", mode=mode), str(verdict))
                 for mode in _VERDICT_MODES
-            }
+            },
         )
         self.verdict_markers = _listing(verdict)
         self.after_verdict = _listing(self.project)
@@ -1387,21 +1560,22 @@ class _NoticeRuns:
 
     def _one(
         self,
+        name: str,
         command: str,
         root: Path,
         stdin: bytes,
         tmpdir: str,
         stdout: int = subprocess.PIPE,
-    ) -> "subprocess.CompletedProcess[bytes]":
+    ) -> _Launch:
         job = _Job(command, root, stdin, {"TMPDIR": tmpdir}, False, self.project)
-        return _execute(self.shell, job, stdout)
+        return _execute(self.shell, name, job, stdout)
 
     def _many(
-        self, launches: dict[str, tuple[str, Path, bytes, str]]
-    ) -> dict[str, "subprocess.CompletedProcess[bytes]"]:
+        self, step: str, launches: dict[str, tuple[str, Path, bytes, str]]
+    ) -> dict[str, _Launch]:
         with ThreadPoolExecutor(max_workers=8) as pool:
             futures = {
-                name: pool.submit(self._one, *launch)
+                name: pool.submit(self._one, f"{step}: {name}", *launch)
                 for name, launch in launches.items()
             }
         return {name: future.result() for name, future in futures.items()}
@@ -1529,9 +1703,10 @@ def test_a_marker_that_cannot_be_made_in_the_temporary_folder_means_no_notice(
         f"{runs.tmp_control.stdout[:80]!r}"
     )
     assert (runs.tmp_is_a_file.returncode, runs.tmp_is_a_file.stdout) == (0, b"")
-    assert runs.relative == {value: (0, []) for value in _RELATIVE_TMPDIRS}, (
-        runs.relative
-    )
+    relative = {
+        value: (done.returncode, made) for value, (done, made) in runs.relative.items()
+    }
+    assert relative == {value: (0, []) for value in _RELATIVE_TMPDIRS}, relative
 
 
 @pytest.mark.parametrize("shell", _SHELLS)
@@ -2027,7 +2202,7 @@ def test_a_uv_that_is_not_on_the_path_is_not_made_safe_by_the_launcher(
         assert done.returncode == 0
 
 
-@pytest.mark.parametrize("shell", ["bash", "sh"])
+@pytest.mark.parametrize("shell", _POSIX_SHELLS)
 def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
     shell: str, results: _Results
 ) -> None:
@@ -2046,7 +2221,7 @@ def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
         assert _FAILING_UV_MESSAGE in done.stderr, state
 
 
-@pytest.mark.parametrize("shell", ["bash", "sh"])
+@pytest.mark.parametrize("shell", _POSIX_SHELLS)
 def test_a_uv_that_exits_two_costs_the_compaction_card_and_nothing_more(
     shell: str, results: _Results
 ) -> None:

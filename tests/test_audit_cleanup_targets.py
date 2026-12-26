@@ -16,12 +16,19 @@ folder that held its overview, its test plan, its test cases or a ticket checkli
 gate until a manifest declared them. The second kinds test is the control: it passes on the old
 script as well, because what it shows is that the gate still refuses a file no rule names.
 
-Each assertion but that control fails on the script it replaced. The last tests fire the text
-scan at planted text before its silence on the real skill files is trusted.
+The census read a git listing that failed as an empty one, so a folder git could not list passed as
+empty and a tracked file was called permanent to delete. An option given twice was judged by its
+last value alone. A folder that belongs to another repository, or is a worktree or a submodule, fails
+as it always did, and the reason says where to look before it is deleted.
+
+Each assertion fails on the script it replaced, but that control and those of the census that name
+themselves one. The last tests fire the text scan at planted text before its silence on the real
+skill files is trusted.
 """
 
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -110,10 +117,16 @@ def consumer(tmp_path: Path) -> Consumer:
     return Consumer(installed / "scripts" / "audit_cleanup_targets.py", repo)
 
 
-def _audit(consumer: Consumer, *args: str) -> subprocess.CompletedProcess[str]:
+def _audit(
+    consumer: Consumer,
+    *args: str,
+    env: dict[str, str] | None = None,
+    start: tuple[str, ...] = (),
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-B", str(consumer.script), *args],
+        [sys.executable, "-B", *start, str(consumer.script), *args],
         cwd=consumer.repo,
+        env={**os.environ, **(env or {})},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -607,6 +620,396 @@ def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(
     assert "src/модуль.py" in result.stdout, out
 
 
+# --- census: a folder of another repository, and a listing that failed --------------------
+
+
+def _repository(folder: Path) -> Path:
+    """A second repository, with a tracked, an untracked and an ignored file in `.specs`."""
+    folder.mkdir(parents=True)
+    _git(folder, "init", "-q")
+    _git(folder, "config", "--local", "user.name", "Fixture")
+    _git(folder, "config", "--local", "user.email", "fixture@example.invalid")
+    _write(folder, ".gitignore", "*.log\n")
+    _write(folder, ".specs/kept.md", "tracked\n")
+    _commit(folder, "a tracked spec")
+    _write(folder, ".specs/draft.md", "untracked\n")
+    _write(folder, ".specs/run.log", "ignored\n")
+    return folder
+
+
+def _assert_not_measured(result: subprocess.CompletedProcess[str], why: str) -> None:
+    """The run stopped before it judged one file: exit 2, the reason, and no count or verdict."""
+    out = _both(result)
+    assert result.returncode == 2, out
+    assert "FAIL  could not measure" in result.stdout and why in result.stdout, out
+    assert "CENSUS" not in out and "NO GIT HISTORY" not in out, out
+
+
+def _other(consumer: Consumer, tmp_path: Path, case: str) -> tuple[str, str]:
+    """Make the folder `case` names. Returns the target and the end of the path of what holds it."""
+    repo, own = consumer.repo, consumer.repo / "own"
+    if case.startswith("worktree"):
+        # Placed in the repository it belongs to, as most are.
+        _git(repo, "branch", "side")
+        kind = ["side"] if case == "worktree on a branch" else ["--detach"]
+        _git(repo, "worktree", "add", "-q", str(own), kind[0])
+        if case == "worktree whose commit no ref holds":
+            _write(own, "only-here.md", "work\n")
+            _commit(own, "only here")
+            head = _git(own, "rev-parse", "HEAD").strip()
+            assert not _git(repo, "for-each-ref", "--contains", head)
+    elif case == "submodule":
+        source = _repository(tmp_path / "source")
+        allowed = ("-c", "protocol.file.allow=always")
+        _git(repo, *allowed, "submodule", "--quiet", "add", str(source), "own")
+    elif case == "two levels down, ignored":
+        _write(repo, ".gitignore", "deep/\n")
+        _repository(repo / "deep" / "own")
+        return "deep/own/.specs", "deep/own"
+    elif case == "in an archive":
+        _repository(repo / "backups" / "own")
+        return "backups/own", "backups/own"
+    elif case == "outside":
+        return _repository(tmp_path / "copy").as_posix(), "copy"
+    elif case == "outside, by a relative path":
+        _repository(tmp_path / "backups" / "copy")
+        return "../backups/copy", "backups/copy"
+    elif case == "behind a link":
+        _repository(tmp_path / "copy")
+        (repo / "link").symlink_to(tmp_path / "copy", target_is_directory=True)
+        return "link", "copy"
+    else:
+        _repository(own)
+        _commit(own, "the rest")
+        if case == "own repository, its files tracked outside too":
+            (own / ".git").rename(tmp_path / "aside")
+            _commit(repo, "the same files")
+            (tmp_path / "aside").rename(own / ".git")
+        elif case == "own repository, no file checked out":
+            shutil.rmtree(own / ".specs")
+            (own / ".gitignore").unlink()
+    return "own", "own"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "worktree whose commit no ref holds",
+        "worktree, detached",
+        "worktree on a branch",
+        "submodule",
+        "own repository",
+        "own repository, its files tracked outside too",
+        "own repository, no file checked out",
+        "two levels down, ignored",
+        "in an archive",
+        "outside",
+        "outside, by a relative path",
+        pytest.param(
+            "behind a link",
+            marks=pytest.mark.skipif(os.name == "nt", reason="needs a right to link"),
+        ),
+    ],
+)
+def test_census_fails_a_folder_of_another_repository(
+    consumer: Consumer, tmp_path: Path, case: str
+) -> None:
+    """A form of this gate asked such a folder's own repository, where its files count as tracked, and
+    passed a worktree whose commit no branch or tag holds: git drops the commit once the worktree is
+    gone. One repository is asked, here that of the working folder, and the message names both."""
+    target, holder = _other(consumer, tmp_path, case)
+
+    result = _audit(consumer, "census", "--root", target)
+
+    out = _both(result)
+    assert result.returncode == 1, out
+    assert "PASS" not in out and "CENSUS" not in out, out
+    line = next(iter(result.stdout.splitlines()), "")
+    assert line.startswith(f"FAIL  {target} belongs to "), out
+    assert f"/{holder}, a repository, worktree or submodule of its own" in line, out
+    assert f"asks only the repository {consumer.repo.as_posix()}." in out, out
+    assert "commits that are not pushed or that no branch or tag holds" in out, out
+
+
+_NOT_CLAIMED = "git claims no file behind a link or in another repository."
+
+
+def test_census_fails_a_worktree_it_is_run_from(consumer: Consumer) -> None:
+    """No partition claims the `.git` file of a worktree. It failed before too, with no reason."""
+    tree = consumer.repo / "own"
+    _git(consumer.repo, "worktree", "add", "-q", "--detach", str(tree))
+
+    result = _audit(Consumer(consumer.script, tree), "census", "--root", ".")
+
+    out = _both(result)
+    assert result.returncode == 1, out
+    assert "FAIL  1 file(s) claimed by NO partition" in result.stdout, out
+    assert "        .git\n" in result.stdout and _NOT_CLAIMED in result.stdout, out
+
+
+@pytest.mark.parametrize("where", ["repository", "worktree"])
+def test_census_judges_a_folder_of_the_repository_it_is_run_from(
+    consumer: Consumer, where: str
+) -> None:
+    """The way to the folder does not change its rows; by its full path all of them were one."""
+    repo = consumer.repo
+    if where == "worktree":
+        repo = consumer.repo / "own"
+        _git(consumer.repo, "worktree", "add", "-q", "--detach", str(repo))
+    _write(repo, ".specs/fix/kept.md", "tracked\n")
+    _commit(repo, "a tracked spec")
+    _write(repo, ".specs/fix/draft.md", "untracked\n")
+    _write(repo, ".specs/new/draft.md", "untracked\n")
+
+    for target in (".specs", "./.specs", (repo / ".specs").as_posix()):
+        result = _audit(Consumer(consumer.script, repo), "census", "--root", target)
+
+        out = _both(result)
+        assert result.returncode == 0, out
+        rows = [
+            line.partition(f"  {target}/")[2] for line in result.stdout.splitlines()
+        ]
+        assert [row.split(maxsplit=4) for row in rows if row] == [
+            ["fix", "1", "1", "0", "MIXED - dir-level checks lie here"],
+            ["new", "0", "1", "0", "NO GIT HISTORY - deletion is permanent"],
+        ], out
+
+
+def test_census_fails_a_folder_above_another_repository(consumer: Consumer) -> None:
+    """The repository around both claims none of the inner files. It failed before too, with no reason."""
+    _repository(consumer.repo / "up" / "own")
+
+    result = _audit(consumer, "census", "--root", "up")
+
+    assert result.returncode == 1, _both(result)
+    assert "FAIL  4 file(s) claimed by NO partition" in result.stdout, _both(result)
+    assert _NOT_CLAIMED in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("fault", "target", "why"),
+    [
+        ("no repository", "inner/.specs", "git rev-parse in"),
+        ("broken index", ".specs", "git ls-files in"),
+        ("damaged repository", "inner/.specs", "git rev-parse in"),
+        ("damaged repository", ".", "git rev-parse in"),
+        ("bare repository", "bare", "git rev-parse in"),
+        ("no git", "inner/.specs", "'git'"),
+        ("not a folder", "README.md", "git rev-parse in"),
+    ],
+)
+def test_census_does_not_judge_a_target_whose_listing_failed(
+    consumer: Consumer, tmp_path: Path, fault: str, target: str, why: str
+) -> None:
+    """Read as empty, a failed listing let a folder pass. git also takes a folder whose `.git` it
+    cannot use for a plain one of the repository around it, and calls each file in it untracked."""
+    inner = _repository(consumer.repo / "inner") / ".git"
+    (consumer.repo / ".specs").mkdir()
+    env = None
+    if fault == "no repository":
+        inner.rename(tmp_path / "inner.git")
+        (consumer.repo / ".git").rename(tmp_path / "outer.git")
+    elif fault == "broken index":
+        (consumer.repo / ".git" / "index").write_bytes(b"no index")
+    elif fault == "damaged repository":
+        (inner / "HEAD").unlink()
+    elif fault == "bare repository":
+        _git(consumer.repo, "init", "-q", "--bare", "bare")
+    elif fault == "no git":
+        env = {"PATH": str(tmp_path / "plugin cache")}
+
+    _assert_not_measured(_audit(consumer, "census", "--root", target, env=env), why)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in for git is a shell script")
+@pytest.mark.parametrize(
+    "listing", ["ls-files -z -- ", "--exclude-standard -- ", "--ignored -- "]
+)
+@pytest.mark.parametrize(
+    ("end", "why"),
+    [
+        ("echo 'fatal: stopped' >&2; exit 128", "exit 128: fatal: stopped"),
+        ("kill -9 $$", "exit -9: no message"),
+    ],
+)
+def test_census_does_not_judge_by_a_listing_that_stopped(
+    consumer: Consumer, tmp_path: Path, listing: str, end: str, why: str
+) -> None:
+    """Each of the three listings counts: git may print names and then fail, or be ended by a signal,
+    which is a negative exit code and leaves no text."""
+    _write(consumer.repo, ".specs/draft.md", "untracked\n")
+    real = shutil.which("git")
+    stand_in = tmp_path / "bin" / "git"
+    _write(
+        tmp_path,
+        "bin/git",
+        f"""#!/bin/sh
+'{real}' "$@" || exit
+case "$*" in *"{listing}"*) {end} ;; esac
+""",
+    )
+    stand_in.chmod(0o755)
+    env = {"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"}
+
+    result = _audit(consumer, "census", "--root", ".specs", env=env)
+
+    _assert_not_measured(result, why)
+
+
+def test_census_prints_the_remedy_git_names(consumer: Consumer) -> None:
+    """git names it at the end of its text, which was cut before it. The first setting is git's own
+    way to act out a repository of another user."""
+    env = {
+        "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        "GIT_CONFIG_NOSYSTEM": "1",  # a machine's own settings may trust every folder
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+
+    result = _audit(consumer, "census", "--root", ".", env=env)
+
+    _assert_not_measured(result, "git config --global --add safe.directory")
+    assert len(result.stdout.splitlines()) == 1, _both(result)
+
+
+@pytest.mark.parametrize(
+    "name", ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]
+)
+def test_census_stops_when_the_environment_names_a_repository(
+    consumer: Consumer, name: str
+) -> None:
+    """git then answers for what the variable names: a file only this folder holds passed as tracked
+    when the other repository had one of the same name."""
+    other = _repository(consumer.repo.parent / "other")
+    _write(consumer.repo, ".specs/kept.md", "only here\n")
+    value = {"GIT_WORK_TREE": other, "GIT_INDEX_FILE": other / ".git" / "index"}
+
+    result = _audit(
+        consumer,
+        "census",
+        "--root",
+        ".specs",
+        env={name: str(value.get(name, other / ".git"))},
+    )
+
+    _assert_not_measured(result, f"{name} is set")
+
+
+@pytest.mark.parametrize("bare", ["false", "true"])
+def test_census_counts_beside_a_healthy_repository_below_the_target(
+    consumer: Consumer, bare: str
+) -> None:
+    """A control: git names such a repository as a whole, so its files have no owner, and the rest
+    of the target is still counted. One marked bare is healthy too: it has worktrees elsewhere."""
+    _git(_repository(consumer.repo / "inner"), "config", "core.bare", bare)
+
+    result = _audit(consumer, "census", "--root", ".")
+
+    out = _both(result)
+    assert result.returncode == 1, out
+    assert "FAIL  4 file(s) claimed by NO partition" in result.stdout, out
+    assert "./README.md" in result.stdout, out
+
+
+@pytest.mark.parametrize("target", [".specs", ".specs/fix"])
+def test_census_takes_an_empty_git_folder_for_no_repository(
+    consumer: Consumer, target: str
+) -> None:
+    """A control: such a folder holds no history, and the repository around it tracks the files."""
+    (consumer.repo / ".specs/fix/.git").mkdir(parents=True)
+    _write(consumer.repo, ".specs/fix/page.md", "tracked\n")
+    _commit(consumer.repo, "a page beside an empty .git folder")
+
+    result = _audit(consumer, "census", "--root", target)
+
+    assert result.returncode == 0, _both(result)
+    assert "(1 entries, 1 files on disk)" in result.stdout, _both(result)
+    assert "NO GIT HISTORY" not in result.stdout, _both(result)
+
+
+_modes_hold = pytest.mark.skipif(
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="no folder can be locked by its mode for this user",
+)
+
+
+@_modes_hold
+@pytest.mark.parametrize("name", ["locked", "backups"])
+def test_census_passes_over_a_folder_it_cannot_read_only_in_an_archive(
+    consumer: Consumer, name: str
+) -> None:
+    """git warns about such a folder and exits 0, and the walk over the disk said nothing. The
+    archive is a control: the old script passed it as well."""
+    _write(consumer.repo, ".specs/draft.md", "counted\n")
+    _write(consumer.repo, ".specs/node_modules/page.md", "in an archive: left out\n")
+    _write(consumer.repo, f".specs/{name}/deep/page.md", "out of reach\n")
+    locked = consumer.repo / ".specs" / name
+    locked.chmod(0)
+    try:
+        result = _audit(consumer, "census", "--root", ".specs")
+    finally:
+        locked.chmod(0o755)
+
+    if name == "locked":
+        _assert_not_measured(result, "Permission denied")
+    else:
+        assert result.returncode == 0, _both(result)
+        assert "(1 entries, 1 files on disk)" in result.stdout, _both(result)
+
+
+# From Python 3.14 on, Path.is_file() is os.path.isfile(), which says False where it raised before.
+# On an older Python the script's own look at each entry is shown to be needed only with that answer.
+_NEW_IS_FILE = (
+    "import os, pathlib, runpy, sys; del sys.argv[0]; pathlib.Path.is_file = os.path.isfile; "
+    "runpy.run_path(sys.argv[0], run_name='__main__')"
+)
+
+
+@_modes_hold
+@pytest.mark.parametrize("start", [(), ("-c", _NEW_IS_FILE)], ids=["", "3.14"])
+@pytest.mark.parametrize("name", ["locked", "backups"])
+def test_census_stops_at_a_folder_it_can_list_and_not_enter(
+    consumer: Consumer, name: str, start: tuple[str, ...]
+) -> None:
+    """The old script ended in a traceback here, an exit of 1, in an archive too; from Python 3.14 on
+    it passed, with no file counted."""
+    _write(consumer.repo, f".specs/{name}/deep/page.md", "out of reach\n")
+    locked = consumer.repo / ".specs" / name
+    locked.chmod(0o444)
+    try:
+        result = _audit(consumer, "census", "--root", ".specs", start=start)
+    finally:
+        locked.chmod(0o755)
+
+    _assert_not_measured(result, "Permission denied")
+
+
+# --- an option that names what is judged is taken once ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "census --root a --root b",
+        "kinds --root a --root b",
+        "kinds --root a --manifest b --manifest c",
+        "extraction --target a --target b",
+        "extraction --target a --records b --records c",
+        "fundep --target a --target b",
+        "refs --target a --target b",
+        "evidence --symbol a --symbol b",
+        "evidence --symbol a --ref b --ref c",
+        "evidence --symbol a --spec-root b --spec-root c",
+        "coverage --plan a --root b --root c",
+        "coverage --plan a --plan b",
+    ],
+)
+def test_an_option_given_twice_is_refused(consumer: Consumer, args: str) -> None:
+    result = _audit(consumer, *args.split())
+
+    assert result.returncode == 2, _both(result)
+    assert f"{args.split()[-2]} is given twice" in result.stderr, _both(result)
+
+
 # --- the skill's own text ----------------------------------------------------------------
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
@@ -620,8 +1023,8 @@ _GATE_EXIT_TWO = "exit 2 = a git failure (the ref or git grep), never ABSENT"
 _HELP_SENTENCES = (
     "The symbol is searched as a fixed string, never as a pattern.",
     "Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not "
-    "run (a ref that does not resolve, a `git grep` that failed): never read a 2 as ABSENT or as "
-    "a pass.",
+    "run (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): "
+    "never read a 2 as ABSENT, as untracked or as a pass.",
 )
 
 
@@ -707,6 +1110,54 @@ def _skill_section(heading: str) -> str:
 
 def _evidence_commands(section: str) -> list[str]:
     return _EVIDENCE_COMMAND.findall(_logical(section))
+
+
+_CENSUS_ELSEWHERE = re.compile(
+    r"`(\(cd \.specs && <command> census --root <initiative>\))`"
+)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the page's line in a POSIX shell")
+def test_the_page_measures_a_specs_repository_and_leaves_the_later_gates_in_the_root(
+    consumer: Consumer,
+) -> None:
+    """A `.specs` that is a repository of its own is measured from inside. The agent's shell keeps
+    a folder it was sent to, and from there `refs` finds no reader of a file that a program reads."""
+    form = _CENSUS_ELSEWHERE.search(_fold(_skill_section("## Step 0")))
+    assert form is not None, "Step 0 shows no census call for a .specs of its own"
+    page = (_SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert re.search(r"(?<!\()\bcd ", page) is None, "a `cd` that stays in force"
+
+    _write(consumer.repo, ".gitignore", ".specs/\n")
+    _write(consumer.repo, "src/run.py", 'BRIEF = ".specs/init1/briefs/run.md"\n')
+    _commit(consumer.repo, "a program reads a brief")
+    specs = _repository(consumer.repo / ".specs")
+    _write(specs, "init1/briefs/run.md", "brief\n")
+    _commit(specs, "the brief")
+    audit = shlex.join([sys.executable, "-B", str(consumer.script)])
+    census = form[1].replace("<command>", audit).replace("<initiative>", "init1")
+
+    done = subprocess.run(
+        [
+            "/bin/sh",
+            "-c",
+            f"{audit} census --root .specs; echo from the root: $?\n"
+            f"{census}; echo from inside: $?\n"
+            f"{audit} refs --target .specs/init1; echo refs: $?\n",
+        ],
+        cwd=consumer.repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+    exits = re.findall(r"^(from the root|from inside|refs): (\d+)$", done.stdout, re.M)
+    assert exits == [("from the root", "1"), ("from inside", "0"), ("refs", "1")], (
+        done.stdout + done.stderr
+    )
 
 
 def test_the_scan_surface_is_every_tracked_file_of_the_skill() -> None:

@@ -5,7 +5,8 @@ it is on it refuses the shell calls that move the persistent working directory, 
 variable assignment, or shadow `cd`. Its table of shapes is the fixture list a consumer's own
 hook grew over several review rounds: the original 50-shape probe, then the shapes each review
 found. Every row states the decision it REQUIRES, and the ALLOW rows matter as much as the DENY
-rows: a hook that blocks unrelated work is worse than no hook.
+rows: a hook that blocks unrelated work is worse than no hook. The option `deny_misread_shell` has
+a table of its own (`_MISREAD_ROWS`), because its decisions depend on the shell.
 
 Row = (name, tool, command, configuration, decision). The configuration names the project file
 the row runs under (`_CONFIGS`); the decision is `allow`, a denial family (`move`, `shadow`,
@@ -39,6 +40,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -71,8 +73,12 @@ _OPENINGS: tuple[tuple[str, str], ...] = (
     ("Do not move the shell's working directory", "move"),
     ("Do not redefine", "shadow"),
     ("Drop the leading variable assignment", "assign"),
+    ("Put braces around the name", "modifier"),
+    ("Read the result of the command itself", "status"),
+    ("zsh has no PIPESTATUS", "pipestatus"),
 )
 
+_LAX_CONFIG: dict[str, Any] = {"enabled": True}
 _NONE = "none"
 _OFF = "off"
 _LAX = "lax"
@@ -91,7 +97,7 @@ _STRICT_FORMS: list[dict[str, Any]] = [
 _CONFIGS: dict[str, str | None] = {
     _NONE: None,
     _OFF: json.dumps({"enabled": False}),
-    _LAX: json.dumps({"enabled": True}),
+    _LAX: json.dumps(_LAX_CONFIG),
     _RELATIVE_CD: json.dumps({"enabled": True, "deny_relative_cd": True}),
     _SET_LOCATION: json.dumps({"enabled": True, "deny_set_location": True}),
     _PS_ASSIGN: json.dumps({"enabled": True, "deny_powershell_assignment": True}),
@@ -2775,7 +2781,9 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
     counts: dict[str, int] = {}
     for kind, prefix in (("ALLOWED", "allowed:"), ("REFUSED", "refused:")):
         in_table = {
-            row[4][len(prefix) :] for row in _ALL_ROWS if row[4].startswith(prefix)
+            row[4][len(prefix) :]
+            for row in (*_ALL_ROWS, *_MISREAD_ROWS)
+            if row[4].startswith(prefix)
         }
         in_header = _header_ids(kind)
         assert in_table, f"the table has no {kind} rows"
@@ -2784,7 +2792,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 24, "REFUSED": 4}, counts
+    assert counts == {"ALLOWED": 35, "REFUSED": 9}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -2797,6 +2805,7 @@ def test_the_header_names_the_switch_file_and_every_key() -> None:
         "deny_relative_cd",
         "deny_set_location",
         "deny_powershell_assignment",
+        "deny_misread_shell",
         "allowed_forms",
     )
 
@@ -3376,12 +3385,15 @@ def _denial(
     return _reason(_decide_in(tmp_path, tool, command))
 
 
-def test_the_three_openings_tell_the_families_apart(tmp_path: Path) -> None:
+def test_the_openings_tell_the_families_apart(tmp_path: Path) -> None:
     """One text per rule family, and its first words say which family it is."""
     texts = {
         "move": _denial(tmp_path, "Bash", "cd /x"),
         "shadow": _denial(tmp_path, "Bash", "cd() { :; }"),
         "assign": _denial(tmp_path, "Bash", "FOO=bar ls"),
+        "modifier": _misread_denial(tmp_path, 'git show "$ref:tests/x"'),
+        "status": _misread_denial(tmp_path, "make | tail; echo $?"),
+        "pipestatus": _misread_denial(tmp_path, "make | tail; echo $PIPESTATUS"),
     }
     for opening, family in _OPENINGS:
         assert texts[family].startswith(opening), (family, texts[family][:60])
@@ -3488,6 +3500,1094 @@ def test_a_target_with_dotdot_never_matches_even_when_the_project_path_has_one(
     assert _family(_decide_in(dotted, "Bash", command)) == "move"
 
 
+# ------------------------------------------------- `deny_misread_shell`, and the shell it is in
+
+_ZSH = "/bin/zsh"
+_BASH = "/bin/bash"
+_MISREAD_ON: dict[str, Any] = {"enabled": True, "deny_misread_shell": True}
+
+# (name, command, the decision in zsh, the decision in bash or an `allowed:`/`refused:` limit). The
+# last column names a limit of the header, or is empty; such a row is decided as its columns say.
+_MISREAD_ROWS: list[Row] = [
+    # a modifier letter after `$name:`
+    ("a path in quotes", 'git show "$ref:AGENTS.md"', "modifier", "allow", ""),
+    ("a bare path", "git show $ref:tests/x", "modifier", "allow", ""),
+    ("a push refspec", 'git push r "$new:refs/heads/x"', "modifier", "allow", ""),
+    ("a positional parameter", 'git show "$1:tests/x"', "modifier", "allow", ""),
+    ("the second word", 'echo "$a" b "c $ref:tests/x"', "modifier", "allow", ""),
+    ("a value", "ls; x=$ref:tests/x", "modifier", "allow", ""),
+    ("f with a modifier letter", "git show $ref:feature/x", "modifier", "allow", ""),
+    ("g with a modifier letter", 'git show "$ref:gates/x"', "modifier", "allow", ""),
+    ("w with a modifier letter", 'git show "$ref:web/x"', "modifier", "allow", ""),
+    ("F with a modifier letter", 'git show "$ref:Features/x"', "modifier", "allow", ""),
+    (
+        "a shift in an arithmetic expansion",
+        'echo "$((1 << 2))" $((1 << 2))\ngit show $ref:tests/x',
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "f and w with a modifier letter",
+        "git show $ref:fwupd/x",
+        "modifier",
+        "allow",
+        "",
+    ),
+    ("f with a plain letter", 'git show "$ref:file.txt"', "allow", "allow", ""),
+    ("f and f with a plain letter", "git show $ref:ffmpeg/x", "allow", "allow", ""),
+    ("a letter that is no modifier", 'git show "$ref:docs/x"', "allow", "allow", ""),
+    ("a capital that is no modifier", "git show $ref:README.md", "allow", "allow", ""),
+    ("a colon and a space", 'echo "$name: text" $name: text', "allow", "allow", ""),
+    ("a colon and a slash", "run -v $PWD:/app $HOME/x:/x", "allow", "allow", ""),
+    ("a colon and a variable", 'echo "$host:$port" $a:${b}', "allow", "allow", ""),
+    ("a colon and a digit", "curl http://$host:8080/x", "allow", "allow", ""),
+    ("braces", 'git show "${ref}:tests/x" ${ref}:tests', "allow", "allow", ""),
+    ("a modifier inside braces", 'echo "${file:t}" ${file:h}', "allow", "allow", ""),
+    ("quotes that end at the name", 'git show "$ref":tests/x', "allow", "allow", ""),
+    ("single quotes", "echo '$ref:tests/x'", "allow", "allow", ""),
+    ("ANSI-C quotes", "echo $'$ref:tests/x'", "allow", "allow", ""),
+    ("an escaped dollar", 'echo \\$ref:tests "\\$ref:tests"', "allow", "allow", ""),
+    ("an escaped backslash", 'echo "\\\\$ref:tests"', "modifier", "allow", ""),
+    ("the shell's own number", 'echo "$$ref:tests"', "allow", "allow", ""),
+    ("a comment", "ls # git show $ref:tests/x", "allow", "allow", ""),
+    ("an apostrophe in quotes", 'echo "it\'s $ref:tests"', "modifier", "allow", ""),
+    (
+        "quotes in a substitution in quotes",
+        'echo "$(git show "$ref:tests/x")"',
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes in a substitution in quotes",
+        "echo \"$(awk '{print $ref:tests}' f)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a substitution in backticks",
+        "echo `git show $r:tests`",
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "backticks in quotes",
+        'echo "x `git show $ref:tests/x`"',
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "an escaped dollar in backticks",
+        "echo `echo \\$ref:tests/x`",
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes in backticks",
+        "echo \"`echo '$ref:tests/x'`\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc with a quoted tag",
+        "cat > f <<'EOF'\ngit show $ref:tests/x\nmake | tail; echo $?\nEOF\nls",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a commit message in a quoted heredoc",
+        'git commit -m "$(cat <<\'EOF\'\nThe "$ref:tests/x" form, it\'s $? too.\nEOF\n)"',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "after a commit message in a quoted heredoc",
+        "git commit -m \"$(cat <<'EOF'\nit's \"one\nEOF\n)\" && git show $ref:tests/x",
+        "modifier",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc in a group in a group",
+        "((make; ls) | tee f; cat <<'EOF'\ngit show $ref:tests/x\nEOF\n)",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a quote that never closes", "echo it's $ref:tests/x", "allow", "allow", ""),
+    ("a string that never closes", 'echo $ref:tests/x "a', "allow", "allow", ""),
+    (
+        "single quotes in a case in a substitution in quotes",
+        "echo \"$(case $x in a) echo '$ref:tests';; esac)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes after a case in a case in quotes",
+        'echo "$(case $x in (a) case $y in (b) ls;; esac;; esac; '
+        "case $z in a) echo '$ref:tests';; esac)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes in a case of zsh in quotes",
+        "echo \"$(case $x { a) ls ;; b) echo '$ref:tests' ;; })\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes after a case in a later pattern in quotes",
+        'echo "$(case $x in a) ls;; (b) case $y in c) ls;; esac;; '
+        "d) echo '$ref:tests';; esac)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    # `$?` straight after a pipeline
+    *(
+        (f"{name} on one line", text, "allow", "allow", "")
+        for name, text in (
+            ("a case", "case $x in (a) echo $x | tee f; echo $?;; esac"),
+            ("a loop", "for ((i=0;i<3;i++)) do echo $i | tee f; echo $?; done"),
+            ("a loop after a pipe", "make | for ((;;)) do echo | tee f; echo $?; done"),
+            ("a loop of zsh", "for i (a b) { echo $i | tee f; echo $? }"),
+            ("an if of zsh", "if [[ -n $x ]] { echo $x | tee f; echo $? }"),
+            ("a then of zsh", "if [[ -n $x ]] then echo $x | tee f; echo $?; fi"),
+            ("a repeat of zsh", "repeat 2 { echo $x | tee f; echo $? }"),
+            ("a foreach of zsh", "foreach i (a b) echo $i | tee f; echo $?; end"),
+            ("an end of zsh", "foreach i (a b); echo $i; end | tee f; echo $?"),
+            ("a case of zsh", "case $x { (a) echo $x | tee f; echo $? ;; }"),
+            ("a function of zsh", "function f g { echo $x | tee l; echo $? }"),
+        )
+    ),
+    *(
+        (f"the exit after {name} of zsh", text, "allow", "allow", "")
+        for name, text in (
+            ("a test", "make | tail; if [[ -n $x ]] { echo $? }"),
+            ("a test and then", "make | tail; if [[ -n $x ]] then echo $?; fi"),
+            ("a repeat", "make | tail; repeat 2 { echo $? }"),
+            ("a group", "make | tail; { ls } always { echo $? }"),
+            (
+                "a brace",
+                "if [[ -n $x ]] { ls; make | tail } else { ls; echo $? }",
+            ),
+        )
+    ),
+    (
+        "the exit in a test of two brackets",
+        "make | tail; if [[ $? -ne 0 ]]; then ls; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "the exit in an else",
+        'if git push; then make | tail; else echo "failed $?"; fi',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "the exit in an elif",
+        "if git push; then make | tail; elif [ $? -eq 2 ]; then ls; fi",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a pipeline in an else",
+        "if ls; then ls; else make | tail; echo $?; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "the exit in a then",
+        "if make | tail; then echo $?; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "a function with the keyword after a pipeline",
+        'make | tail; function die { echo "failed $?"; }; git push || die',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a function after a pipeline",
+        'make | tail; die() { echo "failed $?"; }; git push || die',
+        "allow",
+        "allow",
+        "",
+    ),
+    ("the exit after tail", "make | tail -5; echo $?", "status", "status", ""),
+    ("the exit in quotes", 'make 2>&1 | tail; echo "exit $?"', "status", "status", ""),
+    ("the exit in braces", 'make | tail; echo "exit ${?}"', "status", "status", ""),
+    (
+        "the exit on the next line",
+        "make | tail\n\n# n\necho $?",
+        "status",
+        "status",
+        "",
+    ),
+    ("the exit after &&", "make | tail && echo $?", "status", "status", ""),
+    ("the exit after ||", "make | tail || echo $?", "status", "status", ""),
+    ("the exit kept", "make | tail; rc=$?; echo $rc", "status", "status", ""),
+    (
+        "the exit in a test",
+        "make | tail; if [ $? -ne 0 ]; then ls; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "the exit in a substitution",
+        'make | tail; echo "$(echo $?)"',
+        "status",
+        "status",
+        "",
+    ),
+    ("a pipeline over two lines", "make |\n  tail -5\necho $?", "status", "status", ""),
+    ("a pipe for both streams", "make |& tail; echo $?", "status", "status", ""),
+    ("three commands", "make | grep x | head -3; echo $?", "status", "status", ""),
+    (
+        "a command after a group",
+        "(echo a) | make | tail; echo $?",
+        "status",
+        "status",
+        "",
+    ),
+    # a compound command before the pipe is not judged: these are correct, those of the limit are not
+    *(
+        (f"{name} before the pipe", f"{text} | tee f; echo $?", "allow", "allow", "")
+        for name, text in (
+            ("parentheses that print", "(echo a; echo b)"),
+            ("a group that prints", "{ echo a; echo b; } 2>&1"),
+            ("a group that forgives", "{ make || true; }"),
+            ("a loop that prints", "for i in 1 2; do echo $i; done"),
+            ("a loop over a command", "while read l; do echo $l; done < <(make)"),
+            ("an if that prints", "if [ -f g ]; then echo a; else :; fi"),
+            ("a case that prints", "case $x in (a) echo a;; (*) ;; esac"),
+        )
+    ),
+    (
+        "a case that prints in parentheses",
+        "(case $x in a) echo a;; esac | tee f; echo $?)",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "case patterns named like listed commands",
+        "case $x in head|tail) echo $?;; esac",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a pipeline in parentheses", "(make | tail; echo $?)", "status", "status", ""),
+    ("a pipeline in a group", "{ make | tail; echo $?; }", "status", "status", ""),
+    (
+        "a pipeline in a function",
+        "f() { make | tail; return $?; }",
+        "status",
+        "status",
+        "",
+    ),
+    ("the exit in a group", "make | tail; { echo $?; }", "status", "status", ""),
+    ("a brace that is an argument", "make { | tail; echo $?", "status", "status", ""),
+    ("a lookup", "command -v make | head -1; echo $?", "status", "status", ""),
+    (
+        "a command from a substitution",
+        "$(cat f) | tail; echo $?",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "a pipeline in a loop",
+        "for i in 1 2; do make | tail; echo $?; done",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "an option from a substitution",
+        "make | tail -n $(cat n); echo $?",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "a script on stdin",
+        "python3 - <<'EOF' | tail -3\nprint('$?')\nEOF\necho \"exit $?\"",
+        "status",
+        "status",
+        "",
+    ),
+    *(
+        (f"the exit after {last}", f"make | {last}; echo $?", "status", "status", "")
+        for last in (
+            "head -1",
+            "cat",
+            "cut -c1-9",
+            "sed -n 1p",
+            "tr a b",
+            "sort -u",
+            "uniq",
+            "tee f",
+            "wc -l",
+        )
+    ),
+    (
+        "grep -q answers",
+        "make | grep -q x; echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-last-command",
+    ),
+    *(
+        (f"{last} answers", f"make | {last}; echo $?", "allow", "allow", "")
+        for last in (
+            "diff - want.txt",
+            "cmp - want.txt",
+            "xargs rm",
+            "git apply --check",
+            "python3 -m json.tool",
+            "sort -c",
+            "sort --check=quiet",
+        )
+    ),
+    *(
+        (f"{first} before the pipe", f"{first} | tee f; echo $?", "allow", "allow", "")
+        for first in (
+            "cat -",
+            "cat -n",
+            "cat 2>/dev/null",
+            "echo x | tr a b",
+            "for i in b a; do echo $i; done | sort",
+            "print -r x",
+            "/bin/echo x",
+            "ls; LC_ALL=C printf x",
+        )
+    ),
+    ("make by its path", "/usr/bin/make | tail; echo $?", "status", "status", ""),
+    ("a variable for make", "ls; A=1 make | tail; echo $?", "status", "status", ""),
+    ("cat in the middle", "make | cat | tail; echo $?", "status", "status", ""),
+    (
+        "a command held in a variable between",
+        'make | tail; "$cmd"; echo $?',
+        "allow",
+        "allow",
+        "",
+    ),
+    ("no pipeline", "make > f 2>&1; echo $?", "allow", "allow", ""),
+    (
+        "the form the text names",
+        "make > f 2>&1; rc=$?; tail -5 f; echo $rc",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a command between", "make | tail; ls; echo $?", "allow", "allow", ""),
+    ("the exit before the pipe", '(make; echo "exit $?") | tail', "allow", "allow", ""),
+    ("a pipeline in the background", "make | tail & echo $?", "allow", "allow", ""),
+    ("an or, not a pipe", "make || cat log; echo $?", "allow", "allow", ""),
+    ("the exit in single quotes", "make | tail; echo '$?'", "allow", "allow", ""),
+    ("an escaped exit", 'make | tail; echo \\$? "\\$?"', "allow", "allow", ""),
+    ("set -o pipefail", "set -o pipefail; make | tail; echo $?", "allow", "allow", ""),
+    (
+        "set -euo pipefail",
+        "set -euo pipefail\nmake | tail\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "setopt pipe_fail",
+        "setopt pipe_fail; make | tail; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "setopt PIPE_FAIL",
+        "setopt PIPE_FAIL; make | tail; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "pipefail before backticks",
+        "set -o pipefail; echo `make | tail; echo $?`",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "both names around backticks",
+        'a | tail; echo "${pipestatus[1]}" `echo $PIPESTATUS`',
+        "allow",
+        "allow",
+        "",
+    ),
+    ("the exit in backticks", "echo `make | tail; echo $?`", "status", "status", ""),
+    (
+        "the exit read in backticks",
+        "make | tail; echo `echo $?`",
+        "status",
+        "status",
+        "",
+    ),
+    ("printf before the pipe", "printf x | tee f; echo $?", "allow", "allow", ""),
+    (
+        "echo before the pipe",
+        "echo x | cat -A >/dev/null; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc before the pipe",
+        "cat <<'E' | tee f\nx\nE\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc and a redirect before the pipe",
+        "cat <<'E' 2>/dev/null | tee f\nx\nE\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc read by its dash",
+        "cat - <<'E' | tee f\nx\nE\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a here-string before the pipe",
+        'cat <<< "$x" | tee f; echo $?',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a here-string that is a number",
+        "cat - <<<5 | tee f; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("cat of its own input", "cat | tee f; echo $?", "allow", "allow", ""),
+    ("true before the pipe", "true | tee f; echo $?", "allow", "allow", ""),
+    ("a colon before the pipe", ": | tee f; echo $?", "allow", "allow", ""),
+    (
+        "a heredoc for the command before",
+        "cat <<'E' > g; make | tail; echo $?\nx\nE",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "echo before the pipe in a group",
+        '{ echo x | tee f; echo "rc=$?"; }',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "echo before the pipe in a group after then",
+        "if ls; then { echo x | tee f; echo $?; }; fi",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "printf before the pipe in a function",
+        "log() { printf x | tee -a f; return $?; }",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "printf before the pipe in a function with the keyword",
+        "function log { printf x | tee -a f; return $?; }",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a group after the pipe", "make | { tail; echo $?; }", "allow", "allow", ""),
+    # `PIPESTATUS`, which zsh does not have
+    ("PIPESTATUS", 'make | tail; echo "${PIPESTATUS[0]}"', "pipestatus", "allow", ""),
+    ("a bare PIPESTATUS", "make | grep x; rc=$PIPESTATUS", "pipestatus", "allow", ""),
+    (
+        "the length of PIPESTATUS",
+        "make | tail; echo ${#PIPESTATUS[@]}",
+        "pipestatus",
+        "allow",
+        "",
+    ),
+    (
+        "PIPESTATUS with pipefail",
+        "set -o pipefail; a | tail; echo ${PIPESTATUS[0]}",
+        "pipestatus",
+        "allow",
+        "",
+    ),
+    ("pipestatus", 'make | tail; echo "${pipestatus[1]}"', "allow", "allow", ""),
+    (
+        "both names",
+        'a | tail; echo "${PIPESTATUS[0]:-${pipestatus[1]}}"',
+        "allow",
+        "allow",
+        "",
+    ),
+    ("both results", 'a | tail; echo "${pipestatus[1]} $?"', "allow", "allow", ""),
+    ("PIPESTATUS in single quotes", "grep '${PIPESTATUS[0]}' f", "allow", "allow", ""),
+    ("a longer name", "echo $PIPESTATUS_FILE", "allow", "allow", ""),
+    (
+        "the first mistake of two",
+        "git show $ref:tests/x; make | tail; echo $?",
+        "modifier",
+        "status",
+        "",
+    ),
+    # the older families keep their texts
+    ("a move and a modifier", "cd /x && git show $ref:tests/x", "move", "move", ""),
+    # the limits of the header
+    (
+        "a script file",
+        "bash x.sh; source y.sh",
+        "allow",
+        "allow",
+        "allowed:misread-in-script",
+    ),
+    (
+        "an eval string",
+        "eval 'git show $ref:tests/x'",
+        "allow",
+        "allow",
+        "allowed:misread-in-string",
+    ),
+    (
+        "a bash -c string",
+        "bash -c 'make | tail; echo $?'",
+        "allow",
+        "allow",
+        "allowed:misread-in-string",
+    ),
+    (
+        "a bash -c string in double quotes",
+        'bash -c "make | tail; echo \\$?"',
+        "allow",
+        "allow",
+        "allowed:misread-in-string",
+    ),
+    (
+        "a line after a shift in an arithmetic command",
+        "(( f = 1 << 2 ))\ngit show $ref:tests/x",
+        "allow",
+        "allow",
+        "allowed:non-heredoc-shift",
+    ),
+    *(
+        (name, text, "allow", "allow", "allowed:misread-missed-status")
+        for name, text in (
+            ("the exit after a sum", 'make | tail; echo "$((1+1)) s, exit $?"'),
+            ("a brace in single quotes", "make | tr -d '}'; echo $?"),
+            (
+                "a pipeline in a loop that starts on its line",
+                "for ((i=0;i<3;i++)) do make | tail; echo $?; done",
+            ),
+        )
+    ),
+    (
+        "a heredoc with a bare tag",
+        "cat <<EOF\n$ref:tests/x\nEOF",
+        "allow",
+        "allow",
+        "allowed:misread-in-heredoc",
+    ),
+    (
+        "an element",
+        "echo $list[1]:tests $@:tests",
+        "allow",
+        "allow",
+        "allowed:misread-other-form",
+    ),
+    (
+        "F before a character that comes again",
+        "git show $ref:Fixtures/i.py",
+        "allow",
+        "allow",
+        "allowed:misread-other-form",
+    ),
+    (
+        "W before a character that comes again",
+        "git show $ref:Web/etc",
+        "allow",
+        "allow",
+        "allowed:misread-other-form",
+    ),
+    (
+        "a pipeline in a case",
+        "case $x in a) make | tail; echo $?;; esac",
+        "allow",
+        "allow",
+        "allowed:misread-case",
+    ),
+    (
+        "a modifier beside a case",
+        "case $x in a) ls;; esac; git show $ref:tests/x",
+        "allow",
+        "allow",
+        "allowed:misread-case",
+    ),
+    (
+        "a missing file before the pipe",
+        "cat f | tail; echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-listed-first",
+    ),
+    (
+        "the exit of a condition that is a pipeline",
+        "if make | tail; then ls; else echo $?; fi",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after a group",
+        "{ make | tail; }; echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after parentheses",
+        "(make | tail); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after an assignment from a pipeline",
+        "ls; x=$(make | tail -1); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after a date",
+        'make | tail; echo "$(date) $?"',
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after a date in backticks",
+        "make | tail; echo `date` $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    *(
+        (name, f"{text} | tail; echo $?", "allow", "allow", "allowed:misread-compound")
+        for name, text in (
+            ("a failure in parentheses", "(cd x && make)"),
+            ("a failure in a group", "{ echo a; make; } 2>&1"),
+            ("a failure in a loop", "for f in a b; do make $f; done"),
+            ("a failure in an if", "if ls; then make; fi"),
+        )
+    ),
+    (
+        "tail in parentheses",
+        "make | (tail); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-last-command",
+    ),
+    (
+        "tail by its path",
+        "make | /usr/bin/tail; echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-last-command",
+    ),
+    (
+        "pipefail in a text",
+        "make | tail; echo $? no pipefail",
+        "allow",
+        "allow",
+        "allowed:misread-named-pipefail",
+    ),
+    (
+        "a modifier that is meant",
+        "echo $file:t",
+        "modifier",
+        "allow",
+        "refused:meant-modifier",
+    ),
+    (
+        "the result of the last command is meant",
+        "seq 3 | tee f; echo $?",
+        "status",
+        "status",
+        "refused:meant-last-status",
+    ),
+    (
+        "the exit after || of the command before &&",
+        "a && b | tail || echo $?",
+        "status",
+        "status",
+        "refused:status-after-or",
+    ),
+    (
+        "a lone parenthesis in braces in quotes",
+        "echo \"$(echo ${x%)} '$ref:tests')\"",
+        "modifier",
+        "allow",
+        "refused:misread-rare-form",
+    ),
+    (
+        "an else with no space after it",
+        "if ls; then make | tail; else(echo $?); fi",
+        "status",
+        "status",
+        "refused:misread-rare-form",
+    ),
+    (
+        "an emulated shell",
+        "emulate sh; echo $ref:tests",
+        "modifier",
+        "allow",
+        "refused:emulated-shell",
+    ),
+]
+
+
+def _misread_denial(tmp_path: Path, command: str) -> str:
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    return _reason(_decide_in(tmp_path, "Bash", command, _environ(tmp_path, _ZSH)))
+
+
+def _environ(project: Path, shell: str | None) -> dict[str, str]:
+    environ = {"CLAUDE_PROJECT_DIR": str(project)}
+    return environ if shell is None else {**environ, "SHELL": shell}
+
+
+@pytest.mark.parametrize("row", _MISREAD_ROWS, ids=[row[0] for row in _MISREAD_ROWS])
+def test_a_misread_command_is_decided_by_the_shell_it_runs_in(
+    row: Row, tmp_path: Path
+) -> None:
+    _name, command, in_zsh, in_bash, _limit = row
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    got = [
+        _family(_decide_in(tmp_path, "Bash", command, _environ(tmp_path, shell)))
+        for shell in (_ZSH, _BASH)
+    ]
+    assert got == [in_zsh, in_bash], command
+
+
+def test_without_the_key_no_misread_command_is_refused(tmp_path: Path) -> None:
+    """Off by default, and off by `false`: what is left is what the older families refuse."""
+    for config in (_LAX_CONFIG, {**_MISREAD_ON, "deny_misread_shell": False}):
+        _write_config(tmp_path, json.dumps(config))
+        for name, command, _in_zsh, in_bash, _limit in _MISREAD_ROWS:
+            want = "move" if in_bash == "move" else "allow"
+            out = _decide_in(tmp_path, "Bash", command, _environ(tmp_path, _ZSH))
+            assert _family(out) == want, name
+
+
+def test_the_misread_table_states_its_surface() -> None:
+    names = [row[0] for row in _MISREAD_ROWS]
+    assert len(set(names)) == len(names)
+    assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
+        "allow": 135,
+        "modifier": 23,
+        "status": 44,
+        "pipestatus": 4,
+        "move": 1,
+    }
+    for _name, _command, in_zsh, in_bash, limit in _MISREAD_ROWS:
+        assert in_bash in ("allow", "status", "move"), "the other two are of zsh only"
+        assert not limit.startswith("allowed:") or in_zsh == "allow"
+        assert not limit.startswith("refused:") or in_zsh != "allow"
+
+
+@pytest.mark.parametrize(
+    ("shell", "want"),
+    [
+        ("/opt/homebrew/bin/zsh", "modifier"),
+        ("zsh", "modifier"),
+        ("/bin/sh", "allow"),
+        ("/opt/zsh/bin/fish", "allow"),
+        ("", "allow"),
+        (None, "allow"),
+    ],
+)
+def test_the_shell_is_the_one_the_environment_names(
+    shell: str | None, want: str, tmp_path: Path
+) -> None:
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    environ = _environ(tmp_path, shell)
+    out = _decide_in(tmp_path, "Bash", "git show $ref:tests/x", environ)
+    assert _family(out) == want
+    # `$?` does not depend on the shell
+    out = _decide_in(tmp_path, "Bash", "make | tail; echo $?", environ)
+    assert _family(out) == "status"
+
+
+def test_the_powershell_tool_is_not_judged_by_the_misread_option(
+    tmp_path: Path,
+) -> None:
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    for command in ("git show $ref:tests/x", "make | sort; echo $?"):
+        assert (
+            _decide_in(tmp_path, "PowerShell", command, _environ(tmp_path, _ZSH)) == ""
+        )
+
+
+def test_a_misread_command_is_refused_in_a_process_of_its_own(tmp_path: Path) -> None:
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    payload = _payload("Bash", 'git show "$ref:tests/x"', tmp_path)
+    for shell, want in ((_ZSH, "modifier"), (_BASH, "allow")):
+        proc = _script(payload, tmp_path, {"SHELL": shell})
+        assert (proc.returncode, proc.stderr) == (0, b"")
+        assert _family(proc.stdout.decode("ascii")) == want
+
+
+def _run_shell(shell: str, script: str) -> str:
+    """What `shell`, with no startup file read, prints for `script`; skips when it is not installed.
+    On Windows too: a `bash.exe` on the PATH there may be the WSL launcher."""
+    found = None if os.name == "nt" else shutil.which(shell)
+    if found is None:
+        pytest.skip(f"{shell} is not installed")
+    options = ["-f"] if shell == "zsh" else ["--noprofile", "--norc"]
+    proc = subprocess.run(
+        [found, *options, "-c", script], capture_output=True, timeout=60, check=False
+    )
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+# A path that starts with the letter is what a command holds, so each letter is tried with two of
+# them, and the four that take the modifier after them along with each other letter behind them.
+_MODIFIER_LETTERS = "acehlqrstuAPQ"
+_TAKING_THE_NEXT = "fgwF"
+_LETTERS = [chr(code) for code in (*range(65, 91), *range(97, 123))]
+_LETTER_WORDS = [
+    *(first + tail for first in _LETTERS for tail in ("k/0", "ests/x")),
+    *(
+        first + second + "0/0"
+        for first in _TAKING_THE_NEXT
+        for second in _LETTERS
+        if second not in _TAKING_THE_NEXT
+    ),
+    # and they stack: `$ref:fwupd/x`
+    *(
+        first + second + third + "0/0"
+        for first in _TAKING_THE_NEXT
+        for second in _TAKING_THE_NEXT
+        for third in "ak"
+    ),
+]
+
+
+def _loses_text(word: str) -> bool:
+    return word.lstrip(_TAKING_THE_NEXT)[0] in _MODIFIER_LETTERS
+
+
+def test_the_hook_refuses_the_letters_that_lose_text_and_no_other(
+    tmp_path: Path,
+) -> None:
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    for word in _LETTER_WORDS:
+        for command in (f'git show "$ref:{word}"', f"git show $ref:{word}"):
+            out = _decide_in(tmp_path, "Bash", command, _environ(tmp_path, _ZSH))
+            want = "modifier" if _loses_text(word) else "allow"
+            assert _family(out) == want, command
+
+
+def test_zsh_changes_the_text_of_the_words_the_hook_refuses() -> None:
+    """The same words in a real zsh, in double quotes and bare: the letters are a fact of zsh. F and W
+    also change a word in which the character after them comes again, which the hook lets through."""
+    script = "ref=abc123\n" + "".join(
+        f"print -r -- \"$(eval 'print -r -- {quote}$ref:{word}{quote}' 2>/dev/null)\"\n"
+        for word in _LETTER_WORDS
+        for quote in ('"', "")
+    )
+    printed = _run_shell("zsh", script).splitlines()
+    assert len(printed) == 2 * len(_LETTER_WORDS)
+    for index, text in enumerate(printed):
+        word = _LETTER_WORDS[index // 2]
+        assert (text != f"abc123:{word}") == _loses_text(word), (word, text)
+    again = _run_shell("zsh", 'ref=abc123; echo "$ref:Web/etc" "$ref:Fixie/x"')
+    assert again == "abc123c abc123/x\n"
+
+
+def test_the_spelling_with_braces_keeps_its_text_in_zsh() -> None:
+    kept = _run_shell("zsh", 'ref=abc123; echo "${ref}:tests/x" ${ref}:AGENTS.md')
+    assert kept == "abc123:tests/x abc123:AGENTS.md\n"
+    # a modifier that is meant: without quotes it is right for a plain variable and for an array
+    values = "file='/a/b c'; list=(/a/b /c/d); print -rl -- "
+    assert _run_shell("zsh", values + "${file:t} ${list:t}") == "b c\nb\nd\n"
+    assert _run_shell("zsh", values + '"${list:t}"') == "d\n"
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_status_after_a_pipeline_is_that_of_its_last_command(shell: str) -> None:
+    """The three facts the status texts state, in the shell itself."""
+    after = 'echo "$? ${PIPESTATUS[0]-} ${pipestatus[1]-}"'
+    want = {"zsh": "0  1\n", "bash": "0 1 \n"}[shell]
+    assert _run_shell(shell, f"false | tail -1; {after}") == want
+    assert _run_shell(shell, "false > /dev/null 2>&1; rc=$?; echo $rc") == "1\n"
+    assert _run_shell(shell, "set -o pipefail; false | tail -1; echo $?") == "1\n"
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_status_in_an_else_or_a_function_is_not_that_of_the_pipeline_before(
+    shell: str,
+) -> None:
+    """Why `else`, `elif` and a function's body may read `$?` after a pipeline."""
+    branch = "if (exit 5); then echo | tail -1; {word} {read}; fi"
+    for word, read in (("else", "echo $?"), ("elif", "echo $?; then :")):
+        script = branch.format(word=word, read=read)
+        assert _run_shell(shell, script) == "5\n", script
+    for head in ("function die", "die()"):
+        script = f"echo | tail -1; {head} {{ echo $?; }}; (exit 5) || die"
+        assert _run_shell(shell, script) == "\n5\n", script
+
+
+# A correct command that the option refuses, `{0}` for the command before the `&&` and `{1}` for the
+# one before the pipe, and the two spellings of it that pass.
+_AFTER_OR = "{0} && {1} | tail -1 || echo $?"
+_AFTER_OR_THAT_PASS = (
+    f"set -o pipefail; {_AFTER_OR}",
+    "if {0}; then {1} | tail -1; else echo $?; fi",
+)
+
+
+def test_known_limit_a_correct_status_after_or_is_refused(tmp_path: Path) -> None:
+    """A limit that was accepted, not a wish: `status-after-or` of the header. The denial's reason is
+    not true of this command, but a remedy it names, `set -o pipefail;`, passes and is right."""
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    refused = _AFTER_OR.format("git push", "git log")
+    assert "set -o pipefail;" in _misread_denial(tmp_path, refused)
+    for shell in (_ZSH, _BASH):
+        environ = _environ(tmp_path, shell)
+        assert _family(_decide_in(tmp_path, "Bash", refused, environ)) == "status"
+        for form in _AFTER_OR_THAT_PASS:
+            command = form.format("git push", "git log")
+            assert _decide_in(tmp_path, "Bash", command, environ) == "", command
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_status_after_or_is_that_of_the_command_before_the_pipeline(
+    shell: str,
+) -> None:
+    """Why the refused command is correct, and what its two spellings print. Only the one with
+    `pipefail` also tells of a failure before the pipe."""
+    first_fails = ("(exit 5)", "echo")
+    assert _run_shell(shell, _AFTER_OR.format(*first_fails)) == "5\n"
+    for form in _AFTER_OR_THAT_PASS:
+        assert _run_shell(shell, form.format(*first_fails)) == "5\n", form
+    second_fails = ("true", "(exit 3)")
+    assert _run_shell(shell, _AFTER_OR.format(*second_fails)) == ""
+    printed = [_run_shell(shell, f.format(*second_fails)) for f in _AFTER_OR_THAT_PASS]
+    assert printed == ["3\n", ""]
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_pipefail_gives_141_when_the_reader_stops_early(
+    shell: str, tmp_path: Path
+) -> None:
+    """Why the status text names the 141 and calls the form with the file the true one."""
+    early = "seq 100000 | sed 1q; echo $?"
+    assert _run_shell(shell, early) == "1\n0\n"
+    assert _run_shell(shell, f"set -o pipefail; {early}") == "1\n141\n"
+    kept = f"'{tmp_path}/kept'"
+    whole = f"seq 100000 > {kept} 2>&1; rc=$?; sed 1q {kept}; echo $rc"
+    assert _run_shell(shell, whole) == "1\n0\n"
+
+
+def test_a_misread_denial_says_what_its_remedies_do_not_cover(tmp_path: Path) -> None:
+    status = _misread_denial(tmp_path, "make | head -1; echo $?")
+    assert "head or `sed 1q` a 141 then means only that the pipe was closed" in status
+    modifier = _misread_denial(tmp_path, "echo $file:t")
+    assert "without quotes: ${name:t}" in modifier
+    assert '"${name:t}"' not in modifier
+
+
+def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:
+    """Each text names its remedy, and the hook lets every one of them through."""
+    remedies = {
+        'git show "$ref:tests/x"': ("${name}:path", "${name:t}"),
+        "make | tail; echo $?": ("<command> > <file> 2>&1; rc=$?", "set -o pipefail;"),
+        "make | tail; echo $PIPESTATUS": (
+            "${pipestatus[1]}",
+            "<command> > <file> 2>&1; rc=$?",
+        ),
+    }
+    for command, forms in remedies.items():
+        text = _misread_denial(tmp_path, command)
+        assert text.isascii() and "\n" not in text and len(text) < 700
+        for form in forms:
+            assert form in text, (command, form)
+            tried = form.replace("<command>", "make").replace("<file>", "f")
+            tried = f"{tried} make | tail; echo $?" if form.endswith(";") else tried
+            environ = _environ(tmp_path, _ZSH)
+            assert _decide_in(tmp_path, "Bash", f"ls; {tried}", environ) == "", tried
+
+
+_MISREAD_HOSTILE: list[tuple[str, str]] = [
+    ("nested strings and substitutions", '"$(' * 20000),
+    ("nested and closed", '"$(' * 20000 + "a" + ')"' * 20000),
+    ("nested backticks", "`" + "\\`" * 30000 + "`"),
+    ("open backticks", "`a " * 30001),
+    ("names and colons", "$a:x" * 20000),
+    ("names and colons in a string", '"' + "$a:x" * 20000 + '"'),
+    ("pipelines", "a | tail; " * 8000),
+    ("pipelines in parentheses", "(a | tail; " * 6000 + ")" * 6000),
+    ("braces that are arguments", "! " * 20000 + "x " + "{ " * 20000),
+    ("groups in groups", "{ a | tail; " * 8000 + "} " * 8000),
+    ("cases in cases", "case x in a) b | tail;; " * 6000),
+    ("heredocs in substitutions", "\"$(cat <<'E'\nx\nE\n)\" " * 4000),
+    ("an open string of escapes", '"' + "\\$" * 30000),
+]
+
+
+@pytest.mark.parametrize(
+    ("name", "command"), _MISREAD_HOSTILE, ids=[row[0] for row in _MISREAD_HOSTILE]
+)
+def test_a_hostile_command_is_read_for_misreads_in_bounded_time(
+    name: str, command: str, tmp_path: Path
+) -> None:
+    """The scan itself, called directly: `decide` would hide a crash behind an allow."""
+    started = time.perf_counter()
+    assert _hook()._MisreadScanner(command, True).run() is None, name
+    late = _hook()._MisreadScanner(command + "\nls | cat; echo $?", True).run()
+    elapsed = time.perf_counter() - started
+    assert late in (None, "status"), name
+    assert elapsed < _IN_PROCESS_BOUND, f"{name}: {elapsed:.2f}s"
+
+
 # ------------------------------------------------------------- the contract, as a process
 
 
@@ -3557,15 +4657,22 @@ def test_an_unusable_file_prints_one_message_object_and_exits_zero(
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize(
+    ("config", "command", "family"),
+    [
+        pytest.param(_LAX_CONFIG, "cd /x", "move", id="a move"),
+        pytest.param(_MISREAD_ON, "make | tail; echo $?", "status", id="a misread"),
+    ],
+)
 def test_a_named_pipe_in_place_of_the_switch_file_does_not_hold_the_call(
-    tmp_path: Path,
+    config: dict[str, Any], command: str, family: str, tmp_path: Path
 ) -> None:
     """A hook that waits for the pipe's writer holds every shell call until the host kills it, 10
     seconds later. The pipe gets the warning a folder in its place gets. The control is a regular
     file, read whole whatever its size."""
-    call = _payload("Bash", "cd /x", tmp_path)
-    switch = _write_config(tmp_path, json.dumps({"enabled": True}) + " " * 100_000)
-    assert _family(_script(call, tmp_path).stdout.decode("ascii")) == "move"
+    call = _payload("Bash", command, tmp_path)
+    switch = _write_config(tmp_path, json.dumps(config) + " " * 100_000)
+    assert _family(_script(call, tmp_path).stdout.decode("ascii")) == family
     switch.unlink()
     switch.mkdir()
     folder = _script(call, tmp_path).stdout.decode("ascii")

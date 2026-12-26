@@ -11,7 +11,7 @@ line computed from the task's own paths cannot claim a commit that did not happe
 USAGE
 -----
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug> --paths <path> [<path> ...]
-        [--running "<work you started that still runs>"] [--no-fetch]
+        [--running "<work you started that still runs>"] [--scratch "<your scratch folder>"] [--no-fetch]
 
 `--paths` are the task's own files, relative to the repository root. The script prints one line in
 the form the hand-off lint reads:
@@ -22,10 +22,10 @@ the form the hand-off lint reads:
 It is `no` when a task path has uncommitted changes, or when the session declares work it started
 that still runs (`--running`, repeatable): its own background jobs and agents, which no command here
 can see. Notes, never a `no`: the commits not yet pushed, checked after a `git fetch` with prompts off
-and a 30-second limit (a fetch that fails or times out says the push state is unknown), and the
-task's lessons. The operator pushes, and may keep the lessons uncommitted, so neither is a reason to
-keep a session open. A file outside `--paths`, such as another session's work in a shared checkout,
-is not the task's and does not count.
+and a 30-second limit that ends what git started too (a fetch that fails or times out says the push
+state is unknown), and the task's lessons. The operator pushes, and may keep the lessons
+uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
+another session's work in a shared checkout, is not the task's and does not count.
 
 So no lessons path is a task path, and a session need not pass one. A lessons path is the legacy
 buffer `.ai/learnings.md`, the store `.ai/learnings/` or a path in it, read from the root:
@@ -35,6 +35,43 @@ uncommitted, and one that matches nothing is no refusal; a folder passed whole, 
 `.`, is measured without the lessons in it. The lessons note counts what they hold, and the line
 adds no note of its own for them: the lessons note already names both places. In the 2026-12-15
 retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines named it.
+
+A task path is the plain name of a file or folder, and git is asked about exactly that name, in its
+`:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
+while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that very
+name. For more than one file give the folder, or name each file, a deleted one too: without quotes
+the shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git
+would read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one
+is refused, unless a file or folder on disk, in the index or in the last commit has exactly that
+name. Refused too are an empty path, and one that goes up with `..` from a link or from a folder that
+is not there, which the disk and git read as two different paths.
+
+It is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py` as the
+`task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
+is asked about the path as given and in every spelling of what it opens: the index's, the last
+commit's, which alone holds a file whose removal is staged, and the folder's own. A path that git
+holds letter for letter is that file alone, whatever else git holds in other letters. A deleted file
+given in other letters still matches nothing.
+
+`--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
+dropped without a word.
+
+Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started,
+such as a fetch's ssh. SIGKILL and SIGQUIT do not, also when they are sent to the script's whole
+process group: a fetch goes on without it. A signal that comes in the moment in which git starts can
+leave one running too.
+
+THE SCRATCH NOTE
+----------------
+`--scratch <folder>`, repeatable, names a folder the task made its copies and test runs in, which no
+command here can know. Each adds a note at the end of the line, in both forms: "<folder> holds <n> GB,
+<n> repository copies among it", or "<folder> is empty". The size is the space the whole folder takes
+on disk, a file with several names counted once, because most of it may lie in no repository. A
+repository copy is a folder that holds a `.git`, a folder or a file; one inside another counts with
+the outer one. No link in the folder is followed, no git runs and nothing is deleted. A search that
+reaches 1,000,000 entries or 10 seconds stops, and then, as when something in the folder cannot be
+read, each number is "at least". A folder that is missing or cannot be listed gives "what <folder>
+holds is unknown: <why>". Whatever it finds, it is a note: never a reason for `no`, nor for exit 2.
 
 THE LESSONS NOTE
 ----------------
@@ -86,6 +123,7 @@ SEVERAL REPOSITORIES
 --------------------
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug>
         --repo <dir> --paths <path> [<path> ...] [--repo <dir> --paths <path> ...] [--running "..."]
+        [--scratch "..."]
 
 A task that changed the team project and services gives each repository its own group: `--repo`
 names the repository's top folder, and the `--paths` right after it are that repository's task
@@ -99,19 +137,19 @@ not pushed (cached, not fetched)" or "<name>: pushed (cached, not fetched)" a no
 paths are the ones git status lists as ignored, a folder whole, so a task folder that holds tracked
 files is measured but not named. No fetch runs for a group, so its push note reads the
 remote-tracking refs as they are. In a group's folder git runs only as `git --no-optional-locks
-status` and as `git rev-list`, with the folder's parent a ceiling, so a folder that is no
-repository's top is never read as the repository around it. A repository git cannot read is the
-reason "<name>: state unknown:
-<git's first error line>", and a path that matches nothing there is the reason "<name>: task path
-matches nothing: <paths>": an unknown is never a `yes`. The lessons note counts the store of the
-kit project of the working folder, and the team usage check looks around that folder.
+status`, `git --no-optional-locks ls-files` and `git rev-list`, with the folder's parent a ceiling,
+so a folder that is no repository's top is never read as the repository around it. A repository git
+cannot read is the reason "<name>: state unknown: <git's first error line>", and a path that matches
+nothing there is the reason "<name>: task path matches nothing: <paths>": an unknown is never a
+`yes`. The lessons note counts the store of the kit project of the working folder, and the team
+usage check looks around that folder.
 
 A REPOSITORY BELOW THE ROOT
 ---------------------------
 Git in the root lists nothing that a repository inside it holds (a service cloned into the team
 project, a submodule, a worktree in an ignored folder), so a task path there would read as clean.
 In both forms such a path is measured in the repository that holds it, the nearest one above it, by
-the same two git commands and in the same words as a group, named by its path from the root:
+the same git commands and in the same words as a group, named by its path from the root:
 "<folder>: N uncommitted task path(s): <paths>" and its own push state; the root's push note then
 begins with the root's name. The root's git is still asked about the path, for a file that its
 index holds. A lessons path of that repository is left out, as the root's own is.
@@ -122,51 +160,65 @@ too. Any other is only named, "N repository(ies) inside <folder> not measured: <
 scratch and fixture repositories lie there: one further down, one inside a measured repository, one
 that a link stands for. The root's git still counts one it does not ignore as an untracked path. A
 note also counts the folders inside it that cannot be listed, and says when the search stopped, after
-20,000 folders. A task folder that cannot itself be listed, given or matched by a pattern, is not
-measured, because git reads it as empty: exit 2, or with groups `no` with "<name>: could not measure:
+20,000 folders. A task path that is, or lies in, a folder that cannot be listed is not measured,
+because git reads that folder as empty: exit 2, or with groups `no` with "<name>: could not measure:
 <why>".
 
-A pattern, or a path through a link, is not measured when it can reach another repository, because
-a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
-line is `no` with "<name>: could not measure: <why>". Name the files or folders themselves. A
-deleted file whose own name holds one of `*?[:` is read as a pattern: name its folder.
+A path through a link is not measured when it can reach another repository, because git lists nothing
+behind a link: the run is refused (exit 2), or with groups the line is `no` with "<name>: could not
+measure: <why>". Name the files or folders themselves.
 
 Not seen: a link inside a given folder to a place within another repository or to a folder of
-repositories; a repository past the first 20,000 folders that a pattern or a link reaches; an
-uncommitted file behind a link that stays in its repository, because git reads the link alone; a
-folder that cannot be listed inside one that a pattern matches; a path spelled in another letter
-case than git's, where the file system ignores case; and a submodule's new commit that the root has
-not recorded, unless the submodule's folder is the path.
+repositories; a repository past the first 20,000 folders that a link reaches; an uncommitted file
+behind a link that stays in its repository, because git reads the link alone; and a submodule's new
+commit that the root has not recorded, unless the submodule's folder is the path.
 
 EXIT CODES
     0  the line was printed
-    2  could not measure: not a git repository, no --paths, a task path that matches nothing or is a
-       folder that cannot be listed, a pattern or a link that can reach another repository, git
-       missing, failing or slower than its limit (nothing is printed); in a team usage folder's
-       repository, git failing or passing its limit is a reason on the line instead; with --repo
-       groups, only git missing or groups given wrongly, and every repository's own failure is a
-       reason on the line
+    2  could not measure: not a git repository, no --paths, --slug or --paths given twice, a task
+       path that matches nothing (a pattern among them), is refused as no plain name (above), is
+       outside the repository, or is or lies in a folder that cannot be listed, a link that can
+       reach another repository, git missing, failing or slower than its limit (nothing is printed);
+       in a team usage folder's repository, git failing or passing its limit is a reason on the line
+       instead; with --repo groups, only git missing, or options or groups given wrongly, and every
+       repository's own failure is a reason on the line
 """
 
 from __future__ import annotations
 
 import argparse
 import errno
-import glob
 import ntpath
 import os
 import posixpath
 import re
+import signal
 import stat
 import subprocess
 import sys
+import time
+import unicodedata
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
+from types import FrameType
+from typing import NoReturn
 
 FETCH_SECONDS = 30
-# Settings that point git at another repository. Every git here names its own folder, so none is
-# passed on: an exported GIT_DIR and GIT_WORK_TREE would answer for the repository they name.
-PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+# Settings that point git at another repository, and those that change how git reads a path. Every
+# git here names its own folder and says how each path is read, so none is passed on: an exported
+# GIT_DIR and GIT_WORK_TREE would answer for the repository they name, and GIT_LITERAL_PATHSPECS
+# would make `:(literal)` a part of the name.
+PINNED = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
 LEGACY = ".ai/learnings.md"
 STORE = ".ai/learnings"
 # Leave every lessons file out of a task path given as a folder, such as `.ai` or `.`. Only ever
@@ -179,8 +231,9 @@ TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 # The folders a search for repositories inside a task path visits before it stops and says so.
 SEARCHED_FOLDERS = 20_000
-# What makes a task path a pattern to git: its glob signs, their escape, and its `:(...)` forms.
-PATTERN_SIGNS = frozenset("*?[\\:")
+# What the search of one scratch folder looks at before it stops and says "at least".
+SCRATCH_ENTRIES = 1_000_000
+SCRATCH_SECONDS = 10
 
 
 class Unmeasured(Exception):
@@ -236,7 +289,9 @@ def find_program(name: str) -> str:
 def git(
     root: Path, *args: str, timeout: int = 60, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting.
+    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting, and in
+    a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit, at an
+    interrupt or at a signal that `stop_run` answers.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
@@ -246,19 +301,30 @@ def git(
             f"{held}{os.pathsep}{ceiling}" if held else ceiling
         )
     try:
-        return subprocess.run(
+        with subprocess.Popen(
             [find_program("git"), *args],
             cwd=root,
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
             env=env,
-            check=False,
-        )
+            start_new_session=True,
+        ) as started:
+            try:
+                output, errors = started.communicate(timeout=timeout)
+            except BaseException:  # the time is up, or a signal
+                with suppress(AttributeError, OSError):  # Windows has no `killpg`
+                    os.killpg(started.pid, signal.SIGKILL)  # with what git started
+                started.kill()
+                raise
     except FileNotFoundError as exc:
         raise Unmeasured("git is not installed") from exc
+    return subprocess.CompletedProcess(
+        started.args, started.returncode, output, errors
+    )
 
 
 def is_lessons_path(root: Path, path: str) -> bool:
@@ -270,6 +336,23 @@ def is_lessons_path(root: Path, path: str) -> bool:
     except ValueError:
         return False
     return parts == tuple(LEGACY.split("/")) or parts[:2] == tuple(STORE.split("/"))
+
+
+def literal(path: str) -> str:
+    """The pathspec for exactly this name. Git reads a path as a pattern, and one that starts with
+    `:` as an instruction, so every task path that status or ls-files is given goes through here."""
+    return f":(literal){path}"
+
+
+def nothing_matches(paths: list[str]) -> str:
+    """What is said of task paths that name nothing, with what to write in place of a pattern."""
+    said = f"task path matches nothing: {', '.join(paths)}"
+    if any(set("*?[") & set(path) for path in paths):
+        said += (
+            " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
+            "without quotes the shell leaves deleted files out)"
+        )
+    return said
 
 
 def classify_paths(
@@ -287,13 +370,21 @@ def classify_paths(
     ignored: list[str] = []
     measurable: list[str] = []
     for path in paths:
-        if not (root / path).exists():
-            if git(root, "ls-files", "--error-unmatch", "--", path).returncode != 0:
+        try:
+            there = (root / path).exists()
+        except OSError as exc:  # a folder outside the root that may not be entered
+            raise Unmeasured(f"cannot read {path} ({exc.strerror})") from exc
+        if not there:
+            held = git(root, "ls-files", "--error-unmatch", "--", literal(path))
+            if held.returncode != 0:
                 unmatched.append(path)
             else:
                 measurable.append(path)
         else:
-            if git(root, "check-ignore", "-q", "--", path).returncode == 0:
+            # It takes no `:(literal)`. It reads no patterns either, and a whole path never starts
+            # with `:`.
+            whole = os.path.join(root, path)
+            if git(root, "check-ignore", "-q", "--", whole).returncode == 0:
                 ignored.append(path)
             measurable.append(path)
     return unmatched, ignored, measurable
@@ -1149,6 +1240,61 @@ def team_reasons(root: Path, kit: Path | None = None) -> list[str]:
     return reasons
 
 
+def scratch_note(folder: str) -> str:
+    """What a folder that the task made its copies in still holds: its whole size on disk first, then
+    the repository copies in it. It only reads, and every failure is a part of the note, because no
+    state of this folder may change the line's answer."""
+    named = folder.encode("utf-8", "replace").decode("utf-8")  # a name the console can show
+    taken = copies = seen = 0
+    unread = False
+    counted: set[tuple[int, int]] = set()
+    stops = time.monotonic() + SCRATCH_SECONDS
+    waiting = [(folder, False)]
+    for here, in_copy in waiting:  # it grows as folders are found, so the nearest come first
+        if time.monotonic() > stops:
+            return held_in(named, taken, copies, at_least=True)
+        try:
+            with os.scandir(here) as listing:
+                entries = list(listing)
+        except (OSError, ValueError) as exc:
+            if here == folder:
+                why = getattr(exc, "strerror", None) or type(exc).__name__
+                return f"what {named} holds is unknown: {why}"
+            unread = True
+            continue
+        if here == folder and not entries:
+            return f"{named} is empty"
+        in_this = any(entry.name == ".git" for entry in entries)
+        copies += in_this and not in_copy
+        for entry in entries:
+            seen += 1
+            if seen > SCRATCH_ENTRIES or time.monotonic() > stops:  # one folder can hold them all
+                return held_in(named, taken, copies, at_least=True)
+            try:
+                found = entry.stat(follow_symlinks=False)
+            except OSError:
+                unread = True
+                continue
+            if stat.S_ISDIR(found.st_mode):
+                if not _kp_is_link(entry.path):
+                    waiting.append((entry.path, in_copy or in_this))
+            elif found.st_nlink > 1:
+                if (found.st_dev, found.st_ino) in counted:
+                    continue
+                counted.add((found.st_dev, found.st_ino))
+            blocks = getattr(found, "st_blocks", None)  # Windows has none
+            taken += found.st_size if blocks is None else blocks * 512
+    return held_in(named, taken, copies, at_least=unread)
+
+
+def held_in(folder: str, taken: int, copies: int, *, at_least: bool) -> str:
+    """The words of `scratch_note` for a folder that was read, in whole or in part."""
+    least = "at least " if at_least else ""
+    size = f"{taken / 1e9:.1f} GB" if at_least or taken >= 5e7 else "under 0.1 GB"
+    copy = "copy" if copies == 1 else "copies"
+    return f"{folder} holds {least}{size}, {least}{copies} repository {copy} among it"
+
+
 # --- several repositories: one `--repo <dir> --paths ...` group each ------------------------------
 
 
@@ -1170,16 +1316,34 @@ class InOrder(argparse.Action):
         setattr(namespace, self.dest, given)
 
 
+class Once(argparse.Action):
+    """Stores the value of an option that takes one, and refuses the option given twice: argparse
+    alone keeps the last value and drops the first without a word."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[str] | None,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest) is not None:
+            raise argparse.ArgumentError(
+                self, "given twice, but it takes one value: give it once"
+            )
+        setattr(namespace, self.dest, values)
+
+
 Group = tuple[str, list[str]]
 
 
 def split_groups(
     given: list[tuple[str, str | Sequence[str] | None]],
 ) -> tuple[list[str] | None, list[Group]]:
-    """The task paths given before any `--repo` (the last `--paths`, as argparse kept them before
-    groups existed), and each `--repo` with the `--paths` right after it. ValueError, naming what
-    is wrong, for a `--repo` with no `--paths`, a second `--paths` for one `--repo`, or paths given
-    both before the first `--repo` and in groups: which repository they belong to is unknown."""
+    """The task paths given before any `--repo`, and each `--repo` with the `--paths` right after
+    it. ValueError, naming what is wrong, for a `--repo` with no `--paths`, a second `--paths` for
+    one repository, whose first would be dropped unmeasured, or paths given both before the first
+    `--repo` and in groups: which repository they belong to is unknown."""
     top: list[str] | None = None
     groups: list[tuple[str, list[str] | None]] = []
     for option, values in given:
@@ -1188,6 +1352,10 @@ def split_groups(
             continue
         paths = [values] if isinstance(values, str) else list(values or [])
         if not groups:
+            if top is not None:
+                raise ValueError(
+                    "--paths is given twice: give every task path after one"
+                )
             top = paths
         elif groups[-1][1] is None:
             groups[-1] = (groups[-1][0], paths)
@@ -1221,17 +1389,18 @@ def names_path(entry: str, path: str) -> bool:
 
 
 def on_disk(root: Path, path: str) -> bool:
-    """Whether anything at `root` answers the task path: the path itself, a link not followed, or
-    a file its pattern matches. Only the file system is read: no other git runs in a service."""
-    return os.path.lexists(root / path) or bool(glob.glob(path, root_dir=root))
+    """Whether anything at `root` has the task path's name, a link not followed. Only the file
+    system is read: no other git runs in a service."""
+    return os.path.lexists(root / path)
 
 
 def group_status(
     folder: str, ceiling: str, paths: list[str]
 ) -> subprocess.CompletedProcess[str]:
-    """`git --no-optional-locks status` over `paths` in `folder`: the flag, not the environment,
-    keeps git from rewriting the index of a repository the task may not own. `-C` lets git itself
-    fail on a folder that is gone, where a missing working directory would make `subprocess` raise.
+    """`git --no-optional-locks status` over `paths` in `folder`, the lessons in them left out: the
+    flag, not the environment, keeps git from rewriting the index of a repository the task may not
+    own. `-C` lets git itself fail on a folder that is gone, where a missing working directory would
+    make `subprocess` raise.
     `--ignored=matching` adds a `!!` entry for each path an ignore rule matches, a folder whole,
     so the ignored task paths are found by the one status `report` reads with `check-ignore`.
     `-z` keeps every path as it is: without it git quotes a path holding a space."""
@@ -1246,7 +1415,8 @@ def group_status(
         "--untracked-files=all",
         "--ignored=matching",
         "--",
-        *paths,
+        *map(literal, paths),
+        *LESSONS_EXCLUDED,
         ceiling=ceiling,
     )
 
@@ -1270,9 +1440,11 @@ def status_entries(output: str) -> list[str]:
 
 def ignored_by(entry: str, path: str) -> bool:
     """Whether a `!!` entry, a folder ending in `/`, is the task path or a folder holding it: the
-    paths `check-ignore` calls ignored. A task folder that only holds ignored files is not one."""
-    wanted = posixpath.normpath(path.replace("\\", "/")).rstrip("/")
-    matched = entry.rstrip("/")
+    paths `check-ignore` calls ignored. A task folder that only holds ignored files is not one.
+    Git on macOS prints an accent composed where the folder may list it decomposed."""
+    named = unicodedata.normalize("NFC", path.replace("\\", "/"))
+    wanted = posixpath.normpath(named).rstrip("/")
+    matched = unicodedata.normalize("NFC", entry).rstrip("/")
     return wanted == matched or wanted.startswith(f"{matched}/")
 
 
@@ -1302,7 +1474,7 @@ def shown_path(real: str, here: str) -> str:
 
 def group_push_note(name: str, folder: str, ceiling: str) -> str:
     """The commits on HEAD no remote-tracking ref holds, read with no fetch, so the note says the
-    refs are cached; `git rev-list` is the only other git that runs in the folder."""
+    refs are cached."""
     counted = git(
         Path.cwd(),
         "-C",
@@ -1338,6 +1510,139 @@ def from_root(root: Path, path: str) -> Path | None:
         if both and os.path.samefile(folder, root):
             return full.relative_to(folder)
     return None
+
+
+def folded(path: str) -> str:
+    """A path as a disk that ignores letter case compares it, an accent written in one way."""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFD", path).casefold())
+
+
+def same_entry(first: Path, second: Path) -> bool:
+    """Whether two paths open one entry of the disk, a link not followed."""
+    try:
+        return os.path.samestat(os.lstat(first), os.lstat(second))
+    except OSError:
+        return False
+
+
+def held_paths(
+    folder: str, ceiling: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """`git ls-files -z` in `folder`: every path of the index and of the last commit, as git spells
+    it. With no commit yet the index alone holds one. It writes nothing."""
+    listing = ("-C", folder, "--no-optional-locks", "ls-files", "-z")
+    held = git(Path.cwd(), *listing, "--with-tree=HEAD", ceiling=ceiling)
+    return held if held.returncode == 0 else git(Path.cwd(), *listing, ceiling=ceiling)
+
+
+class Spelling:
+    """How git spells the task paths of the repository at `root`, which holds the files `held`.
+
+    Git compares a path letter by letter, also on a disk that ignores letter case: `Task.py` opens
+    the `task.py` git holds, and git, asked for `Task.py`, lists nothing, which read as clean."""
+
+    def __init__(self, root: Path, held: list[str]) -> None:
+        self.root = root
+        self.held = frozenset(held)
+        self.ignores_case = same_entry(root / ".git", root / ".GIT")
+        self.listings: dict[Path, frozenset[str]] = {}
+        # Every file git holds and every folder above one, under its folded form.
+        self.alike: dict[str, set[str]] = {}
+        for path in held:
+            while path and path not in self.alike.setdefault(folded(path), set()):
+                self.alike[folded(path)].add(path)
+                path = path.rpartition("/")[0]
+
+    def of(self, path: str) -> tuple[str, list[str]]:
+        """The task path's name in the line, as its folder lists it, and what git is asked about for
+        it: the path from the root, and that in each spelling of what it opens. A file git holds
+        letter for letter as given is that one alone. Raises `Unmeasured` for a path that is no
+        plain name, and for one that is, or lies in, a folder that cannot be listed, because git
+        reads such a folder as empty and exits 0."""
+        if not path:
+            raise Unmeasured("a task path is empty: name a file or folder")
+        inside = from_root(self.root, path)
+        if inside is None:
+            return path, [path]  # git refuses it: it is outside the repository
+        for each in (*reversed(inside.parents), inside):
+            here = self.root / each
+            if os.path.isdir(here) and not os.access(here, os.R_OK | os.X_OK):
+                raise Unmeasured(f"{each.as_posix()} is a folder that cannot be listed")
+        given = inside.as_posix()
+        there = os.path.lexists(self.root / inside)
+        if path.startswith(":") and not (
+            given == path.rstrip("/") and (there or given in self.names(given))
+        ):
+            raise Unmeasured(
+                f"{path} starts with `:`, which git reads as an instruction, and no file or folder "
+                "has exactly that name: name each file or folder itself, such as src/a.py or docs"
+            )
+        if (there or os.path.lexists(self.root / path)) and not same_entry(
+            self.root / path, self.root / inside
+        ):
+            raise Unmeasured(
+                f"{path} goes up with `..` from a link or from a folder that is not there, so the "
+                "disk and git read two different paths: write it without `..`"
+            )
+        if given in self.held:
+            return given, [given]
+        listed_so = self.as_listed(inside) if there else given
+        opened = [
+            held
+            for held in self.names(given)
+            if self.ignores_case or same_entry(self.root / held, self.root / inside)
+        ]
+        return path if listed_so == given else listed_so, [given, listed_so, *opened]
+
+    def names(self, path: str) -> set[str]:
+        """What git holds, files and the folders above them, that differs from the path in letter
+        case or in how an accent is written, if at all."""
+        return self.alike.get(folded(path), set())
+
+    def as_listed(self, inside: Path) -> str:
+        """A path that is on disk, each part as its folder lists it. The part inside a repository
+        below the root stays as given: that repository spells it."""
+        listed_so = Path()
+        for depth, name in enumerate(inside.parts, start=1):
+            listed_so /= self.name_in(listed_so, name)
+            if os.path.lexists(self.root / listed_so / ".git"):
+                return listed_so.joinpath(*inside.parts[depth:]).as_posix()
+        return listed_so.as_posix()
+
+    def name_in(self, folder: Path, name: str) -> str:
+        """The name `folder` lists for the entry that `name` opens in it."""
+        here = self.root / folder
+        if folder not in self.listings:
+            try:
+                self.listings[folder] = frozenset(os.listdir(here))
+            except OSError as exc:  # `os.access` said yes, as it can on a network share
+                why = f"{folder.as_posix()} is a folder that cannot be listed"
+                raise Unmeasured(why) from exc
+        if name in self.listings[folder]:
+            return name
+        for each in self.listings[folder]:
+            if folded(each) == folded(name) and same_entry(here / each, here / name):
+                return each
+        raise Unmeasured(f"{(folder / name).as_posix()} is not a name its folder lists")
+
+
+def spelled_task_paths(
+    root: Path, paths: list[str], held: str
+) -> tuple[list[str], list[str]]:
+    """The task's paths, one name for each, and what status is asked about for them, `held` being
+    the output of `held_paths`. A lessons path is left out in any spelling, and before its folder is
+    read: one that cannot be read is the lessons note's to say."""
+    spelling = Spelling(root, held.split("\0"))
+    names: list[str] = []
+    asked: list[str] = []
+    for path in paths:
+        if is_lessons_path(root, path):
+            continue
+        name, spellings = spelling.of(path)
+        if not is_lessons_path(root, name):
+            names.append(name)
+            asked += spellings
+    return list(dict.fromkeys(names)), list(dict.fromkeys(asked))
 
 
 def nested_repository(root: Path, path: str) -> tuple[Path, str] | None:
@@ -1380,25 +1685,15 @@ def repositories_inside(folder: Path) -> tuple[list[Path], str]:
     return found, ""
 
 
-def reached_indirectly(root: Path, inside: Path) -> list[Path]:
-    """The repositories that a task path can reach through a pattern or a link, besides the one the
-    pattern or the link stands in; none for a plain path. One on disk as spelled is no pattern."""
-    pattern = not os.path.lexists(root / inside) and bool(
-        PATTERN_SIGNS & set(inside.as_posix())
-    )
-    if pattern:
-        inside = next(
-            each for each in inside.parents if not PATTERN_SIGNS & set(each.as_posix())
-        )
+def reached_through_a_link(root: Path, inside: Path) -> list[Path]:
+    """The repositories that a task path can reach through a link, besides the one that the link
+    stands in; none for a path with no link in it."""
     steps = [root / each for each in (*reversed(inside.parents), inside)]
-    starts = [(step, step.parent) for step in steps if _kp_is_link(str(step))]
-    if pattern:
-        starts.append((root / inside, root))
-    for start, home in starts:
-        around = repository_around(start)
-        if around is not None and around != repository_around(home):
+    for link in (step for step in steps if _kp_is_link(str(step))):
+        around = repository_around(link)
+        if around is not None and around != repository_around(link.parent):
             return [around]
-        found, _ = repositories_inside(Path(os.path.realpath(start)))
+        found, _ = repositories_inside(Path(os.path.realpath(link)))
         if found:
             return found
     return []
@@ -1409,8 +1704,8 @@ def nested_groups(
 ) -> tuple[dict[Path, list[str]], list[str]]:
     """The task paths of each repository below `root`, relative to it, and the notes on what was not
     measured. With `measure` off, for a root that is itself below another, the repositories inside
-    a given folder are only named. Raises `Unmeasured` for a path that is no plain one and can
-    reach another repository, and for a folder that cannot be listed, given or matched by a pattern."""
+    a given folder are only named. Raises `Unmeasured` for a path that can reach another repository
+    through a link."""
     nested: dict[Path, list[str]] = {}
     notes: list[str] = []
     refused: list[str] = []
@@ -1418,11 +1713,11 @@ def nested_groups(
         inside = from_root(root, path)
         if inside is None:
             continue
-        reached = reached_indirectly(root, inside)
+        reached = reached_through_a_link(root, inside)
         if reached:
             names = [shown_path(str(each), str(root)) for each in reached]
             refused.append(
-                f"{path} is a pattern or goes through a link, and can reach another repository: "
+                f"{path} goes through a link and can reach another repository: "
                 f"{listed(names)} (name the files or folders themselves, or give that repository "
                 "its own --repo)"
             )
@@ -1432,20 +1727,6 @@ def nested_groups(
             nested.setdefault(held[0], []).append(held[1])
             continue
         folder = root / inside
-        matched = (
-            [path]
-            if os.path.lexists(folder)
-            else glob.glob(path, root_dir=root, include_hidden=True)
-        )
-        locked = [  # git lists nothing in such a folder and exits 0
-            each
-            for each in matched
-            if os.path.isdir(root / each)
-            and not os.access(root / each, os.R_OK | os.X_OK)
-        ]
-        if locked:
-            refused += [f"{each} is a folder that cannot be listed" for each in locked]
-            continue
         if not os.path.isdir(folder):
             continue
         found, unseen = repositories_inside(folder)
@@ -1482,8 +1763,11 @@ def nested_states(
 
 def measured_inside(root: Path, line: str, nested: dict[Path, list[str]]) -> bool:
     """Whether a status line of the root only says that a repository below it, measured on its
-    own, is untracked there: the root's git has nothing else to say about it."""
-    return line.startswith("?? ") and root / line[3:] in nested
+    own, is untracked there: the root's git has nothing else to say about it. Git may write the
+    folder's name in other letters, or its accent in another way, than the folder above lists it."""
+    return line.startswith("?? ") and any(
+        same_entry(root / line[3:], repository) for repository in nested
+    )
 
 
 def group_state(
@@ -1500,15 +1784,18 @@ def group_state(
     cannot be measured."""
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
-    task_paths = [path for path in paths if not is_lessons_path(Path(real), path)]
     try:
+        held = held_paths(folder, ceiling)
+    except subprocess.TimeoutExpired:
+        return [f"{name}: state unknown: git ls-files passed its limit"], []
+    if held.returncode != 0:
+        return [f"{name}: state unknown: {first_error_line(held)}"], []
+    try:
+        task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
+        status = group_status(folder, ceiling, asked if task_paths else paths)
     except Unmeasured as exc:
         return [f"{name}: could not measure: {exc}"], []
-    try:
-        status = group_status(
-            folder, ceiling, [*task_paths, *LESSONS_EXCLUDED] if task_paths else paths
-        )
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git status passed its limit"], []
     if status.returncode != 0:
@@ -1533,7 +1820,7 @@ def group_state(
         and not any(names_path(entry, path) for entry in dirty)
     ]
     if unmatched:
-        reasons.append(f"{name}: task path matches nothing: {', '.join(unmatched)}")
+        reasons.append(f"{name}: {nothing_matches(unmatched)}")
     ignored = [
         path
         for path in task_paths
@@ -1582,10 +1869,12 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
     return kit, note, None
 
 
-def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
+def report_groups(
+    slug: str, groups: list[Group], running: list[str], scratch: list[str]
+) -> int:
     """The line over several repositories: each group's reasons first, then the declared running
     work, the team usage check and the kit project, as `report` orders them; then each group's
-    push note and the lessons note."""
+    push note, the lessons note and the scratch notes."""
     reasons: list[str] = []
     notes: list[str] = []
     names = group_names([folder for folder, _ in groups])
@@ -1598,7 +1887,7 @@ def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
     reasons += team_reasons(kit)
     if unknown is not None:
         reasons.append(unknown)
-    notes.append(lessons)
+    notes += [lessons, *map(scratch_note, scratch)]
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:
@@ -1618,6 +1907,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--slug",
         required=True,
+        action=Once,
         help="the task's slug; a session with no task passes its lessons file's stem",
     )
     parser.add_argument(
@@ -1627,7 +1917,9 @@ def main(argv: list[str] | None = None) -> int:
         const="--paths",
         dest="given",
         default=[],
-        help="the task's own files, repository-relative; after a --repo, that repository's",
+        help="the task's own files or folders by name, a deleted file too, repository-relative; "
+        "after a --repo, that repository's; no pattern: without quotes the shell leaves deleted "
+        "files out",
     )
     parser.add_argument(
         "--repo",
@@ -1642,6 +1934,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="work this session started that still runs; repeat for each",
     )
+    parser.add_argument(
+        "--scratch",
+        action="append",
+        default=[],
+        help="a folder you made copies in; a note says what it still holds; repeat for each",
+    )
     parser.add_argument("--no-fetch", action="store_true", help="skip the fetch before the push note")
     args = parser.parse_args(argv)
     try:
@@ -1653,7 +1951,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if groups:
-            return report_groups(args.slug, groups, args.running)
+            return report_groups(args.slug, groups, args.running, args.scratch)
         return report(args)
     except (Unmeasured, subprocess.TimeoutExpired) as exc:
         print(f"close_state: could not measure: {exc}", file=sys.stderr)
@@ -1666,12 +1964,15 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    task_paths = [path for path in args.paths if not is_lessons_path(root, path)]
+    held = held_paths(str(root))
+    if held.returncode != 0:
+        raise Unmeasured(f"git ls-files failed: {first_error_line(held)}")
+    task_paths, asked = spelled_task_paths(root, args.paths, held.stdout)
     nested, unread = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
     missing = [path for path in missing if nested_repository(root, path) is None]
     if missing:
-        raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
+        raise Unmeasured(nothing_matches(missing))
     ignored = [path for path in ignored if nested_repository(root, path) is None]
     dirty: list[str] = []
     if measurable:  # an empty pathspec would make `git status --` scan the whole repository
@@ -1682,7 +1983,7 @@ def report(args: argparse.Namespace) -> int:
             "-z",
             "--untracked-files=all",
             "--",
-            *measurable,
+            *map(literal, asked),
             *LESSONS_EXCLUDED,
         )
         if status.returncode != 0:
@@ -1711,6 +2012,7 @@ def report(args: argparse.Namespace) -> int:
         lessons_note(root, args.slug, kit)
         if unknown is None
         else f"lesson count for {args.slug} unknown: the kit project could not be measured",
+        *map(scratch_note, args.scratch),
     ]
     if ignored:
         shown = ", ".join(ignored[:3]) + (
@@ -1727,5 +2029,19 @@ def report(args: argparse.Namespace) -> int:
     return 0
 
 
+def stop_run(signum: int, frame: FrameType | None) -> NoReturn:
+    """Ends the run at a SIGTERM or SIGHUP as an exception does, so that `git` ends what it started:
+    in a session of its own, no signal to this script's process group reaches it. Both are ignored
+    from here on, because a second one, as GNU `timeout` sends, could cut that short."""
+    del frame
+    for each in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(each, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    if sys.platform != "win32":
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) == signal.SIG_DFL:  # `nohup` has SIGHUP ignored
+                signal.signal(number, stop_run)
     sys.exit(main())
