@@ -6330,6 +6330,10 @@ IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
     "above the table": (HEADER_ROW.removesuffix(" |"), (TEAM_NOTE, "")),
     "below the table": (None, ("", TEAM_NOTE)),
     "in a code block below it": (None, ("```text", TEAM_NOTE, "```")),
+    "after a Spec location": (
+        HEADER_ROW.removesuffix(" |"),
+        (f"{PARENT_LOCATION} {TEAM_NOTE}", ""),
+    ),
 }
 
 

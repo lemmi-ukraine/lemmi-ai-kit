@@ -107,8 +107,9 @@ the merge is fill-only for every service, and called without the block's records
 from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
 row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
-part of the table, its heading or its Spec location line is the team's, and a write composes the
-block anew: the run stops at it, its dry run too, for the team to move it out of the block.
+part of the table, its heading or its Spec location line, as the kit writes them, is the team's,
+and a write composes the block anew: the run stops at it, its dry run too, for the team to move
+it out of the block.
 
 **Several writers.** Each member writes the map from their own clones, so a write never takes
 a clone's state for the team's. A service whose clone's stamp (its source files and digests)
@@ -463,9 +464,7 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
-# The two lines the kit writes above the table: `_text_beside_table` takes any other for the team's.
 TEAM_MAP_HEADING = "## Team map"
-SPEC_LOCATION = "Spec location: "
 # The map file, `<tracked location>/.ai/team-map.md`, opens with this header; the team map and
 # the overview follow with the markers above, and the provenance block below them with its own
 # (`provenance.BEGIN`). No instruction file loads it.
@@ -4092,11 +4091,18 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
 # --- the team map, the overview and the pointer ----------------------------------------------
 
 
+# Every line `spec_location` can write, in full: with more on it, the rest is the team's.
+SPEC_LOCATION_RE = re.compile(
+    r"Spec location: the (?:workspace folder, `\.specs/`"
+    r"|specs repository `(.+)`, `\1/\.specs/`)"
+)
+
+
 def spec_location(workspace_folder: Path, tracked: Path) -> str:
     if workspace.same_path(tracked, workspace_folder):
-        return f"{SPEC_LOCATION}the workspace folder, `.specs/`"
+        return "Spec location: the workspace folder, `.specs/`"
     name = tracked.name
-    return f"{SPEC_LOCATION}the specs repository `{name}`, `{name}/.specs/`"
+    return f"Spec location: the specs repository `{name}`, `{name}/.specs/`"
 
 
 def map_location(workspace_folder: Path, tracked: Path) -> str:
@@ -5342,7 +5348,7 @@ def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
             for line in block.body
             if line.number not in inside
             and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
-            and (line.fenced or not text.startswith(SPEC_LOCATION))
+            and (line.fenced or not SPEC_LOCATION_RE.fullmatch(text))
         ),
         None,
     )
