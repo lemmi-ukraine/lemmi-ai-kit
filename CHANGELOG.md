@@ -264,8 +264,10 @@ blocks.
 - **What:** `team-map` and `spec-check` compare a service with the map twice: your clone, as before, and the shared
   branch, the one the remote `origin` calls its default, as your machine last fetched it. The line reads `unchanged,
   also on origin/main`, `only your clone differs`, `only the shared branch differs`, or `changed since read` when both
-  do, with the day of the last fetch. When that branch cannot be compared, the line says `shared branch not known` and
-  why. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
+  do, with the day of the last fetch. When the shared branch differs, the line says to pull the team project first, since
+  a colleague may have updated the row already, and then to fetch in the service. When that branch cannot be compared, as
+  in a service with a submodule, the line says `shared branch not known` and why. Known limit: a folder name that a Mac
+  stores in another Unicode form than git does reads as a difference that stays. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
   The kit reads that branch from git's own store: it fetches nothing, changes nothing and starts none of the programs a
   service's git settings can name. In the team project git no longer starts a program that `core.fsmonitor` names nor
   fetches a missing object in `team-map`, `spec-check` and `service-index`, as in `team-project`. A monorepo's services

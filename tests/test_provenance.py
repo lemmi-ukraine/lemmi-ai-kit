@@ -1490,28 +1490,30 @@ JUDGED_LINES: dict[str, tuple[provenance.Judged, str]] = {
     "L4": (
         provenance.Judged(AGREES, on_main(differing("openapi.yaml"), here="main")),
         "only the shared branch differs: billing/openapi.yaml (edited) on origin/main; last "
-        "fetched: 2026-12-25; your clone, on main, matches the map; in billing run git fetch "
-        "origin, then git remote set-head origin --auto, and look again: if this stays and your "
-        "team works on origin/main, the row may be out of date; update it from a clone that "
-        "stands on origin/main",
+        "fetched: 2026-12-25; your clone, on main, matches the map; a colleague may have updated "
+        "the row already: pull the team project, then in billing run git fetch origin, then git "
+        "remote set-head origin --auto, and look again: if this stays and your team works on "
+        "origin/main, the row may be out of date; update it from a clone that stands on "
+        "origin/main, pulled",
     ),
     "L4, a file could not be read as well": (
         provenance.Judged(AGREES, on_main(differing("openapi.yaml", "sub"), here="")),
         "only the shared branch differs: billing/openapi.yaml (edited); could not read: "
         "billing/sub on origin/main; last fetched: 2026-12-25; your clone, on no branch, matches "
-        "the map; in billing run git fetch origin, then git remote set-head origin --auto, and "
-        "look again: if this stays and your team works on origin/main, the row may be out of "
-        "date; update it from a clone that stands on origin/main",
+        "the map; a colleague may have updated the row already: pull the team project, then in "
+        "billing run git fetch origin, then git remote set-head origin --auto, and look again: if "
+        "this stays and your team works on origin/main, the row may be out of date; update it from "
+        "a clone that stands on origin/main, pulled",
     ),
     "L5": (
         provenance.Judged(
             differing("proto/a.proto"), on_main(differing("openapi.yaml"))
         ),
         "changed since read: billing/openapi.yaml (edited) on origin/main; last fetched: "
-        "2026-12-25; your clone, on feature/x, differs too; in billing run git fetch origin, "
-        "then git remote set-head origin --auto, and look again: if this stays and your team "
-        "works on origin/main, the row may be out of date; update it from a clone that stands "
-        "on origin/main",
+        "2026-12-25; your clone, on feature/x, differs too; a colleague may have updated the row "
+        "already: pull the team project, then in billing run git fetch origin, then git remote "
+        "set-head origin --auto, and look again: if this stays and your team works on origin/main, "
+        "the row may be out of date; update it from a clone that stands on origin/main, pulled",
     ),
     "L6": (
         provenance.Judged(differing("openapi.yaml"), on_main(None)),

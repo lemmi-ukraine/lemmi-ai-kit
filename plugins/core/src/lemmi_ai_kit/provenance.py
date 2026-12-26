@@ -407,6 +407,11 @@ class Reason(Enum):
     NOTHING_TO_COMPARE = 9
 
 
+# What `Shared` says of paths that git's list of a branch does not show the content of.
+NEVER_COMPARED = (
+    "{paths}: a submodule, or a link git's list cannot follow, which is not compared"
+)
+
 # What each reason prints after `unknown: `: `{service}` is the service's name, `{paths}` the
 # reason's paths, joined by `, `, and `{where}` the block's defect with its map file and line.
 _REASON_TEXTS = {
@@ -515,8 +520,13 @@ class Verdict:
         finding's note line."""
         return self._detail(None)
 
+    @property
+    def paths(self) -> str:
+        """`unread`, each path as the verdict prints it."""
+        return ", ".join(_named(self.service, path) for path in self.unread)
+
     def _detail(self, said: str | None) -> str:
-        paths = ", ".join(_named(self.service, path) for path in self.unread)
+        paths = self.paths
         if self.state is State.CHANGED:
             files = ", ".join(
                 f"{_named(self.service, changed.path)} ({changed.change.value})"
@@ -567,10 +577,15 @@ class Shared:
 
     @property
     def not_known(self) -> str:
-        """Why the branch could not be compared; empty when it was."""
+        """Why the branch could not be compared; empty when it was. What git's list of a branch
+        cannot show stays so until the branch changes, so its text has no `now`."""
         if self.state is not State.UNKNOWN:
             return ""
-        return masked(self.reason) if self.verdict is None else self.verdict.detail
+        if self.verdict is None:
+            return masked(self.reason)
+        if self.verdict.reason is Reason.UNLISTED:
+            return NEVER_COMPARED.format(paths=self.verdict.paths)
+        return self.verdict.detail
 
     @property
     def day(self) -> str:
@@ -644,11 +659,12 @@ class Judged:
                 else "differs too"
             )
             return (
-                f"last fetched: {shared.day}; your clone, {shared.standing}, {clone}; in "
+                f"last fetched: {shared.day}; your clone, {shared.standing}, {clone}; a colleague "
+                "may have updated the row already: pull the team project, then in "
                 f"{masked(self.service)} run git fetch origin, then git remote set-head origin "
                 "--auto, and look again: if this stays and your team works on "
                 f"{masked(shared.branch)}, the row may be out of date; update it from a clone "
-                f"that stands on {masked(shared.branch)}"
+                f"that stands on {masked(shared.branch)}, pulled"
             )
         if shared.state is State.UNCHANGED:
             return f"you are {shared.standing}; {shared.dated} matches the map"
