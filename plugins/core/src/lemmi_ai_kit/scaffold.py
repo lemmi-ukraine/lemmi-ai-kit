@@ -38,10 +38,12 @@ A monorepo's service folder takes the folder-only seed (`ai_folder` False): `AGE
 kit project instead of the repository's top folder.
 
 No mode writes through a link or outside the project. A path a run would write that is a
-symbolic link, a hard link, under a link that loops, or resolves outside the project through
-a parent folder that is a link is left alone and reported as `skipped-link` with its reason
-(`LinkReason`); a parent link that stays inside the project is followed, however its target
-spells the project folder. A path the run would not write is not
+symbolic link, a hard link, under a link that loops, that starts a chain too deep or that
+leads to no folder, or resolves outside the project through a parent folder that is a link is
+left alone and reported as `skipped-link` with its reason (`LinkReason`), and so is a
+`CLAUDE.md` that `AGENTS.md` is a link to: the kit's copy imports `AGENTS.md`, so the one file
+would hold an import of itself and no rules. A parent link that stays inside the project is
+followed, however its target spells the project folder. A path the run would not write is not
 checked, so a link the run leaves alone changes nothing in its report. Every write replaces
 its file from a temporary file beside it.
 
@@ -102,10 +104,19 @@ Action = Literal[
 Kind = Literal["managed", "adaptable", "seed"]
 
 # Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
-# one, or a Windows junction, included), or a parent folder is a link that loops, or the path
-# resolves outside the project through a parent folder that is a link, or the file there has
-# a second name, a hard link.
-LinkReason = Literal["symbolic link", "hard link", "outside the project", "link loop"]
+# one, or a Windows junction, included), or a parent folder is a link that loops or that starts
+# a chain of links too deep for the system, which gives the two one error, or the path
+# resolves outside the project through a parent folder that is a link, or a parent folder is a
+# link that leads to nothing or to a file, or the file there has a second name, a hard link, or
+# the path is the CLAUDE.md that AGENTS.md is a link to.
+LinkReason = Literal[
+    "symbolic link",
+    "hard link",
+    "outside the project",
+    "link loop",
+    "broken link",
+    "read as AGENTS.md",
+]
 
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
@@ -605,11 +616,13 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
 
     Asked only of a path a run would write, so a link the run leaves alone changes nothing
     in its report. In this order: the path is a link itself, dangling or not, so a
-    write would land wherever it points; a parent folder is a link that loops, so the path
-    cannot be resolved; the path resolves outside the project, through a parent folder that
-    is a link (one that stays inside is followed); a file there has a second name, and
-    neither name is the real one. `workspace.guard` resolves links and junctions and checks
-    containment lexically and after resolving; a path it turns away is still inside when
+    write would land wherever it points; a parent folder is a link that loops, or one of a
+    chain too deep, so the path cannot be resolved; the path resolves outside the project,
+    through a parent folder that is a link (one that stays inside is followed); a parent folder
+    is a link that leads to no folder, so none can be made there; a file there has a second
+    name, and neither name is the real one; `AGENTS.md` is a link to the `CLAUDE.md` to write,
+    so the import in it would name itself. `workspace.guard` resolves links and junctions and
+    checks containment lexically and after resolving; a path it turns away is still inside when
     the disk says so (`_inside`).
     """
     path = target / relative
@@ -622,11 +635,22 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
             return "link loop"
     if workspace.guard(target, relative).path is None and not _inside(path, target):
         return "outside the project"
+    folders = [target / folder for folder in Path(relative).parents]
+    if any(workspace.is_link(folder) and not folder.is_dir() for folder in folders):
+        return "broken link"
     try:
-        names = os.lstat(path).st_nlink
+        if os.lstat(path).st_nlink > 1:
+            return "hard link"
     except (FileNotFoundError, NotADirectoryError):
-        return None
-    return "hard link" if names > 1 else None
+        pass
+    agents = target / AGENTS_MD
+    if relative == CLAUDE_MD and (
+        _is_same_file(agents, path)
+        # The link may lead to a CLAUDE.md that is not there yet.
+        or os.path.realpath(agents) == os.path.realpath(path)
+    ):
+        return "read as AGENTS.md"
+    return None
 
 
 def _inside(path: Path, root: Path) -> bool:

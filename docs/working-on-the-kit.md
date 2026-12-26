@@ -169,7 +169,8 @@ makes re-running it safe.
 
 In no mode does the scaffold write through a link or to a path that resolves outside the
 project: such a file is left alone and listed, with its reason, in the report's last block,
-`skipped N file(s) the scaffold would have written through a link or outside the project`.
+`skipped N file(s) the scaffold would have written through a link or outside the project`. So
+is the `CLAUDE.md` that `AGENTS.md` is a link to, whose import would name itself.
 
 A message, document or skill that names a scaffold run as the remedy for a kit-managed file
 is tested from three starting states: the file absent, present and right, present and wrong.

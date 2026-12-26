@@ -297,12 +297,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. The hand-off template is the exception: a copy that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -2589,8 +2589,9 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
 }
 
 # The scaffold report's block for a file the run would have written through a link or
-# outside the project (`scaffold.LinkReason`). ASCII only, and every path relative to the
-# project, like every line of this report after its first.
+# outside the project, or for the CLAUDE.md that AGENTS.md is a link to
+# (`scaffold.LinkReason`). ASCII only, and every path relative to the project, like every line
+# of this report after its first.
 SKIPPED_LINKS_HEADING = (
     "skipped {count} file(s) the scaffold would have written through a link or outside "
     "the project; nothing was written to them, so resolve each by hand:"
@@ -2599,7 +2600,9 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
-    "link loop": "is under a link that loops",
+    "link loop": "is under a link that loops or a chain of links too deep",
+    "broken link": "is under a link that leads to no folder",
+    "read as AGENTS.md": "is what AGENTS.md links to, and the kit's copy would import itself",
 }
 
 # The report's four action blocks, printed right after the counts line, each only when it
@@ -2684,7 +2687,8 @@ def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
 
 
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
-    """The hand-off template, the one managed file `--force` keeps instead of overwriting.
+    """The hand-off template, the one managed file `--force` keeps because it differs; a file
+    it leaves because of a link is in the last block (`_print_skipped_links_report`).
 
     Its own blocks rather than the managed-file list, because that list promises
     `--force` overwrites what it names, and for this file it does not. The wording
@@ -2732,7 +2736,8 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
 
 
 def _print_skipped_links_report(report: scaffold.Report, prefix: str) -> None:
-    """The files the run would have written through a link or outside the project.
+    """The files the run would have written through a link or outside the project, and the
+    CLAUDE.md that AGENTS.md is a link to.
 
     The last block, printed only when it lists a file, so every other block keeps its place
     and a project with no such file gets the report it always got; only `--diff`'s part,

@@ -86,10 +86,10 @@ happened to it. It is safe to re-run; add
 see what would happen. Do not hand-copy templates — the script also renders the
 CLAUDE.md skill catalog (pack-namespaced invocations) and stamps
 provenance. It never writes through a link or outside the project: a file it would write
-that is a symbolic link, a hard link (both names of the pair), under a link that loops, or
-resolves outside the project is left alone and listed, with that reason, in the report's
-last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
-each to the user to resolve by hand; never retry with `--force` or `--reseed`.
+that is a link (both names of a hard link), lies under one that leaves the project or cannot
+be followed, or is the `CLAUDE.md` that `AGENTS.md` links to, is left alone and listed with the
+reason in the last block, `skipped N file(s) the scaffold would have written through a link ...`.
+Report each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
 Before any run with `--force` or `--reseed`, run the same command with `--dry-run --diff`
 added, show the user the files it lists as overwritten and their diffs, and write only on
