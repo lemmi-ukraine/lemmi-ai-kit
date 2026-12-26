@@ -3252,10 +3252,10 @@ def _first_recorded_cwd(transcript):
 def _recorded_starts(folder, cwd):
     """What the main-session transcripts in folder record as the first working directory they carry:
     (True, None) when one of them records cwd, else (False, the first one recorded, or None when
-    none records any)."""
+    none records any). Only an ordinary file is opened: a named pipe would wait for a writer."""
     elsewhere = None
     for transcript in sorted(folder.glob("*.jsonl")):
-        started = _first_recorded_cwd(transcript)
+        started = _first_recorded_cwd(transcript) if transcript.is_file() else None
         if started is not None and _is_same_dir(Path(started), cwd):
             return True, None
         elsewhere = elsewhere or started

@@ -687,6 +687,20 @@ def test_an_installed_copy_reports_a_twins_sessions_and_says_so_once(short_tmp):
     assert agg["stats"]["totalSessions"] == 1
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="the platform has no named pipes")
+def test_a_named_pipe_beside_the_transcripts_does_not_stop_a_run_on_one_session(short_tmp):
+    """The check of whose folder it is reads every transcript, also when the run names one session.
+    Red before the fix: it opened the pipe and waited for a writer until the time limit."""
+    home, project = _fake_home_and_project(short_tmp)
+    folder = _fake_store(home, project)[project]
+    (transcript,) = folder.glob("*.jsonl")
+    os.mkfifo(folder / "0.jsonl")
+    done = _run_installed_copy(home, project, "out", "--session", transcript.stem)
+    assert done.returncode == 0, done.stderr
+    agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    assert agg["stats"]["totalSessions"] == 1
+
+
 @pytest.mark.parametrize("where", ["home", "below-the-root", "no-folder"])
 def test_an_installed_copy_refuses_and_asks_for_the_session_dir(where, short_tmp):
     home, project = _fake_home_and_project(short_tmp)
@@ -6955,9 +6969,9 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
 
 
 def test_a_secret_shaped_token_in_the_recorded_root_is_redacted(tmp_path, monkeypatch):
-    """The root is the one string of a transcript homeReads emits. A
-    root that carries a secret-shaped token (joined at run time) is redacted in the aggregate and
-    in the digest, and the self-check passes."""
+    """The root and the names in skillFiles are what homeReads takes from a transcript, and a name
+    that is no key counts under _other. A root that carries a secret-shaped token (joined at run
+    time) is redacted in the aggregate and in the digest, and the self-check passes."""
     token = "gh" + "p_" + "Q7wm4Z" * 7
     project, _ = _ku_project(tmp_path)
     recorded = f"{project}-{token}"
