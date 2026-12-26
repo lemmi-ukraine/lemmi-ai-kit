@@ -1616,10 +1616,15 @@ def test_a_project_without_a_team_map_is_offered_and_asked_nothing_new(
 def test_a_write_and_the_old_layout_offer_no_places(
     root: Path, capsys: pytest.CaptureFixture[str], options: Sequence[str]
 ) -> None:
+    """Nor do they name either of the two kit texts. The control is the plain dry run."""
     team = made(root, "monorepo")
+    write(team.project / "CLAUDE.md", "# Our rules\n")
+    texts = ((TEAM_RULES, ""), ("CLAUDE.md", "skills"))
+    plain = dry_run(capsys, team)
+    assert [len(said_of(plain, team, *text)) for text in texts] == [1, 1], plain.out
     run = dry_run(capsys, team, *options)
     assert (run.code, named(run, team)) == (0, []), run.out
-    assert said_of(run, team, TEAM_RULES) == [], run.out
+    assert [said_of(run, team, *text) for text in texts] == [[], []], run.out
 
 
 # --- a draft of the team rules (AC-26) ---------------------------------------------------------

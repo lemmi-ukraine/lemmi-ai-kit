@@ -306,6 +306,16 @@ def test_a_gone_branch_that_a_shell_reads_as_more_is_not_shown(
     assert "origin/HEAD" in said and name not in said, said
 
 
+def test_a_gone_branch_that_a_command_reads_as_an_option_is_not_shown(
+    tmp_path: Path,
+) -> None:
+    """`git branch` makes no such name, and `origin/HEAD` can still hold one."""
+    clone = cloned(tmp_path)
+    git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/-rf")
+    said = said_of(clone)
+    assert "origin/HEAD names a branch," in said and "-rf" not in said, said
+
+
 @pytest.mark.parametrize(
     "state",
     [
