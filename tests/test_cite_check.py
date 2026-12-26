@@ -1421,7 +1421,8 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
 ) -> None:
     """A path is read at the commit's 40 digits, never at the spelling the document wrote, in a
     pinned citation and in one read at `--at`; so is the listing of a commit's tree that a bare
-    file name needs, and the look at each path's entry. The bare names are `ambiguous` findings, which is how the listing is asked
+    file name needs, and the look at each path's entry. The file's text is asked for by the id that
+    look gave. The bare names are `ambiguous` findings, which is how the listing is asked
     for; the reads and listings are the control that the trace sees them."""
     repo = _Fixture(tmp_path / "repo")
     short = repo.a[:9]
@@ -1440,11 +1441,12 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
     calls = _git_calls(trace)
 
     assert [f.kind for f in report.findings] == ["ambiguous", "ambiguous"]
-    named = [c for c in calls if c.startswith(("cat-file blob", "ls-tree"))]
+    named = [c for c in calls if c.startswith("ls-tree")]
     assert len([c for c in named if c.startswith("ls-tree -r")]) == 1, named
     assert len([c for c in named if c.startswith("ls-tree -z")]) == 2, named
-    assert [c.split()[0] for c in named].count("cat-file") == 2, named
     assert all(repo.a in c for c in named), named
+    reads = [c for c in calls if c.startswith("cat-file blob")]
+    assert reads == [f"cat-file blob {repo.blob}"]
 
 
 def _object_id(kind: str, content: bytes) -> str:
@@ -2531,8 +2533,8 @@ def test_a_commit_path_with_a_parent_segment_never_asks_git(
 def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """citation-resolver#NFR-03 measured on the side git shows: one look at the entry and one
-    `cat-file` per commit and path."""
+    """citation-resolver#NFR-03 measured on the side git shows: one look at the entries of a commit
+    and one `cat-file` per file."""
     repo = _Fixture(tmp_path / "repo")
     trace = tmp_path / "git.trace"
     _write(repo.root / "docs" / "b.md", "b\n")
@@ -2548,7 +2550,88 @@ def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     assert report.findings == ()
     reads = [call for call in _git_calls(trace) if call.startswith("cat-file blob")]
     assert len(reads) == 2, reads
-    assert len([c for c in _git_calls(trace) if c.startswith("ls-tree")]) == 2
+    assert len([c for c in _git_calls(trace) if c.startswith("ls-tree")]) == 1
+
+
+def test_the_git_calls_follow_the_commits_and_the_files_not_the_paths_at_each_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """citation-resolver#NFR-01 at its slow end: every citation another commit and path. Two calls
+    for each made 2,000 of them last a minute. 120 files at two commits, one file changed between
+    them, are 240 citations: two looks at each commit, a hundred paths at most in one, and 121
+    texts. Each citation still gets its own file's line, at its own commit."""
+    repo = _Fixture(tmp_path / "repo")
+    paths = [f"many/f{n}.md" for n in range(120)]
+    for path in paths:
+        _write(repo.root / path, f"{path} old\n")
+    _git(repo.root, "add", "many")
+    _git(repo.root, "commit", "-q", "-m", "old")
+    old = _git(repo.root, "rev-parse", "HEAD")
+    _write(repo.root / paths[7], f"{paths[7]} new\n")
+    _git(repo.root, "commit", "-q", "-m", "new", "--", paths[7])
+    new = _git(repo.root, "rev-parse", "HEAD")
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(
+        tmp_path, repo.root, *[f"See {c}:{p}:1." for c in (old, new) for p in paths]
+    )
+    calls = _git_calls(trace)
+
+    assert report.findings == () and report.not_checked == ()
+    lines = [f"{path} old" for path in paths] * 2
+    lines[120 + 7] = f"{paths[7]} new"
+    assert [cited for _, cited in _read(report)] == [(line,) for line in lines]
+    assert len([call for call in calls if call.startswith("ls-tree")]) == 4
+    assert len([call for call in calls if call.startswith("cat-file blob")]) == 121
+
+
+def test_a_folder_cited_at_a_commit_is_missing_beside_the_file_in_it(
+    tmp_path: Path,
+) -> None:
+    """Both are looked up in one call, where git names the file and not the folder. A folder is no
+    file, so it is missing and never a text that git could not read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "notes.d" / "in.md", "in\n")
+    _git(repo.root, "add", "notes.d")
+    _git(repo.root, "commit", "-q", "-m", "a folder named like a file")
+    tip = _git(repo.root, "rev-parse", "HEAD")
+
+    report = _check(
+        tmp_path, repo.root, f"See {tip}:notes.d:1.", f"See {tip}:notes.d/in.md:1."
+    )
+
+    assert _only(report)[:2] == ("missing-file", f"{tip}:notes.d:1")
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("in",))]
+
+
+def test_one_path_git_cannot_look_up_does_not_take_the_others_with_it(
+    tmp_path: Path,
+) -> None:
+    """The paths of a commit are looked up in one call, and git refuses the whole call when it
+    cannot read one folder of the tree. The file whose text is gone is not checked: it is in the
+    tree, so it is not missing. The control is the first, which is read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "gone" / "b.md", "b\n")
+    _write(repo.root / "docs" / "c.md", "no text\n")
+    _git(repo.root, "add", "gone", "docs")
+    _git(repo.root, "commit", "-q", "-m", "more")
+    tip = _git(repo.root, "rev-parse", "HEAD")
+    for name in ("HEAD:gone", "HEAD:docs/c.md"):
+        lost = _git(repo.root, "rev-parse", name)
+        stored = repo.root / ".git" / "objects" / lost[:2] / lost[2:]
+        stored.chmod(0o600)
+        stored.unlink()
+    cited = [f"{tip}:{path}:1" for path in ("docs/a.md", "gone/b.md", "docs/c.md")]
+
+    report = _check(tmp_path, repo.root, *[f"See {each}." for each in cited])
+
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("l1",))]
+    assert report.findings == ()
+    assert [(each.citation, each.reason) for each in report.not_checked] == [
+        (cited[1], "git ls-tree could not read the commit"),
+        (cited[2], "git cat-file could not read the file"),
+    ]
 
 
 def test_the_resolved_lines_are_the_whole_range_the_citation_covers(

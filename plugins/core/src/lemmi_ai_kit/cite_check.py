@@ -34,10 +34,12 @@ be measured is listed and makes the exit 2, unless a finding already makes it 1.
 line is ASCII with no control character and names paths from the project root. The document is
 data: a cited path is opened only as `workspace.guard` returns it, every git call is an argument
 list with no shell and a 10-second timeout, and a token from the document reaches git only as a
-validated commit id, as `<full id>:<path>`, or after `--`. A commit id is first resolved, once
+validated commit id or after `--`. A commit id is first resolved, once
 for each way it is written, to the commit's full id, which every read, tree listing, ref check
 and count then uses: one commit written in three lengths is classified once, read once per path
-and counted once. Each place and path is read once per run.
+and counted once. Each place and path is read once per run. Git is asked for the paths that a
+document cites at one commit together, a hundred in a call, and for a file's text once, however many
+commits hold it: two calls for each path made a run of 2,000 citations last a minute.
 The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails,
 or says so when the system will not let it take back a partial one. A `--tasks` file it cannot write
 hides nothing the run found: the refusal is the first line printed, the report follows, and the exit is 2.
@@ -53,7 +55,8 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from pathlib import Path
@@ -615,8 +618,7 @@ class _GitAnswer:
 def _git(folder: Path, *args: str) -> _GitAnswer:
     """One git call in `folder`: an argument list and no shell, the environment the classifier
     starts git in, so both read `folder` and nothing a hook's variables name, and a timeout. A
-    token from a document reaches git only as a validated commit id, as `<full id>:<path>`, or
-    after `--`."""
+    token from a document reaches git only as a validated commit id or after `--`."""
     try:
         done = subprocess.run(
             [find_program("git"), *args],
@@ -636,6 +638,34 @@ def _git(folder: Path, *args: str) -> _GitAnswer:
             f"git could not be started ({type(error).__name__})"
         ) from None
     return _GitAnswer(done.returncode, done.stdout or b"")
+
+
+# How many paths one `ls-tree` is asked for: a command line on Windows holds 32,767 characters.
+_PATHS_A_CALL = 100
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """What a commit's tree holds at a path, as `git ls-tree` prints it: `mode` tells a link from
+    a file, `kind` a file (`blob`) from a folder, and `id` is the object's."""
+
+    mode: str
+    kind: str
+    id: str
+
+
+def _entries(folder: Path, commit: str, paths: Sequence[str]) -> dict[str, _Entry]:
+    """What `commit` holds at `paths`, each from the repository's top; a path it does not hold is
+    not in the answer."""
+    answer = _git(folder, "ls-tree", "-z", "--full-tree", commit, "--", *paths)
+    if answer.code != 0:
+        raise _GitUnavailable("git ls-tree could not read the commit")
+    found: dict[str, _Entry] = {}
+    for line in answer.out.decode("utf-8", "surrogateescape").split("\0"):
+        if line:
+            about, _, name = line.partition("\t")
+            found[name] = _Entry(*about.split())
+    return found
 
 
 class CommitState(Enum):
@@ -1234,6 +1264,12 @@ def _line_citation(citation: checks.Citation) -> tuple[str, int, int]:
     return path, first, last
 
 
+def _from_root(path: str) -> str:
+    """A cited path as git names it, below the project root: a `.` segment is dropped, as the
+    guard's lexical reading drops it."""
+    return "/".join(part for part in path.split("/") if part != ".")
+
+
 def _lines_text(count: int) -> str:
     return f"{count} line" if count == 1 else f"{count} lines"
 
@@ -1296,6 +1332,9 @@ class _Run:
         self._names: dict[str, frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
         self._tracked: dict[tuple[str, ...], list[str] | None] = {}
+        self._cited: dict[tuple[_Repository, str], dict[str, None]] = {}
+        self._held: dict[tuple[_Repository, str], dict[str, _Entry]] = {}
+        self._blobs: dict[tuple[_Repository, str], _Read] = {}
         self.at = at
         self.at_problem: Problem | None = None
         self.at_place: _Place | None = None
@@ -1329,6 +1368,19 @@ class _Run:
 
     def repositories(self) -> tuple[_Repository, ...]:
         return (self.project, *self.clones.values())
+
+    def look_ahead(self, citations: Iterable[checks.Citation]) -> None:
+        """Note the paths the document cites at each commit, those that git may be asked for, so
+        that the first one read there asks for them all."""
+        for citation in citations:
+            place, path = self._place(citation), citation.path
+            if place is None or path is None:
+                continue
+            if place.repository is None or place.commit is None:
+                continue
+            if self._outside_root(path, place) is None:
+                key = (place.repository, place.commit)
+                self._cited.setdefault(key, {})[_from_root(path)] = None
 
     # -- one citation ----------------------------------------------------------------------
 
@@ -1559,34 +1611,49 @@ class _Run:
         """The cited file at `commit`, the commit's full id. Git names a path at a commit from the
         repository's top, and a cited path is from the project root, which may be a folder below
         the top: the object asked for is the root's own path in the repository and then the cited
-        path, a `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
-        gets here: it is `outside-root`, and git is not asked). Git gives a link as the text of its
-        target, which is no line of a file, so a path that is a link is not checked; a path through
-        a folder that is a link is `missing-file`, because git finds nothing there."""
-        named = "/".join(part for part in path.split("/") if part != ".")
+        path (a `..` segment never gets here: it is `outside-root`, and git is not asked). Git gives
+        a link as the text of its target, which is no line of a file, so a path that is a link is
+        not checked; a path through a folder that is a link is `missing-file`, because git finds
+        nothing there. The text is asked for by the id of the entry, once for each id."""
         try:
-            named = f"{repository.prefix()}{named}"
-            entry = _git(
-                repository.folder, "ls-tree", "-z", "--full-tree", commit, "--", named
-            )
-            if entry.code != 0:
-                return _Unread(None, "git ls-tree could not read the commit")
-            if entry.out.startswith(b"120000 "):
+            entry = self._entry(repository, place.commit or commit, commit, path)
+            if entry is None or entry.kind != "blob":
+                return self._missing(place, path)
+            if entry.mode == "120000":
                 return _Unread(
                     None,
                     f"a symbolic link cannot be checked {place.phrase}: cite the file it leads to",
                 )
-            answer = _git(
-                repository.folder,
-                "cat-file",
-                "blob",
-                f"{commit}:{named}",
-            )
+            key = (repository, entry.id)
+            if key not in self._blobs:
+                answer = _git(repository.folder, "cat-file", "blob", entry.id)
+                if answer.code != 0:
+                    return _Unread(None, "git cat-file could not read the file")
+                self._blobs[key] = _decode(answer.out)
         except _GitUnavailable as error:
             return _Unread(None, str(error))
-        if answer.code != 0:
-            return self._missing(place, path)
-        return _decode(answer.out)
+        return self._blobs[key]
+
+    def _entry(
+        self, repository: _Repository, written: str, commit: str, path: str
+    ) -> _Entry | None:
+        """What `commit` holds at `path`, or `None`. The first path read at a commit brings the
+        entries of all the paths that the document cites at it, as `written` there. A path not
+        among them is asked for alone, and that answer decides: git may find a file under another
+        spelling (on macOS it composes a name it is asked for), and a call for many paths can fail
+        for one of them."""
+        prefix = repository.prefix()
+        held = self._held.setdefault((repository, commit), {})
+        ahead = [prefix + each for each in self._cited.pop((repository, written), ())]
+        for first in range(0, len(ahead), _PATHS_A_CALL):
+            with suppress(_GitUnavailable):
+                paths = ahead[first : first + _PATHS_A_CALL]
+                held.update(_entries(repository.folder, commit, paths))
+        named = prefix + _from_root(path)
+        if named not in held:
+            alone = _entries(repository.folder, commit, [named])
+            return next(iter(alone.values()), None)
+        return held[named]
 
     def _on_disk(self, path: str) -> bool:
         """Whether the working tree holds a file at `path`: the hint a citation read at `--at`
@@ -1707,6 +1774,7 @@ def _report(
         run = _Run(root, at, clones)
     except CouldNotMeasure as error:
         return Report(name, root, error, json_document, 0, (), read_at, at, None, ())
+    run.look_ahead(citation for unit in read.units for citation in unit.citations)
     claims = tuple(
         Claim(
             unit,
