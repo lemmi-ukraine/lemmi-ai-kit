@@ -1759,9 +1759,8 @@ class Spelling:
                 f"{path} starts with `:`, which git reads as an instruction, and no file or folder "
                 "has exactly that name: name each file or folder itself, such as src/a.py or docs"
             )
-        if (there or os.path.lexists(self.root / path)) and not same_entry(
-            self.root / path, self.root / inside
-        ):
+        goes_up = ".." in Path(path).parts and (there or os.path.lexists(self.root / path))
+        if goes_up and not same_entry(self.root / path, self.root / inside):
             raise Unmeasured(
                 f"{path} goes up with `..` from a link or from a folder that is not there, so the "
                 "disk and git read two different paths: write it without `..`"

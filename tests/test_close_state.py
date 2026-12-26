@@ -2607,6 +2607,25 @@ def test_a_path_that_the_disk_and_git_read_differently_is_refused(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+def test_an_absolute_path_that_is_a_link_to_the_root_is_the_root(
+    tmp_path: Path, form: str
+) -> None:
+    """The link itself is another entry of the disk than the folder it names, so the path was refused,
+    with a reason about a `..` that it does not hold. Control: with all committed, `yes`."""
+    root = _spelled_repo(tmp_path)
+    _link(tmp_path / "link", root)
+    link = str(tmp_path / "link")
+    done, plain = _close_of(root, form, link), _close_of(root, form, ".")
+    assert "4 uncommitted task path(s): " in done.stdout, done
+    assert done.stdout == plain.stdout, (done, plain)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    done = _close_of(root, form, link)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 @pytest.mark.parametrize("composed", ["true", "false"])
 def test_a_task_path_with_its_accent_written_another_way_is_measured(
     tmp_path: Path, form: str, composed: str
