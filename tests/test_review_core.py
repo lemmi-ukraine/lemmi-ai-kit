@@ -2190,7 +2190,8 @@ def test_the_plan_lines_that_name_no_path_are_told_in_one_bounded_line(
     ("entry", "git_has"),
     [
         ("Src/App.py", "src/app.py"),
-        ("SRC/", "src"),
+        ("SRC/", "src/"),
+        ("Src/App.py/", "src/app.py"),
         ("Src/*.py", "src/*.py"),
         ("Docs/Guide.md", "docs/guide.md"),
         ("Ignored.txt", "ignored.txt"),
@@ -2227,7 +2228,7 @@ def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
     ("entry", "git_has"),
     [
         ("Src/User.py", "src/user.py"),
-        ("DOCS/", "docs"),
+        ("DOCS/", "docs/"),
         ("Docs/*.md", "docs/*.md"),
         pytest.param("linked/user.py", "src/user.py", marks=_needs_links),
     ],
@@ -2258,6 +2259,26 @@ def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
             continue
         assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
         assert told[0].endswith(f" write `{git_has}`, not `{entry}`"), run.lines
+
+
+def test_the_spelling_told_for_a_folder_is_read_where_the_folder_stood(
+    tmp_path: Path,
+) -> None:
+    """Told without its slash, a folder behind the first path of a line was read as no path, and the
+    change in it passed unseen."""
+    repo = _base_repo(tmp_path / "repo")
+    if not (repo / "DOCS").exists():
+        pytest.skip("this disk tells letter case apart, so nothing is there")
+    _do_task(repo)
+    _write(repo / "docs" / "guide.md", "# Guide\n\nCall gamma first.\n")
+    line = "- `src/app.py`, `DOCS/`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    told = _not_checked(run)
+    assert run.result.returncode == 2 and len(told) == 1, run.lines
+    write = told[0].rpartition(" write `")[2].partition("`")[0]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line.replace("DOCS/", write))))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py", "docs/guide.md"}, run.lines
 
 
 @_needs_links

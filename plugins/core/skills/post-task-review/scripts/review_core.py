@@ -888,7 +888,9 @@ def _respelled(root: Path, entries: list[str], held: set[str]) -> dict[str, str]
             continue
         other = spelled.get(_folded(typed)) or _on_disk(root, typed)
         if other is not None and other != typed:
-            found[entry] = other
+            # A folder keeps its slash: behind another path of a line, its bare name is not read.
+            folder = other and entry.endswith("/") and other not in held
+            found[entry] = f"{other}/" if folder else other
     return found
 
 
