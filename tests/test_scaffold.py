@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit import cli, scaffold, workspace
+from lemmi_ai_kit import __version__, cli, scaffold, workspace
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
@@ -732,6 +732,45 @@ def test_scaffold_diff_writes_utf8_bytes_under_a_cp1252_console(tmp_path: Path) 
     assert report != done.stdout, done.stdout
     after_first = report.split(b"\n", 1)[1]
     assert after_first.isascii() and b"AGENTS.md" in after_first, report
+
+
+@pytest.mark.parametrize(
+    ("under", "options", "code", "first"),
+    [
+        ("", (), 0, "lemmi-ai-kit {version} scaffold -> {target}"),
+        (
+            "",
+            ("--dry-run",),
+            0,
+            "[dry-run] lemmi-ai-kit {version} scaffold -> {target}",
+        ),
+        ("missing", (), 2, "error: target is not a directory: {target}"),
+        (".ai", (), 2, "error: target is a .ai folder or inside one: {target}; give"),
+    ],
+    ids=["written", "dry run", "no folder", "in .ai"],
+)
+def test_scaffold_prints_a_path_whole_that_a_cp1252_console_cannot_write(
+    tmp_path: Path, under: str, options: tuple[str, ...], code: int, first: str
+) -> None:
+    """Windows gives a piped stdout the encoding cp1252, which has no Cyrillic letter. A folder
+    named with some ends no run with a traceback, and its path arrives letter for letter."""
+    project = tmp_path.resolve() / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    (project / ".ai").mkdir(parents=True)
+    target = project / under
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(target), *options],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (code, b""), done.stdout + done.stderr
+    printed = done.stdout.decode("utf-8").splitlines()[0]
+    assert printed.startswith(first.format(version=__version__, target=target))
 
 
 # --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------

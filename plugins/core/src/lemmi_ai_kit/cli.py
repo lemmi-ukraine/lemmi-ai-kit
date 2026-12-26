@@ -2622,8 +2622,9 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
 
 
 def _print_as_typed(line: str) -> None:
-    """A line that may hold the name of a docs home: UTF-8 bytes when it is not ASCII, whatever the
-    console's encoding."""
+    """A line that may hold the project's path or the name of a docs home: UTF-8 bytes when it is
+    not ASCII, whatever the console's encoding. `print` would end in an error on a letter that the
+    encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic."""
     if line.isascii():
         print(line)
         return
@@ -2779,7 +2780,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     # refused there as well, rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
-        print(f"error: target is not a directory: {target}")
+        _print_as_typed(f"error: target is not a directory: {target}")
         return 2
     # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
     # another name shows only in the first, a link that leads into a `.ai` only in the second.
@@ -2796,7 +2797,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     )
     if typed_inside or leads_inside:
         shown = typed if typed_inside else f"{typed}, which leads to {target}"
-        print(
+        _print_as_typed(
             f"error: target is a {_KIT_FOLDER} folder or inside one: {shown}; give the "
             f"project root, the folder that holds {_KIT_FOLDER}/"
         )
@@ -2842,7 +2843,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         return 2
 
     prefix = "[dry-run] " if dry_run else ""
-    print(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
+    _print_as_typed(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
     print(
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
         f"overwritten: {report.count('overwritten')}  unchanged: {report.count('unchanged')}"
