@@ -544,8 +544,8 @@ again. The second one matters after your team has moved its default branch on th
 run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
 branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
 file), not on your disk, and update the map from a clone that stands on that branch:
-`git status --ignored` there shows the branch, up to date, with no edits and no ignored file that the
-kit would read, such as a generated `openapi.yaml`.
+`git status --ignored` there shows the branch, up to date, with no edits and no untracked or
+ignored file that the kit would read, such as a generated `openapi.yaml`.
 
 A file that differs is one the kit read to fill the row; a value need not have changed. In a
 service's root `AGENTS.md` or `README.md` only the command on the first `Test command:` line that
@@ -592,11 +592,12 @@ what it cannot see and changes nothing silently:
   uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it names
   first, and take its steps: when it says that only your clone differs, and your whole team merges
   into the branch it names, accept nothing. In every other case accept only if your clone stands on
-  the branch your whole team merges into, pulled, with no edit or commit of your own, and git
-  ignores none of the files named above; else accept nothing. In a monorepo the map goes to the team
-  on your branch, with the change, so accept there what the branch is to bring. The write runs no
-  git in a service, so this check is yours: `git fetch`, then `git status --ignored`, in the
-  service. To apply the values, write again with `--accept <service>`.
+  the branch your whole team merges into, pulled, with no commit of your own, and
+  `git status --ignored` there shows neither a file named above nor a folder that holds one; else
+  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
+  there what the branch is to bring. For a service with no git remote, look at the files and accept
+  what the map is to say. The write runs no git in a service, so this check is yours: `git fetch`,
+  then `git status --ignored`, in the service. To apply the values, write again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

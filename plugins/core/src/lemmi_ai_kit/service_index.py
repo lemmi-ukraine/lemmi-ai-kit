@@ -546,13 +546,14 @@ class Listed:
     Produces for an interface, a GraphQL root type or a route table. `name` is the name an
     OpenAPI document or a `.proto` service declares in a form the kit cannot write. Each is None
     where it does not apply, so a construction that names only the three fields above keeps
-    working."""
+    working. `test_data` marks an interface of a file below a test folder."""
 
     path: Path
     line: int | None
     what: str
     column: str | None = None
     name: str | None = None
+    test_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -1277,14 +1278,15 @@ class _Reader:
             self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
         what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
-        if self._in_test_data(path):
+        test_data = self._in_test_data(path)
+        if test_data:
             what = f"{what}, {TEST_DATA}"
             if any(_interface_name(found.value) == name for found in self.found):
                 name = None
         elif name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
-        self.listed.append(Listed(path, line, what, PRODUCES, name))
+        self.listed.append(Listed(path, line, what, PRODUCES, name, test_data))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
         what = f"name {NO_VALUE}, version {NO_VALUE}"
@@ -5717,12 +5719,20 @@ WHO_MAY_ACCEPT = (
     "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
     "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
     "In every other case accept only if your clone stands on the branch your whole team merges "
-    "into, pulled, with no edit or commit of your own, and git ignores none of the files named "
-    "above; else accept nothing."
+    "into, pulled, with no commit of your own, and `git status --ignored` there shows neither a "
+    "file named above nor a folder that holds one; else accept nothing."
 )
 IN_A_MONOREPO = (
     "in a monorepo the map goes to the team on your branch, with the change: look at the files "
-    "named above and accept only what your branch is to bring to the team, and no file git ignores."
+    "named above and accept only what your branch is to bring to the team, and no file git ignores "
+    "in your clone."
+)
+# In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
+# above would let nobody accept.
+WITH_NO_REMOTE = (
+    "its `.git/config` names no remote, so there is no shared branch to compare or pull: look at the "
+    "files named above and accept only what the map is to say, and no file in your clone that git "
+    "ignores or does not track."
 )
 KEEPS_ITS_FORM = (
     'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
@@ -5730,8 +5740,20 @@ KEEPS_ITS_FORM = (
 )
 
 
+def _names_no_remote(repository: Path) -> bool:
+    """Whether the `.git/config` of `repository`, read in process, names no remote; not when it cannot
+    be read, as where `.git` is a worktree's file."""
+    try:
+        return not team_project.repository_remotes(repository)
+    except CouldNotMeasure:
+        return False
+
+
 def _held_lines(
-    holds: Mapping[str, _Hold], root: Path, folders: Collection[str]
+    holds: Mapping[str, _Hold],
+    root: Path,
+    folders: Collection[str],
+    alone: Collection[str],
 ) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and, unless each of
     them only cannot be read now, the clone-state sentence; each value accepting it would change,
@@ -5741,7 +5763,8 @@ def _held_lines(
     only a clone that holds the branch the team merges into, as the team has it, may change the
     team's values, and the lookup cannot tell which branch that is: it compares the remote's
     default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
-    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`)."""
+    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`), and
+    for one among `alone`, those with no remote (`WITH_NO_REMOTE`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5795,11 +5818,12 @@ def _held_lines(
         if SHELL_READS_RE.search(name):
             lines.append(f"{name}: {SHELL_READS}")
             continue
-        who = (
-            IN_A_MONOREPO
-            if name in folders
-            else WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
-        )
+        if name in folders:
+            who = IN_A_MONOREPO
+        elif name in alone:
+            who = WITH_NO_REMOTE
+        else:
+            who = WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
         lines.append(
             f"{name}: {who} To apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
@@ -6049,7 +6073,12 @@ def run(
     if holds:
         repositories = prepared.scan.repositories
         folders = {found.name for found in repositories if found.top is not None}
-        lines += _section(HELD, _held_lines(holds, root, folders))
+        alone = {
+            found.name
+            for found in repositories
+            if found.name in holds and _names_no_remote(found.path)
+        }
+        lines += _section(HELD, _held_lines(holds, root, folders, alone))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)
     if kept:
@@ -6641,11 +6670,35 @@ def _kit_changes(merged: Merge, root: Path) -> list[str]:
     ]
 
 
+def _kept_by_test_data(item: Listed, index: RepositoryIndex, merged: Merge) -> str:
+    """What the line of the interface `item`, read below a test folder, adds when the map holds a value
+    of the kit's under its name that no other file of the service declares: the merge keeps such a
+    value, because a source still names it. Empty in every other case, and where a source of the
+    service could not be read, which may declare it."""
+    if not item.test_data or item.name is None or index.unread:
+        return ""
+    name = item.name.strip()
+    declared = {
+        other.name.strip()
+        for other in index.listed
+        if other.name is not None and not other.test_data
+    }
+    kit = merged.kit_values.get(index.repository.name, {}).get(PRODUCES, ())
+    kept = [value for value in kit if _interface_name(value) == name]
+    if not kept or name in declared:
+        return ""
+    return (
+        f"; the map still holds {', '.join(kept)}, which only test data declares now: take it out "
+        "of the cell if the service no longer has it"
+    )
+
+
 def _listings(
     indexes: Sequence[RepositoryIndex], merged: Merge, root: Path
 ) -> list[str]:
     lines = [
         f"{_where(item.path, item.line, root)}: {item.what}"
+        f"{_kept_by_test_data(item, index, merged)}"
         for index in indexes
         for item in index.listed
     ]

@@ -14269,13 +14269,12 @@ HELD_SECTION = "held, your clone differs from the last write's"
 KEPT_SECTION = "kept without a folder"
 STRAY_SECTION = "git folders with no row"
 NOT_IN_MAP = "not in the team map"
-# The last line of a held orders: the lookup to run first, then the flag.
+# The last line of a held orders, whose clone has no remote here: who may accept, then the flag.
+# `test_writer_advice.py` holds the text for a service with one.
 APPLY_ORDERS = (
-    'orders: first run the kit\'s `team-map` with --service "orders", and take the steps it '
-    "names: when it says that only your clone differs, and your whole team merges into the branch it "
-    "names, accept nothing. In every other case accept only if your clone stands on the branch your "
-    "whole team merges into, pulled, with no edit or commit of your own, and git ignores none of the "
-    "files named above; else accept nothing. "
+    "orders: its `.git/config` names no remote, so there is no shared branch to compare or pull: look "
+    "at the files named above and accept only what the map is to say, and no file in your clone that "
+    "git ignores or does not track. "
     'To apply this and record your clone\'s stamp, write again with --accept "orders"'
 )
 
@@ -14449,6 +14448,51 @@ def test_an_interface_an_older_kit_took_from_test_data_stays_until_the_team_clea
         assert run.code == 0, run.out
         assert kit_changes(run) == [], run.out
         assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+
+
+@pytest.mark.parametrize("beside", ["nothing", "a real document", "an unreadable one"])
+def test_the_line_of_test_data_says_when_nothing_else_declares_a_value_of_the_kits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], beside: str
+) -> None:
+    """orders deletes its own OpenAPI document and a copy stays below its test folder, so the map
+    keeps the interface. The copy's line says so at every run, held or accepted, until the team
+    clears the cell; a value the team typed there is its own. With another document that declares the
+    name, in a form the kit cannot write, or that cannot be read, the line says nothing."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("orders-api", "v1"))
+    says = (
+        f"; the map still holds {API1}, which only test data declares now: take it out of the cell "
+        "if the service no longer has it"
+    )
+
+    def copy_line(run: Run) -> str:
+        listed = run_section(run, LISTED_SECTION)
+        (line,) = (item for item in listed if item.startswith(f"{FIXTURE_OPENAPI}:"))
+        head, _, rest = line.partition("not written: it lies below a test folder")
+        assert head, line
+        return rest
+
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert (run.code, copy_line(run)) == (0, ""), run.out
+    (ws / ORDERS_OPENAPI).unlink()
+    other = ws / "orders" / "api" / "other.openapi.yaml"
+    if beside == "a real document":
+        write(other, _openapi("orders-api", "next one"))
+    elif beside == "an unreadable one":
+        write(other, "openapi: 3.0.3\ninfo: {title: orders-api, version: v1}\n")
+    held = si(capsys, ws)
+    accepted = si(capsys, ws, "--write", "--accept", "orders")
+    later = si(capsys, ws)
+    assert held_lines(held) and not held_lines(later)
+    expected = says if beside == "nothing" else ""
+    assert [copy_line(run) for run in (held, accepted, later)] == [expected] * 3
+    if beside != "nothing":
+        return
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, "-")
+    assert copy_line(si(capsys, ws, "--write")) == ""
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, API1)
+    assert copy_line(si(capsys, ws, "--write")) == ""
 
 
 def test_a_copy_of_the_own_document_in_test_data_does_not_keep_the_old_version(

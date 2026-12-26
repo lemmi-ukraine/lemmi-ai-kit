@@ -571,8 +571,8 @@ the service's folder, `git show 'origin/main:<file>'`, with the branch the line 
 without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
 update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no ignored source file. Where the printed name of a file holds a `?`, the line
-could not print a character of it, such as a letter outside ASCII: take the real name from
+date, with no edit and no untracked or ignored source file. Where the printed name of a file holds a
+`?`, the line could not print a character of it, such as a letter outside ASCII: take the real name from
 `git -c core.quotePath=false ls-tree -r --name-only origin/main`, because `git show` prints nothing for the
 name with the `?`.
 
@@ -705,9 +705,11 @@ writer's. So a write never takes one member's clone state for the team's:
   `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
   that service and take the steps its line names: when it says that only your clone differs, and
   your whole team merges into the branch it names, accept nothing. In every other case accept only
-  if your clone stands on the branch your whole team merges into, pulled, with no edit or commit of
-  your own, and git ignores none of the files named above; else accept nothing. In a monorepo the
-  map goes to the team on your branch, with the change, so accept there what the branch is to bring.
+  if your clone stands on the branch your whole team merges into, pulled, with no commit of your own,
+  and `git status --ignored` there shows neither a file named above nor a folder that holds one; else
+  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
+  there what the branch is to bring. For a service with no git remote, look at the files and accept
+  what the map is to say.
   To accept, show the held lines, ask one yes per service that quotes every held value, and only
   then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
   no service of the map is refused with exit 2.
@@ -744,8 +746,9 @@ The rules members follow when they write the map:
 - accept a service only when your clone of it is at the commit the map should describe, which you
   check in that service by hand, with `git status --ignored` and `git log` (the write runs no git in
   a service; of the map's commands only `team-map` and `spec-check` do, and they only read);
-- a file git ignores in your clone, such as a generated document, counts as a source file too: never
-  accept a service for one, because every other member's clone would then differ;
+- a file in your clone that git ignores or does not track, such as a generated document, counts as a
+  source file too: never accept a service for one, because every other member's clone would then
+  differ;
 - whoever merges a change to a service's declared files writes the map and accepts it;
 - commit the map on its own and share it promptly: once the team project is on its host, on a branch
   and by a pull request;
@@ -780,9 +783,9 @@ service the map lists:
 2. Nothing differs: say so in one line. Otherwise show each old and new value. Offer to update the
    map now only when your clone may accept, by the rule under "Held" in [Several
    writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
-   edit or commit of its own. On a feature branch, or in any other clone, write nothing and go to
-   step 4, because the map describes what the team shares. A monorepo is the exception: the map
-   travels on the same branch as the change, so offer it now.
+   commit, edit or untracked file of its own. On a feature branch, or in any other clone, write nothing
+   and go to step 4, because the map describes what the team shares. A monorepo is the exception: the
+   map travels on the same branch as the change, so offer it now. So is a service with no git remote.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge
@@ -818,7 +821,7 @@ row without a folder.
 | Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript). A `*.csproj`, `*.sln`, `go.mod` or `pyproject.toml` in the repository's root folder decides: the language with the most of them, a tie going to C#, then Go, then Python. With none there, a language wins only with more than three times the build files of the next. Otherwise the files disagree: nothing is written (a cell already in the map is kept), and the counts are listed for the team to fill. A `*.sln` counts only when the repository holds a `*.csproj`. The cell names one winner, not every language the service holds (`go.mod` and `pyproject.toml` at one root read `Go`), so never skip or delete something because no row names a language: read the services' files or ask |
 | Test command | a line `Test command: <command>` in the root `AGENTS.md`, then the root `README.md`; else the root `package.json`'s `scripts.test`, written `<manager> test` for the one lock file beside it; else a root `Makefile` `test` target, written `make test` |
 | Rules file | `AGENTS.md` at the repository root |
-| Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts, but one below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures` is listed as test data and never written: put it into the cell only when the team says it is the service's own |
+| Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts, but one below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures` is listed as test data and never written: put it into the cell only when the team says it is the service's own. The same line says when only test data still declares a value that the kit wrote: that value stays until the team clears it |
 | Owner, Consumes | no declared source: listed for the team on every run |
 | Event and shared-library interfaces | no declared source either: listed for the team on every run, with the evidence below under each, never written |
 
