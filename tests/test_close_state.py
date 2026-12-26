@@ -2646,6 +2646,41 @@ def test_a_file_renamed_only_in_letter_case_is_measured_under_both_names(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize(
+    ("old", "ignorecase"),
+    [(_NOT_ASCII, "true"), (_NOT_ASCII, "false"), ("src/b.py", "false")],
+    ids=["not-ascii", "not-ascii-strict", "ascii-strict"],
+)
+def test_the_old_name_of_a_file_renamed_in_letter_case_is_no_yes(
+    tmp_path: Path, form: str, old: str, ignorecase: str
+) -> None:
+    """The index holds the old name as typed, and where the disk ignores letter case it still opens the
+    file, so git lists the new name alone, as a new file, and nothing for the old one: a `yes`.
+    Control: with the new name committed, the old one is `yes`, or matches nothing."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    ignores = _ignores_case(root)
+    if ignores:  # elsewhere git reads the setting as the disk's, which it is not
+        _git(root, "config", "core.ignorecase", ignorecase)
+    new = Path(old).with_name(Path(old).name.capitalize()).as_posix()
+    (root / old).rename(root / new)
+    done = _close_of(root, form, old)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {new if ignores else old}; " in done.stdout, (
+        done
+    )
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "renamed")
+    done = _close_of(root, form, old)
+    if ignores:
+        assert done.stdout.startswith("Safe to close: yes - "), done
+    else:
+        _assert_refused(done, form, f"task path matches nothing: {old}")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 def test_a_task_path_the_index_holds_as_typed_is_not_read_as_its_twin(
     tmp_path: Path, form: str
 ) -> None:

@@ -51,8 +51,10 @@ It is decided by git's own spelling of it. A disk that ignores letter case opens
 `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
 is asked about the path as given and in every spelling of what it opens: the index's, the last
 commit's, which alone holds a file whose removal is staged, and the folder's own. A path that git
-holds letter for letter is that file alone, whatever else git holds in other letters. A deleted file
-given in other letters still matches nothing.
+holds letter for letter is that file alone, whatever else git holds in other letters; but git is
+asked about the folder's spelling too when it holds no such name, because the file was then renamed
+in letter case. Where git takes the two names for one, as it does for ASCII letters on a disk that
+ignores case, that rename is no change. A deleted file given in other letters still matches nothing.
 
 A file that the last commit holds and the index does not is a removal that is not committed, also
 when git status lists nothing for it. Git runs with its file monitor off, so it looks at each file
@@ -1760,9 +1762,10 @@ class Spelling:
                 f"{path} goes up with `..` from a link or from a folder that is not there, so the "
                 "disk and git read two different paths: write it without `..`"
             )
-        if given in self.held:
-            return given, [given]
         listed_so = self.as_listed(inside) if there else given
+        if given in self.held:
+            renamed = listed_so not in self.held  # in letter case, and git lists that name as new
+            return given, [given, listed_so] if renamed else [given]
         opened = [
             held
             for held in self.names(given)
