@@ -338,9 +338,15 @@ def clone_state(name: str = "billing") -> str:
     )
 
 
-def no_default(name: str = "billing") -> str:
+def no_default(name: str = "billing", gone: str = "") -> str:
+    """`gone`: the branch that `origin/HEAD` names and the clone has no copy of."""
+    named = gone and (
+        f": origin/HEAD names the branch {gone}, and no remote-tracking copy of it is here, as "
+        "after the host renamed or deleted it"
+    )
     return (
-        f"the default branch of origin is not known; in the folder {name} run {REPAIR}"
+        f"the default branch of origin is not known{named}; in the folder {name} run "
+        f"{REPAIR}"
     )
 
 
@@ -555,9 +561,26 @@ def test_no_other_branch_stands_in_for_a_default_one_that_is_not_known(
     git(billing.clone, "update-ref", "--no-deref", "-d", "refs/remotes/origin/main")
     head = git(billing.clone, "symbolic-ref", "refs/remotes/origin/HEAD")
     assert head == "refs/remotes/origin/main\n"
-    assert said(capsys, billing.ws) == l2(no_default())
+    assert said(capsys, billing.ws) == l2(no_default(gone="main"))
     billing.feature(API)
-    assert said(capsys, billing.ws) == l6(API_EDITED, no_default())
+    assert said(capsys, billing.ws) == l6(API_EDITED, no_default(gone="main"))
+
+
+def test_the_gone_branch_is_the_services_own_wherever_the_lookup_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The line prints the service's folder by its name alone. A repository of that name where the
+    lookup is started, whose own `origin/HEAD` names another gone branch, is never read for it."""
+    billing = service(tmp_path, capsys)
+    git(billing.clone, "update-ref", "--no-deref", "-d", "refs/remotes/origin/main")
+    other = tmp_path / "elsewhere" / "billing"
+    other.mkdir(parents=True)
+    git(other, "init", "-q")
+    git(other, "remote", "add", "origin", billing.host.as_uri())
+    head = "refs/remotes/origin/HEAD"
+    git(other, "symbolic-ref", head, "refs/remotes/origin/another")
+    monkeypatch.chdir(other.parent)
+    assert said(capsys, billing.ws) == l2(no_default(gone="main"))
 
 
 def test_a_submodule_cannot_be_compared(
