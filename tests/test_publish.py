@@ -518,6 +518,33 @@ def test_a_refusal_names_a_git_dir_that_is_not_used(
     assert publish.check(repo).tracked == 6
 
 
+def test_a_bare_git_folder_behind_a_git_file_is_refused_and_names_the_git_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git folder kept apart from its work tree is mostly a bare one. With `GIT_DIR` and
+    `GIT_WORK_TREE` git took the folder for a work tree; read through a `.git` file alone it is
+    none until `core.bare` is false, and the refusal did not say that the variable is not used."""
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "true")
+
+    def refusal() -> str:
+        with pytest.raises(publish.PublishCheckError) as refused:
+            publish.check(repo)
+        return str(refused.value)
+
+    alone = refusal()
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
+
+    assert alone == f"not a git work tree: {repo}"
+    assert refusal() == f"{alone}; GIT_DIR is set and is not used"
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "false")
+    assert publish.check(repo).tracked == 6
+
+
 def test_an_unreadable_marketplace_is_not_silently_skipped(tmp_path: Path) -> None:
     """Under-scoping the payload to whatever the other manifest listed is the same defect."""
     repo = _both(tmp_path)

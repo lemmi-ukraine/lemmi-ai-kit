@@ -1707,6 +1707,42 @@ def test_an_at_value_only_git_dir_leads_to_is_refused_and_says_so(
     assert refusal("../x") == "--at ../x: that names no commit"
 
 
+def test_a_clone_only_git_dir_leads_to_is_refused_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `--clone` folder whose git folder only `GIT_DIR` names is no repository, and inside another
+    checkout it is a folder below that one's top. Both refusals name the variable. The controls
+    are the runs without it, and a folder that is not there, which no repository decides."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    project = _Fixture(tmp_path / "project")
+    clone = _Fixture(tmp_path / "around" / "clone")
+    git_dir = tmp_path / "apart.git"
+    (clone.root / ".git").rename(git_dir)
+
+    def refusal(folder: Path, *, git_dir_set: bool) -> str:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(clone.root))
+            report = _check(
+                tmp_path, project.root, "See docs/a.md:3.", clones={"o/r": folder}
+            )
+        assert report.unmeasured is not None
+        return report.unmeasured.what
+
+    gone = clone.root / "nowhere"
+    absent = [refusal(gone, git_dir_set=each) for each in (False, True)]
+    alone = [refusal(clone.root, git_dir_set=each) for each in (False, True)]
+    _git(tmp_path / "around", "init", "-q")
+    inside = [refusal(clone.root, git_dir_set=each) for each in (False, True)]
+
+    said = "; GIT_DIR is set and is not used"
+    assert alone[0] == "--clone o/r: the folder is not a git repository"
+    assert absent == [alone[0], alone[0]]
+    assert inside[0].endswith("not its top: name the top of the clone")
+    assert [alone[1], inside[1]] == [f"{alone[0]}{said}", f"{inside[0]}{said}"]
+
+
 def test_the_variables_that_rewrite_the_history_change_no_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -666,7 +666,7 @@ def check(root: Path) -> Report:
     # decoded and stripped here rather than run through the NUL splitter.
     inside = _git(root, ("rev-parse", "--is-inside-work-tree"))
     if inside.decode("utf-8", "replace").strip() != "true":
-        raise PublishCheckError(f"not a git work tree: {root}")
+        raise PublishCheckError(f"not a git work tree: {root}{unused_git_dir()}")
 
     payload = payload_roots(root)
     tracked = _records(_git(root, ("ls-files", "-z", "--", *payload)))

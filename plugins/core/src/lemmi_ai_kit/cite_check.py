@@ -1265,16 +1265,20 @@ class _Run:
         self.clones: dict[str, _Repository] = {}
         for name, folder in clones.items():
             repository = _Repository(name, folder)
+            # A folder that is not there is no repository whatever `GIT_DIR` names.
+            unused = checks.unused_git_dir() if folder.is_dir() else ""
             if not folder.is_dir() or not repository.is_checkout():
                 raise CouldNotMeasure(
-                    root, None, f"--clone {name}: the folder is not a git repository"
+                    root,
+                    None,
+                    f"--clone {name}: the folder is not a git repository{unused}",
                 )
             if repository.is_below_top():
                 raise CouldNotMeasure(
                     root,
                     None,
                     f"--clone {name}: {shown(folder, root)} is a folder inside a git work "
-                    "tree, not its top: name the top of the clone",
+                    f"tree, not its top: name the top of the clone{unused}",
                 )
             self.clones[name.lower()] = repository
         self._guards: dict[str, workspace.GuardedPath] = {}
