@@ -1595,7 +1595,7 @@ def _minimal_session_rows(ts="2026-06-20T10:00:00Z", extra=None):
 
 
 def test_slash_commands_captured_and_merged(tmp_path, monkeypatch):
-    """v4 (C-2): user-typed /skill runs (<command-name> pseudo-user messages) are captured per
+    """v4: user-typed /skill runs (<command-name> pseudo-user messages) are captured per
     session and merged into stats.skillsUsed with an invocation-mode breakdown."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -1702,7 +1702,7 @@ def test_the_aggregate_adds_up_sub_agent_skill_loads_over_sessions(
 
 
 def test_models_and_compactions_captured(tmp_path, monkeypatch):
-    """v4 (C-4): per-session assistant model ids and compact_boundary count."""
+    """v4: per-session assistant model ids and compact_boundary count."""
     sdir = tmp_path / "src"
     sdir.mkdir()
     rows = _minimal_session_rows(
@@ -1820,7 +1820,7 @@ def test_a_subagent_with_only_a_ripgrep_error_is_error_bearing(tmp_path, monkeyp
 
 
 def test_deep_dive_candidate_selection_rule():
-    """v4 (C-1): deterministic Phase-3 selection — qualify, rank, cap, no silent drop."""
+    """v4: deterministic Phase-3 selection — qualify, rank, cap, no silent drop."""
 
     def fake(sid, tool_use, user_msgs=0, tbytes=0):
         return {
@@ -1846,7 +1846,7 @@ def test_deep_dive_candidate_selection_rule():
 
 
 def test_subagent_deep_dive_and_error_agents_not_emitted(tmp_path, monkeypatch):
-    """v4 (C-8 + C-1): with more error-bearing sub-agents than the emission cap, the overflow
+    """v4: with more error-bearing sub-agents than the emission cap, the overflow
     count is recorded per session, and the aggregate emits a ranked, capped candidate list."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -2095,7 +2095,7 @@ def test_the_extractor_limits_one_parents_share_of_the_sub_agent_picks(
 
 
 def test_check_file_gate(tmp_path, monkeypatch):
-    """v4 (C-7): --check-file runs the leak patterns over one file (report-privacy gate)."""
+    """v4: --check-file runs the leak patterns over one file (report-privacy gate)."""
     leaky = tmp_path / "draft.md"
     leaky.write_text("finding cites sk-abcdefghij1234567890LEAK", encoding="utf-8")
     clean = tmp_path / "clean.md"
@@ -2114,7 +2114,7 @@ def test_check_file_gate(tmp_path, monkeypatch):
 
 
 def test_prescan_skips_out_of_range_and_falls_back(tmp_path, monkeypatch):
-    """v4 (C-3): clearly out-of-range sessions are skipped BEFORE processing (no transcript
+    """v4: clearly out-of-range sessions are skipped BEFORE processing (no transcript
     written); sessions with undeterminable dates are still fully parsed (never silently skipped)."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -2157,7 +2157,7 @@ def test_prescan_skips_out_of_range_and_falls_back(tmp_path, monkeypatch):
 
 
 def test_stale_transcripts_cleared_between_runs(tmp_path, monkeypatch):
-    """v4 (C-3): leftover transcripts from a previous run are cleared (with a notice), so
+    """v4: leftover transcripts from a previous run are cleared (with a notice), so
     Phase-5 grep verification can't hit stale files."""
     sdir = tmp_path / "src"
     sdir.mkdir()

@@ -127,8 +127,8 @@ SCHEMA_KEYS = {
         "errorTaxonomy",
         "subAgentErrorTaxonomy",
         "sessions",
-        "deepDiveCandidates",  # v4 (C-1): deterministic Phase-3 selection
-        "subAgentDeepDiveCandidates",  # v4 (C-1): deterministic Phase-3b selection
+        "deepDiveCandidates",  # v4: deterministic Phase-3 selection
+        "subAgentDeepDiveCandidates",  # v4: deterministic Phase-3b selection
         "unmeasured",  # v10: sessions asked for and not measured, with the reason
     ],
     "session": [
@@ -147,9 +147,9 @@ SCHEMA_KEYS = {
         "subAgents",
         "transcriptPath",
         "backtrackingMarkers",
-        "slashCommands",  # v4 (C-2): user-typed /skill invocations
-        "models",  # v4 (C-4a): assistant model ids seen -> msg count
-        "compactions",  # v4 (C-4b): context-compaction boundary count
+        "slashCommands",  # v4: user-typed /skill invocations
+        "models",  # v4: assistant model ids seen -> msg count
+        "compactions",  # v4: context-compaction boundary count
         "userRejected",  # v4 (additive): TRUE count of user-rejected results (samples are capped)
         "hookDenials",  # v4 (additive): TRUE count of results a PreToolUse hook blocked, main thread
         "environmentShapes",  # v5: environment shape -> count, main thread
@@ -277,7 +277,7 @@ SUBAGENT_GLOB = "agent-*.jsonl"
 # The folder under subagents/ that holds the Workflow runs; a helper anywhere else is native.
 SUBAGENT_WORKFLOWS_DIR = "workflows"
 
-# Deep-dive candidate selection (v4, C-1): the Phase-3/3b ranking used to be done by the model
+# Deep-dive candidate selection (v4): the Phase-3/3b ranking used to be done by the model
 # (LLM arithmetic/sorting is a known error class; the 06-22 run hand-wrote an ad-hoc script for
 # it). The extractor now emits the selections deterministically; the SKILL consumes the lists.
 DEEP_DIVE_TOOLUSE_MIN = 15
@@ -289,14 +289,14 @@ SUBAGENT_DEEPDIVE_CAP = 6
 # ones that waited, so one busy parent still fills every slot. A starting value, not calibrated.
 SUBAGENT_DEEPDIVE_PER_PARENT_CAP = 4
 
-# Slash-command capture (v4, C-2): user-typed "/skill" runs surface as <command-name> pseudo-user
+# Slash-command capture (v4): user-typed "/skill" runs surface as <command-name> pseudo-user
 # messages, which SYSTEM_PREFIXES filters out of user text — previously making the primary
 # invocation path of user-invocable skills invisible to the skill-effectiveness analysis.
 COMMAND_NAME_RE = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
 COMMAND_ARGS_RE = re.compile(r"<command-args>([\s\S]*?)</command-args>")
 SLASH_COMMANDS_CAP = 40
 
-# Date pre-scan (v4, C-3): bytes read from each end of a .jsonl to find first/last timestamps
+# Date pre-scan (v4): bytes read from each end of a .jsonl to find first/last timestamps
 # before committing to a full parse (sub-agent walks make full parses expensive).
 PRESCAN_HEAD_LINES = 50
 PRESCAN_TAIL_BYTES = 64 * 1024
@@ -1445,7 +1445,7 @@ def process_session(
             continue
         if otype == "system" and obj.get("subtype") == "compact_boundary":
             # context compaction event ({"type":"system","subtype":"compact_boundary",
-            # "compactMetadata":…}) — a friction signal (v4, C-4b)
+            # "compactMetadata":…}) — a friction signal (v4)
             sess["compactions"] += 1
             emit("  [context compacted]")
             continue
@@ -1533,7 +1533,7 @@ def process_session(
                         if not operator:  # not shown to be the person's: a skill's text, say
                             emit(f"HOST: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
                 elif bt == "text":
-                    # v4 (C-2): user-typed slash invocations surface as <command-name>
+                    # v4: user-typed slash invocations surface as <command-name>
                     # pseudo-user messages (filtered from user text; still not a userMsg).
                     cm = COMMAND_NAME_RE.search(b.get("text", ""))
                     if cm and len(sess["slashCommands"]) < SLASH_COMMANDS_CAP:
@@ -1915,7 +1915,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
         seen.add(p["rel"])
         ordered.append(p)
     ordered = ordered[:MAX_SUBAGENT_EMIT_PER_SESSION]
-    # v4 (C-8): error-bearing agents beyond the emission cap are taxonomy-only; record how many,
+    # v4: error-bearing agents beyond the emission cap are taxonomy-only; record how many,
     # so "scanned via taxonomy only" is reportable (not derivable from agentsWithErrors −
     # transcriptsEmitted, since emitted also includes top-by-bytes non-error agents).
     emitted_rels = {p["rel"] for p in ordered}
@@ -3410,7 +3410,7 @@ def _derive_session_dir(cwd=None, home=None):
     return found
 
 
-# --- date pre-scan (v4, C-3) ------------------------------------------------------------------
+# --- date pre-scan (v4) -----------------------------------------------------------------------
 def prescan_date_range(jsonl_path):
     """Cheaply estimate a session's (first_ts, last_ts) without a full parse.
 
@@ -3439,7 +3439,7 @@ def prescan_date_range(jsonl_path):
     return (min(head_ts) if head_ts else None), (max(tail_ts) if tail_ts else None)
 
 
-# --- deep-dive candidate selection (v4, C-1) ---------------------------------------------------
+# --- deep-dive candidate selection (v4) --------------------------------------------------------
 def select_deep_dive(sessions):
     """Deterministic Phase-3 selection: qualify by toolUse/userMsgs, rank, cap at DEEP_DIVE_CAP."""
     qualifiers = [
@@ -3546,7 +3546,7 @@ def select_subagent_deep_dive(sessions):
 
 # --- main ------------------------------------------------------------------------------------
 def check_file(path, unreadable_is_leak=True):
-    """Run LEAK_PATTERNS over one file (v4, C-7 — the Phase-6 report-privacy gate).
+    """Run LEAK_PATTERNS over one file (v4 — the Phase-6 report-privacy gate).
 
     Same code path as the --self-check artifact gate. Returns a list of leak descriptions.
     The CLI gate treats an unreadable target as a failure (fail-closed); self_check keeps its
@@ -6623,7 +6623,7 @@ def main():
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8")
-    # v4 (C-7): single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
+    # v4: single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
     # the SKILL's Phase-6 report-privacy check on the draft report. Handled before argparse so
     # the extraction positionals are not required in this mode.
     if "--check-file" in sys.argv[1:]:
@@ -6742,7 +6742,7 @@ def main():
         )
         sys.exit(2)
     sessions_dir = output_dir / "sessions"
-    # v4 (C-3): output hygiene — out-of-range/stale transcripts from previous runs otherwise
+    # v4: output hygiene — out-of-range/stale transcripts from previous runs otherwise
     # accumulate forever and become a Phase-5 grep-verification foot-gun. Never clear silently
     # (a parallel session could be reading): always print what was removed.
     if sessions_dir.is_dir():
@@ -6819,7 +6819,7 @@ def main():
     prescan_skipped = 0
     prescan_times = {}  # session id -> (first, last) prescan timestamp of a session that raised
     for f in files:
-        # v4 (C-3): timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
+        # v4: timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
         # parse (the sub-agent walk is the expensive part; cost otherwise grows with project
         # age). Undeterminable dates → full parse; the exact overlap filter below still runs.
         if since or until:
@@ -6963,7 +6963,7 @@ def main():
         "branchesWorkedOn": sorted(
             {s["gitBranch"] for s in sessions if s["gitBranch"]}
         ),
-        # v4 (C-2): union of model-invoked (Skill tool) and user-typed (/slash) names — same
+        # v4: union of model-invoked (Skill tool) and user-typed (/slash) names — same
         # list-of-names shape as v3; user-mode entries may include built-in commands (the
         # consumer cross-checks against `ls .claude/skills/`).
         "skillsUsed": sorted(
@@ -7128,7 +7128,7 @@ def _merge_tools(sessions):
 
 
 def _invocation_modes(sessions):
-    """Per-skill invocation counts by mode (v4, C-2; harness v5): user = a /slash command the
+    """Per-skill invocation counts by mode (v4; harness v5): user = a /slash command the
     operator typed, harness = one the harness typed (slashCommands[].by), model = Skill tool."""
     modes = defaultdict(lambda: {"user": 0, "model": 0, "harness": 0})
     for s in sessions:
