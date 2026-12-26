@@ -30,6 +30,16 @@ suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api
 of this skill and its references: without it, `gh api` goes to github.com when the user is signed in
 to both.
 
+**The pull request's own repository, before the first read.** `gh` fills `{owner}/{repo}`, and looks
+a bare number up, in the checkout's repository (in `GH_REPO`'s, when that is set), where that number
+can be another pull request. Take host, owner and repository from the pull request's link as
+`gh pr view <n or link> --json url` prints it, which carries a renamed repository's current name, and
+compare all three with the checkout's, which `gh repo view --json url` prints. When they differ, that
+call fails, or `GH_REPO` is set, tell the operator, and in this skill and its references add
+`--hostname <host>` to every `gh api` call, the post and the delete included, with the link's owner
+and repository in place of `{owner}/{repo}`, and give every `gh pr` call the link in place of the
+number.
+
 **This is not `post-task-review`.** That skill reviews your own working tree, in-session, writing to
 the operator with no length budget. This one reviews a *diff on a remote PR* and writes to *a third
 party's screen*, where attention is the scarce resource. Inheriting post-task-review's prose style is
@@ -331,7 +341,7 @@ must be posted as a *review* with a `comments[]` array — pasting approved comm
 comment throws away the `file:line` anchor the whole shape depends on:
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{n}/reviews --input review.json
+gh api repos/{owner}/{repo}/pulls/{n}/reviews --input review.json   # the link's host, owner and repository
 # review.json: { "commit_id": "<the head pinned when the input was frozen>", "event": "COMMENT",
 #                "body": "<the step-6 summary body, ending with its run marker>",
 #                "comments": [ {"path": "...", "line": 42, "side": "RIGHT", "body": "issue (blocking): ..."} ] }

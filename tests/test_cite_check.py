@@ -4,8 +4,8 @@ The tests drive the real functions and the real CLI against real temporary direc
 git repositories, built by `_Fixture` (the fixture repository: `docs/a.md` of ten lines at
 commit A on `main`, an untracked `notes/u.md`, and commits held only by a backup ref, by a tag, or
 by no ref). Nothing is mocked. `monkeypatch` sets process state only: `PATH` to a folder with no
-tools, to simulate a missing git, and `GIT_TRACE`, an input git reads, to count the git processes
-a run starts. One test passes a double of the `--tasks` target, for a full disk and a file that a
+tools, to simulate a missing git, `GIT_TRACE`, an input git reads, to count the git processes a run
+starts, and the variables git sets for a hook, which must change no verdict. One test passes a double of the `--tasks` target, for a full disk and a file that a
 scanner holds, which no system produces on demand; it says so where it is.
 
 What each part holds:
@@ -50,6 +50,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import IO
@@ -277,6 +278,216 @@ def test_a_comment_opener_in_quoted_code_hides_nothing(
         assert [
             citation.text for unit in read.units for citation in unit.citations
         ] == wanted, read.path.name
+
+
+_TABLE = "| a | b |\n| --- | --- |\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        pytest.param(
+            "- docs/a.md:1 a lone ` tick\n- `<!--` docs/a.md:2\n- `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="list items",
+        ),
+        pytest.param(
+            "1) docs/a.md:1 a lone ` tick\n2) `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="numbered items",
+        ),
+        pytest.param(
+            "Text ` docs/a.md:1\n- `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a paragraph and the list under it",
+        ),
+        pytest.param(
+            f"{_TABLE}| ` | docs/a.md:1 |\n| `<!--` | docs/a.md:2 `-->` docs/a.md:3 |\n",
+            [1, 2, 3],
+            id="table rows",
+        ),
+        pytest.param(
+            f"{_TABLE}| ` docs/a.md:1 | `<!--` docs/a.md:2 `-->` docs/a.md:3 |\n",
+            [1, 2, 3],
+            id="cells of one row",
+        ),
+        pytest.param(
+            f"{_TABLE}| docs/a.md:1 | ` tick\nText `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a table and the text under it",
+        ),
+        pytest.param(
+            "# docs/a.md:1 ` tick\nText `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a heading and the text under it",
+        ),
+        pytest.param(
+            "Text ` docs/a.md:1\n# `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a paragraph and the heading under it",
+        ),
+        pytest.param(
+            "docs/a.md:1 ` tick\n===\nText `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="an underlined heading and the text under it",
+        ),
+        pytest.param(
+            "docs/a.md:1 ` tick\n***\nText `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a rule between two paragraphs",
+        ),
+        pytest.param(
+            "docs/a.md:1 ` tick\n> `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="a paragraph and the quote under it",
+        ),
+        pytest.param(
+            "docs/a.md:1 \\` tick, `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="an escaped backtick in the same paragraph",
+        ),
+        pytest.param(
+            "docs/a.md:1 `C:\\` and `<!--` docs/a.md:2 `-->` docs/a.md:3\n",
+            [1, 2, 3],
+            id="code that ends in a backslash",
+        ),
+        pytest.param(
+            "docs/a.md:1 \\\\` <!-- ` docs/a.md:2 --> docs/a.md:3\n",
+            [1, 2, 3],
+            id="code after an escaped backslash",
+        ),
+        pytest.param(
+            "- docs/a.md:1 `code\n  more <!-- code` docs/a.md:2\n\n--> docs/a.md:3\n",
+            [1, 2, 3],
+            id="code that wraps inside a list item",
+        ),
+        pytest.param(
+            "> docs/a.md:1 `code\nand\n> more <!-- code` docs/a.md:2\n\n--> docs/a.md:3\n",
+            [1, 2, 3],
+            id="code that wraps inside a quote with a line that lacks its mark",
+        ),
+        pytest.param(
+            f"{_TABLE}| `a | <!-- b` | docs/a.md:1 |\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="a pipe in code, which ends the cell",
+        ),
+        pytest.param(
+            f"{_TABLE}| `a \\| <!-- b` | docs/a.md:1 |\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="an escaped pipe in code, which does not",
+        ),
+        pytest.param(
+            f"{_TABLE}<!-- | docs/a.md:1 | ` | -->\n| docs/a.md:2 | <!-- docs/a.md:3 --> |\n",
+            [2],
+            id="a row and a cell in real comments",
+        ),
+        pytest.param(
+            "- docs/a.md:1 a lone ` tick\n- <!-- it`s docs/a.md:2 -->\n- docs/a.md:3\n",
+            [1, 3],
+            id="a real comment after a lone backtick",
+        ),
+    ],
+)
+def test_a_lone_backtick_pairs_with_none_of_another_block(
+    tmp_path: Path, text: str, cited: list[int]
+) -> None:
+    """Paired with the backtick that opens code in the next list item, row or cell, a lone one
+    turned quoted code into text: a `<!--` in it opened a comment, and the run passed over every
+    citation up to the next closer and did not say so. The last two rows are the controls: a real
+    comment is still no content."""
+    wanted = [f"docs/a.md:{line}" for line in cited]
+
+    for read in (
+        _units(tmp_path, text),
+        _units(tmp_path, json.dumps({"note": text}), "d.json"),
+    ):
+        assert [
+            citation.text for unit in read.units for citation in unit.citations
+        ] == wanted, read.path.name
+
+
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        pytest.param(
+            "A ` tick, then `<!--` docs/a.md:1.\n\nSee docs/a.md:2.\n\nA quoted `-->`.\n",
+            [1, 2],
+            id="a lone backtick before the quoted opener",
+        ),
+        pytest.param(
+            "- a ` tick, then `<!--` docs/a.md:1\n- docs/a.md:2\n- a quoted `-->`\n",
+            [1, 2],
+            id="a lone backtick before it in a list item",
+        ),
+        pytest.param(
+            "Text <!-- docs/a.md:1.\n\nSee docs/a.md:2.\n\nText --> docs/a.md:3\n",
+            [1, 2, 3],
+            id="an opener and a closer in two paragraphs",
+        ),
+        pytest.param(
+            "<!-- docs/a.md:1 --> Text <!-- docs/a.md:2\n\ndocs/a.md:3 -->\n",
+            [2, 3],
+            id="an opener after a comment that opened the line",
+        ),
+        pytest.param(
+            "Text <!-- docs/a.md:1\nand docs/a.md:2 --> docs/a.md:3\n",
+            [3],
+            id="a comment that wraps inside its paragraph",
+        ),
+        pytest.param(
+            "<!-- docs/a.md:1\n\n- docs/a.md:2\n\n--> docs/a.md:3\n",
+            [3],
+            id="a comment that opens a line",
+        ),
+        pytest.param(
+            "> 1. - <!-- docs/a.md:1\n>\n> docs/a.md:2 -->\n\ndocs/a.md:3\n",
+            [3],
+            id="a comment that opens an item in a quote",
+        ),
+    ],
+)
+def test_a_comment_that_opens_inside_a_line_ends_in_its_block(
+    tmp_path: Path, text: str, cited: list[int]
+) -> None:
+    """As in Markdown, where a `<!--` after other text of its line is that text unless its block
+    also holds the closer. Read as a comment, it hid every paragraph down to a closer far below it,
+    all of them shown to a reader, and the run did not say so. The last three rows are the
+    controls: these comments are comments."""
+    wanted = [f"docs/a.md:{line}" for line in cited]
+
+    for read in (
+        _units(tmp_path, text),
+        _units(tmp_path, json.dumps({"note": text}), "d.json"),
+    ):
+        assert [
+            citation.text for unit in read.units for citation in unit.citations
+        ] == wanted, read.path.name
+
+
+def test_the_comments_of_a_document_are_blanked_in_linear_time(tmp_path: Path) -> None:
+    """Many backticks and openers in one block and in many. The citation at the end is the control
+    that the document was read to its end."""
+    hostile = {
+        "openers in one cell": f"{_TABLE}|" + " <!-- " * 60000 + "|",
+        "cells of one row": f"{_TABLE}|" + " ` <!-- |" * 20000,
+        "rows": f"{_TABLE}" + "| ` | <!-- a --> |\n" * 20000,
+        "tables": f"{_TABLE}| ` |\n\n" * 8000,
+        "items": "- a ` <!-- b -->\n" * 20000,
+        "comments in one paragraph": "a <!-- b --> " * 30000,
+        "openers in one paragraph": "a <!-- " * 60000,
+        "marks before an opener": ("> - " * 20000) + "a <!-- b --> " * 20000,
+        "code in one paragraph": "`<!--` " * 30000,
+        "lone runs in one paragraph": " ".join("`" * size for size in range(1, 400)),
+    }
+
+    for name, text in hostile.items():
+        document = _write(tmp_path / "d.md", f"{text}\n\ndocs/a.md:3\n")
+        started = time.perf_counter()
+        read = cite_check.read_claim_units(document)
+        elapsed = time.perf_counter() - started
+
+        assert [c.text for c in read.units[-1].citations] == ["docs/a.md:3"], name
+        assert elapsed < 5.0, f"{name}: {elapsed:.1f} seconds"
 
 
 def test_a_unit_is_located_by_the_line_its_first_character_is_on(
@@ -1335,6 +1546,233 @@ def test_a_short_id_that_prefixes_a_commit_and_a_tree_is_read_at_the_commit(
     assert (control.findings, control.not_checked) == ((), ())
 
 
+# --- git's own variables, as a commit hook sets them ------------------------------------------------
+
+
+def _stranger(root: Path) -> tuple[Path, str]:
+    """Another repository, and a commit that only it holds: the fixture's file, two lines longer."""
+    root.mkdir(parents=True)
+    _git(root, "init", "-q")
+    _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+    _git(root, "config", "user.name", "stranger")
+    _git(root, "config", "user.email", "stranger@example.invalid")
+    _write(root / "docs" / "a.md", "".join(f"s{n}\n" for n in range(1, 13)))
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "S")
+    return root, _git(root, "rev-parse", "HEAD")
+
+
+def test_the_variables_of_another_repository_change_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git sets `GIT_DIR` and the variables beside it for a hook, and every git the hook starts
+    reads the repository they name, whatever folder it runs in. A commit of the project was
+    `unknown-commit`, and one the project does not hold passed. The run says the same with the
+    variables of another repository as with none, of the project and of a clone."""
+    repo = _Fixture(tmp_path / "repo")
+    clone = repo.clone(tmp_path / "clone")
+    stranger, foreign = _stranger(tmp_path / "stranger")
+    sentences = (
+        f"See {repo.a}:docs/a.md:10.",
+        f"See {foreign}:docs/a.md:12.",
+        f"See https://github.com/o/r/blob/{repo.a}/docs/a.md#L9.",
+        "See a.md:1.",
+    )
+
+    def run() -> cite_check.Report:
+        return _check(tmp_path, repo.root, *sentences, clones={"o/r": clone})
+
+    alone = run()
+    for name, value in {
+        "GIT_DIR": stranger / ".git",
+        "GIT_COMMON_DIR": stranger / ".git",
+        "GIT_WORK_TREE": stranger,
+        "GIT_INDEX_FILE": stranger / "no-index",
+        "GIT_OBJECT_DIRECTORY": stranger / ".git" / "objects",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": stranger / ".git" / "objects",
+        "GIT_NAMESPACE": "elsewhere",
+        "GIT_ICASE_PATHSPECS": "1",
+    }.items():
+        with monkeypatch.context() as hook:
+            hook.setenv(name, str(value))
+            report = run()
+        # The reason of the unknown commit says that GIT_DIR was set, and nothing else changes.
+        printed = "\n".join(cite_check.render(report))
+        said = "; GIT_DIR is set and is not used"
+        assert (said in printed) == (name == "GIT_DIR")
+        assert printed.replace(said, "") == "\n".join(cite_check.render(alone)), name
+        assert cite_check.render_tasks(report) == cite_check.render_tasks(alone), name
+
+    assert alone.not_checked == ()
+    assert _read(alone) == [
+        (_FORM.COMMIT_PINNED, ("l10",)),
+        (_FORM.PINNED_URL, ("l9",)),
+    ]
+    assert [(f.kind, f.citation) for f in alone.findings] == [
+        ("unknown-commit", f"{foreign}:docs/a.md:12"),
+        ("ambiguous", "a.md:1"),
+    ]
+
+
+def test_a_hook_in_a_linked_worktree_judges_a_project_below_the_top(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The case as git makes it: a commit in a linked worktree gives its hook the `GIT_DIR` of that
+    worktree, and git then takes the folder it runs in for the top, so a file of a project below
+    the top was `missing-file`."""
+    top = tmp_path / "top"
+    top.mkdir()
+    _git(top, "init", "-q")
+    _git(top, "config", "user.name", "fixture")
+    _git(top, "config", "user.email", "fixture@example.invalid")
+    _write(top / "proj" / "docs" / "a.md", "one\n")
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "one")
+    commit = _git(top, "rev-parse", "HEAD")
+    linked = tmp_path / "linked"
+    _git(top, "worktree", "add", "-q", "-b", "linked", str(linked))
+    git_dir = _git(linked, "rev-parse", "--absolute-git-dir")
+
+    monkeypatch.setenv("GIT_DIR", git_dir)
+    monkeypatch.setenv("GIT_INDEX_FILE", f"{git_dir}/index")
+    report = _check(tmp_path, linked / "proj", f"See {commit}:docs/a.md:1.")
+
+    assert report.findings == ()
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("one",))]
+
+
+def test_a_project_only_git_dir_leads_to_is_not_checked_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A work tree with no `.git` in it, whose git folder only `GIT_DIR` names, looks like a hook that
+    names another repository: its commits are not checked, never passed, and the reason names the
+    variable. Inside another checkout git asks that one, which has no such commit, and that reason
+    names it too. The control is the same tree with a `.git` file that names the folder."""
+    repo = _Fixture(tmp_path / "repo")
+    git_dir = tmp_path / "apart.git"
+    (repo.root / ".git").rename(git_dir)
+    sentence = f"See {repo.a}:docs/a.md:3."
+
+    def run(*, git_dir_set: bool) -> cite_check.Report:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo.root))
+            return _check(tmp_path, repo.root, sentence)
+
+    alone = [run(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [_only(run(git_dir_set=each)) for each in (False, True)]
+    _write(repo.root / ".git", f"gitdir: {git_dir}\n")
+    named = run(git_dir_set=True)
+
+    said = "; GIT_DIR is set and is not used"
+    unknown = "git has no commit with that id in the project"
+    assert [report.findings for report in alone] == [(), ()]
+    assert [
+        [unread.reason.endswith(said) for unread in report.not_checked]
+        for report in alone
+    ] == [[False], [True]]
+    assert [(kind, reason) for kind, _, reason in inside] == [
+        ("unknown-commit", unknown),
+        ("unknown-commit", f"{unknown}{said}"),
+    ]
+    assert (named.findings, named.not_checked) == ((), ())
+    assert _read(named) == [(_FORM.COMMIT_PINNED, ("l3",))]
+
+
+def test_an_at_value_only_git_dir_leads_to_is_refused_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same work tree inside another checkout, read with `--at`: git asks the one around it,
+    which has no such commit, so the refusal names the variable, as a citation's finding does. The
+    controls are the run without the variable, and a value refused before git is asked, which no
+    repository decides."""
+    repo = _Fixture(tmp_path / "repo")
+    git_dir = tmp_path / "apart.git"
+    (repo.root / ".git").rename(git_dir)
+    _git(tmp_path, "init", "-q")
+
+    def refusal(at: str) -> str:
+        report = _check(tmp_path, repo.root, "See docs/a.md:3.", at=at)
+        assert report.unmeasured is not None
+        return report.unmeasured.what
+
+    without = refusal(repo.a)
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo.root))
+
+    assert without == f"--at {repo.a}: that names no commit"
+    assert refusal(repo.a) == f"{without}; GIT_DIR is set and is not used"
+    assert refusal("../x") == "--at ../x: that names no commit"
+
+
+def test_a_clone_only_git_dir_leads_to_is_refused_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `--clone` folder whose git folder only `GIT_DIR` names is no repository, and inside another
+    checkout it is a folder below that one's top. Both refusals name the variable. The controls
+    are the runs without it, and a folder that is not there, which no repository decides."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    project = _Fixture(tmp_path / "project")
+    clone = _Fixture(tmp_path / "around" / "clone")
+    git_dir = tmp_path / "apart.git"
+    (clone.root / ".git").rename(git_dir)
+
+    def refusal(folder: Path, *, git_dir_set: bool) -> str:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(clone.root))
+            report = _check(
+                tmp_path, project.root, "See docs/a.md:3.", clones={"o/r": folder}
+            )
+        assert report.unmeasured is not None
+        return report.unmeasured.what
+
+    gone = clone.root / "nowhere"
+    absent = [refusal(gone, git_dir_set=each) for each in (False, True)]
+    alone = [refusal(clone.root, git_dir_set=each) for each in (False, True)]
+    _git(tmp_path / "around", "init", "-q")
+    inside = [refusal(clone.root, git_dir_set=each) for each in (False, True)]
+
+    said = "; GIT_DIR is set and is not used"
+    assert alone[0] == "--clone o/r: the folder is not a git repository"
+    assert absent == [alone[0], alone[0]]
+    assert inside[0].endswith("not its top: name the top of the clone")
+    assert [alone[1], inside[1]] == [f"{alone[0]}{said}", f"{inside[0]}{said}"]
+
+
+def test_the_variables_that_rewrite_the_history_change_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other variables git calls local to one repository name its shallow boundary, its grafts
+    and its replacements. With the first two a commit that `main` holds was `orphaned`, and with
+    the last two the cited file was read as another one. The control is the run with none."""
+    repo = _Fixture(tmp_path / "repo")
+    longer = _write(tmp_path / "longer.md", "".join(f"r{n}\n" for n in range(1, 13)))
+    replacement = _git(repo.root, "hash-object", "-w", str(longer))
+    _git(repo.root, "replace", f"{repo.a}:docs/a.md", replacement)
+    _git(repo.root, "commit", "-q", "--allow-empty", "-m", "after A")
+    # The commits right after A that a ref holds: a history that ends at each no longer holds A.
+    ends = (_git(repo.root, "rev-parse", "HEAD"), repo.tag_only)
+    boundary = _write(tmp_path / "boundary", "".join(f"{end}\n" for end in ends))
+
+    for name, value in {
+        "": "",
+        "GIT_SHALLOW_FILE": str(boundary),
+        "GIT_GRAFT_FILE": str(boundary),
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_REPLACE_REF_BASE": "refs/elsewhere/",
+    }.items():
+        with monkeypatch.context() as hook:
+            if name:
+                hook.setenv(name, value)
+            report = _check(tmp_path, repo.root, f"See {repo.a}:docs/a.md:12.")
+        assert report.findings == (), name
+        assert _read(report) == [(_FORM.COMMIT_PINNED, ("r12",))], name
+
+
 # --- T4: each citation is resolved, refused, or left to the reader ----------------------------
 
 _FORM = checks.CitationForm
@@ -1788,6 +2226,49 @@ def test_tc12_a_path_written_from_the_root_resolves_though_others_share_its_name
 
     assert report.findings == ()
     assert _read(report) == [(_FORM.PLAIN, ("l3",))]
+
+
+def test_a_path_in_another_letter_case_is_missing_on_every_system(
+    tmp_path: Path,
+) -> None:
+    """Windows and macOS open `DOCS/a.md` for `docs/a.md`, so the citation passed there and was
+    `missing-file` on Linux. It is missing on each, whatever is read first, and the hint at a commit
+    never offers the wrong spelling. The system decides only whether the reason can name the right
+    one; the control is that spelling."""
+    repo = _Fixture(tmp_path / "repo")
+    folds = (repo.root / "DOCS" / "A.MD").is_file()
+    wrong = ("DOCS/a.md", "docs/A.MD", "wt:docs/../Docs/a.md", "wt:NOTES/u.md")
+
+    report = _check(
+        tmp_path, repo.root, "See docs/a.md:3.", *[f"See {each}:3." for each in wrong]
+    )
+    at_commit = _check(tmp_path, repo.root, "See DOCS/a.md:3.", at=repo.a)
+
+    assert _read(report) == [(_FORM.PLAIN, ("l3",))]
+    assert report.not_checked == ()
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("missing-file", f"{each}:3") for each in wrong
+    ]
+    if folds:
+        assert [f.reason.rpartition(" ")[2] for f in report.findings] == [
+            *["docs/a.md"] * 3,
+            "notes/u.md",
+        ]
+    kind, _, reason = _only(at_commit)
+    assert kind == "missing-file" and "wt:" not in reason
+
+
+def test_a_letter_spelled_in_two_ways_is_no_other_letter_case(tmp_path: Path) -> None:
+    """macOS opens a file by either spelling of a letter that has two, as it did: that is no
+    difference of case. Elsewhere the other spelling is missing, for what it is."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "docs" / f"{_COMPOSED}.md", "one\n")
+
+    same = _check(tmp_path, repo.root, f"See docs/{_COMPOSED}.md:1.")
+    other = _check(tmp_path, repo.root, f"See docs/{_DECOMPOSED}.md:1.")
+
+    assert _read(same) == [(_FORM.PLAIN, ("one",))]
+    assert _read(other) or _only(other)[2] == "no such file in the working tree"
 
 
 @pytest.mark.parametrize("elsewhere", [1, 2])
@@ -2255,7 +2736,7 @@ def test_tc02_a_run_that_resolves_everything_exits_zero_and_says_support_is_not_
         "cite-check: doc.md: 9 lines, 5 claim units (5 cite, 0 cite nothing); "
         "plain citations read at the working tree",
         "citations: 5 read (2 plain, 1 commit-pinned, 1 working-tree, 1 pinned URL); "
-        "0 left to the reader (0 URL with no clone, 0 other host, 0 symbol)",
+        "0 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis)",
         f"pinned commits: 1 checked in the project {suffix}",
         _census_line(repo.root),
         f"pinned commits: 1 checked in o/r {suffix}",
@@ -2292,6 +2773,150 @@ def test_tc10_a_json_finding_is_located_by_its_json_path(
     ) in cite_check.render(report)
 
 
+def test_a_citation_that_a_comment_hides_is_counted(
+    shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In the first text Markdown pairs the lone backtick with the one that opens the quoted `<!--`,
+    so a comment opens there and a page shows nothing of the dead citation. A reader of the source
+    sees it, so the run says that it did not read it. The last text is the control: with no
+    citation in a comment the line says nothing of comments."""
+    hidden = "; 1 in an HTML comment, not read"
+    for text, tail in (
+        (
+            "A lone ` tick, a quoted `<!--` and docs/a.md:99 before a quoted `-->`.",
+            hidden,
+        ),
+        ("<!-- an old line,\ndocs/a.md:99 -->", hidden),
+        ("Text <!-- a note with no line --> goes on.", ""),
+    ):
+        for name, body in (
+            ("doc.md", f"See docs/a.md:3.\n\n{text}\n"),
+            ("doc.json", json.dumps({"note": f"See docs/a.md:3.\n\n{text}\n"})),
+        ):
+            document = _write(tmp_path / name, body)
+
+            code, lines = _cli(capsys, str(document), "--project", str(shared.root))
+
+            assert code == 0, lines
+            assert lines[1] == (
+                "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
+                f"0 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis){tail}"
+            ), (name, text)
+
+
+def test_a_citation_directly_in_underscore_emphasis_is_left_to_the_reader(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An underscore before it may be a mark or the name's, and read as either a dead citation
+    passed on the wrong file, or a correct one was refused. So it is counted and looked for under
+    neither name, whichever files are there. The controls are the one in backticks, which is read,
+    and a document that holds nothing else, which is not measured."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "config.yml", "c\n" * 10)
+    _write(repo.root / "_both.md", "b\n" * 10)
+    _write(repo.root / "both.md", "b\n")
+    marked = (
+        "_docs/a.md:3_",
+        "__config.yml:3_",
+        "_see _both.md:9_",
+        "__Decided: see _docs/a.md:99___",
+        f"_{repo.a}:docs/none.md:3_",
+        "_main:docs/a.md:3_",
+    )
+
+    def run(*sentences: str) -> tuple[int, list[str]]:
+        document = _document(tmp_path, *sentences)
+        return _cli(capsys, str(document), "--project", str(repo.root))
+
+    code, lines = run("See _`docs/a.md:3`_.", *marked)
+    alone = run(*marked)
+
+    assert code == 0, lines
+    assert lines[1] == (
+        "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
+        "6 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 6 in underscore emphasis)"
+    )
+    assert _verdicts(lines) == [
+        "CITE-CHECK PASSED (1 citation(s) resolve, 6 left to the reader; "
+        "support not checked: 7 reading task(s))"
+    ]
+    assert (alone[0], _verdicts(alone[1])) == (
+        2,
+        [
+            "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
+            "6 left to the reader)"
+        ],
+    )
+    tasks = cite_check.render_tasks(_check(tmp_path, repo.root, *marked))
+    assert "- Left to the reader: _docs/a.md:3 (not read: " in tasks
+
+
+@pytest.mark.parametrize(
+    ("written", "followed"),
+    [
+        pytest.param("_docs/a.md:3_", "_`docs/a.md:3`_", id="no backticks"),
+        pytest.param("`_docs/a.md:3_`", "_`docs/a.md:3`_", id="inside backticks"),
+        pytest.param("`__a.md:3_`", "_`_a.md:3`_", id="the name begins with one"),
+    ],
+)
+def test_the_advice_for_a_citation_in_emphasis_makes_it_readable(
+    tmp_path: Path, written: str, followed: str
+) -> None:
+    """`put the citation in backticks` changed nothing where the underscores stand inside the
+    backticks, so the advice says where they go. Followed, the citation is read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "_a.md", "a\n" * 3)
+
+    before = _check(tmp_path, repo.root, f"See {written}.")
+    after = _check(tmp_path, repo.root, f"See {followed}.")
+
+    advice = (
+        "put the citation in backticks, with the underscores of emphasis outside them"
+    )
+    assert f"; {advice})" in cite_check.render_tasks(before)
+    assert _read(before) == []
+    assert [form for form, _ in _read(after)] == [_FORM.PLAIN]
+    assert after.findings == ()
+
+
+@pytest.mark.parametrize(
+    "missed",
+    [
+        "- a lone ` tick\n- quoted `<!--` and {dead}\n- quoted `-->`",
+        "A lone ` tick, a quoted `<!--` and {dead}\n\nText.\n\nA quoted `-->`.",
+        "Emphasis: __see {dead}__.",
+        "A link: https://github.com/o/r/blob/{commit}/docs/a.md#L99C5-L99C9.",
+        "Emphasis: _see https://github.com/o/r/blob/{commit}/docs/a.md#L99_.",
+    ],
+)
+def test_a_dead_citation_is_not_passed_over(
+    shared: _Fixture,
+    shared_clone: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    missed: str,
+) -> None:
+    """Each document also holds a citation that resolves, and passed on it: the dead one was
+    neither read nor counted."""
+    text = missed.format(dead="docs/a.md:99", commit=shared.a)
+    document = _write(tmp_path / "doc.md", f"See docs/a.md:3.\n\n{text}\n")
+
+    code, lines = _cli(
+        capsys,
+        str(document),
+        "--project",
+        str(shared.root),
+        "--clone",
+        f"o/r={shared_clone}",
+    )
+
+    assert code == 1, lines
+    assert [line for line in lines if "ERROR out-of-range: " in line]
+    assert _verdicts(lines) == [
+        "CITE-CHECK FAILED (1 finding(s); support not checked: 2 reading task(s))"
+    ]
+
+
 def test_tc10_a_location_that_holds_a_control_character_is_never_printed(
     shared: _Fixture, tmp_path: Path
 ) -> None:
@@ -2324,7 +2949,7 @@ def test_tc11_a_pinned_url_with_no_clone_is_counted_as_left_to_the_reader(
     assert code == 0, lines
     assert lines[1] == (
         "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
-        "1 left to the reader (1 URL with no clone, 0 other host, 0 symbol)"
+        "1 left to the reader (1 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis)"
     )
     assert _verdicts(lines) == [
         "CITE-CHECK PASSED (1 citation(s) resolve, 1 left to the reader; "
@@ -2368,7 +2993,7 @@ def test_the_citations_line_counts_each_form_and_refused_forms_are_neither_read_
     )
     assert lines[1] == (
         "citations: 4 read (1 plain, 1 commit-pinned, 1 working-tree, 1 pinned URL); "
-        "3 left to the reader (1 URL with no clone, 1 other host, 1 symbol)"
+        "3 left to the reader (1 URL with no clone, 1 other host, 1 symbol, 0 in underscore emphasis)"
     )
     assert code == 1
     assert _verdicts(lines) == [
@@ -3403,6 +4028,25 @@ def test_the_place_a_task_says_it_read_is_cleaned_too(tmp_path: Path) -> None:
     assert not [line for line in lines if UNPRINTABLE_RE.search(line)]
 
 
+def test_a_claim_is_cleaned_of_characters_that_change_how_it_is_shown(
+    tmp_path: Path,
+) -> None:
+    """An 8-bit control starts a terminal sequence as an escape does, and a bidirectional override
+    shows a claim in another order than the reader is given it. A cited line is still quoted as it
+    is, and a letter beyond ASCII and a joiner are text."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "docs" / "b.md", "quoted \u202e as it is\n")
+    claim = "Caf\u00e9 \u200d \u202eshown\u202c \u2066so\u2069 \u009b31m"
+
+    report = _check(tmp_path, repo.root, f"{claim}, docs/b.md:1.")
+
+    lines = cite_check.render_tasks(report).split("\n")
+    assert (
+        "- Claim (doc.md:1): Caf\u00e9 \u200d ?shown? ?so? ?31m, docs/b.md:1." in lines
+    )
+    assert "  1: quoted \u202e as it is" in lines
+
+
 @pytest.mark.parametrize(
     "where", ["the top of a work tree", "a bare repository", "a folder below the top"]
 )
@@ -3484,7 +4128,7 @@ _LIMITS = (
         "unknown-commit",
     ),
     ("by HEAD passes",),
-    ("symbol anchors",),
+    ("symbol anchors", "citations directly inside underscore emphasis"),
     ("example.com:443",),
     ("credential",),
     ("code fence",),

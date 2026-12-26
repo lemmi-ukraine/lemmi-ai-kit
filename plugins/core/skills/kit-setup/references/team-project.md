@@ -388,7 +388,9 @@ fails is refused, with the reason, and gets no command.
 without `-X PUT`), and put the role it has now in its row. One that can push already (a team whose
 answer shows `"push":true`, a user whose permission reads `write` or `admin`) gets no command, because
 the grant replaces the role it has and would cut maintain or admin down to write: write
-`none, already has access` there. When that is every grantee, steps 4 and 5 have nothing to do.
+`none, already has access` there. When that is every grantee, steps 4 and 5 have nothing to do. A grantee
+whose role can switch off the protection of the default branch, such as Maintainer on GitLab, you name
+to the lead, who lowers it on the host's page if they want.
 
 Steps 4 and 5 on GitHub, for an organisation's repository:
 

@@ -1580,3 +1580,34 @@ def test_every_vocabulary_table_matches_vocabulary_json(tmp_path):
     vocabularies = json.loads(_VOCABULARY.read_text(encoding="utf-8"))["vocabularies"]
     assert tables_read == len(vocabularies), f"read {tables_read} marked tables"
     assert problems == []
+
+
+@pytest.mark.parametrize(
+    ("option", "argv"),
+    [
+        ("--mode", ["--mode", "gate", "--mode", "structure", "{report}"]),
+        (
+            "--export",
+            ["--mode", "gate", "--export", "{one}", "--export", "{two}", "{report}"],
+        ),
+        (
+            "--vocabulary",
+            ["--mode", "structure", "--vocabulary", "{one}"]
+            + ["--vocabulary", str(_VOCABULARY), "{report}"],
+        ),
+        ("--hash", ["--hash", "{one}", "--hash", "{report}"]),
+    ],
+    ids=["mode", "export", "vocabulary", "hash"],
+)
+def test_an_option_given_twice_is_cannot_measure(tmp_path, capsys, option, argv):
+    """argparse would keep the last value silently, so a second --hash would decide,
+    unseen, which file is answered for."""
+    paths = {
+        "{report}": str(_write(tmp_path, _VALID)),
+        "{one}": str(tmp_path / "one.json"),
+        "{two}": str(tmp_path / "two.json"),
+    }
+    code = checker.main([paths.get(argument, argument) for argument in argv])
+    out = capsys.readouterr().out
+    assert (code, out) == (2, f"cannot measure: C1: {option} is given twice\n")
+    assert [p.name for p in tmp_path.iterdir()] == ["report.md"], "no export is written"

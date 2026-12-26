@@ -399,6 +399,22 @@ def check_durability(root: Path, date: str, proposals_only: bool = False) -> lis
     return out
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --report would decide, unseen, which report is gated."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv: list[str] | None = None) -> int:
     # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
     # console's character set cannot show must not stop the run.
@@ -408,12 +424,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--report", required=True, type=Path, action=_Once)
     ap.add_argument(
-        "--check", default="all", choices=["all", "sections", "workers", "durability"]
+        "--check", action=_Once, choices=["all", "sections", "workers", "durability"]
     )
     ap.add_argument(
-        "--date", help="YYYY-MM-DD; default: parsed from the report filename"
+        "--date",
+        action=_Once,
+        help="YYYY-MM-DD; default: parsed from the report filename",
     )
     ap.add_argument(
         "--proposals-only",
@@ -435,6 +453,9 @@ def main(argv: list[str] | None = None) -> int:
         help="state that every worker returned inside the session before the report was written",
     )
     args = ap.parse_args(argv)
+    # Set here: a default in add_argument would read to _Once as a first value.
+    if args.check is None:
+        args.check = "all"
 
     report: Path = args.report
     if not report.is_file():

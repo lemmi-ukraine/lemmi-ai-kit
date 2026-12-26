@@ -2774,3 +2774,19 @@ def test_a_real_older_interpreter_stops_with_exit_2() -> None:
             capture_output=True, text=True, check=False,
         )  # fmt: skip
         assert (done.returncode, done.stdout, done.stderr) == (2, "", _TOO_OLD), python
+
+
+@pytest.mark.parametrize(
+    "option", ["--reference", "--new", "--mapping", "--judgments", "--key"]
+)
+def test_an_option_given_twice_is_refused(
+    option: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """argparse would keep the last value silently: the run would score the second file
+    and say nothing about the first."""
+    argv = _argv(tmp_path, _inputs())
+    with pytest.raises(SystemExit) as stopped:
+        scorer.main([option, str(tmp_path / "earlier.md"), *argv])
+    captured = capsys.readouterr()
+    assert (stopped.value.code, captured.out) == (2, "")
+    assert f"{option} is given twice" in captured.err

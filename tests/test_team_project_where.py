@@ -10,6 +10,7 @@ whose lock file could appear between two readings of a repository.
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -832,6 +833,68 @@ def test_a_neighbour_that_cannot_be_read_may_be_the_team_project(
         closed_folder(team.services)
         for start in (".", "api", "web"):
             assert_found(where(capsys, team.services / start), answer(team))
+
+
+def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
+    """Refuse every look at `hidden` and at what lies below, as the sandbox of an agent does: the
+    folder around them still lists their names, and of a name that is not there the system still
+    says so. Replaces code, because a mode bit can close a folder and never hide it."""
+    named = [os.path.normcase(os.path.abspath(path)) for path in hidden]
+
+    def refusing(
+        real: Callable[..., os.stat_result],
+    ) -> Callable[..., os.stat_result]:
+        def stat_unless_refused(
+            path: object, *args: object, **kwargs: object
+        ) -> os.stat_result:
+            answer = real(path, *args, **kwargs)
+            if isinstance(path, (str, Path)):
+                asked = os.path.normcase(os.path.abspath(path))
+                if any(asked == one or asked.startswith(one + os.sep) for one in named):
+                    raise PermissionError(errno.EPERM, "not permitted", str(path))
+            return answer
+
+        return stat_unless_refused
+
+    monkeypatch.setattr(os, "stat", refusing(os.stat))
+    monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+
+
+@pytest.mark.parametrize(
+    ("name", "may_be_the_project"),
+    [(".ssh", False), ("notes.md", False), ("photos", False), ("store", True)],
+)
+def test_a_neighbour_that_the_system_hides_does_not_stop_the_answer(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    may_be_the_project: bool,
+) -> None:
+    """The team project is found beside it. With none there, a hidden repository may be it, and a
+    file, a plain folder and a folder whose name begins with a dot are passed over."""
+    team = made(root, "parent")
+    alone = repository(root / "elsewhere" / "alone", commit=True)
+    hidden = [team.services / name, alone.parent / name]
+    for path in hidden:
+        if may_be_the_project:
+            repository(path)
+        elif path.suffix:
+            path.write_text("private", encoding="utf-8")
+        else:
+            path.mkdir()
+    assert where(capsys, alone).code == 1  # positive precondition
+    hide(monkeypatch, *hidden)
+    with pytest.raises(PermissionError):  # positive precondition
+        os.lstat(hidden[0])
+    for start in (".", "api", "web"):
+        assert_found(where(capsys, team.services / start), answer(team))
+    run = where(capsys, alone)
+    if may_be_the_project:
+        assert_not_measured(run, str(alone.parent), name)
+    else:
+        assert_no_team(run)
+    assert "Errno" not in run.out + run.err
 
 
 @pytest.mark.parametrize(

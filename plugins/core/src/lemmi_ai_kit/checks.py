@@ -28,6 +28,7 @@ Windows, macOS and Linux where the originals only ever ran on one:
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import re
 import subprocess
@@ -41,7 +42,13 @@ from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
-from lemmi_ai_kit.spec_tables import SourceLine, parse_document, readable_lines
+from lemmi_ai_kit.spec_tables import (
+    Document,
+    SourceLine,
+    fences,
+    parse_document,
+    readable_lines,
+)
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -1686,13 +1693,13 @@ def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list
 
 
 class CitationForm(Enum):
-    """The eight shapes a citation is written in. Each value is the form's name.
+    """The nine shapes a citation is written in. Each value is the form's name.
 
     `PLAIN`: PATH `:` LINES, as `docs/a.md:3` and `docs/a.md:2-10`.
     `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
     `WORKING_TREE`: `wt:` PATH `:` LINES.
     `PINNED_URL`: `https://github.com/` OWNER `/` REPO `/blob/` HEX `/` PATH `#L` N, with
-    `-L` M after it for a range.
+    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines.
     `MOVING_REF`: REF `:` PATH `:` LINES whose REF is neither HEX nor `wt`, or a GitHub
     `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
     moves.
@@ -1700,6 +1707,8 @@ class CitationForm(Enum):
     `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N, and an SSH remote that
     ends `:` LINES (`deploy@box:docs/a.md:99`): another host's line.
     `SYMBOL_ANCHOR`: PATH `:` NAME.
+    `IN_EMPHASIS`: any other form directly inside underscores (`_docs/a.md:3_`), of which only the
+    text is carried.
 
     HEX is 7 to 40 lowercase hexadecimal digits, or exactly 64, the full id of a commit in a
     repository that hashes with SHA-256. LINES is N or N, a dash and M in decimal,
@@ -1723,6 +1732,7 @@ class CitationForm(Enum):
     BARE_LINE = "bare line"
     OTHER_LINE_URL = "other line URL"
     SYMBOL_ANCHOR = "symbol anchor"
+    IN_EMPHASIS = "in underscore emphasis"
 
 
 @dataclass(frozen=True)
@@ -1730,10 +1740,10 @@ class Citation:
     """One citation as written: its form, its text, where it sits, and its parts.
 
     `start` and `end` place `text` in the scanned text, as `re.Match.span` would. A part the
-    form does not carry is `None`. `path` is carried by every form but a bare line and another
-    host's URL. `first_line` and `last_line` are carried by every form but a symbol anchor,
-    are equal for one line, and are as written: whether the file has those lines is never the
-    grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
+    form does not carry is `None`, and `IN_EMPHASIS` carries none. `path` is carried by every other
+    form but a bare line and another host's URL. `first_line` and `last_line` are carried by every
+    other form but a symbol anchor, are equal for one line, and are as written: whether the file has
+    those lines is never the grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
     `owner` and `repo` by a GitHub URL, pinned or moving; `name` by a symbol anchor. In a
     moving URL `ref` is the first segment after `/blob/` and `path` the rest, a guess: a
     branch name that holds a `/` cannot be told from a folder.
@@ -1765,6 +1775,8 @@ _LINE = r"[0-9]{1,18}"
 # and the comma ends the citation, a limit `--help` and every task file state.
 _RANGE_DASH = r"[-\u2013\u2014\u2212]"
 _LINES = rf"{_LINE}(?:{_RANGE_DASH}{_LINE})?"
+# The column GitHub writes after a line for a selection inside it. A run checks lines, not columns.
+_COLUMN = rf"(?:C{_LINE})?"
 _SEGMENT = r"[\w.@+-]+"
 # An extension is a `.`, a letter, then up to nine letters or digits. No list of extensions is
 # kept, which is why `Makefile:12` is no citation and `example.com:443` is one.
@@ -1808,6 +1820,9 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 # token that began before it covers the same text. One after an `@` or a `+` that begins the token
 # (a mention, a diff mark) is kept. The second look-behind is two characters wide, so a mark at
 # the very start of the text has nothing before it to look at.
+# A `_` is a word character, and it is Markdown's emphasis too: underscores after the lines end the
+# token unless the word goes on after them. A line with no file is matched after underscores only
+# when some follow it.
 _CITATION_RE = re.compile(
     rf"""
     (?<![\w./\\-])              # never from inside a word, a number or a longer path
@@ -1820,12 +1835,15 @@ _CITATION_RE = re.compile(
         )?
         (?P<path>{_PATH}) : (?P<lines>{_LINES})
       | (?P<symbol_path>{_PATH}) : (?P<name>{_NAME})
-      | : (?P<bare>{_LINES})
+      | (?:_+ (?=:{_LINES}_))? : (?P<bare>{_LINES})
     )
-    (?!\w)
+    (?!_*[^\W_])
     """,
     re.VERBOSE,
 )
+# An underscore that may open emphasis, or that a writer escaped so that it does not: not one
+# inside a word, nor one after a slash of a path.
+_OPENING_UNDERSCORE_RE = re.compile(r"(?<![\w/\\])\\?_")
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
 _TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:^~{}\u2013\u2014\u2212-]+")
@@ -1847,11 +1865,11 @@ _SSH_REMOTE_RE = re.compile(
     re.VERBOSE,
 )
 # The lines a remote ends in: `:` N, or N, a dash and M. A sentence leaves a `.`, a `:` or a `-` on
-# the end of the run, and they are no part of the lines.
+# the end of the run, and emphasis a `_`, and they are no part of the lines.
 _REMOTE_LINES_RE = re.compile(
     rf":(?P<first>{_LINE})(?:{_RANGE_DASH}(?P<last>{_LINE}))?\Z"
 )
-_REMOTE_TRAILERS = ".:-"
+_REMOTE_TRAILERS = ".:-_"
 # A path written with a placeholder (`<name>`) or a glob star names no file, and the part after
 # the placeholder or the star surfaces as a path of its own. A tail that is only an extension
 # (`from-<author>.md:3`, `2026-*.md:3`) would read as a citation of a file named `.md`, so it is
@@ -1866,15 +1884,17 @@ _PATTERN_HEAD_REACH = 200
 # punctuation of the sentence around it. Brackets it opens itself stay in it (`[::1]`, `_(x)`).
 _URL_CHAR = r"[^\s<>`\"|()\[\]]"
 _URL_RE = re.compile(
-    rf"(?<!\w)https?://(?:{_URL_CHAR}|\({_URL_CHAR}*\)|\[{_URL_CHAR}*\])+"
+    rf"(?<![^\W_])https?://(?:{_URL_CHAR}|\({_URL_CHAR}*\)|\[{_URL_CHAR}*\])+"
 )
-_URL_TRAILERS = ".,;:!?'*}"
+_URL_TRAILERS = ".,;:!?'*_}"
 _GITHUB_LINES_URL_RE = re.compile(
     rf"https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)"
     rf"/blob/(?P<pin>[^/?#]+)/(?P<path>[^?#]+)(?P<query>\?[^#]*)?"
-    rf"#L(?P<first>{_LINE})(?:-L(?P<last>{_LINE}))?"
+    rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L(?P<last>{_LINE}){_COLUMN})?"
 )
-_LINES_FRAGMENT_RE = re.compile(rf"#L(?P<first>{_LINE})(?:-L?(?P<last>{_LINE}))?\Z")
+_LINES_FRAGMENT_RE = re.compile(
+    rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L?(?P<last>{_LINE}){_COLUMN})?\Z"
+)
 
 
 def _url_citation(url: str, start: int) -> Citation | None:
@@ -1993,17 +2013,33 @@ def _is_pattern_tail(text: str, match: re.Match[str]) -> bool:
     )
 
 
+def _unless_emphasised(text: str, citation: Citation) -> Citation:
+    """`citation`, or its text alone when it stands directly inside underscore emphasis in `text`.
+    The underscore before it may be the name's own (`_see _config.yml:3_`), and emphasis nests, so
+    no count of the marks tells: a guess could pass on another file than the one that is meant."""
+    before = text[citation.start - 1 : citation.start] == "_" or (
+        _OPENING_UNDERSCORE_RE.search(citation.text) is not None
+    )
+    if before and text.startswith("_", citation.end):
+        return Citation(
+            CitationForm.IN_EMPHASIS, citation.text, citation.start, citation.end
+        )
+    return citation
+
+
 def scan_citations(text: str) -> list[Citation]:
     """Every citation in `text`, in the order written.
 
     A token is looked for anywhere, inside or outside backticks and parentheses. The character
     before it may not be a letter, a digit, `_`, `.`, `/`, `\\` or `-`, and the one after it may
-    not be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
-    `localhost:8080` from reading as citations, and the part of a Windows path after its last
-    backslash from reading as a citation of its own. URLs are read first and the text one covers is
-    not scanned again, so a path or a port inside a URL is never a citation of its own; an SSH
-    remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
-    another host's line when it ends in lines (`deploy@box:docs/a.md:99`). A path
+    not be a letter, a digit or a `_` that the word goes on after, which is what keeps `18:03`,
+    `127.0.0.1:8080` and `localhost:8080` from reading as citations, and the part of a Windows path
+    after its last backslash from reading as a citation of its own. A citation with an underscore
+    directly before it and one directly after it is `IN_EMPHASIS`; one before it only is the name's.
+    URLs are read first and the text one covers is not scanned again, so a path or a port inside a
+    URL is never a citation of its own; an SSH remote (`git@github.com:owner/repo.git`) is matched
+    next and treated as a URL is, and is another host's line when it ends in lines
+    (`deploy@box:docs/a.md:99`). A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
     citation of a file named `.md`. A token never starts with `@`: an editor mention
@@ -2042,7 +2078,7 @@ def scan_citations(text: str) -> list[Citation]:
                 if not _is_pattern_tail(rest, match)
             )
     found.sort(key=lambda citation: citation.start)
-    return found
+    return [_unless_emphasised(text, citation) for citation in found]
 
 
 def read_citation(token: str) -> Citation | None:
@@ -2095,6 +2131,46 @@ _MAX_BACKUP_REFS_NAMED = 3
 _GIT_TIMEOUT_SECONDS = 10
 # A full object id: 40 hex digits, or 64 in a repository that hashes with SHA-256.
 _OBJECT_ID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+# The variables `git rev-parse --local-env-vars` lists as local to one repository (which one it is,
+# its objects, its index, its history), and those that choose a namespace of refs or another reading
+# of a path. Git sets some of them for a hook, so a check that a hook runs judged the repository they
+# name and not the folder it was given. The three that carry configuration (`GIT_CONFIG...`) are on
+# git's list and are kept: a container may mark its checkout as safe with them.
+_GIT_REDIRECTING = frozenset(
+    (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_PREFIX",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_NAMESPACE",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS",
+    )
+)
+
+
+def git_environment() -> dict[str, str]:
+    """The environment a check starts git in: this process's without the variables that would have
+    git read anything but the folder it runs in, and with `MSYS_NO_PATHCONV`, which stops a
+    Git-for-Windows shell rewriting slashes."""
+    kept = {k: v for k, v in os.environ.items() if k not in _GIT_REDIRECTING}
+    return {**kept, "MSYS_NO_PATHCONV": "1"}
+
+
+def unused_git_dir() -> str:
+    """What a reason adds when `git_environment` left out a `GIT_DIR`: the folder it names may be the
+    project's own, which cannot be told from a hook that names another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
 class AnchorState(Enum):
@@ -2281,6 +2357,7 @@ class AnchorResolver:
         if code != 0:
             raise _GitUnavailable(
                 f"this is not a git checkout (git rev-parse --git-dir exited {code})"
+                f"{unused_git_dir()}"
             )
         self._checkout = True
 
@@ -2298,7 +2375,7 @@ class AnchorResolver:
                 [find_program("git"), *args],
                 cwd=self.root,
                 capture_output=True,
-                env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+                env=git_environment(),
                 timeout=_GIT_TIMEOUT_SECONDS,
                 check=False,
             )
@@ -3412,21 +3489,24 @@ def read_instruction_files(root: Path) -> InstructionFiles:
 def _config_tracking(root: Path) -> str:
     """Whether git tracks the project's Codex config: one `git ls-files` call, started as
     `AnchorResolver` starts git. A git that fails, cannot start or does not answer in time is
-    an answer of its own, never tracked or untracked."""
+    an answer of its own, never tracked or untracked. For a work tree that only `GIT_DIR` leads to,
+    the repository around it answers, or none, so an answer other than tracked names that variable
+    (`unused_git_dir`)."""
     try:
         done = subprocess.run(
             [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
             cwd=root,
             capture_output=True,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return CONFIG_UNANSWERED
-    if done.returncode != 0:
-        return CONFIG_UNANSWERED
-    return CONFIG_TRACKED if done.stdout else CONFIG_UNTRACKED
+    if done.returncode == 0 and done.stdout:
+        return CONFIG_TRACKED
+    answer = CONFIG_UNTRACKED if done.returncode == 0 else CONFIG_UNANSWERED
+    return f"{answer}{unused_git_dir()}"
 
 
 def _config_table(data: bytes) -> tuple[dict[str, object] | None, str | None]:
@@ -3683,11 +3763,20 @@ _FILE_LINTS = {
 def lint_file(
     target: str, text: str, where: str, since: date | None
 ) -> list[LintFinding]:
-    """Dispatch one of the three data files to its lint. Raises on any other target."""
+    """Dispatch one of the three data files to its lint. Raises on any other target.
+
+    The changelog's findings begin with a note that names the file read: a project also keeps
+    a `CHANGELOG.md`, and a pass would else read as if it covered that one.
+    """
     lint = _FILE_LINTS.get(target)
     if lint is None:
         raise ValueError(f"not a data-file lint target: {target!r}")
-    return lint(text, where, since)
+    findings = lint(text, where, since)
+    if target == "changelog":
+        only = f"this lint reads {_FILE_TARGETS[target]} only; a separate CHANGELOG.md "
+        only += "is not read"
+        findings.insert(0, LintFinding(where, 1, only, note=True))
+    return findings
 
 
 def handoff_files(root: Path) -> list[Path]:
@@ -4613,39 +4702,127 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
     return findings
 
 
+_SECTION_ENDS = ("# ", "## ")
+
+
 def ends_section(line: SourceLine) -> bool:
     """Whether `line` ends a `## Skills` section above it: a level-1 or level-2 heading
     outside a code block. `scaffold.skills_section` cuts by the same rule."""
-    return not line.fenced and line.text.startswith(("# ", "## "))
+    return not line.fenced and line.text.startswith(_SECTION_ENDS)
+
+
+def _last_fence_shown(document: Document, first: int, last: int) -> int | None:
+    """The last line of the closed code block at lines `first` to `last` that reads as another
+    block's opening fence, or None for a block that shows none."""
+    opening, closing = (document.lines[n - 1].text for n in (first, last))
+    for line in reversed(document.lines[first : last - 1]):
+        # Read on its own, so `spec_tables` stays the one place that knows a doubtful block.
+        alone = parse_document(document.path, f"{opening}\n{line.text}\n{closing}")
+        if not readable_lines(alone):
+            return line.number
+    return None
+
+
+def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | None:
+    """The first and last line of the stretch in which code cannot be told from text, with one
+    cause for each doubtful code block in it: a block that never closes, or a closed one that
+    shows the opening fence of another block. None for a file with no such block.
+
+    The one rule for a file with such a block: a finding is made only if it holds whichever of
+    the doubtful lines are code. So a name listed in this stretch is no ghost, and
+    `_registration_findings` calls a skill not listed only when no item could list it.
+
+    A fence without a language opens a block or closes one: after a missing closing fence, or an
+    example that closes too early, code and text trade places at each fence, until a doubtful
+    block shows it. So the stretch runs from the first doubtful block to the last. It reaches up,
+    over each block that a fence without a language opens, to the nearest one opened with a
+    language, and down to the next heading when a line in it may be the heading of what stands
+    below. A `# ` line below the last opening fence shown is a comment in the block shown.
+
+    A block named as a cause can be sound: the fault may stand anywhere from the first line on,
+    or above it.
+
+    In three cases the stretch starts too low or misses a part, and a name in the code outside it
+    still reads as listed: two such faults in one file that hide each other; a lost opening
+    fence; and a lost closing fence above an example in a longer fence without a language that
+    shows a block with one, because the way up then stops at the block shown.
+
+    Where all fences pair up, no block is doubtful, and the file is read as Markdown shows it,
+    but for an item in a closed code block under `## Skills`, which counts as listed.
+    """
+    blocks = fences(document)
+    causes: list[str] = []
+    top = last = shown = 0
+    for index, block in enumerate(blocks):
+        why = "is not closed"
+        if block.close_line is not None:
+            opening = _last_fence_shown(document, block.open_line, block.close_line)
+            if opening is None:
+                continue
+            why = "holds another block's opening fence: its own closing fence is missing, or "
+            why += "it needs a longer fence around it"
+            shown = opening
+        if not causes:
+            top = index
+        last = block.close_line or len(document.lines)
+        causes.append(f"the code block at line {block.open_line} {why}")
+    if not causes:
+        return None
+    while top and not blocks[top].info:
+        top -= 1
+    first = blocks[top].open_line
+    if any(n.text.startswith(_SECTION_ENDS) for n in document.lines[first - 1 : shown]):
+        below = (n.number for n in document.lines[last:] if ends_section(n))
+        last = next(below, len(document.lines) + 1) - 1
+    return first, last, tuple(causes)
+
+
+def _listed_name(line: SourceLine) -> tuple[str, str] | None:
+    """The skill a list item names, as its plugin (empty for a bare name) and its name; None for
+    any other line. Both listed forms are accepted, because a scaffolded index writes
+    user-invocable plugin skills as `/plugin:name` and the rest as a bare name."""
+    item = line.text.lstrip()
+    if not item.startswith("- "):
+        return None
+    token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
+    # `/plugin-name:skill-name` -- the skill is the part after the colon.
+    plugin, _, name = token.rpartition(":")
+    return (plugin, name) if SKILL_NAME_RE.match(name) else None
+
+
+def _is_skills_heading(line: SourceLine) -> bool:
+    return line.text.startswith("## ") and line.text.strip().lower() == "## skills"
 
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     """Skills listed in CLAUDE.md's `## Skills` section, each as the plugin its line names
-    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md.
+    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md. An item where code
+    cannot be told from text (`_doubtful_lines`) is left out.
 
     Scoped structurally rather than by grepping the whole file: a content grep also matches
-    files that merely *mention* a skill name. Both listed forms are accepted, because a
-    scaffolded index writes user-invocable plugin skills as `/plugin:name` and the rest as
-    a bare name.
+    files that merely *mention* a skill name.
     """
     if not path.is_file():
         return None
     names: set[tuple[str, str]] = set()
     in_section = False
     document = parse_document(path, read_text(path))
-    for line in document.lines[: readable_lines(document)]:
+    first, last, _ = _doubtful_lines(document) or (0, 0, ())
+    for line in document.lines:
+        if first <= line.number <= last:
+            continue
         if ends_section(line):
-            in_section = line.text.strip().lower() == "## skills"
-            continue
-        item = line.text.lstrip()
-        if not in_section or not item.startswith("- "):
-            continue
-        token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
-        # `/plugin-name:skill-name` -- the skill is the part after the colon.
-        plugin, _, name = token.rpartition(":")
-        if SKILL_NAME_RE.match(name):
-            names.add((plugin, name))
+            in_section = _is_skills_heading(line)
+        elif in_section and (listed := _listed_name(line)):
+            names.add(listed)
     return names
+
+
+def _names_an_item_could_list(document: Document) -> frozenset[str]:
+    """The name of each list item below a `## Skills` line, whether either is code or not: no
+    reading of the file's fences lists any other name."""
+    below = itertools.dropwhile(lambda n: not _is_skills_heading(n), document.lines)
+    return frozenset(listed[1] for line in below if (listed := _listed_name(line)))
 
 
 def skill_folders(skills_dir: Path) -> list[Path]:
@@ -4857,6 +5034,9 @@ def _registration_findings(
     catalog: a scaffolded index lists both, so checking only the directory would report
     every plugin skill as a ghost. That is the substantive difference from upstream, whose
     skills all live in one directory.
+
+    In a file with a doubtful code block each finding holds whichever of the doubtful lines are
+    code (`_doubtful_lines`), and a NOTE says what is not judged.
     """
     if claude_md is None:
         return []
@@ -4871,14 +5051,24 @@ def _registration_findings(
         ]
     findings: list[AuditFinding] = []
     document = parse_document(claude_md, read_text(claude_md))
-    unread = document.lines[readable_lines(document) :]
-    if unread:
-        why = f"the code block at line {unread[0].number} is not closed, so no skill named "
-        why += "from there on is judged"
-        findings.append(AuditFinding("NOTE", claude_md.name, why))
-    for name in sorted(on_disk - {name for _, name in listed}):
-        if any(name in line.text for line in unread):
-            continue
+    missing = on_disk - {name for _, name in listed}
+    doubt = _doubtful_lines(document)
+    if doubt is not None:
+        first, last, causes = doubt
+        note = (
+            f"{'; '.join(causes)}. The fence at fault can be any from line {first} on, or one "
+            "above it, so check the fences from the top. "
+            f"No list item in lines {first} to {last} is judged"
+        )
+        unknown = missing & _names_an_item_could_list(document)
+        if unknown:
+            note += (
+                ", nor is whether these skills on disk are listed, since an item names each: "
+                + ", ".join(sorted(unknown))
+            )
+        findings.append(AuditFinding("NOTE", claude_md.name, note))
+        missing -= unknown
+    for name in sorted(missing):
         findings.append(
             AuditFinding(
                 "MAJOR",
@@ -4953,7 +5143,8 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     installed Core cannot see which other packs are enabled; so the message puts the
     condition on the advice: without that pack the project's copy is the only one. Enabled,
     not installed: `claude plugin list` also shows a pack that is off in this project, and
-    it shows nothing of a teammate's set-up. A project may also keep a skill of its own
+    it shows nothing of a teammate's set-up. It shows nothing of Codex either, which reads
+    `.agents/skills` and has a list of its own. A project may also keep a skill of its own
     under a kit name on purpose, so this is a NOTE: it never fails `--fail-on`. The caller
     runs it only for a project's folder: the kit's pack folders hold the shipped skills
     themselves and reach the audit with `claude_md=None`. The kit's name is printed without a slash, because a person cannot
@@ -4985,7 +5176,9 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
             "copy of a kit skill only where that pack is enabled for everyone who works "
             "in this project (`claude plugin list`, run at its root, must say enabled for "
             "each of them: it shows only the set-up of the person who runs it) and no "
-            "edit of yours is in the copy; elsewhere it is the only copy. For a "
+            "edit of yours is in the copy; elsewhere it is the only copy. Where Codex uses "
+            "the copy (`.agents/skills`), `codex plugin list` must say enabled for each of "
+            "them too, because Claude Code's list says nothing of Codex. For a "
             "link, delete the folder it points to only if nothing else reads it (Codex, "
             "another project). A skill of your own may keep the name. Shared names: "
             + named,

@@ -3495,6 +3495,7 @@ def _script(
     stdin: bytes,
     project: Path | None,
     env: Mapping[str, str] | None = None,
+    timeout: float = 60,
 ) -> "subprocess.CompletedProcess[bytes]":
     """Run the hook the way the harness does: a process that reads stdin and prints JSON or nothing."""
     base = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
@@ -3508,7 +3509,7 @@ def _script(
         capture_output=True,
         env=base,
         cwd=project,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -3553,6 +3554,27 @@ def test_an_unusable_file_prints_one_message_object_and_exits_zero(
     assert (proc.returncode, proc.stderr) == (0, b"")
     reply = cast(dict[str, Any], json.loads(proc.stdout.decode("ascii")))
     assert set(reply) == {"systemMessage"}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_in_place_of_the_switch_file_does_not_hold_the_call(
+    tmp_path: Path,
+) -> None:
+    """A hook that waits for the pipe's writer holds every shell call until the host kills it, 10
+    seconds later. The pipe gets the warning a folder in its place gets. The control is a regular
+    file, read whole whatever its size."""
+    call = _payload("Bash", "cd /x", tmp_path)
+    switch = _write_config(tmp_path, json.dumps({"enabled": True}) + " " * 100_000)
+    assert _family(_script(call, tmp_path).stdout.decode("ascii")) == "move"
+    switch.unlink()
+    switch.mkdir()
+    folder = _script(call, tmp_path).stdout.decode("ascii")
+    assert _family(folder) == "warn"
+    switch.rmdir()
+    os.mkfifo(switch)
+    proc = _script(call, tmp_path, timeout=10)
+    assert (proc.returncode, proc.stderr) == (0, b"")
+    assert proc.stdout.decode("ascii") == folder
 
 
 @pytest.mark.parametrize(
