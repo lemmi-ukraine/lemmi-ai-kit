@@ -3552,6 +3552,7 @@ _MISREAD_ROWS: list[Row] = [
     ("the shell's own number", 'echo "$$ref:tests"', "allow", "allow", ""),
     ("a comment", "ls # git show $ref:tests/x", "allow", "allow", ""),
     ("an apostrophe in quotes", 'echo "it\'s $ref:tests"', "modifier", "allow", ""),
+    ("a run of `)`", 'echo "$(ls)) it\'s $ref:tests"', "modifier", "allow", ""),
     (
         "quotes in a substitution in quotes",
         'echo "$(git show "$ref:tests/x")"',
@@ -4321,7 +4322,7 @@ def test_the_misread_table_states_its_surface() -> None:
     assert len(set(names)) == len(names)
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
         "allow": 135,
-        "modifier": 23,
+        "modifier": 24,
         "status": 44,
         "pipestatus": 4,
         "move": 1,
@@ -4565,6 +4566,8 @@ _MISREAD_HOSTILE: list[tuple[str, str]] = [
     ("names and colons in a string", '"' + "$a:x" * 20000 + '"'),
     ("pipelines", "a | tail; " * 8000),
     ("pipelines in parentheses", "(a | tail; " * 6000 + ")" * 6000),
+    ("a run of closing parentheses", "echo " + ")" * 200_000),
+    ("strings closed in one run", '("$(' * 20000 + ')")' * 20000),
     ("braces that are arguments", "! " * 20000 + "x " + "{ " * 20000),
     ("groups in groups", "{ a | tail; " * 8000 + "} " * 8000),
     ("cases in cases", "case x in a) b | tail;; " * 6000),
