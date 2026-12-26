@@ -657,9 +657,10 @@ every project's would be wrong for the rest, so a project writes its own, for ex
   that is: the words after a redirect are dropped, so a `--` written after one is not seen, and a
   command run through a script or an alias is not seen at all. Read the samples.
 
-The root, the one string `homeReads` holds, the rule file's path, each rule's id, source and
-reason, and every sample pass `redact()`, and `--self-check` scans the aggregate and the digests
-they reach.
+The root and the names in `skillFiles` are what `homeReads` takes from a transcript. The root passes
+`redact()`, and a name that is no key, such as one shaped like a token, counts under `_other`. The
+rule file's path, each rule's id, source and reason, and every sample pass `redact()` too, and
+`--self-check` scans the aggregate and the digests they reach.
 
 ### `sessions[].kitUsage` (v10; token figures and `loadVersions` v11)
 

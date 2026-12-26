@@ -4727,10 +4727,40 @@ def _last_fence_shown(document: Document, first: int, last: int) -> int | None:
     return None
 
 
+def _indentation(line: SourceLine) -> int:
+    text = line.text.expandtabs(4)
+    return len(text) - len(text.lstrip())
+
+
+def _paired_otherwise(document: Document) -> dict[int, str]:
+    """The closed code blocks whose two fences belong to no one block in Markdown, by opening line,
+    each with its cause. `fences` pairs the fence lines alone, while Markdown ends a block with the
+    list item that holds it, and reads no fence in an HTML comment. A block that is indented in no
+    list item is sound with a line indented less, and is named here too: a NOTE is the safe side."""
+    blocks = {block.open_line: block for block in fences(document)}
+    found: dict[int, str] = {}
+    commented = False
+    for line in document.lines:
+        block = blocks.get(line.number)
+        if block is None:
+            if not line.fenced:
+                starts = line.text.lstrip().startswith("<!--")
+                commented = (commented or starts) and "-->" not in line.text
+            continue
+        rest = document.lines[line.number : block.close_line]  # its closing fence too
+        if commented and any("-->" in shown.text for shown in (line, *rest)):
+            found[line.number] = "starts in an HTML comment that ends inside it"
+            commented = False
+        elif any(n.text.strip() and _indentation(n) < _indentation(line) for n in rest):
+            found[line.number] = "has a line indented less than its opening fence"
+    return found
+
+
 def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | None:
     """The first and last line of the stretch in which code cannot be told from text, with one
-    cause for each doubtful code block in it: a block that never closes, or a closed one that
-    shows the opening fence of another block. None for a file with no such block.
+    cause for each doubtful code block in it: a block that never closes, a closed one that shows
+    the opening fence of another block, or a closed one whose fences Markdown does not pair
+    (`_paired_otherwise`). None for a file with no such block.
 
     The one rule for a file with such a block: a finding is made only if it holds whichever of
     the doubtful lines are code. So a name listed in this stretch is no ghost, and
@@ -4741,7 +4771,9 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
     block shows it. So the stretch runs from the first doubtful block to the last. It reaches up,
     over each block that a fence without a language opens, to the nearest one opened with a
     language, and down to the next heading when a line in it may be the heading of what stands
-    below. A `# ` line below the last opening fence shown is a comment in the block shown.
+    below. A `# ` line below the last opening fence shown is a comment in the block shown. The
+    closing fence of a block that Markdown pairs otherwise may open a block there, which a line
+    indented less than that fence ends, so the stretch runs on to that line.
 
     A block named as a cause can be sound: the fault may stand anywhere from the first line on,
     or above it.
@@ -4752,14 +4784,32 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
     shows a block with one, because the way up then stops at the block shown. In the first
     case an item between the two faults reads as code too, so its skill is called not listed.
 
-    Where all fences pair up, no block is doubtful, and the file is read as Markdown shows it.
+    Without a doubtful block, a name between two paired fences is an example: a skill on disk that
+    only it names is not listed, and one that exists nowhere is no ghost. Of the ways in which
+    Markdown pairs fences otherwise, the two of `_paired_otherwise` are seen. Others are not, and
+    there a listed name can pass as an example: a fence in the lines of another HTML tag, and a
+    closing fence indented by four or more, which closes nothing.
     """
     blocks = fences(document)
+    otherwise = _paired_otherwise(document)
     causes: list[str] = []
     top = last = shown = 0
     for index, block in enumerate(blocks):
         why = "is not closed"
-        if block.close_line is not None:
+        end = block.close_line or len(document.lines)
+        if block.close_line is not None and block.open_line in otherwise:
+            why = (
+                otherwise[block.open_line]
+                + ", so Markdown does not pair its two fences"
+            )
+            least = _indentation(document.lines[end - 1])
+            below = (
+                n
+                for n in document.lines[end:]
+                if n.text.strip() and _indentation(n) < least
+            )
+            shown = end = next((n.number - 1 for n in below), len(document.lines))
+        elif block.close_line is not None:
             opening = _last_fence_shown(document, block.open_line, block.close_line)
             if opening is None:
                 continue
@@ -4768,7 +4818,7 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
             shown = opening
         if not causes:
             top = index
-        last = block.close_line or len(document.lines)
+        last = max(last, end)
         causes.append(f"the code block at line {block.open_line} {why}")
     if not causes:
         return None

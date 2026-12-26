@@ -37,6 +37,40 @@ blocks.
 
 ## 2026-12-26
 
+### INFRA-MODIFIED: the lessons audit keeps an index that the caller made, and `audit-skills` names the lines where it cannot tell a list item from code
+- **What:** three repairs of changes that this release brings:
+  - `drain_audit.py` reads the index that `GIT_INDEX_FILE` names, as git does, wherever that index lies. Only one in the git folder of another repository, or of another working tree of the project, is left out, and one line on standard error says so;
+  - `audit-skills` prints a NOTE for a code block in `CLAUDE.md` whose two fences Markdown does not pair: one with a line indented less than its opening fence, and one that starts in an HTML comment that ends inside it. The NOTE names the lines whose items are not judged. A block whose fences belong together still gets no finding;
+  - the session report on one session (`--session`) no longer waits for ever when a named pipe lies beside the transcripts.
+- **Why:** the audit left out every index outside the project's git folder. A commit made with an index of the caller's own, a usual way to commit some files and leave the staged ones alone, could then leave the new home of a lesson behind, and the lesson read as landed, with exit 0. Markdown ends a code block with the list item that holds it, and reads no fence in an HTML comment. So the second of two items that each lack a closing fence is a listed skill, while the audit took it for an example, and a made-up name there passed without a word: 43 times on 8,000 pages made by chance, and not once now.
+- **Limits:**
+  - when another repository's commit uses an index outside every git folder, nothing shows whose it is, and the lessons audit reads it, as before;
+  - `audit-skills` does not see every way in which Markdown pairs fences otherwise. A made-up name can still pass between two fences in the lines of another HTML tag, and above a closing fence that is indented by four or more;
+  - a session report on all sessions still waits on a named pipe among the transcripts, as before;
+  - the NOTE can come for a sound block that is indented and stands in no list item. The lines it names can reach the end of the file, because the fence that seems to close the block may open one.
+- **Files:** `plugins/core/skills/learning-consolidator/scripts/drain_audit.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/skills/session-retrospective/scripts/` (`extract_sessions.py`, `test_extract_sessions.py`), `tests/test_drain_audit.py`, `tests/test_checks.py`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `learning-consolidator` and `consolidation-critic`, which run the lessons audit; `audit-skills`; `session-retrospective`
+- **Adopter action:** none for most projects. If `audit-skills` prints the new NOTE, give the code block it names a closing fence, and indent the block's lines and both fences alike
+
+### RULE-MODIFIED: this repository's bytecode rule counts `uv run python -B` again
+- **What:** the exception that this release announced for `uv run python -B` is withdrawn, with its test. `.ai/rule-actions.json` is as it was before.
+- **Why:** the exception turned round a decision of 2026-12-10 and did not say so. Such a run writes no bytecode itself, but a Python that it starts gets no `-B`, while the environment variable that the rule asks for reaches it. The decision had weighed that, and the exception brought no new fact.
+- **Files:** `.ai/rule-actions.json`, `tests/test_rule_actions_file.py` (deleted), `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the rule counts of `session-retrospective` in this repository
+- **Adopter action:** none
+
+### SKILL-MODIFIED: corrections on pages: the second plan check of a day, what updates `origin/<branch>`, and the claim checker's budget
+- **What:**
+  - `plan-critic` names the task file of its citation check with the number of the run, and says that the findings printed below a refused task file stand;
+  - `parallel-session-safety` and `pr-comment-resolver` no longer say that only a fetch updates `origin/<branch>`: your own push of that branch does too. In `parallel-session-safety` the ancestry check stands on a line of its own again;
+  - `prior-art-review` no longer calls 45 claims a cap: a longer list costs its number of claims times 2.5k tokens. The message of `check_catalogue.py` says that the mark on a run mechanism goes before a closing `confirmed by:`;
+  - the page on the session report's output says that `homeReads` takes the names in `skillFiles` from a transcript too, beside the root;
+  - `ai-improvement-tracker` names the synthesis of 2026-12-15 among the sources of its signal rules, and two predictions of this release say who takes the count.
+- **Why:** the plan check runs twice on one day. The second run named the first one's task file, and a reader who followed the page recorded the file error and dropped the findings below it.
+- **Files:** `plugins/core/skills/plan-critic/SKILL.md`, `plugins/core/skills/ai-improvement-tracker/SKILL.md`, `plugins/core/skills/session-retrospective/references/extractor-output-schema.md`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`, `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/practice-fit/scripts/check_catalogue.py`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, the `plugin.json` stamps of Core, Orchestration and Prior Art, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `plan-critic`, `parallel-session-safety`, `pr-comment-resolver`, `prior-art-review`, `practice-fit`, `session-retrospective`, `ai-improvement-tracker`
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: `team-docs` puts a service's default branch into no command when a shell could run a part of its name
 - **What:** the skill reads the name of a service's default branch from the clone and writes it into its reading commands. It now takes only a name of letters, digits, `.`, `_`, `-` and `/`; a service with another name counts as "not checked", and the skill says why. Rule 2 of `team-docs` and `team-progress`, on what may go into a command, now also names the team project's own default branch, which `team-project where` checks.
 - **Why:** git allows a branch name such as `x$(id)`, and inside double quotes a shell runs the part in brackets. The team project's default branch and docs folder were checked by the program, a service's branch by nobody. Who may name the default branch of a service could so have had a command run on a member's machine. Found by reading; no such name was seen.
@@ -192,7 +226,7 @@ blocks.
 ### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
 - **What:**
   - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE`. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
-  - `drain_audit.py` keeps `GIT_INDEX_FILE` when that index lies in the git folder of the project it audits, a linked worktree's included. So in a hook of that project it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
+  - `drain_audit.py` keeps `GIT_INDEX_FILE`, but for an index in the git folder of another repository or of another working tree of the project. So in a hook of that project, and with an index that the caller made, it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
   - the probes of the flow validators do the same, so they no longer write into the repository whose hook started them;
   - `pre_switch_backup.py` of `branch-switch` still obeys these variables, on purpose: the checkout that follows in the same shell obeys them too;
   - the `usage` commands, `buffer_table.py`, `check_report.py`, `memory_routing_join.py`, `validate_register.py` and `verify_no_code_change.py` refuse a named pipe in a file's place, or count it as a file they could not read.
@@ -200,11 +234,12 @@ blocks.
 - **Limits:**
   - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
   - `review_core.py`, `audit_cleanup_targets.py evidence` and `learnings-file` still obey `GIT_DIR`;
+  - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same path, that checkout is asked. `buffer_table.py` then says `yes` for a lesson that the project never committed, and `validate_register.py` passes a path that the project does not track. Release 1.4.0 said no, and nothing says that `GIT_DIR` is not used;
   - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
   - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.
 - **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/session-retrospective/scripts/` (`check_report.py`, `memory_routing_join.py`, `test_memory_routing_join.py`), `plugins/core/src/lemmi_ai_kit/` (`usage_commands.py`, `usage_ledger.py`, `usage_report.py`, `usage_share.py`, `usage_sweep.py`), `tests/test_git_hook_environment.py` (new), `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_check_report_workers.py`, `tests/test_drain_audit.py`, `tests/test_flow_mapping.py`, `tests/test_usage_ledger.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `flow-mapping`, `learning-consolidator`, `consolidation-critic`, `session-retrospective`, `branch-switch` (a comment and a test only), and the `usage` commands
-- **Adopter action:** none for an ordinary clone or a linked worktree. If only `GIT_DIR` leads to your git folder, add a `.git` file that holds `gitdir: <folder>`, and for a bare git folder also run `git config core.bare false` in it. Give `--aggregate`, `--decisions`, `--journal` and `--list` a real file: one typed as `<(...)` or piped to `/dev/stdin` was read before and is refused now
+- **Adopter action:** none for an ordinary clone or a linked worktree. If only `GIT_DIR` leads to your git folder, these scripts no longer use it, and inside another checkout they ask that one, where `buffer_table.py` and `validate_register.py` can answer a wrong yes: add a `.git` file that holds `gitdir: <folder>`, and for a bare git folder also run `git config core.bare false` in it. Give `usage append --aggregate`, `buffer_table.py --decisions` and `check_report.py --journal` a real file: one typed as `<(...)` or piped to `/dev/stdin` was read before and is refused now. `memory_routing_join.py --list` writes only to a new or an ordinary file: `/dev/stdout` and `/dev/null` are refused now
 
 ### INFRA-MODIFIED: `cite-check` reads a pinned link to a Markdown file's source, reports its findings when a task file is refused, and asks git for less
 - **What:**
@@ -220,7 +255,7 @@ blocks.
 ### INFRA-MODIFIED: `publish-check` compares versions for a kit below its repository's top, and `audit-skills` takes no example for a listing
 - **What:**
   - `publish-check --repo <folder>` now compares each pack with the commits that set its version when the folder lies below the top of its git repository, and names the changed files from that folder;
-  - `audit-skills` no longer counts a list item inside a code block under `## Skills` in `CLAUDE.md`. A skill that only an example names is reported as not listed, and the finding says that a code block names it; a made-up name in an example is no longer a ghost listing.
+  - `audit-skills` no longer counts a list item inside a code block under `## Skills` in `CLAUDE.md`. A skill that only an example names is reported as not listed, and the finding says that a code block names it; a made-up name in an example is no longer a ghost listing. Where Markdown does not pair the two fences around an item, a NOTE names the lines that are not judged (see "the lessons audit keeps an index that the caller made").
 - **Why:** git counts `<commit>:<path>` from the top of the repository, so for a kit below it every version read as "in no commit yet": a changed pack passed under its old version, and installed copies were told that they were up to date. A skill missing from the index passed when an example happened to name it.
 - **Limits:** a pack or kit folder that moves counts as new from the commit that moved it, as before: `publish-check` does not see a change made before the move, or in it.
 - **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_publish.py`, `tests/test_checks.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
@@ -262,11 +297,11 @@ blocks.
 - **Affected workflows:** the skill trials of this repository's maintainers
 - **Adopter action:** none
 
-### RULE-MODIFIED: this repository's bytecode rule no longer counts `uv run python -B` as a breach
-- **What:** in `.ai/rule-actions.json` the rule `uv-run-without-no-bytecode` has an `unless` for a `-B` among the interpreter's own options. A `-B` after `-c`, `-m` or a script's name belongs to the program, so such a command still counts.
+### RULE-MODIFIED: this repository's bytecode rule no longer counts `uv run python -B` as a breach (withdrawn in the same release)
+- **What:** withdrawn before the release, because it turned round a recorded decision and brought no new fact: see "this repository's bytecode rule counts `uv run python -B` again". It was: in `.ai/rule-actions.json` the rule `uv-run-without-no-bytecode` has an `unless` for a `-B` among the interpreter's own options. A `-B` after `-c`, `-m` or a script's name belongs to the program, so such a command still counts.
 - **Why:** such a run writes no bytecode itself, yet it was counted: 3 of 4 samples read were of this kind.
 - **Limits:** a Python that the program starts does not get `-B`, so it can still write bytecode, and the rule does not count that.
-- **Files:** `.ai/rule-actions.json`, `tests/test_rule_actions_file.py` (new), `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Files:** `.ai/rule-actions.json`, `tests/test_rule_actions_file.py` (new, deleted again with the exception), `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** the rule counts of `session-retrospective` in this repository
 - **Adopter action:** none
 

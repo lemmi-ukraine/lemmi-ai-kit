@@ -1571,6 +1571,112 @@ def test_a_commit_hook_of_the_projects_other_working_tree_is_not_read(
     assert report.endswith("exit 0 in a hook\n"), report
 
 
+def _own_index(repo: _Repo, named: str) -> Path:
+    """An index of the caller's own, which `GIT_INDEX_FILE` names as `named`: it holds the removal
+    of a lesson and lacks the new home that is staged in the project's ordinary index. A commit
+    made with it takes some files and leaves the staged ones alone."""
+    env = {**os.environ, "GIT_INDEX_FILE": named}
+    for arguments in (["read-tree", "HEAD"], ["add", "AGENTS.md"]):
+        command = ["git", "-C", str(repo.root), *arguments]
+        subprocess.run(command, env=env, check=True, capture_output=True)
+    return repo.root / named
+
+
+_NOT_USED = "NOTE: GIT_INDEX_FILE is set and is not used"
+
+
+@pytest.mark.parametrize(
+    "started", ["by-hand", "beside-a-file-named-HEAD", "in-a-hook"]
+)
+def test_an_index_of_the_callers_own_is_read_wherever_it_lies(
+    tmp_path: Path, repo: _Repo, monkeypatch: pytest.MonkeyPatch, started: str
+) -> None:
+    """The commit that such an index makes carries the removal and not the new home, so the lesson
+    is a loss. Red before the fix, each: an index outside the git folder was left out without a
+    word, the ordinary index holds the home, and the lost lesson read as landed with exit 0."""
+    snapshot = _stage_a_new_home(repo)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    if started == "beside-a-file-named-HEAD":
+        (elsewhere / "HEAD").write_text("no git folder\n", encoding="utf-8")
+    index = _own_index(repo, str(elsewhere / "own.index"))
+    said = tmp_path / "said.txt"
+    monkeypatch.setenv("GIT_INDEX_FILE", str(index))
+    if started == "in-a-hook":
+        hooks = _hook(tmp_path, said, repo, str(snapshot), repo.base)
+        _git(repo.root, "-c", hooks, "commit", "-q", "-m", "run the hook")
+        report = said.read_text(encoding="utf-8")
+        assert report.endswith("exit 1 in a hook\n"), report
+    else:
+        done = _run(repo, str(snapshot), repo.base)
+        report = done.stdout
+        assert (done.returncode, done.stderr) == (1, ""), report + done.stderr
+
+    assert _lost_titles(report) == {_title("omicron")}, report
+    assert _outside(report, "untracked") == ["docs/home.md"], report
+
+
+@pytest.mark.parametrize("folder", [".", "docs"])
+def test_a_relative_index_is_read_from_the_projects_top_folder(
+    repo: _Repo, folder: str
+) -> None:
+    """Git reads a relative `GIT_INDEX_FILE` from the top of the working tree, whatever folder it
+    was started in, so the audit hands the value on as it stands. Red before the fix, both."""
+    snapshot = _stage_a_new_home(repo)
+    _own_index(repo, "own.index")
+    done = subprocess.run(
+        [sys.executable, "-B", str(repo.script), str(snapshot), repo.base],
+        cwd=repo.root / folder,
+        env={**os.environ, "GIT_INDEX_FILE": "own.index"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+    assert (done.returncode, done.stderr) == (1, ""), done.stdout + done.stderr
+    assert _lost_titles(done.stdout) == {_title("omicron")}, done.stdout
+
+
+def test_an_index_in_a_folder_that_does_not_exist_is_an_empty_one(
+    tmp_path: Path, repo: _Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """To git an index that is not there is empty, so a commit made with it carries no home. Red
+    before the fix: the ordinary index was read in its place, and the lesson read as landed."""
+    snapshot = _stage_a_new_home(repo)
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "none" / "own.index"))
+    done = _run(repo, str(snapshot), repo.base)
+
+    assert (done.returncode, done.stderr) == (1, ""), done.stdout + done.stderr
+    assert _lost_titles(done.stdout) == {_title("omicron")}, done.stdout
+
+
+@pytest.mark.parametrize("whose", ["another-repository", "other-working-tree"])
+def test_an_index_that_is_not_used_is_named_on_one_line(
+    tmp_path: Path, repo: _Repo, whose: str
+) -> None:
+    """A commit elsewhere hands its hook an index that says nothing of the audited project. The
+    report leaves it out and says so, on a line of standard error, which git shows to the person
+    who commits. Red before the fix, both: it was left out without a word."""
+    other = _stranger(tmp_path)
+    if whose == "other-working-tree":
+        other = _linked(repo, tmp_path).root
+    snapshot = _stage_a_new_home(repo)
+    (other / "theirs.txt").write_text("two\n", encoding="utf-8")
+    _git(other, "add", "theirs.txt")
+    said = tmp_path / "said.txt"
+    hooks = _hook(tmp_path, said, repo, str(snapshot), repo.base)
+    command = ["git", "-C", str(other), "-c", hooks, "commit", "-aqm", "run the hook"]
+    done = subprocess.run(command, check=True, capture_output=True, text=True)
+
+    lines = [line for line in done.stderr.splitlines() if "GIT_INDEX_FILE" in line]
+    assert [line[: len(_NOT_USED)] for line in lines] == [_NOT_USED], done.stderr
+    report = said.read_text(encoding="utf-8")
+    assert _lost_titles(report) == set(), report
+    assert report.endswith("exit 0 in a hook\n"), report
+
+
 @pytest.mark.parametrize(
     ("variable", "named"),
     [

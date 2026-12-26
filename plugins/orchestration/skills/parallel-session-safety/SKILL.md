@@ -353,10 +353,11 @@ everything in §6 (torn-tree verdicts) applies.
   work:
 
 ```
-- `git fetch --prune origin` -> exit 0 (MUST be first — nothing else updates origin/*)
+- `git fetch --prune origin` -> exit 0 (MUST be first — nothing else brings in what others pushed)
 - `git rev-parse --verify origin/<base>` -> resolves (base pushed)
 - `git rev-parse origin/<base>` -> <expected-base-oid>   (exact match, recorded in the brief)
-- `git rev-parse origin/<layer>` -> <expected-layer-oid>  (exact match, recorded in the brief)- `git merge-base --is-ancestor origin/<base> origin/<layer>` -> exit 0 (chain connects)
+- `git rev-parse origin/<layer>` -> <expected-layer-oid>  (exact match, recorded in the brief)
+- `git merge-base --is-ancestor origin/<base> origin/<layer>` -> exit 0 (chain connects)
 - `gh stack view --json` -> matches the layer order and branch names in `.specs/<epic>/`
 ```
 
@@ -367,10 +368,10 @@ everything in §6 (torn-tree verdicts) applies.
   healthy stack sitting on a base that is no longer the one the brief was written against. Only an
   exact OID comparison detects it, which is why the brief must **record** the expected base and head
   OIDs rather than describing the layer in prose (§9).
-- **Without the fetch, every line below it reads a stale local copy.** Only a fetch updates
-  `origin/<branch>`, `git ls-remote` does **not**, and after a cascade rewrite the stale refs satisfy
-  the OID comparison too. The trunk is that of the repository the pull requests go to: in a fork's
-  clone, read a `<base>` that is the trunk as `branch-diff-review` step 1 does.
+- **Without the fetch, every line below it reads a stale local copy.** Only a fetch, or your own
+  push of that branch, updates `origin/<branch>`, `git ls-remote` does **not**, and after a cascade
+  rewrite the stale refs satisfy the OID comparison too. The trunk is that of the pull requests'
+  repository: in a fork's clone, read it as `branch-diff-review` step 1 does.
 
 - **Moved base or plan mismatch ⇒ stop and report.** Never rebase unilaterally, never build on a
   stale base. A failing precondition before the first edit is the cheap outcome; a layer built on

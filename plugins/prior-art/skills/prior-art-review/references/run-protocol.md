@@ -948,15 +948,15 @@ yourself cannot test your own reading: record the claim check as "self-checked, 
 - The depths' agent counts, the two named additions and the budgets are set in one place, SKILL.md's
   "Depth and agents" table; quote them from there when you ask the engineer.
 - Each role's share is derived from that table. The claim checker's is about 2.5k tokens a claim
-  (five measured claim checks took 2.1k to 2.8k a claim): about 0.11M at the claims list's cap of
-  about 45 claims, and at quick depth and in a delta from an old run folder, whose lists hold every
-  row's kit citation, the row count (the pilot's; in the delta, that of `selected.md`) times 2.5k,
-  at least 0.11M (a measured quick run: 84 rows, 93 claims, 0.2M). Each strong-model agent takes an
-  equal part of the rest of its depth's budget, the checker counted at 0.11M, at quick at 0.2M: so
-  at quick 0.25M, at standard 0.3M, at deep 0.4M; a named addition 0.37M, as that section says. A
-  phase's estimate is the sum of the shares of the agents it starts: before phase 3 the pilot's;
-  before phase 4 the readers', the writer's and the checker's, because the run cannot finish
-  without them.
+  (five measured claim checks took 2.1k to 2.8k a claim): about 0.11M for a list of about 45 claims,
+  and the number of claims times 2.5k for a longer one, and at quick depth and in a delta from an
+  old run folder, whose lists hold every row's kit citation, the row count (the pilot's; in the
+  delta, that of `selected.md`) times 2.5k, at least 0.11M (a measured quick run: 84 rows, 93
+  claims, 0.2M). Each strong-model agent takes an equal part of the rest of its depth's budget, the
+  checker counted at 0.11M, at quick at 0.2M: so at quick 0.25M, at standard 0.3M, at deep 0.4M; a
+  named addition 0.37M, as that section says. A phase's estimate is the sum of the shares of the
+  agents it starts: before phase 3 the pilot's; before phase 4 the readers', the writer's and the
+  checker's, because the run cannot finish without them.
 - Where the host shows a usage reading, read it before phase 3, before phase 4 and before an addition,
   and write it into the usage table of `CHECKPOINT.md` with that estimate. If what is left is less
   than the estimate, do not start: write the reset as the next wake condition, or ask the engineer.

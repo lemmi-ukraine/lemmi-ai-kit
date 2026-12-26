@@ -96,8 +96,8 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   clause is what makes it useful; without a causal mechanism, the hypothesis is a wish.
 - **Signal** — mandatory. The falsifiability test: if you cannot describe what you would
   observe, the hypothesis is not worth recording. Signal-design rules (1 to 4 from the
-  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65, and a 2026-12-04
-  one, n=11 — these patterns decided whether an entry could ever resolve):
+  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65, a 2026-12-04 one,
+  n=11, and a 2026-12-15 one — these patterns decided whether an entry could ever resolve):
   1. Name only measuring instruments that EXIST at write time — Glob/`git log` the file,
      report, or script before citing it (4 of 6 INCONCLUSIVE verdicts named instruments
      that did not exist, e.g. retrospectives that were never committed).

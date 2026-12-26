@@ -276,7 +276,9 @@ read files or a repository the package did not write.
   `GIT_COMMON_DIR` and `GIT_INDEX_FILE`:** `git commit -a`, `git commit -- <path>` and any commit in
   a linked worktree hand a hook an absolute index, so the script reads the wrong one there, while a
   plain `git commit` in a main worktree hands it the relative `.git/index`, which works. Test it
-  from a real hook under each of these forms, with different files in the two repositories.
+  from a real hook under each of these forms, with different files in the two repositories. A script
+  that judges what the project's own commit carries keeps `GIT_INDEX_FILE`, but for an index in the
+  git folder of another repository or working tree, as `drain_audit.py` does (`strangers_index`).
 - **In a folder that should be a repository of its own, resolve its own `.git` first**
   (`git rev-parse --resolve-git-dir <folder>/.git`, which never climbs), and read its exit 128 as
   "could not measure". When that `.git` is an empty folder, holds no `HEAD` or is closed to the
