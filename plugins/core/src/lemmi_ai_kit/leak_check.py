@@ -38,11 +38,13 @@ _NOT_A_MASK = (
 )
 _USERINFO_RE = re.compile(rf"\bhttps?://{_NOT_A_MASK}[^\s/?#@]+@", re.IGNORECASE)
 _PASSWORD_RE = re.compile(rf"\b{_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:[^\s/?#@]*@")
-# A host that a variable names whole, or an IPv6 address, before a path. A port in a variable counts
-# only when its name ends in the word port, as in `$port`, `$devPort` and `$VITE_PORT`: a password
-# can begin with `$` too, behind a user in a variable, and end in those letters, as `$upport` does.
+# A host that a variable names whole, or an IPv6 address, before a path. The address holds at least two
+# colons: with one, the brackets can hold a user and the start of a password. A port in a variable
+# counts only when its name ends in the word port, as in `$port`, `$devPort` and `$VITE_PORT`: a
+# password can begin with `$` too, behind a user in a variable, and end in those letters, as `$upport`
+# does.
 _NOT_A_HOST = (
-    r"(?!(?:\$\w+|\$\{\w+\}|\[[0-9a-f:.]+\])"
+    r"(?!(?:\$\w+|\$\{\w+\}|\[[0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*\])"
     r"(?::(?:[0-9]+|\$\{[^\s{}]*\}|\$(?-i:port|\w*(?:_port|Port|PORT))))?[/?#])"
 )
 # A password with a `/`, `?` or `#` in it, which clients of other schemes than http take as it is.
@@ -50,7 +52,7 @@ _NOT_A_HOST = (
 # password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
 # program fills in. A later host may lack its port only before a `/database?option=`, since a
 # password can hold a comma and a `/`; one of that whole shape, as in `u:12,ab/c?d=e@`, is not found
-# either. Nor is one that reads as an address in brackets with its user, as in `[ab:cd]/ef@`.
+# either. Nor is one that reads as an IPv6 address with its user, as in `[ab:cd:ef]/gh@`.
 _RAW_PASSWORD_RE = re.compile(
     rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}{_NOT_A_HOST}[^\s/?#@:]*:"
     r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
