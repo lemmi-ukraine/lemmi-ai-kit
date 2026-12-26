@@ -2625,8 +2625,10 @@ def _print_as_typed(line: str) -> None:
     """A line that may hold a path, as the project's, or the name of a docs home: UTF-8 bytes when it is
     not ASCII, whatever the console's encoding. `print` would end in an error on a letter that the
     encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic. A byte of a path that is
-    not UTF-8, which Python holds as a lone surrogate, goes out as it is."""
-    if line.isascii():
+    not UTF-8, which Python holds as a lone surrogate, goes out as it is. `print` also gets every
+    line when there is no stream of bytes: `sys.stdout` is None once it was closed at the start, and
+    `print` then writes nothing."""
+    if line.isascii() or not hasattr(sys.stdout, "buffer"):
         print(line)
         return
     sys.stdout.flush()

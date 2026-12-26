@@ -1,5 +1,7 @@
 """Scaffold behavior: placement, idempotency, force/reseed semantics, rendering."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -806,8 +808,8 @@ def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
 def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     tmp_path: Path, command: tuple[str, ...], under: str
 ) -> None:
-    """The errors that every command ends with in one place, exit 2: with a traceback the exit code
-    is 1, which means findings."""
+    """The errors that several commands leave to one place, exit 2: with a traceback the exit code is
+    1, which means findings."""
     project = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
     (project / "AGENTS.md").mkdir(parents=True)
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -824,6 +826,48 @@ def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
     (line,) = done.stdout.decode("utf-8").splitlines()
     assert line.startswith("error: ") and project.name in line, line
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="there is no POSIX shell to close it"
+)
+@pytest.mark.parametrize("name", ["\u041f\u0440\u043e\u0454\u043a\u0442", "orders"])
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [(("audit-skills", "--project"), 2), (("scaffold",), 2), (("scaffold", "."), 0)],
+    ids=["an error of one place", "an error of its own", "no error"],
+)
+def test_a_closed_standard_output_changes_no_exit_code(
+    tmp_path: Path, command: tuple[str, ...], code: int, name: str
+) -> None:
+    """Python then has no `sys.stdout` at all, and nobody reads the line, whatever its letters."""
+    project = tmp_path / name
+    project.mkdir()
+    given = command if code == 0 else (*command, str(project / "missing"))
+    closed = ["sh", "-c", 'exec "$0" "$@" >&-', sys.executable]
+
+    done = subprocess.run(
+        [*closed, "-B", "-m", "lemmi_ai_kit", *given],
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        cwd=project,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (code, b"")
+
+
+def test_an_error_that_names_a_path_reaches_a_standard_output_of_text_alone(
+    tmp_path: Path,
+) -> None:
+    """A caller in the same process can put a stream there that takes text and has no bytes below."""
+    missing = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        assert main(["audit-skills", "--project", str(missing)]) == 2
+    assert said.getvalue().startswith("error: ") and missing.name in said.getvalue()
 
 
 # --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------
