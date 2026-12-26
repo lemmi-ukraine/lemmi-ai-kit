@@ -4106,6 +4106,29 @@ def test_a_name_only_mentioned_outside_the_skills_section_is_not_a_listing(
     assert any("registration drift" in f.message for f in findings)
 
 
+def test_an_item_in_a_code_block_lists_no_skill(tmp_path: Path) -> None:
+    """A closed block under `## Skills` shows an example: a skill on disk that only the example
+    names is not listed, and the finding says where the name stands; a name in it that exists
+    nowhere is no ghost. The items around the block are read as before."""
+    skills = tmp_path / ".claude" / "skills"
+    for name in ("own-skill", "shown", "unlisted"):
+        _skill(skills, name)
+    claude_md = _write(
+        tmp_path / "CLAUDE.md",
+        "# P\n\n## Skills\n\nOne line for each:\n\n```markdown\n- shown\n- made-up\n```\n\n"
+        "- own-skill\n- long-gone\n",
+    )
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    found = {f.skill: f.message for f in findings if f.severity != "INFO"}
+    assert list(found) == ["shown", "unlisted", "long-gone"]
+    assert ["code block" in message for message in found.values()] == [
+        True,
+        False,
+        False,
+    ]
+
+
 def test_no_claude_md_is_a_note_not_a_major(tmp_path: Path) -> None:
     """The kit's own repository has no CLAUDE.md, and an adopter may not have scaffolded
     yet -- neither is a defect in their skills."""
