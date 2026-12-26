@@ -9,7 +9,7 @@ command that uses the network.
 One kind of program of the repository's configuration can start: the filter that turns a file into
 the form git stores (`filter.<name>.clean` or `.process`), such as that of git-lfs, which may write
 into its own store. A call that asks whether a working copy differs from the index, such as `git
-ls-files -m`, runs it on a file whose size or time changed, since git can tell only from what the
+ls-files -m`, runs it on a file that may have changed, since git can tell only from what the
 filter gives; `git status` does the same. No clone brings such a setting: whoever works in the
 repository set it. A call can switch every filter off in its `settings`, as `learnings-file` does.
 """

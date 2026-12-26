@@ -646,7 +646,7 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     agents = target / AGENTS_MD
     if relative == CLAUDE_MD and (
         _is_same_file(agents, path)
-        # The link may lead to a CLAUDE.md that is not there yet.
+        # The link may lead to a CLAUDE.md that is not there yet; one spelled `claude.md` is not seen.
         or os.path.realpath(agents) == os.path.realpath(path)
     ):
         return "read as AGENTS.md"

@@ -466,15 +466,16 @@ def test_a_chain_of_parent_links_too_deep_to_follow_is_skipped_as_a_loop_is(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The system gives a chain of links that is only too long the same error as a loop, so the two
-    share one reason. 41 links are one more than Linux follows and nine more than macOS does."""
+    share one reason. 41 links are one more than Linux follows and nine more than macOS does; where a
+    system follows them all, such as Windows, the chain is no such case."""
     (tmp_path / "ai").mkdir()
     before = "ai"
     for number in range(40):
         _symlink(before, tmp_path / f"link-{number}", folder=True)
         before = f"link-{number}"
     _symlink(before, tmp_path / ".ai", folder=True)
-    with pytest.raises(OSError):
-        os.stat(tmp_path / ".ai")
+    if (tmp_path / ".ai").exists():
+        pytest.skip("this system follows a chain of 41 links")
 
     code, out = _run(tmp_path, capsys)
 

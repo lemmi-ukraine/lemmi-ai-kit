@@ -358,17 +358,28 @@ def test_a_repository_beside_the_services_is_told_which_team_project_to_ask(
     root: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """A new service that the map does not list yet, and a clone of one under another name: the answer
-    names the folder to ask from, and that folder answers. An extra checkout of the team project beside
-    them is not named. The control: a repository elsewhere is told of no team project."""
+    names the folder to ask from, and that folder answers, also for a worktree of the new service that
+    lies elsewhere. An extra checkout of the team project beside them is not named. The control: a
+    repository elsewhere is told of no team project."""
     team = made(root, layout)
-    extra = team.services / "extra"
-    git(team.project, "worktree", "add", "-q", "-b", "change", str(extra))
     new = repository(team.services / "billing", commit=True)
     renamed = clone(root / "hosts" / "web.git", team.services / "web-clone")
-    for folder in (new, renamed, renamed / "src"):
-        run = where(capsys, folder)
-        assert_no_team(run, folder.relative_to(team.services).parts[0])
-        assert f"own folder, which may be {team.project}: " in run.lines[1], run.out
+    away = root / "away" / "billing-change"
+    git(new, "worktree", "add", "-q", "-b", "change", str(away))
+    for extra in (False, True):
+        if extra:
+            checkout = str(team.services / "extra")
+            git(team.project, "worktree", "add", "-q", "-b", "change", checkout)
+        for folder, name in (
+            (new, "billing"),
+            (renamed, "web-clone"),
+            (renamed / "src", "web-clone"),
+            (away, away.name),
+        ):
+            run = where(capsys, folder)
+            assert_no_team(run, name)
+            named = f"own folder, which may be {team.project}: "
+            assert named in run.lines[1], (extra, run.out)
     assert_found(where(capsys, team.project), answer(team))
     alone = where(capsys, repository(root / "alone", commit=True))
     assert_no_team(alone)
