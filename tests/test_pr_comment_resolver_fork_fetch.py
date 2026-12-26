@@ -3,6 +3,7 @@
 There `origin` is the fork, whose copy of the base branch is old, and the page fetches the base
 branch of the link's repository by its url. The name the page then reads must still hold that
 branch after every later fetch the page prints, or a layer that is behind reads as up to date.
+When the work is done the page removes that name, or it holds commits the base branch has dropped.
 """
 
 import os
@@ -74,6 +75,9 @@ class _ForkClone:
             self._git(self._source, "commit", "-q", "--allow-empty", "-m", "newer")
         self._git(self._source, "push", "-q", str(self.link), "dev")
 
+    def refs(self) -> list[str]:
+        return self.run("for-each-ref", "--format=%(refname)").splitlines()
+
     def behind(self, name: str) -> int:
         return int(self.run("rev-list", "--count", f"layer..{name}"))
 
@@ -107,3 +111,24 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
     clone.advance_the_link(2)
     clone.run("fetch", "-q", str(clone.link), refspec)
     assert clone.behind(name) == 5, "the same fetch, run again, does not renew the name"
+
+
+def test_the_closing_command_leaves_no_ref_of_the_page_s_own(tmp_path: Path) -> None:
+    """Red before the fix: the page printed no such command. The ref left behind held a commit
+    that the base branch had dropped, and `cite-check` passed a citation of it."""
+    text = _PAGE.read_text(encoding="utf-8")
+    refspecs = re.findall(r"`git fetch <its url> (\S+)`", text)
+    closing = re.findall(r"`git (update-ref -d \S+)`", text)
+    assert refspecs, "the page prints no fetch by url"
+    assert closing, "the page prints no command that removes the ref it made"
+
+    clone = _ForkClone(tmp_path, None)
+    before = clone.refs()
+    for command in closing:
+        clone.run(*command.split())  # a clone that never fetched by url: no error
+    for refspec in refspecs:
+        clone.run("fetch", "-q", str(clone.link), refspec)
+    assert clone.refs() != before
+    for command in closing:
+        clone.run(*command.split())
+    assert clone.refs() == before
