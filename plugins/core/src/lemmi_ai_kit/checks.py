@@ -4739,9 +4739,16 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
     language, and down to the next heading when a line in it may be the heading of what stands
     below. A `# ` line below the last opening fence shown is a comment in the block shown.
 
-    Two such faults in one file can hide each other, and a lost opening fence leaves code above
-    the stretch: a name in that code still reads as listed. Where all fences pair up, no block
-    is doubtful, and the file is read as Markdown shows it.
+    A block named as a cause can be sound: the fault may stand anywhere from the first line on,
+    or above it.
+
+    In three cases the stretch starts too low or misses a part, and a name in the code outside it
+    still reads as listed: two such faults in one file that hide each other; a lost opening
+    fence; and a lost closing fence above an example in a longer fence without a language that
+    shows a block with one, because the way up then stops at the block shown.
+
+    Where all fences pair up, no block is doubtful, and the file is read as Markdown shows it,
+    but for an item in a closed code block under `## Skills`, which counts as listed.
     """
     blocks = fences(document)
     causes: list[str] = []
@@ -5048,7 +5055,11 @@ def _registration_findings(
     doubt = _doubtful_lines(document)
     if doubt is not None:
         first, last, causes = doubt
-        note = f"{'; '.join(causes)}. No list item in lines {first} to {last} is judged"
+        note = (
+            f"{'; '.join(causes)}. The fence at fault can be any from line {first} on, or one "
+            "above it, so check the fences from the top. "
+            f"No list item in lines {first} to {last} is judged"
+        )
         unknown = missing & _names_an_item_could_list(document)
         if unknown:
             note += (

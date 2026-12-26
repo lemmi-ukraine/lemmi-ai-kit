@@ -4030,6 +4030,14 @@ _SHOWS_A_BLOCK = "```markdown\nRun it:\n```bash\nmake\n```\n```\n"
             "",
             id="an-item-above-the-heading-lists-nothing",
         ),
+        pytest.param(
+            "## Setup\n\n```sh\nmake\n\n```\nmake test\n```\n\n## Skills\n\n- own-skill\n\n"
+            "````\nRun it:\n\n```sh\nmake\n```\n````\n",
+            "19 to 22",
+            ["unlisted"],
+            "own-skill",
+            id="the-block-that-reads-as-open-is-sound",
+        ),
     ],
 )
 def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_code(
@@ -4039,7 +4047,8 @@ def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_c
     fence, code reads as text and text as code. `own-skill` is listed in each of these files but
     the last, and `checkout` stands only in code, so neither is reported there; `unlisted`, which
     no item names, always is. One NOTE says which lines are not judged and names each skill on
-    disk whose listing is not judged."""
+    disk whose listing is not judged. The block it names can be sound, and mending that one can
+    bring a wrong finding back, so it says which fences to check and to start from the top."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     _skill(skills, "unlisted")
@@ -4054,6 +4063,9 @@ def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_c
         says += ", nor is whether these skills on disk are listed, since an item names "
         says += f"each: {unknown}"
     assert note.message.endswith(says), note.message
+    where = f"any from line {lines.split()[0]} on, or one above it"
+    look = f". The fence at fault can be {where}, so check the fences from the top. "
+    assert look in note.message, note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
