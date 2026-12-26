@@ -370,11 +370,13 @@ start with a clone that holds what the shared branch holds:
 5. Look at the difference, commit it in the team project and push: by a pull request once the team project
    is on its host. Your teammates see the new row when that is merged and they have pulled.
 
-A monorepo, and a service with no remote named `origin`, have no shared branch to compare with. There
-`unchanged` and `changed` speak of the files on your machine: skip the fetch, look at the files, then
-write. In a fork, and in a team that works on another branch than the default one, `changed` can stay
-although the row is right: look at your team's own branch, and do not write the map for that word
-alone.
+A monorepo, and a service with no git remote and no Clone URL in the map, have no shared branch to
+compare with. There `unchanged` and `changed` speak of the files on your machine: skip the fetch, look
+at the files, then write. In any other clone without a remote named `origin` the words speak of your
+files too, but the team shares a branch: write only when that clone stands on the branch your whole
+team merges into, pulled. In a fork, and in a team that works on another branch than the default one,
+`changed` can stay although the row is right: look at your team's own branch, and do not write the map
+for that word alone.
 
 **What the view cannot see.** A change your machine has not fetched, however old the fetch is. A change
 in a file the kit does not read, the code included. Whether a typed value is still true. Whether an
