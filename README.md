@@ -44,7 +44,7 @@ skills run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), and publishing or sharing a team project on GitHub, unless the lead uses the web interface |
+| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), publishing or sharing a team project on GitHub, unless the lead uses the web interface, and Core's two team skills: opening the pull request for a changed task or team doc, and comparing the tasks with their pull requests |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
@@ -946,7 +946,7 @@ lowest level that covers everybody who needs it:
 | Level | Where it lives | What belongs there | Who changes it | How a change reaches people |
 |---|---|---|---|---|
 | **Company** | a plugin repository of the company's own (a *marketplace*), with a base plugin everybody installs and optional ones | rules and skills every team needs, such as one format for API errors; a skill only some teams need, as an optional plugin | the people who maintain that repository | each person updates the plugin, or has turned auto-update on |
-| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release; a shared skill only in a monorepo (see below) | anyone who can push to the team project | the lead runs workspace mode again when the team rules change, and pushes; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
+| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release; a shared skill only in a monorepo (see below) | anyone who can push to the team project, by a pull request once it is on its host: the team lead approves a change to the rules, the map or the kit's release, a doc's owner or another member the rest | the lead runs workspace mode again when the team rules change, and pushes, by a pull request once the team project is on its host; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
 | **Service** | the service's own `AGENTS.md`, under `### Project rules`, with the one-line `CLAUDE.md` that imports it; [skills of its own](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts) in the same repository | what is true for one service only | the people who work on that service | with the service's code, on the next pull |
 
 ```mermaid

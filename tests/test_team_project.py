@@ -123,7 +123,8 @@ def url(name: str) -> str:
 
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # The line ends of `text` on every system: Windows would write `\r\n` for each `\n`.
+    path.write_text(text, encoding="utf-8", newline="")
 
 
 def git(folder: Path, *args: str) -> str:
@@ -132,7 +133,7 @@ def git(folder: Path, *args: str) -> str:
         ["git", *IDENTITY, *args],
         cwd=folder,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # what git writes on every system, Windows included
         env=c_locale(),
         check=False,
     )
@@ -499,6 +500,141 @@ def test_the_forms_of_one_address_are_one_remote(
     state = "present" if same else "present, other remote"
     assert f"orders: {state}" in run.lines, run.out
     assert run.code == (0 if same else 1), run.out
+
+
+AZURE = "https://dev.azure.com/acme/Shop/_git/api"
+SHORT = "https://dev.azure.com/acme/_git/api"
+SCM = "https://git.example.test/scm/shop/api.git"
+
+
+@pytest.mark.parametrize(
+    ("mapped", "origin", "same"),
+    [
+        # Azure DevOps: over ssh, with the user it puts in, and at its older hosts.
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/api", True),
+        ("git@ssh.dev.azure.com:v3/acme/Shop/api", AZURE, True),
+        (AZURE, "ssh://git@ssh.dev.azure.com/v3/acme/Shop/api", True),
+        (AZURE, "https://acme@dev.azure.com/acme/Shop/_git/api", True),
+        (AZURE, "https://acme.visualstudio.com/Shop/_git/api", True),
+        (AZURE, "https://acme.visualstudio.com/DefaultCollection/Shop/_git/api", True),
+        (AZURE, "acme@vs-ssh.visualstudio.com:v3/acme/Shop/api", True),
+        (AZURE, "https://dev.azure.com/Acme/shop/_git/API", True),
+        # Without a project it is the one of the repository's name.
+        (SHORT, "git@ssh.dev.azure.com:v3/acme/api/api", True),
+        (SHORT, "https://acme.visualstudio.com/_git/api", True),
+        (SHORT, AZURE, False),
+        (SHORT, "git@ssh.dev.azure.com:v3/acme/Shop/api", False),
+        (SHORT, "https://acme.visualstudio.com/DefaultCollection/_git/api", False),
+        # Another project, organization, repository or host, and a part of a path.
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Store/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/octocat/Shop/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/web", False),
+        (AZURE, "https://octocat.visualstudio.com/Shop/_git/api", False),
+        (AZURE, "git@example.test:v3/acme/Shop/api", False),
+        (AZURE, "https://dev.azure.com.example.test/acme/Shop/_git/api", False),
+        (AZURE, "https://acme.visualstudio.com.example.test/Shop/_git/api", False),
+        (AZURE, "https://example.test/acme/Shop/_git/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/api/more", False),
+        # Bitbucket Server: `scm` stands before the project over https alone.
+        (SCM, "ssh://git@git.example.test:7999/shop/api.git", True),
+        ("ssh://git@git.example.test:7999/shop/api.git", SCM, True),
+        (SCM, "ssh://git@git.example.test:7999/store/api.git", False),
+        (SCM, "ssh://git@git.example.test:7999/~octocat/api.git", False),
+        (SCM, "ssh://git@other.example.test:7999/shop/api.git", False),
+        (SCM, "ssh://git@git.example.test:7999/SHOP/api.git", False),
+        # Elsewhere `scm` is an owner or a group like any other.
+        (SCM, "git@git.example.test:shop/api.git", False),
+        (SCM, "ssh://git@git.example.test:2222/shop/api.git", False),
+        (SCM, "https://git.example.test/shop/api.git", False),
+        (SCM, "git@git.example.test:scm/shop/api.git", True),
+        ("https://github.com/scm/api", "git@github.com:api", False),
+        ("https://github.com/scm/api", "ssh://git@github.com:7999/api", False),
+        # That port says nothing more of a host without `scm`: as before, no port does.
+        (
+            "https://git.example.test/shop/api",
+            "ssh://git@git.example.test:7999/shop/api",
+            True,
+        ),
+        # The ssh of a host on the port of https.
+        (
+            "https://gitlab.com/acme/shop/api",
+            "ssh://git@altssh.gitlab.com:443/acme/shop/api.git",
+            True,
+        ),
+        (
+            "https://bitbucket.org/acme/api",
+            "ssh://git@altssh.bitbucket.org:443/acme/api/",
+            True,
+        ),
+        (
+            "https://bitbucket.org/acme/api",
+            "ssh://git@altssh.gitlab.com:443/acme/api.git",
+            False,
+        ),
+        (
+            "https://github.com/acme/api",
+            "ssh://git@ssh.github.com:443/acme/api.git",
+            True,
+        ),
+        (
+            "https://github.com/acme/api",
+            "ssh://git@ssh.github.com:443/acme/web.git",
+            False,
+        ),
+        (
+            "https://example.test/acme/api",
+            "ssh://git@ssh.example.test:443/acme/api.git",
+            False,
+        ),
+        # Letter case, on the hosts that ignore it alone.
+        ("https://github.com/acme/api", "git@github.com:Acme/API.git", True),
+        ("https://gitlab.com/acme/shop/api", "git@gitlab.com:Acme/Shop/API.git", True),
+        ("https://bitbucket.org/acme/api", "git@bitbucket.org:Acme/API.git", True),
+        (
+            "https://gitlab.example.test/acme/api",
+            "git@gitlab.example.test:Acme/API.git",
+            False,
+        ),
+        ("https://github.com/acme/api", "https://gitlab.com/acme/api", False),
+    ],
+)
+def test_a_second_form_of_a_git_host_names_the_same_repository_and_no_other(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mapped: str,
+    origin: str,
+    same: bool,
+) -> None:
+    """Two repositories that count as one would be the worse mistake: a doc would be called unchanged
+    over the clone of a stranger."""
+    project = team(tmp_path, [("orders", mapped)])
+    repository(project / "orders", origin=origin)
+    run = cli(capsys, "status", project)
+    state = "present" if same else "present, other remote"
+    assert f"orders: {state}" in run.lines, run.out
+
+
+@pytest.mark.parametrize(
+    ("remotes", "state"),
+    [
+        ({"team": url("orders"), "mine": url("fork")}, "present"),
+        ({"mine": url("fork"), "team": url("orders")}, "present"),
+        ({"mine": url("fork"), "other": url("other")}, "present, other remote"),
+        # A remote called `origin` is the one that counts, whatever stands beside it.
+        ({"origin": url("fork"), "team": url("orders")}, "present, other remote"),
+    ],
+)
+def test_without_an_origin_any_remote_with_the_address_of_the_map_counts(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    remotes: dict[str, str],
+    state: str,
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    repository(project / "orders")
+    for name, address in remotes.items():
+        git(project / "orders", "remote", "add", name, address)
+    assert f"orders: {state}" in cli(capsys, "status", project).lines
 
 
 def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
@@ -3704,6 +3840,196 @@ def test_status_names_a_team_block_that_is_not_current_until_parent_claude_write
     assert current.code == 0, current.out
 
 
+def published_team(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> tuple[Path, Path]:
+    """The folder the services sit in and the team project of `layout`, all committed, its team block
+    current, with orders cloned and billing not."""
+    if layout == "specs":
+        folder, project = specs_team(root)
+        assert parent_claude(capsys, project, "--write").code == 0
+    else:
+        project = team(root, [(name, url(name)) for name in SERVICES])
+        folder = with_team_block(project, *SERVICES)
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "team files")
+    repository(folder / "orders", origin=url("orders"))
+    return folder, project
+
+
+def worktree_of(project: Path, folder: Path) -> Path:
+    git(project, "worktree", "add", "-q", "-b", folder.name, str(folder))
+    return folder
+
+
+@pytest.mark.parametrize("inside", [True, False], ids=["in it", "elsewhere"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_status_from_a_linked_worktree_finds_the_services_of_the_main_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, inside: bool
+) -> None:
+    """A session can stand in a worktree of the team project, which has no service in it or beside it.
+    The control is the answer from the main checkout, which is the same to the last line."""
+    folder, project = published_team(tmp_path.resolve(), capsys, layout)
+    held = project / ".claude" / "worktrees" if inside else tmp_path / "elsewhere"
+    change = worktree_of(project, held / "change")
+    control = cli(capsys, "status", project)
+    run = cli(capsys, "status", change)
+    assert f"services in {folder}:" in run.lines, run.out
+    assert {"orders: present", "billing: missing"} <= set(run.lines), run.out
+    assert f"clone plan, to run in {folder}:" in run.lines, run.out
+    assert f"team block: current in {folder / 'CLAUDE.md'}" in run.lines, run.out
+    assert (run.code, run.lines) == (control.code, control.lines)
+
+
+def test_a_worktree_with_another_map_lists_its_own_services_and_leaves_the_team_block_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team block of the folder the services sit in is written from the main checkout's map."""
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".ai" / "tmp" / "change")
+    rows = [(name, url(name)) for name in (*SERVICES, "web")]
+    write(change / ".ai" / "team-map.md", map_text(rows, SPECS_LOCATION))
+    run = cli(capsys, "status", change)
+    assert "web: missing" in run.lines, run.out
+    assert f"team block: current in {folder / 'CLAUDE.md'}" in run.lines, run.out
+
+
+def test_parent_claude_from_a_linked_worktree_writes_the_file_that_status_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".claude" / "worktrees" / "change")
+    claude = folder / "CLAUDE.md"
+    written = claude.read_bytes()
+    claude.unlink()
+    named = cli(capsys, "status", change)
+    assert any(
+        line.startswith(f"team block: not current in {claude}; parent-claude --write")
+        for line in named.lines
+    ), named.out
+    before = snapshot(specs)
+    assert parent_claude(capsys, change, "--write").code == 0
+    assert (claude.read_bytes(), snapshot(specs)) == (written, before)
+    assert f"team block: current in {claude}" in cli(capsys, "status", change).lines
+
+
+def test_a_worktree_names_the_declaration_that_is_not_read_at_the_main_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo with a repository in it, such as a submodule, and no committed list of its folders.
+    The folder of that repository is empty in the worktree, so only the main checkout shows it."""
+    root = tmp_path.resolve()
+    project = team(root, [("orders", "-"), ("web", "-")])
+    write(project / "package.json", '{"name": "team", "workspaces": ["web"]}\n')
+    write(project / "web" / "package.json", '{"name": "web"}\n')
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    repository(project / "orders", commit=True)
+    change = worktree_of(project, root / "change")
+    control = cli(capsys, "status", project)
+    assert control.lines[0].startswith("not read: package.json: orders is"), control.out
+    run = cli(capsys, "status", change)
+    assert (run.code, run.lines) == (control.code, control.lines)
+
+
+def test_a_main_checkout_from_before_the_map_is_named_with_the_way_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The worktree has the map, so a line on a missing one must say which folder it means."""
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".claude" / "worktrees" / "change")
+    git(specs, "rm", "-q", "-r", ".ai")
+    told = f"the main checkout, {specs}, has no team map that reads (.ai/team-map.md: no team-map block"
+    run = cli(capsys, "status", change)
+    assert run.code == 2 and "orders: present" in run.lines, run.out
+    line = next(line for line in run.lines if line.startswith("team block:"))
+    assert told in line, run.out
+    assert line.endswith("; bring it to the default branch and ask again"), run.out
+    shown = parent_claude(capsys, change, "--write")
+    assert shown.code == 2 and told in shown.lines[0], shown.out
+    assert "bring it to the default branch" in shown.lines[0], shown.out
+    git(specs, "reset", "-q", "--hard")
+    assert cli(capsys, "status", change).code == 1  # billing is not cloned
+    assert (
+        f"team block: current in {folder / 'CLAUDE.md'}"
+        in cli(capsys, "status", change).lines
+    )
+
+
+@pytest.mark.parametrize("kind", ["a git folder kept apart", "a submodule"])
+def test_a_worktree_without_a_main_checkout_that_git_names_stands_for_itself(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    root = tmp_path.resolve()
+    _, specs = specs_team(root)
+    around = root / "around"
+    if kind == "a submodule":
+        repository(around, commit=True)
+        allowed = ("-c", "protocol.file.allow=always")
+        git(around, *allowed, "submodule", "--quiet", "add", str(specs), "specs")
+    else:
+        around.mkdir()
+        apart = ("--separate-git-dir", str(root / "store"))
+        git(around, "clone", "-q", "--no-local", *apart, str(specs), "specs")
+    change = worktree_of(around / "specs", around / "change")
+    repository(around / "orders", origin=url("orders"))
+    run = cli(capsys, "status", change)
+    assert run.code == 1, run.out
+    assert f"services in {around}:" in run.lines, run.out
+    assert {"orders: present", "billing: missing"} <= set(run.lines), run.out
+    assert parent_claude(capsys, change, "--write").code == 0
+    run = cli(capsys, "status", change)
+    assert f"team block: current in {around / 'CLAUDE.md'}" in run.lines, run.out
+
+
+def test_a_worktree_whose_repository_was_moved_could_not_be_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git fails there, which says nothing about a main checkout: no folder is guessed for the
+    services, and no file is written beside the worktree."""
+    root = tmp_path.resolve()
+    folder, specs = specs_team(root)
+    beside = root / "changes"
+    beside.mkdir()
+    change = worktree_of(specs, beside / "change")
+    assert cli(capsys, "status", change).code == 1  # positive precondition
+    folder.rename(root / "ws renamed")
+    run = cli(capsys, "status", change)
+    assert (run.code, run.lines[-1]) == (2, "status: could not measure"), run.out
+    assert "missing" not in run.out and "git clone" not in run.out, run.out
+    run = parent_claude(capsys, change, "--write")
+    assert run.code == 2 and "could not measure; nothing written" in run.out, run.out
+    assert [path.name for path in beside.iterdir()] == ["change"]
+
+
+def test_a_root_that_declares_folders_is_no_monorepo_for_status_from_a_worktree_either(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map has no clone URL, so only the repositories in the main checkout tell the team project
+    from a monorepo. The control is a monorepo, whose worktree has a `CLAUDE.md` of its own."""
+    root = tmp_path.resolve()
+    project = team(root, [("orders", "-")])
+    write(project / "package.json", '{"name": "team", "workspaces": ["tools/*"]}\n')
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    repository(project / "orders", origin=url("orders"))
+    change = worktree_of(project, root / "change")
+    for asked in (project, change):
+        run = cli(capsys, "status", asked)
+        assert f"services in {project}:" in run.lines, run.out
+        assert "orders: present" in run.lines, run.out
+    shop = written_shop(root, capsys)
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "team files")
+    beside = worktree_of(shop, root / "shop-change")
+    run = cli(capsys, "status", beside)
+    assert run.lines[-2:] == [
+        f"team block: current in {beside / 'CLAUDE.md'}",
+        "status: ready",
+    ], run.out
+    assert "services in" not in run.out, run.out
+
+
 # The two forms of a `CLAUDE.md` linked to its `AGENTS.md` that the scaffold keeps.
 LINK_KINDS = ("symlink", "hard link")
 
@@ -5260,8 +5586,12 @@ def test_a_file_name_that_holds_a_value_is_refused_and_shown_without_it(
 ) -> None:
     """Rule 4 of the spec: a name is sent too. It stands in the list of files, in a refusal of its own
     and in one for its content, each time with the form's name in the value's place."""
+    if sys.platform == "win32" and form == "private_key field in JSON":
+        pytest.skip("Windows forbids the quotes in this name")
     value = _ONE_EACH[form]
     member = pushed_member(tmp_path)
+    # Git for Windows refuses the long path of some forms without it; elsewhere it changes nothing.
+    git(member, "config", "core.longpaths", "true")
     commit = committed(member, {f"docs/{value}/x-{value}.md": HOME_LINE})
     git(member, "mv", f"docs/{value}/x-{value}.md", "docs/plain.md")
     git(member, "commit", "-q", "-m", "renamed")
@@ -5326,6 +5656,8 @@ def test_a_name_with_a_value_is_shown_without_it_wherever_it_is_printed(
         git(member, "branch", f"feature/{TOKEN}")
         code = 1
     elif printed == "a file that cannot be read":
+        if sys.platform == "win32":
+            pytest.skip("mode bits do not hold here")
         write(member / f"{TOKEN}.md", "closed\n")
         (member / f"{TOKEN}.md").chmod(0)
     elif printed == "a git-lfs file":
