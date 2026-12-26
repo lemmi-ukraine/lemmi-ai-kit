@@ -11,11 +11,14 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
-  host and path, by whatever scheme, user or port (`_address`), and a folder in a `present, ...`
+  repository, by whatever scheme, user or port (`_addresses`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
-  specs repository. It also says whether the `CLAUDE.md` of the folder the services sit in holds
+  specs repository; from a linked worktree of the team project, in or beside its main checkout,
+  which the lines on the team block are about too, but in a monorepo, whose worktree has a
+  `CLAUDE.md` of its own; where git names no main checkout, the worktree stands for itself. It also
+  says whether the `CLAUDE.md` of the folder the services sit in holds
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
@@ -105,7 +108,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   when what it needs does not read, or when something else does not and no team project was found.
   When only the default branch is not known it prints the other lines too, and the way out. In a
   service it runs git only where `.git` is a file, as in a worktree or a submodule, to find its
-  main checkout.
+  main checkout. Asked from a service whose remote is not the Clone URL in the map, or could not be
+  read, it prints a `note:` line and no address, and finds the team project all the same: the
+  service can be a member's fork, or a repository of no team that has the service's name.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -114,6 +119,7 @@ value: a clone URL can carry a token.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -169,9 +175,12 @@ TEAM_RULES_FILE = ".ai/team-rules.md"
 DOCS_HOME_KEY = "docs-home"
 DOCS_HOME = "docs"
 CLONE_URL_COLUMN = "Clone URL"
-# The team project has a use for these names at its top: `task_files.TASKS`, `progress_page.PAGE` and
-# `team_setup.CONTRIBUTING`, letter case folded. Those modules import this one.
-NO_DOCS_HOME = frozenset(("tasks", "progress.md", "contributing.md"))
+# The team project has a use for these names at its top: `task_files.TASKS`, `progress_page.PAGE`,
+# `team_setup.CONTRIBUTING`, `workspace.RULES_FILE` and `workspace.CLAUDE_FILE`, letter case folded.
+# The first three modules import this one.
+NO_DOCS_HOME = frozenset(
+    ("tasks", "progress.md", "contributing.md", "agents.md", "claude.md")
+)
 
 _DOCS = f"{DOCS_HOME_KEY}, which is {DOCS_HOME} without a line of its own,"
 _DOCS_OUTSIDE = (
@@ -186,6 +195,18 @@ _DOCS_ELSEWHERE = (
 # them that belong to the spelling of a name.
 _NOT_PRINTED = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 _JOINERS = "\u200c\u200d"
+# The signs that a shell inside quotes, or git in a path, reads as more than themselves (`_plain`): a
+# variable, a command or the end of the text, an earlier command (`!`, in an interactive bash or
+# zsh), a variable of cmd (`%`), a pattern of git (`*`, `?`, `[`), and a list in braces (`{`), which
+# the bash 3.2 of a Mac expands inside a command that stands in a quoted text.
+_READ_SIGNS = "$`\\!%*?[{"
+# What ends the text: most commands of the skills hold a name between double quotes, and the jq text
+# of one between single quotes. PowerShell takes the typographic quotes for these two.
+_QUOTES = "\"\u201c\u201d\u201e'\u2018\u2019\u201a\u201b"
+_PLAIN = (
+    "none of the signs $ ` \\ ! % * ? [ { and no quotation mark or apostrophe, no part that begins "
+    "with - and no : at its start"
+)
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
 # The same names as `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
@@ -229,6 +250,30 @@ _SCHEME_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<rest>.*)", re.DOTALL
 )
 _DRIVE_RE = re.compile(r"[A-Za-z]:")
+# The hosts that ignore letter case in the path of a repository; any other may not.
+_ANY_CASE = frozenset(("github.com", "gitlab.com", "bitbucket.org", "dev.azure.com"))
+# The hosts that answer ssh on the port of https under a second name.
+_SSH_ON_443 = {
+    "ssh.github.com": "github.com",
+    "altssh.gitlab.com": "gitlab.com",
+    "altssh.bitbucket.org": "bitbucket.org",
+}
+# Azure DevOps writes one repository in four ways, over https and ssh, now and before 2018, each here
+# in lower case. An https path without a project is that of the project with the repository's name.
+_AZURE = "dev.azure.com"
+_AZURE_FORMS = tuple(
+    re.compile(form)
+    for form in (
+        r"dev\.azure\.com/(?P<org>[^/]+)/(?:(?P<project>[^/]+)/)?_git/(?P<name>[^/]+)",
+        r"(?!vs-ssh\.)(?P<org>[^/.]+)\.visualstudio\.com/"
+        r"(?:(?:defaultcollection/)?(?P<project>[^/]+)/)?_git/(?P<name>[^/]+)",
+        r"(?:ssh\.dev\.azure|vs-ssh\.visualstudio)\.com/"
+        r"v3/(?P<org>[^/]+)/(?P<project>[^/]+)/(?P<name>[^/]+)",
+    )
+)
+# The port on which Bitbucket Server and Data Center take ssh. There a repository is `project/name`,
+# and over https `scm/project/name`; on a host without that port `scm` can be an owner like any other.
+_BITBUCKET_PORT = "7999"
 # cmd.exe reads the text between two `%` as a variable: a `%` that begins no percent-encoded byte,
 # and a name between two that do, as in `%DB_PASSWORD%20`. A name of two letters, as in `%CD%20`,
 # cannot be told from an encoded byte and passes; `%C3%A9t%C3%A9`, encoded letters around a plain
@@ -428,17 +473,32 @@ def clean_clone_url(raw: str) -> str | None:
     return f"{scheme}://{user.partition(':')[0]}@{host}{slash}{path}"
 
 
-def _address(url: str) -> tuple[str, str]:
-    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names, equal for
-    each form of one repository's address: the host in lower case with no user and no port, the
-    path without the slashes around it and without a closing `.git`."""
+def _addresses(url: str) -> frozenset[tuple[str, str]]:
+    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names; two URLs of
+    one repository have one in common. The host is in lower case with no user and no port, the path
+    without the slashes around it and without a closing `.git`. Hosts with a second form of their own
+    get the same pair for each (`_AZURE_FORMS`, `_BITBUCKET_PORT`, `_SSH_ON_443`), as the pages of
+    the hosts give them. A form that is not known here is another repository."""
     found = _SCHEME_RE.fullmatch(url)
+    scheme = ""
     if found is None:
         host, _, path = url.partition(":")
     else:
+        scheme = found["scheme"].lower()
         host, _, path = cast(str, found["rest"]).partition("/")
-    name = host.rpartition("@")[2].partition(":")[0]
-    return name.lower(), path.strip("/").removesuffix(".git")
+    name, _, port = host.rpartition("@")[2].lower().partition(":")
+    path = path.strip("/").removesuffix(".git")
+    name = _SSH_ON_443.get(name, name)
+    for form in _AZURE_FORMS:
+        if azure := form.fullmatch(f"{name}/{path.lower()}"):
+            project = azure["project"] or azure["name"]
+            return frozenset(((_AZURE, f"{azure['org']}/{project}/{azure['name']}"),))
+    if name in _ANY_CASE:
+        path = path.lower()
+    addresses = [(name, path)]
+    if (scheme, port) == ("ssh", _BITBUCKET_PORT) and path.count("/") == 1:
+        addresses.append((name, f"scm/{path}"))
+    return frozenset(addresses)
 
 
 def _carries_credentials(url: str) -> bool:
@@ -618,7 +678,10 @@ def repository_remotes(repository: Path) -> dict[str, str]:
     """Each remote's address by name, read from `<repository>/.git/config` in process with no
     git run. Could not measure when that file is not a file, cannot be read, is not UTF-8 text
     or holds a line that does not parse."""
-    config = repository / ".git" / "config"
+    return _remotes_in(repository / ".git" / "config")
+
+
+def _remotes_in(config: Path) -> dict[str, str]:
     if not workspace.is_file(config):
         raise CouldNotMeasure(config, None, "it is not a file")
     try:
@@ -695,6 +758,18 @@ def printed(text: str, instead: str = "?") -> str:
     )
 
 
+def _plain(name: str) -> bool:
+    """Whether a shell and git read `name`, a path or a branch that stands in a command between
+    quotes, double or single, as that name and nothing more (`_PLAIN`). A character that does not
+    print can hide some of it."""
+    return (
+        printed(name) == name
+        and not name.startswith(":")
+        and not any(part.startswith("-") for part in name.split("/"))
+        and not any(sign in name for sign in _READ_SIGNS + _QUOTES)
+    )
+
+
 def _outside(path: str) -> bool:
     """Whether a path a team wrote names no folder inside the one it is read from: it is absolute,
     holds `..` or is that folder itself. Read with `/` and `\\` alike, since the same file is read
@@ -721,6 +796,11 @@ def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, s
     if _outside(value):
         return None, _DOCS_OUTSIDE
     home = PureWindowsPath(value).as_posix()
+    if not _plain(home):
+        return None, (
+            f"{_DOCS} is a name that a shell or git can read as more than a folder; rename the "
+            f"folder so that its path holds {_PLAIN}, and write that path"
+        )
     inside = workspace.guard(team_project, home).path
     if inside is None:
         return None, (
@@ -733,8 +813,8 @@ def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, s
         return None, _DOCS_OUTSIDE
     if {parts[0].casefold(), PurePosixPath(home).parts[0].casefold()} & NO_DOCS_HOME:
         return None, (
-            f"{_DOCS} is a name that the team project uses for its tasks or for a page; name "
-            "another folder"
+            f"{_DOCS} is a name that the team project uses for its tasks or for a file of its "
+            "own; name another folder"
         )
     if workspace.GIT_ENTRY in (part.casefold() for part in parts):
         return None, f"{_DOCS} lies in git's own folder; name another folder"
@@ -911,6 +991,26 @@ def services_folder(block: workspace.MarkedBlock) -> Path:
     )
 
 
+def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
+    """The folder the services of the map `block` sit in, and the main checkout of its team project
+    (`_checkout_for`), in or beside which that folder is: a linked worktree has no service in it or
+    beside it. Could not measure as `services_folder` is, and when a call of git failed."""
+    tracked = block.tracked_location
+    beside = not workspace.same_path(services_folder(block), tracked)
+    checkout = _checkout_for(tracked)
+    return (checkout.parent if beside else checkout), checkout
+
+
+def _checkout_for(tracked: Path) -> Path:
+    """The main checkout of the team project `tracked`, or `tracked` itself where git names none, as
+    for a worktree whose git folder is kept apart or is that of a submodule. Could not measure when
+    git gave no answer."""
+    try:
+        return _main_checkout(tracked)
+    except _NoMainCheckout:
+        return tracked
+
+
 def _entries(folder: Path) -> tuple[str, ...]:
     try:
         return tuple(os.listdir(folder))
@@ -927,6 +1027,32 @@ def _clone_cell(row: spec_tables.TeamMapRow) -> str | None:
     if len(value) > 1 and value[0] == value[-1] == "`":
         value = value[1:-1].strip()
     return None if value in ("", "-") else value
+
+
+def _compared_remote(remotes: dict[str, str], url: str) -> ServiceState:
+    """`PRESENT` when the remote that counts names the repository that `url`, the Clone URL of the
+    map, names (`_addresses`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all. The one that
+    counts is `origin`, or any where none has that name."""
+    if not remotes:
+        return ServiceState.NO_REMOTE
+    found = [remotes["origin"]] if "origin" in remotes else remotes.values()
+    cleaned = (clean_clone_url(each) for each in found)
+    if any(each and _addresses(each) & _addresses(url) for each in cleaned):
+        return ServiceState.PRESENT
+    return ServiceState.OTHER_REMOTE
+
+
+def compared_remote(checkout: Path, url: str) -> ServiceState:
+    """`_compared_remote` of a checkout whose `.git` may be a file too, as a worktree's or a
+    submodule's is: git, run only then, says where its configuration lies. Could not measure when
+    that cannot be read."""
+    store = checkout / ".git"
+    if not workspace.is_folder(store):
+        try:
+            store = _git_folder(checkout, "--git-common-dir")
+        except _GitFailed as failed:
+            raise CouldNotMeasure(checkout, None, failed.line) from None
+    return _compared_remote(_remotes_in(store / "config"), url)
 
 
 def _present(path: Path, url: str | None) -> ServiceState:
@@ -946,14 +1072,7 @@ def _present(path: Path, url: str | None) -> ServiceState:
         )
     if url is None:
         return ServiceState.PRESENT
-    remotes = repository_remotes(path)
-    if not remotes:
-        return ServiceState.NO_REMOTE
-    found = _chosen(remotes)
-    cleaned = None if found is None else clean_clone_url(found)
-    if cleaned is None or _address(cleaned) != _address(url):
-        return ServiceState.OTHER_REMOTE
-    return ServiceState.PRESENT
+    return _compared_remote(repository_remotes(path), url)
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:
@@ -1145,18 +1264,22 @@ def _rules_import_line(path: Path, rules: RulesImport) -> str:
 
 
 def _team_block_check(
-    folder: Path,
-    tracked: Path,
-    services: Sequence[str],
-    compose: ComposeParentClaude,
-    release: Release,
+    folder: Path, tracked: Path, compose: ComposeParentClaude, release: Release
 ) -> TeamBlockCheck:
     committed = workspace.same_path(folder, tracked)
     writer, tail = f"{PARENT_CLAUDE} --write", ""
     if committed:
         writer, tail = SERVICE_INDEX_WRITE, LEAD_WRITES
     try:
-        parent = compose(folder, tracked, services)
+        # The map of `tracked`: a linked worktree of it, which `status` may have been asked about,
+        # can stand on a commit with other services.
+        _, rows = _map_of_main(tracked)
+    except CouldNotMeasure as problem:
+        return TeamBlockCheck(
+            TeamBlock.NOT_MEASURED, f"team block: could not measure: {problem.what}"
+        )
+    try:
+        parent = compose(folder, tracked, _services_of(rows))
     except CouldNotMeasure as problem:
         return TeamBlockCheck(
             TeamBlock.NOT_MEASURED,
@@ -1252,9 +1375,9 @@ def is_monorepo(tracked: Path) -> bool:
     member's untracked file never makes one. A parent-layout team project names none, so a
     member's clone with no service cloned yet is never one; the known limit is one whose root
     commits a declaration of its own, which reads as a monorepo until a service is cloned beside
-    it; `status` still lists its services where a row of its map holds a clone URL. Could not
-    measure as `workspace.scan_workspace` and that rule are, and when git cannot
-    list the tracked files."""
+    it; `status` still lists its services, and `where` names the parent layout, where a row of its
+    map holds a clone URL. Could not measure as `workspace.scan_workspace` and that rule are, and
+    when git cannot list the tracked files."""
     if not workspace.declares_service_folders(tracked):
         return False
     if service_list_tracked(tracked):
@@ -1293,28 +1416,34 @@ def _without_own(
     ]
 
 
+def _names_repositories_only(tracked: Path, block: workspace.MarkedBlock) -> bool:
+    """Whether the map `block` of `tracked` has a clone URL and no row for a folder of `tracked` itself.
+    `status` reads its services as repositories to clone, whatever the root declares and before one is
+    cloned."""
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    cloned = any(_clone_cell(row) is not None for row in rows)
+    return cloned and len(_without_own(tracked, rows)) == len(rows)
+
+
 def _judged_rows(
-    tracked: Path, rows: Sequence[spec_tables.TeamMapRow]
+    tracked: Path, checkout: Path, rows: Sequence[spec_tables.TeamMapRow]
 ) -> tuple[Sequence[spec_tables.TeamMapRow], str | None]:
-    """The rows of the map of `tracked`, which holds its services, that may name a repository, and
-    the `not read:` line of `declaration_not_read`. A map with a clone URL and no row for a folder
-    of `tracked` itself gets no such line: its services are repositories, whatever the root
-    declares."""
+    """The rows of the map of `tracked`, whose main checkout `checkout` holds its services, that may
+    name a repository, and the `not read:` line of `declaration_not_read` there. A map with a clone
+    URL and no row for a folder of `tracked` itself gets no such line: its services are
+    repositories, whatever the root declares."""
     cloned = any(_clone_cell(row) is not None for row in rows)
     judged = _without_own(tracked, rows) if cloned else rows
     unread = not cloned or len(judged) < len(rows)
-    return judged, declaration_not_read(tracked) if unread else None
+    return judged, declaration_not_read(checkout) if unread else None
 
 
 def _monorepo_status(
-    release: ReleaseCheck,
-    tracked: Path,
-    services: Sequence[str],
-    compose: ComposeParentClaude,
+    release: ReleaseCheck, tracked: Path, compose: ComposeParentClaude
 ) -> Outcome:
     """`status` in a monorepo: the release and the team block of its own `CLAUDE.md` only. Its
     service folders come with the one clone, so no service is listed and nothing is cloned."""
-    team_block = _team_block_check(tracked, tracked, services, compose, release.state)
+    team_block = _team_block_check(tracked, tracked, compose, release.state)
     return _status_lines(release, tracked, (), team_block, services_listed=False)
 
 
@@ -1376,28 +1505,54 @@ def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
     return list(dict.fromkeys(row.service for row in rows))
 
 
+def _map_rows(
+    project: Path,
+) -> tuple[workspace.MarkedBlock, tuple[spec_tables.TeamMapRow, ...]]:
+    """The team map that `workspace.find_team_map` finds for `project`, and its rows."""
+    block = workspace.find_team_map(project)
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    return block, rows
+
+
+def _map_of_main(
+    checkout: Path,
+) -> tuple[workspace.MarkedBlock, tuple[spec_tables.TeamMapRow, ...]]:
+    """`_map_rows` of the main checkout `checkout` of a linked worktree that has a team map. Could not
+    measure, with the way out, when that checkout has none that reads: it can stand on a commit from
+    before the map."""
+    try:
+        return _map_rows(checkout)
+    except CouldNotMeasure as problem:
+        raise CouldNotMeasure(
+            checkout,
+            None,
+            f"the main checkout, {checkout}, has no team map that reads "
+            f"({_where(problem, checkout)}); bring it to the default branch and ask again",
+        ) from None
+
+
 def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
     `compose` gives the current team block, read in every layout but the parent layout with its
     map in `AGENTS.md`, which has none."""
     try:
-        block = workspace.find_team_map(project)
-        _, rows = spec_tables.read_team_map_table(
-            block.path, block.body, block.begin_line
-        )
-        folder = services_folder(block)
+        block, rows = _map_rows(project)
+        folder, checkout = _place_of_services(block)
         tracked = block.tracked_location
         release = release_check(tracked)
-        same = workspace.same_path(folder, tracked)
+        same = workspace.same_path(folder, checkout)
         # A row with a clone URL names a repository to clone, which only the lead's list outweighs.
         cloned = any(_clone_cell(row) is not None for row in rows)
+        if not workspace.same_path(tracked, checkout):
+            # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
+            cloned |= _has_repository(folder, frozenset(_services_of(rows)))
         if (
             same
             and is_monorepo(tracked)
             and (not cloned or service_list_tracked(tracked))
         ):
-            return _monorepo_status(release, tracked, _services_of(rows), compose)
-        judged, unread = _judged_rows(tracked, rows) if same else (rows, None)
+            return _monorepo_status(release, tracked, compose)
+        judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
         services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]
     except CouldNotMeasure as problem:
         release = release_check(project)
@@ -1407,9 +1562,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     team_block = None
     # With some rows its own folders, its `CLAUDE.md` is checked as a monorepo's is.
     if not same or block.in_map_file or len(judged) < len(rows):
-        team_block = _team_block_check(
-            folder, tracked, _services_of(rows), compose, release.state
-        )
+        team_block = _team_block_check(folder, checkout, compose, release.state)
     maps_line = _maps_line(folder, services)
     outcome = _status_lines(release, folder, services, team_block, maps_line=maps_line)
     if unread is None:
@@ -1425,12 +1578,12 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
     Refused with exit 2 outside the specs layout and where that `CLAUDE.md` is a link, and
     nothing written."""
     try:
-        block = workspace.find_team_map(project)
-        _, rows = spec_tables.read_team_map_table(
-            block.path, block.body, block.begin_line
-        )
+        # From a linked worktree it is the file that every session beside the main checkout loads.
+        given = workspace.find_team_map(project).tracked_location
+        tracked = _checkout_for(given)
+        inside = workspace.same_path(given, tracked)
+        block, rows = _map_rows(tracked) if inside else _map_of_main(tracked)
         folder = services_folder(block)
-        tracked = block.tracked_location
         if workspace.same_path(folder, tracked):
             return Outcome(
                 (
@@ -2039,7 +2192,7 @@ def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
         rows = [row for row in rows if _clone_cell(row) is not None]
         way = _NAMED_WITH_A_URL
     else:
-        _, unread = _judged_rows(project, rows)
+        _, unread = _judged_rows(project, project, rows)
         if unread is not None:
             way = _TAKEN_FOR_A_REPOSITORY
     return dict.fromkeys((row.service.casefold() for row in rows), way), unread
@@ -2385,13 +2538,15 @@ class TeamProject:
     worktree that holds the map, and `docs_home` a path inside it, written with `/`. `services`
     gives each service of the map the folder its clone is in, or would be in: `services_folder`
     and the name in the map, where a member may have put a link that leads elsewhere. In a
-    monorepo that is the service's own folder, and git runs in `path`."""
+    monorepo that is the service's own folder, and git runs in `path`. `clone_urls` gives each its
+    Clone URL (`clone_urls`)."""
 
     path: Path
     layout: Layout
     docs_home: str
     services_folder: Path
     services: Mapping[str, Path]
+    clone_urls: Mapping[str, str | None]
 
 
 def _is_checkout(folder: Path) -> bool:
@@ -2407,12 +2562,17 @@ def _repository_around(folder: Path) -> Path | None:
     return next((up for up in (folder, *folder.parents) if _is_checkout(up)), None)
 
 
+class _NoMainCheckout(CouldNotMeasure):
+    """Git answered, and named no main checkout for a worktree (`_main_checkout`)."""
+
+
 def _main_checkout(top: Path) -> Path:
     """The main checkout of the repository that has a checkout or a worktree at `top`: for a
     linked worktree the first entry of `git worktree list`, else `top`. A bare repository has none:
     there it is the outermost worktree of the list that `top` lies in, else `top`. Git is run only
-    where `.git` is a file, as a worktree's or a submodule's is. Could not measure when git names no
-    checkout that is there, as when the git folder is kept apart from it."""
+    where `.git` is a file, as a worktree's or a submodule's is. Could not measure when a call of git
+    failed, and, as `_NoMainCheckout`, when git names no checkout that is there, as when the git
+    folder is kept apart from it."""
     if not workspace.is_file(top / ".git"):
         return top
     try:
@@ -2439,7 +2599,7 @@ def _main_checkout(top: Path) -> Path:
         return around[-1] if around else top
     main = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
     if not _is_checkout(main):
-        raise CouldNotMeasure(
+        raise _NoMainCheckout(
             top, None, "it is a worktree, and git names no main checkout for it"
         )
     return main.resolve()
@@ -2666,6 +2826,14 @@ def map_services(block: workspace.MarkedBlock) -> tuple[str, ...]:
     return tuple(dict.fromkeys(row.service for row in rows))
 
 
+def clone_urls(block: workspace.MarkedBlock) -> dict[str, str | None]:
+    """The Clone URL that the map `block` has for each of its services (`map_services`), as it is
+    written, None for a service without one. It can hold a token, so no message shows it."""
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    urls = {row.service: _clone_cell(row) for row in rows if _clone_cell(row)}
+    return {name: urls.get(name) for name in map_services(block)}
+
+
 def _described(block: workspace.MarkedBlock) -> TeamProject:
     """The team project of the map `block`. Its services are looked for at its main checkout: a
     worktree has none of them. Could not measure when the map names a service outside the services
@@ -2674,13 +2842,18 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
     checkout = _main_checkout(tracked)
     beside = not workspace.same_path(services_folder(block), tracked)
     folder = checkout.parent if beside else checkout
-    services = {name: folder / name for name in map_services(block)}
+    urls = clone_urls(block)
+    services = {name: folder / name for name in urls}
     if beside:
         layout = Layout.SPECS
     elif service_list_tracked(tracked):
         layout = Layout.MONOREPO
-    elif _has_repository(folder, frozenset(services)) or not _declares_in_git(tracked):
+    elif (
         # Any other repository in the top folder, such as a worktree, says nothing.
+        _has_repository(folder, frozenset(services))
+        or not _declares_in_git(tracked)
+        or _names_repositories_only(tracked, block)
+    ):
         layout = Layout.PARENT
     else:
         layout = Layout.MONOREPO
@@ -2699,7 +2872,7 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
             home, problem = None, _DOCS_ELSEWHERE
     if home is None:
         raise CouldNotMeasure(tracked / TEAM_KIT_FILE, None, problem)
-    return TeamProject(tracked, layout, home, folder, services)
+    return TeamProject(tracked, layout, home, folder, services, urls)
 
 
 def find_team_project(start: Path) -> TeamProject | None:
@@ -2828,6 +3001,42 @@ def _looked_at(start: Path) -> tuple[str, str]:
     )
 
 
+def _remote_notes(project: TeamProject, start: Path) -> tuple[str, ...]:
+    """The note of `where` when `start` lies in a service of `project` whose remote is not its Clone
+    URL in the map, or could not be read. None for a service without a remote or a Clone URL."""
+    around: list[Path] = []
+    # Git may name no main checkout, and the service is then found by its own name.
+    with contextlib.suppress(CouldNotMeasure, OSError):
+        if (top := _repository_around(start.resolve())) is not None:
+            around.append(top)
+            around.append(_main_checkout(top))
+
+    def is_around(folder: Path) -> bool:
+        with contextlib.suppress(OSError):
+            return any(os.path.samefile(folder, checkout) for checkout in around)
+        return False
+
+    notes: list[str] = []
+    for name, folder in project.services.items():
+        url = project.clone_urls[name]
+        if url is None or not is_around(folder):
+            continue
+        try:
+            if compared_remote(folder, url) is not ServiceState.OTHER_REMOTE:
+                continue
+            what = (
+                "is not the Clone URL that the team map has for it: this can be a fork, or a "
+                "repository of no team with the same name"
+            )
+        except CouldNotMeasure:
+            what = "could not be read, and the team map has a Clone URL for it"
+        notes.append(
+            f"note: the remote of {printed(name)} {what}; make sure that it belongs to this team "
+            "before you change the team project"
+        )
+    return tuple(notes)
+
+
 def where(start: Path) -> Outcome:
     """`team-project where` on the absolute folder `start`: see the module docstring. When only
     the default branch is not known the other lines are printed too, so that a caller can correct
@@ -2846,6 +3055,14 @@ def where(start: Path) -> Outcome:
     verdict, code = "where: found", 0
     try:
         branch = project_branch(project.path)
+        if not _plain(branch):
+            raise CouldNotMeasure(
+                project.path,
+                None,
+                "the name of the default branch of origin is one that a shell or git can read as "
+                "more than a branch, so it is not shown; rename that branch on the host so that its "
+                f"name holds {_PLAIN}, then {way_to_the_branch(project.path)}",
+            )
     except CouldNotMeasure as problem:
         branch = f"could not measure: {problem.what}"
         verdict, code = "where: could not measure", 2
@@ -2855,6 +3072,7 @@ def where(start: Path) -> Outcome:
         f"default branch: {branch}",
         f"docs home: {project.docs_home}",
         f"services folder: {project.services_folder}",
+        *_remote_notes(project, start),
     )
     for path in (project.path, project.services_folder):
         if printed(str(path)) != str(path):

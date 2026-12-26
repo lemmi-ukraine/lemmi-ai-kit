@@ -163,9 +163,12 @@ and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill i
 
 **The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
-several services share: that one or a new one, `handbook` say. What is in a folder that exists stays
-as it is, and none of it counts as a team doc until someone gives it the header lines that
-`CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
+several services share: that one or a new one, `handbook` say. Its path holds none of the signs `$`,
+`` ` ``, `\`, `!`, `%`, `*`, `?`, `[` and `{` and no quotation mark or apostrophe, which a shell or git reads
+as more than a sign, it begins with no `:` and no part of it with `-`, and it is no name that the team
+project uses itself, such as `tasks` or `AGENTS.md`. The commands below refuse any other: the lead
+renames the folder, or names another one. What is in a folder that exists stays as it is, and none of it
+counts as a team doc until someone gives it the header lines that `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
 `docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
 the list, before the second command, which stops when the file names another folder. A last line
 `not recorded:` in its report says that no team kit file names the docs home, and what to do.
@@ -722,6 +725,21 @@ The rules members follow when they write the map:
 - whoever merges a change to a service's declared files writes the map and accepts it;
 - commit the map on its own and push it promptly;
 - on a conflict, follow the recovery the run prints.
+
+### When the team project is on its host already
+
+A set-up run after the publish changes files that every member's agent loads, so they go in by a pull request. The
+commands write in the checkout itself and not in a worktree, and no block is ever written by hand instead:
+
+1. In the team project's checkout, `git status --porcelain` and `git branch --show-current`: on the default branch with nothing
+   changed, offer `git pull --no-rebase --ff-only` and go on after it. Otherwise say what you found and ask the lead first: an edit of
+   their own in a file that this run writes too would go into the commit with it, so they set it aside before.
+2. Run the six steps here as always. Their writes stay uncommitted.
+3. Go on with [Publish](team-project.md#publish), A2: its table, then the new branch, which takes the written files along, `preflight`,
+   the commit by path, `preflight` again and the push of that branch. The lead opens the pull request.
+4. After the push, `git switch <default branch>` brings the checkout back. The change reaches everybody, the lead too, with the merge
+   and a pull; in the specs layout each member then also renews the workspace folder's `CLAUDE.md`
+   (Join, step 7, in [team-project.md](team-project.md)).
 
 ### When a service changes
 

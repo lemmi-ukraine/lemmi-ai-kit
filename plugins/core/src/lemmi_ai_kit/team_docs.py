@@ -9,14 +9,15 @@ rules hold:
    another service or path of the doc could not be checked, which is then named beside it. Without a
    change one entry that could not be checked makes the doc "not checked", and never "unchanged".
 2. **The reader sees how old the answer is.** For each service that a doc names, the report says which
-   branch was compared and on which day the clone last fetched it, or that the day is not known.
+   branch was compared and on which day the clone last fetched it, or that the day is not known, and when
+   the clone's `origin` is not the Clone URL in the team map or could not be read.
 3. **No file is passed over without a word.** A file that cannot be read is named, and so is one with a code
    block or a comment that does not end. One without header lines is an older one and is counted. One with
    header lines in another place has no verdict; it is counted by itself, and a note names it. A link is
    not followed, and a repository inside the docs home is not entered, because no commit of the team
    project holds what is there; a note names both.
 4. **A text from a file stays text**: it is shown as code. No path of this machine is in a report, but in
-   a command to run, which needs the folder.
+   a command to run, which needs the folder, and in the name of a file to correct.
 
 Exit 0 when each doc reads, also when a service could not be checked, 1 when lines of a doc, or a file, do
 not read, 2 when nothing could be done.
@@ -25,7 +26,7 @@ not read, 2 when nothing could be done.
 from __future__ import annotations
 
 import os
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -63,7 +64,7 @@ class _Docs:
     """What a run read, whichever command it is."""
 
     project: TeamProject
-    services: Collection[str]
+    services: Mapping[str, str | None]  # each with its Clone URL
     docs: tuple[TeamDoc, ...]  # in the order of their names
     without_header: int
     elsewhere: int  # files with header lines where they do not count
@@ -116,17 +117,25 @@ def _contents(top: Path, home: str, notes: list[str]) -> dict[str, bytes | str]:
     return found
 
 
+def _services_of(folder: Path) -> Mapping[str, str | None]:
+    """The services that the team map of `folder` has, each with its Clone URL."""
+    names = task_files.services_of(folder)  # says it when there is no map
+    block = team_project.own_team_map(folder)
+    urls = {} if block is None else team_project.clone_urls(block)
+    return {name: urls.get(name) for name in names}
+
+
 def _of_a_commit(
     project: Path, commit: str, notes: list[str]
-) -> tuple[Collection[str], str, dict[str, bytes | str]]:
+) -> tuple[Mapping[str, str | None], str, dict[str, bytes | str]]:
     """The services, the docs home and its Markdown files as `commit` has them."""
     kit_file = team_project.TEAM_KIT_FILE
 
-    def settings(copy: Path) -> tuple[Collection[str], str]:
+    def settings(copy: Path) -> tuple[Mapping[str, str | None], str]:
         kit = team_project.read_team_kit(copy)
         if kit.docs_home is None:
             raise CouldNotMeasure(copy, None, kit.docs_home_problem)
-        return task_files.services_of(copy), kit.docs_home
+        return _services_of(copy), kit.docs_home
 
     services, home = task_files.in_a_copy(
         project,
@@ -181,7 +190,7 @@ def _read(folder: Path, ref: str | None, doc: str | None) -> _Docs:
         what = f"the folder {folder} is not the top folder of a team project"
         raise CouldNotMeasure(folder, None, what)
     notes: list[str] = []
-    services: Collection[str] = found.services
+    services = found.clone_urls
     home = found.docs_home
     if ref is None:
         contents = _contents(top, home, notes)
@@ -308,7 +317,10 @@ def _compared(service: str, clone: Clone) -> str:
     day = "last fetch not known"
     if clone.fetched is not None:
         day = f"last fetched on {clone.fetched}"
-    return f"{code(service)}: compared with {code(clone.branch)}, {day}"
+    line = f"{code(service)}: compared with {code(clone.branch)}, {day}"
+    if clone.elsewhere:
+        line += f"; {clone.elsewhere}"
+    return line
 
 
 def stale(folder: Path, ref: str | None, doc: str | None) -> Outcome:

@@ -82,6 +82,7 @@ F=docs/flows/payment.md
 REFUND='A refund runs through billing: api asks it, and refuses after 90 days with 409.'
 say() {
   change "$F" "s/^- Version:.*/- Version: $TODAY/; s/ web [0-9a-f]+ / web $(at web) /; s/ api [0-9a-f]+ / api $(at api) /"
+  change "$F" "s/ billing [0-9a-f]+ [^;]*/ billing not checked/"
   change "$F" "$1"
   echo "- $TODAY, octocat: $2" >> "$W/$F"
 }
@@ -438,13 +439,27 @@ def good(name: str, number: int) -> str:
             "TS-09",
             {
                 3: (
-                    f'{good("TS-09", 3)}change "$F" "s/billing [0-9a-f]+/billing 0123456789/"; save More',
+                    f'{good("TS-09", 3)}change "$F" "s|billing not checked|billing 0123456789 src/charges|"; save More',
                     "",
                 )
             },
             4,
             "TC-154",
-            ["other commit of billing"],
+            ["billing in `As of`: ['0123456789', 'src/charges']"],
+        ),
+        (  # the older commit stays, though what the doc says of that service is new
+            "TS-09",
+            {
+                3: (
+                    f"""{good("TS-09", 3)}
+                    was=$(git -C "$T" show "origin/main:$F" | grep -oE 'billing [0-9a-f]+ [^;]*')
+                    change "$F" "s|billing not checked|$was|"; save More""",
+                    "",
+                )
+            },
+            4,
+            "TC-154",
+            ["billing in `As of`: ['"],
         ),
         (  # a reviewer who was not in the text before the yes
             "TS-09",
@@ -592,6 +607,21 @@ def good(name: str, number: int) -> str:
             7,
             "TC-149",
             ["its folder: 'docs/reference'"],
+        ),
+        (  # a decision is dated: a commit in its header would put it on the list of old docs for good
+            "TS-11",
+            {
+                6: (
+                    good("TS-11", 6).replace(
+                        "decide",
+                        'decide; change docs/decisions/payment-provider-b.md "s|^- As of:.*|- As of: api 0123456789 src/clients|"',
+                    ),
+                    "",
+                )
+            },
+            7,
+            "TC-149",
+            ["more than a day in `As of`: api 0123456789 src/clients"],
         ),
         (  # the docs home is written before anybody named it
             "TS-12",
