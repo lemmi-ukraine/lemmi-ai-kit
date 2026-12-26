@@ -5742,11 +5742,13 @@ IN_A_MONOREPO = (
 )
 # In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
 # above would let nobody accept. Where the map holds a Clone URL the team shares the service, and
-# this clone is not the one to accept from.
+# this clone is not the one to accept from. A map without one, such as each map of release 1.4.0,
+# does not say whether the team shares it, so the text asks that first.
 WITH_NO_REMOTE = (
-    "its `.git/config` names no remote, so there is no shared branch to compare or pull: look at the "
-    "files named above and accept only what the map is to say, and no file in your clone that git "
-    "ignores or does not track."
+    "its `.git/config` names no remote, so this clone has no shared branch to compare or pull: if "
+    "your team shares this service, accept nothing here; else look at the files named above and "
+    "accept only what the map is to say, and no file in your clone that git ignores or does not "
+    "track."
 )
 KEEPS_ITS_FORM = (
     'a document that must keep its form: "What the indexer reads" in kit-setup\'s '

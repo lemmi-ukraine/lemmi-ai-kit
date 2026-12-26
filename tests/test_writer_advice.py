@@ -351,15 +351,17 @@ def test_a_service_with_no_remote_is_not_told_to_pull(
     made.feature({OPENAPI: API.format("feature-api")})
     line = held_lines(si(capsys, made.ws))[-1]
     assert line == (
-        "billing: its `.git/config` names no remote, so there is no shared branch to compare or pull: "
-        "look at the files named above and accept only what the map is to say, and no file in your "
-        "clone that git ignores or does not track. To apply this and record your clone's stamp, "
+        "billing: its `.git/config` names no remote, so this clone has no shared branch to compare or "
+        "pull: if your team shares this service, accept nothing here; else look at the files named "
+        "above and accept only what the map is to say, and no file in your clone that git ignores or "
+        "does not track. To apply this and record your clone's stamp, "
         'write again with --accept "billing"'
     )
     for page in PAGES:
         text = " ".join((ROOT / page).read_text(encoding="utf-8").split())
         assert (
-            "For a service with no git remote and no Clone URL in the map, look at the files"
+            "For a service with no git remote and no Clone URL in the map, accept nothing if your "
+            "team shares it; else look at the files and accept what the map is to say."
             in text
         ), page
     git(made.clone, "remote", "add", "elsewhere", made.host.as_uri())

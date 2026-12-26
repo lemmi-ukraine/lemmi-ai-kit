@@ -344,6 +344,9 @@ reads.
   writes it with the `parent-claude` action of `team-project` when they join ([team-project.md](team-project.md),
   Join, step 7).
 
+A write composes the pointer block in `AGENTS.md`, the overview and the team block anew and does not
+stop at text in them, so a team keeps its own text outside these blocks.
+
 The run refuses a block with broken markers in either file, a table it cannot read, text beside the
 table inside the team map's block (it names the line; move the text below the block, or a write would
 remove it), a provenance block it cannot parse, such as one holding a digest that is not `sha256:` and
@@ -709,7 +712,7 @@ writer's. So a write never takes one member's clone state for the team's:
   and `git status --ignored` there shows neither a file named above nor a folder that holds one; else
   accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
   there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  look at the files and accept what the map is to say.
+  accept nothing if your team shares it; else look at the files and accept what the map is to say.
   To accept, show the held lines, ask one yes per service that quotes every held value, and only
   then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
   no service of the map is refused with exit 2.
@@ -785,8 +788,8 @@ service the map lists:
    writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
    commit, edit or untracked file of its own. On a feature branch, or in any other clone, write nothing
    and go to step 4, because the map describes what the team shares. A monorepo is the exception: the
-   map travels on the same branch as the change, so offer it now. So is a service with no git remote
-   and no Clone URL in the map.
+   map travels on the same branch as the change, so offer it now. So is a service that the team
+   does not share, with no git remote and no Clone URL in the map.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge
