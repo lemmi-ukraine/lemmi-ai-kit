@@ -145,8 +145,9 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
     # which is the same reason test_assets.py is allowlisted for its own literals.
     "tests/test_commit_message_hygiene.py": ("source-project reference",),
     # Sets the console encoding of a child process to cp1252 as a test input, the opposite
-    # of a workaround: it proves `scaffold --print-skills-index` writes UTF-8 bytes on a
-    # console that is not UTF-8, which an in-process capture cannot show.
+    # of a workaround: two cases prove that `scaffold --print-skills-index` and
+    # `scaffold --diff` write UTF-8 bytes on a console that is not UTF-8, which an
+    # in-process capture cannot show.
     "tests/test_scaffold.py": ("machine-specific console workaround",),
 }
 

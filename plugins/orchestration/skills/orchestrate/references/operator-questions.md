@@ -40,9 +40,19 @@ contract in `SKILL.md` and does not repeat them.
   entered, never the credential itself, so that one reply can start it.
 - **Mark the recommended option, which item 9 already puts first.** Offer two to four options, each
   with its consequence, so the operator chooses between outcomes, not between labels.
+- **Take the facts a question states from the record, never from a summary or a guess.** Count the open
+  findings it names in the review record, by severity: a summary counts one round, and one question
+  said two serious faults where the record held four, so the operator, asked again, chose a fix round
+  instead. Before a question offers remedies, write the cause and the line of the record that proves
+  it; with no proof, make one option a trial that would show it. Before publishing, run the case of
+  each finding still open on the built tip; one that still gives a wrong result and that the operator's
+  answer did not name goes back to the operator, and the publishing waits.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the
   [dispatch gates](dispatch-gates.md); a worker finds the same rule in its
   [worker preamble](../../agent-delegate/assets/worker-preamble.md).
+- **End every question with its exact action and target (for a push the branch, the commit and the
+  repository), and count only a reply given after it that names the act or picks its option.** The
+  host's permission check refused a push that rested on an earlier, general "proceed".
 - **Name an option with the operator's own word for what they asked.** An option named "examples"
   won a choice while the operator meant the diagrams they had asked for: when an option offers
   something different, say so in its label ("example outputs, not diagrams").
@@ -66,3 +76,11 @@ contract in `SKILL.md` and does not repeat them.
   state by command before you rely on it. An approval covers only the facts the operator was shown:
   before an irreversible step, re-read them, and if one has changed, ask a new question that shows
   the changed facts.
+- **Look in a free-text answer for a ruling wider than the question.** Where it stops or defers work,
+  hold every item it could cover and confirm the reading in your next message; never read a permission
+  wider than what was shown. Asked about 16 skills, an operator ruled a whole repository out, which
+  deferred five planned layers. When the answer is itself a question, answer it in plain words and ask
+  yours again: a question decides nothing.
+- **When a short follow-up fits more than one answer just given and the readings lead to different
+  edits, ask once with each reading as an option,** and change nothing before the reply. One
+  reply, that something must never be published, meant a token, not the text approved minutes before.

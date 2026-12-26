@@ -195,6 +195,14 @@ at each boundary. Prove "unchanged" by equal hashes, never by equal counts. A ha
 neighbour's edit too, so classify each changed path by owner (`SKILL.md` §2) before calling it a
 violation.
 
+**A read can write too.** In a repository another session owns, read with
+`git --no-optional-locks -c core.fsmonitor= status`, and compare content with
+`git -c core.fsmonitor= diff-files -p`, never with `git diff`: where a file's date is stale,
+`git --no-optional-locks diff` can still rewrite the index (git 2.54), and a configured file-system
+monitor writes into the git folder. This holds where the index must not change, as in a snapshot; the
+recipes above that use `git diff` are for a checkout you work in, where a refreshed index does no
+harm.
+
 A hash says only that a file changed. When you pin a file another lane keeps writing, also copy
 its bytes into your own scratch at pin time. A line-sequence diff against the writer's own pre-edit
 snapshot once showed an insert-only edit (32 lines added, 0 replaced or deleted), so a reviewer
@@ -318,7 +326,7 @@ compares it at its next boundary.
 re-reads the branch before every commit; do the same immediately before every tree stamp, every
 staging and every run on the live tree, and read three values: `git rev-parse --abbrev-ref HEAD`
 (the branch you were given), `git rev-parse HEAD` (the commit your evidence was built on) and
-`git diff --cached --name-only` (the staged list: empty, or your own paths). Compare each with the
+`git diff --cached --name-only --no-renames` (the staged list: empty, or your own paths). Compare each with the
 value your brief or your last stamp recorded. Any difference is a stop: read
 `git reflog --date=iso -n 20` to see who moved HEAD and when, and switch back only on the
 operator's word that names the branch, because switching straight back reverts in the working tree
@@ -355,7 +363,7 @@ same rule for a checking script you write, and its section 6 voids a run whose s
 
 **Stamp a proof of staged work with the tree.** `git write-tree` prints the id of the tree the
 index would commit: export that tree, run on the export, and write the id beside the result. Before
-the commit run it again and `git diff --name-only <tested-tree> <tree-now>`: a path of yours means
+the commit run it again and `git diff --name-only --no-renames <tested-tree> <tree-now>`: a path of yours means
 the result is about older content, so re-stage and re-run; another session's path means it staged
 meanwhile, which a path list tells apart from your change and a count cannot. After a commit made
 from the index with no pathspec (12a) `git rev-parse HEAD^{tree}` equals the tested id; a commit

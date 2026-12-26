@@ -74,11 +74,14 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   kept. If one printed anyway, name the file, never the value, in your return so its owner can
   rotate it.
 - **Five outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
-  place of the line and `grep -c ''` overcount: add `-a`. Merged `2>&1` output counts error lines
-  as results: count stdout only. Under a C locale `.` matches one byte, never a multibyte
-  character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts the count
-  in the last field, after the tree and the path: read the last field. A hash of a whole-tree
-  `git diff` moves when a peer edits another file: hash `git diff -- <your paths>` instead.
+  place of the line, or, in Claude Code's shell, where `grep` can be a wrapper, print nothing and
+  exit 1, and it makes `grep -c ''` miscount: add `-a`, search first for a word the file holds, and
+  strip control characters from a fetched or extracted text when you save it. Merged `2>&1` output
+  counts error lines as results: count stdout only. Under a C locale `.` matches one byte, never a
+  multibyte character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts
+  the count in the last field, after the tree and the path: read the last field. A hash of a
+  whole-tree `git diff` moves when a peer edits another file: hash `git diff -- <your paths>`
+  instead.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
@@ -113,6 +116,11 @@ substitution actually matched (`assert old in text`, or check the replacement co
 trusting a silent no-op, and make the script idempotent — an edit whose assertion checks only its
 *anchor* will happily apply itself twice.
 
+After a script edits Markdown, compare the counts of table rows, list items, headings and fences as
+well as the words: one that wrapped paragraphs again joined tables and lists into running text in five
+files, and its word check passed every time. Fire that check once on a file with a table right under a
+paragraph.
+
 A script that plants a mutation in a file to fire a guard keeps the pristine copy beside the file
 and restores from it first on any start: a stop between a mutation and its restore leaves the
 mutation in the tree, and a patch cut from that tree would ship it.
@@ -145,6 +153,12 @@ Assume this checkout is shared and that other sessions are writing to it right n
   background job and read its completion notice, or use the host's monitor tool (Monitor) with an
   until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
   instead: section 4).
+- **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`.** In Claude
+  Code's auto mode a first call that changes folder gets the later calls refused with "no verdict":
+  the review does not cover what would run in the new folder. Nothing in them ran and nothing unsafe
+  was found, so send exactly the named call again, by itself (seen 2026-12-15; batches that left the
+  folder alone were not refused). A sub-agent's `cd` does not carry to its next call (seen
+  2026-12-25), so a command that needs the folder gets the `cd` in its own call, sent outside a batch.
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:
@@ -199,7 +213,8 @@ successor can pick it up if you are stopped before the report or the continuatio
   repository: only a worker whose brief or sandbox bars every write keeps none, and it returns its
   findings through section 4 alone.
 - **A checkpoint says what is done, what is left and where the results are.** Name the commit ids,
-  the report files and paths, and the state of anything shared that you hold, such as a lock.
+  the report files and paths, each edit by the block it changed (a successor can then check it with
+  `grep`), and the state of anything shared that you hold, such as a lock.
 - **A checkpoint names its next wake condition: the event or the time that resumes the work, with
   the command that reads it.** A successor that cannot tell what you were waiting for starts over.
 - **Write it where your brief says.** That is the hand-off file it names, in its Status, "Not done"

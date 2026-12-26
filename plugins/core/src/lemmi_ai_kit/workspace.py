@@ -1015,6 +1015,10 @@ def guard(workspace: Path, cited: str | Path, base: Path | None = None) -> Guard
     first, and a path that leaves is never resolved; one that stays is then resolved, links
     and junctions included, and checked again. Only a path that passes both comes back with
     `path` set, and only that path may be opened.
+
+    The check compares spellings: on a disk that ignores letter case, a path inside that a link spells
+    in other letters comes back with `path` None. A caller that must accept every inside path also asks
+    the disk, as `scaffold._inside` does; only a run on macOS or Windows tests that.
     """
     as_cited = str(cited)
     root = os.path.normpath(os.path.abspath(workspace))
