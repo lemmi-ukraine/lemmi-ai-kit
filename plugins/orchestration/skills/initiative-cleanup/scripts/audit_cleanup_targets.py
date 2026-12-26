@@ -127,7 +127,8 @@ Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that 
 read a 2 as ABSENT, as untracked or as a pass. A target of refs, fundep or extraction that neither
 the disk nor git holds ends with 2, and so does one with a repository around the project that is too
 large to search, unless something was found before the limit: that is 1. The census also stops with 2
-while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is
+while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set, as in a git hook. Every other gate
+asks the repository of the folder it reads and uses none of the four. An option that takes a value is
 refused when it is given twice; only --code-suffix may repeat.
 """
 
@@ -333,8 +334,9 @@ OPEN_STATE_MARKERS = (
 
 MANIFEST_NAME = "cleanup-kinds.txt"
 
-# Settings that make git answer for the repository or index they name, not for the folder's own; a
-# git hook exports some of them. To leave them out would pass a folder that fails with them.
+# Settings that make git answer for the repository or index they name, not for the folder's own, and they
+# win over `-C`. A git hook hands some of them to every program it starts, so no git here gets one
+# (`git_environment`): from a hook of another repository, what that one holds read as code of the project.
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
@@ -431,8 +433,11 @@ def _rows(label: str, rows: list[str]) -> str:
     )
 
 
-def _searched(*folders: Path, label: str = "searched in") -> str:
-    return _rows(label, [folder.as_posix() for folder in folders])
+def _searched(*folders: Path, label: str = "") -> str:
+    rows = [folder.as_posix() for folder in folders]
+    if rows and not label and "GIT_DIR" in os.environ:
+        rows[-1] += "; GIT_DIR is set and is not used"
+    return _rows(label or "searched in", rows)
 
 
 def _holder_aside(folders: Collection[Path]) -> list[str]:
@@ -489,16 +494,21 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+def git_environment() -> dict[str, str]:
+    """This process's environment without the settings that name a repository or an index (PINNED). The
+    index of a commit under way is left out too: a file is safe once the project's own index holds it."""
+    return {name: value for name, value in os.environ.items() if name not in PINNED}
+
+
 def git(folder: Path, *args: str) -> list[str]:
     """Run a git command in `folder` and return the names it prints with `-z`. Without `-z` git puts
     a name that holds a quote, a tab or a line break in quotes, and it is no name on the disk.
     Raises OSError on any exit but 0, since a failed listing read as 'no rows' calls a tracked file
-    untracked, and while one of PINNED is set."""
-    for name in PINNED:
-        if name in os.environ:
-            raise OSError(f"{name} is set, so git answers for what it names: unset it")
+    untracked."""
     proc = subprocess.run(
-        [find_program("git"), "-C", str(folder), *args], capture_output=True
+        [find_program("git"), "-C", str(folder), *args],
+        capture_output=True,
+        env=git_environment(),
     )
     if proc.returncode != 0:
         # A long text is cut at its front: git says why it stopped, and what to do, at the end.
@@ -529,6 +539,7 @@ def _resolves_to_commit(root: Path, ref: str) -> bool:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=git_environment(),
     )
     return proc.returncode == 0
 
@@ -562,6 +573,7 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
         text=True,
         encoding="utf-8",
         errors="replace",
+        env=git_environment(),
     )
     if proc.returncode not in (0, 1):
         message = " ".join(proc.stderr.split())[:200] or "no message"
@@ -1517,6 +1529,11 @@ def cmd_census(root: Path, target: str) -> int:
         if not base.exists():
             print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
             return 1
+        for name in PINNED:
+            if name in os.environ:
+                raise OSError(
+                    f"{name} is set, so it is not clear which repository is meant: unset it"
+                )
         top, asked = (
             git(at, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
             for at in (base, root)

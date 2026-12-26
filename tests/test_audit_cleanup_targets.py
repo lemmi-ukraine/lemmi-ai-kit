@@ -3007,6 +3007,42 @@ def test_a_run_in_a_folder_that_git_ignores_says_where_paths_are_read_from(
     assert "NOTE  git holds no file of" not in known.stdout, _both(known)
 
 
+_NAMES_A_REPOSITORY = {
+    "GIT_DIR": ".git",
+    "GIT_WORK_TREE": ".",
+    "GIT_COMMON_DIR": ".git",
+    "GIT_INDEX_FILE": ".git/index",
+}
+
+
+@pytest.mark.parametrize("name", _NAMES_A_REPOSITORY)
+def test_a_setting_that_names_another_repository_changes_no_answer(
+    consumer: Consumer, tmp_path: Path, name: str
+) -> None:
+    """A git hook hands such settings to what it starts. Code that only the hook's repository holds read
+    IMPLEMENTED, and for a file that git has removed no gate got an answer. The census stops, as before."""
+    other = _repository(tmp_path / "far" / "other")
+    _write(other, "src/routes.py", "class InvoiceRouter: ...\n")
+    _write(other, ".specs/late.md", "its index holds what this project removed\n")
+    _commit(other, "code of another project")
+    _project(consumer)
+    _write(consumer.repo, ".specs/late.md", "x\n")
+    _commit(consumer.repo, "a task")
+    _git(consumer.repo, "rm", "-q", "--", ".specs/late.md")
+    calls = [call for gate, call in _GATES.items() if gate != "census"]
+    calls.append(["evidence", "--symbol", "InvoiceRouter"])
+    calls.append(["refs", "--target", ".specs/late.md"])
+    env = {name: str(other / _NAMES_A_REPOSITORY[name])}
+
+    for call in calls:
+        alone, told = _audit(consumer, *call), _audit(consumer, *call, env=env)
+
+        said = told.stdout.replace("; GIT_DIR is set and is not used", "")
+        assert alone.returncode != 2, _both(alone)
+        assert (told.returncode, said) == (alone.returncode, alone.stdout), _both(told)
+        assert (said != told.stdout) is (name == "GIT_DIR"), _both(told)
+
+
 # --- coverage: which file a plan names ----------------------------------------------------
 
 
