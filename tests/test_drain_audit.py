@@ -1457,6 +1457,22 @@ def _stranger(parent: Path) -> Path:
     return root
 
 
+def _hook(parent: Path, said: Path, repo: _Repo, *arguments: str) -> str:
+    """A pre-commit hook that runs the audit of `repo` into `said`, as the git setting that turns
+    it on. It ends with exit 0, so the commit goes on."""
+    hook = parent / "hooks" / "pre-commit"
+    hook.parent.mkdir()
+    command = [Path(sys.executable).as_posix(), "-B", repo.script.as_posix()]
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"{shlex.join([*command, *arguments])} > {shlex.quote(said.as_posix())}\n"
+        f'echo "exit $? in a hook" >> {shlex.quote(said.as_posix())}\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    return f"core.hooksPath={hook.parent.as_posix()}"
+
+
 @pytest.mark.parametrize("form", ["plain", "all", "path", "linked-worktree"])
 def test_a_commit_hook_of_another_repository_changes_no_line_of_the_report(
     repo: _Repo, tmp_path: Path, form: str
@@ -1481,21 +1497,77 @@ def test_a_commit_hook_of_another_repository_changes_no_line_of_the_report(
     if form == "plain":
         _git(stranger, "add", "theirs.txt")
     said = tmp_path / "said.txt"
-    hook = tmp_path / "hooks" / "pre-commit"
-    hook.parent.mkdir()
-    command = [Path(sys.executable).as_posix(), "-B", repo.script.as_posix()]
-    hook.write_text(
-        "#!/bin/sh\n"
-        f"{shlex.join([*command, *arguments])} > {shlex.quote(said.as_posix())}\n"
-        f'echo "exit $? in a hook" >> {shlex.quote(said.as_posix())}\n',
-        encoding="utf-8",
-    )
-    hook.chmod(0o755)
+    hooks = _hook(tmp_path, said, repo, *arguments)
     what = {"plain": (), "path": ("--", "theirs.txt")}.get(form, ("-a",))
-    hooks = f"core.hooksPath={hook.parent.as_posix()}"
     _git(stranger, "-c", hooks, "commit", "-q", "-m", "run the hook", *what)
 
     assert said.read_text(encoding="utf-8") == f"{alone.stdout}exit 1 in a hook\n"
+
+
+def _linked(repo: _Repo, parent: Path) -> _Repo:
+    """A second working tree of the project, with the script and an `.ai/` of its own."""
+    _git(repo.root, "add", "scripts")
+    _git(repo.root, "commit", "-q", "-m", "the script")
+    root = parent / "linked"
+    _git(repo.root, "worktree", "add", "-q", "-b", "linked", str(root))
+    (root / ".ai").mkdir()
+    script = root / "scripts" / "drain_audit.py"
+    return _Repo(root, script, _git(root, "rev-parse", "HEAD"))
+
+
+def _stage_a_new_home(repo: _Repo) -> Path:
+    """Stage a new file that holds the entry's token, and a line of another file. Returns the
+    snapshot."""
+    _stage(repo, "docs/home.md", "The new rule names `omicron_widget_token` once.\n")
+    _stage(repo, "AGENTS.md", "One more line.\n")
+    return _snapshot(repo, _entry("omicron", "it is about `omicron_widget_token`"))
+
+
+@pytest.mark.parametrize("place", ["main-folder", "linked-worktree"])
+@pytest.mark.parametrize(
+    ("named", "lost"),
+    [((), set()), (("-a",), set()), (("--", "AGENTS.md"), {"omicron"})],
+    ids=["staged", "all", "path"],
+)
+def test_a_commit_hook_of_the_project_itself_reads_what_that_commit_carries(
+    tmp_path: Path, repo: _Repo, place: str, named: tuple[str, ...], lost: set[str]
+) -> None:
+    """A commit that names its paths builds an index of its own, without a new home that is staged
+    and not named: the removal would land and the home would not, so the entry is a loss. The two
+    other forms, the controls, carry the home. Red with the project's own index left out as well:
+    the commit that leaves the home behind read as a clean audit."""
+    here = _linked(repo, tmp_path) if place == "linked-worktree" else repo
+    snapshot = _stage_a_new_home(here)
+    said = tmp_path / "said.txt"
+    hooks = _hook(tmp_path, said, here, str(snapshot), here.base)
+
+    _git(here.root, "-c", hooks, "commit", "-q", "-m", "run the hook", *named)
+
+    report = said.read_text(encoding="utf-8")
+    assert _lost_titles(report) == {_title(name) for name in lost}, report
+    assert report.endswith(f"exit {len(lost)} in a hook\n"), report
+
+
+@pytest.mark.parametrize("committing", ["main-folder", "linked-worktree"])
+def test_a_commit_hook_of_the_projects_other_working_tree_is_not_read(
+    tmp_path: Path, repo: _Repo, committing: str
+) -> None:
+    """Two working trees of one project share its history and not its index, so the index of a
+    commit in one says nothing of a home that is staged in the other."""
+    linked = _linked(repo, tmp_path)
+    audited, other = repo, linked
+    if committing == "main-folder":
+        audited, other = linked, repo
+    snapshot = _stage_a_new_home(audited)
+    said = tmp_path / "said.txt"
+    hooks = _hook(tmp_path, said, audited, str(snapshot), audited.base)
+    _stage(other, "AGENTS.md", "A line of the other one.\n")
+
+    _git(other.root, "-c", hooks, "commit", "-qm", "run the hook", "--", "AGENTS.md")
+
+    report = said.read_text(encoding="utf-8")
+    assert _lost_titles(report) == set(), report
+    assert report.endswith("exit 0 in a hook\n"), report
 
 
 @pytest.mark.parametrize(

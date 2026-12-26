@@ -132,9 +132,10 @@ The sound scan reads `git diff`, which lists tracked and staged files only, so a
 untracked or ignored adds no line and its entries read as losses. The report names each such file
 the globs match on its `untracked` and `ignored` lines and counts none of them as a landing: the
 commit will not carry that home, so its entries stay rows to adjudicate until it is staged.
-The index it reads is the project's ordinary one, in a commit hook too: `git commit -- <paths>`
-leaves behind a staged home that it does not name, and the audit has counted that home as landed.
-After such a commit, look for the home in `git status`.
+In a commit hook of the project it reads the index of that commit, so a staged new home that
+`git commit -- <paths>` does not name reads as untracked. An edit of a tracked home that such a
+commit does not name still counts as landed, because `git diff` reads it from the working tree:
+after a commit by path, look for the home in `git status`.
 
 Forces UTF-8 stdout so the output is readable on consoles that default to a legacy codepage.
 """
@@ -196,7 +197,7 @@ NEVER_A_LANDING_SITE = (
 )
 
 # Settings that point git at another repository or index. A git hook hands them to every program it
-# starts and they win over `-C`, so no git here gets one: each names the project it reads.
+# starts and they win over `-C`, so no git here gets one of another repository (`git_environment`).
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 # Tokens too generic to prove a landing.
@@ -617,9 +618,29 @@ def unaudited_heading_rows(fenced: Sequence[FencedHeading]) -> list[str]:
     ]
 
 
-def git_environment() -> dict[str, str]:
-    """This process's environment without the settings that name another repository (`PINNED`)."""
-    return {name: value for name, value in os.environ.items() if name not in PINNED}
+def git_environment(root: Path) -> dict[str, str]:
+    """This process's environment without the settings that name a repository (`PINNED`), but for an
+    index in the git folder of `root` itself: a commit of the project that names its paths hands its
+    hook an index of its own, which lacks a new home that this commit leaves behind."""
+    env = {name: value for name, value in os.environ.items() if name not in PINNED}
+    index = os.environ.get("GIT_INDEX_FILE")
+    if not index:
+        return env
+    index = os.path.abspath(index)  # a hook of a whole commit gets it relative to its own folder
+    try:
+        proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            [find_program("git"), "-C", str(root), "rev-parse", "--absolute-git-dir"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            env=env,
+        )
+        if os.path.samefile(os.path.dirname(index), proc.stdout.rstrip("\n")):
+            env["GIT_INDEX_FILE"] = index
+    except OSError:  # no git, or a folder that is not there: the project's ordinary index
+        pass
+    return env
 
 
 def committed_store_files(root: Path, ref: str) -> list[str] | None:
@@ -642,7 +663,7 @@ def committed_store_files(root: Path, ref: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
-            env=git_environment(),
+            env=git_environment(root),
         )
     except OSError:
         return None
@@ -755,7 +776,7 @@ def _git_diff(root: Path, *args: str) -> str | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
-            env=git_environment(),
+            env=git_environment(root),
         )
     except OSError:
         return None
@@ -813,7 +834,7 @@ def _git_ls_files(root: Path, *args: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
-            env=git_environment(),
+            env=git_environment(root),
         )
     except OSError:
         return None
