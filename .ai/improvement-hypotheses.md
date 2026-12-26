@@ -30,7 +30,7 @@
 ### [SKILL-MODIFIED] a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
 - **Category:** Quality
 - **Hypothesis:** By making each `have` or `better` row say `ran:` or `not run`, we expect a run to find rows whose verdict was wrong, because the mark shows which verdicts rest on reading alone, so a second look starts there.
-- **Signal:** The next two Prior Art runs of this repository's maintainers on a build carrying this change, by 2027-03-31, read from each run's catalogue and its plan's method and limits: at least one row first marked `not run` changes its status after somebody ran the target's mechanism. Refuted when marked rows were run and none changed, or when both runs ran none of them; inconclusive with fewer than two runs by the date.
+- **Signal:** The next two Prior Art runs of this repository's maintainers on a build carrying this change, by 2027-03-31, read from each run's catalogue and its plan's method and limits: at least one row first marked `not run` changes its status after somebody ran the target's mechanism. Refuted when marked rows were run and none changed, or when both runs ran none of them; inconclusive with fewer than two runs by the date. The session that closes each run takes its count and writes it into the plan's method and limits; that a status changed because somebody ran the mechanism is said by the one who ran it, in the row's Reason.
 - **Risk:** A reader writes `not run` on every row out of habit, and the mark says nothing.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-26 — a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
@@ -46,7 +46,7 @@
 ### [SKILL-MODIFIED] the session report names the skills read as files, and counts home reads for the project of the run
 - **Category:** Coverage
 - **Hypothesis:** By naming each skill whose `SKILL.md` a session read, we expect a retrospective to give a cause for a skill with no load that was followed from its file, because until now nothing in the extractor's output named it.
-- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none.
+- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none. The session that runs `hypothesis-validator` takes the count, by the date.
 - **Risk:** A read can be a review or an edit, so in a repository that maintains skills the count is high without any use.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-26 — the session report names the skills read as files, and counts home reads for the project of the run

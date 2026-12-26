@@ -304,7 +304,7 @@ acceptance, not connectivity. The doc also has the `ls-remote`-does-not-fetch tr
 
 Three things that doc requires, listed here only so you cannot claim the step is done without them:
 
-- `git fetch --prune origin` **first** (in a fork's clone, the base branch too) — nothing else updates `origin/*`.
+- `git fetch --prune origin` **first** (in a fork's clone, the base branch too) — nothing else brings in what others pushed.
 - `git merge-base --is-ancestor origin/<lower> origin/<upper>` for **every** adjacent pair.
 - Per branch the cascade moved (not just the one you edited): **`own-commits >= 1` and
   `behind-dev == 0`** — `git rev-list --count <parent>..<layer>` and

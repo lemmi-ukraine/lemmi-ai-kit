@@ -2193,7 +2193,8 @@ class RowChecker:
                 row,
                 "rule 6",
                 f"the {COL_REASON} does not say whether anybody ran the target's mechanism; end "
-                f"it with '; {RAN} <what was run, and what it showed>' or '; {NOT_RUN}'",
+                f"it with '; {RAN} <what was run, and what it showed>' or '; {NOT_RUN}', before a "
+                "closing 'confirmed by:'",
             )
 
     def rule_7(self, row: Row, status: str) -> None:
