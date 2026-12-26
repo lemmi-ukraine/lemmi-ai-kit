@@ -12,6 +12,36 @@
 
 ## 2026-12-26
 
+### SKILL-MODIFIED: a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
+- **What:**
+  - `practice-fit`: the Reason of a `have` or `better` row holds `ran: <what was run, and what it showed>` or `not run`. The catalogue checker reports a row with neither under rule 6, and its line `have or better rows:` counts both marks. A run is of the target, never of the source, on a throwaway project;
+  - `check_catalogue.py --plan`: a citation that an underscore follows (`_see docs/a.md:99_`) is read, and so is the end of a range there. A citation directly inside underscores (`_docs/a.md:3_`) is a problem that asks for backticks, because the first underscore may belong to the file's name.
+- **Why:** one analysis that ran nothing of its target had set aside ten of fourteen real faults and gaps as rejected, postponed or already there, and most needed one run to show. The plan check passed over a single line before an underscore without a word, and read `docs/a.md:9-12_` as line 9 only, so a range past the file's end counted as resolved.
+- **Limits:** the checker cannot tell whether a run that `ran:` names took place.
+- **Files:** `plugins/prior-art/skills/practice-fit/` (`SKILL.md`, `references/verdicts.md`, `references/catalogue-format.md`, `scripts/check_catalogue.py`, `scripts/test_check_catalogue.py`), `.ai/improvement-hypotheses.md`, Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `practice-fit`, and `prior-art-review` and `rescan-compare`, which run its checker
+
+### SKILL-MODIFIED: a resumed Prior Art run checks what a stop left half made, and unclear rules of a run are settled
+- **What:**
+  - `practice-inventory` and `prior-art-review`: the clone block writes git's status to a file, on the checkout's own line, and one printed command compares it, in a new run and at a resume. A checkout that failed leaves no such file, so it is never taken for a whole clone, and it stops the run as a failed clone does. Before, the status lines were copied into `CHECKPOINT.md` by hand, and a clone that always prints some could put very many there;
+  - a resume runs a checkout's export line again over the target export, because an export that a stop cut off looked whole. A local folder's copy with no pin yet is made again;
+  - when a local source folder changed before a resume, the rows that cite a changed file are judged again and the others stand. A file that only the new list holds goes to an area not yet read, or into the unread list. At every later resume of that run all rows are judged again, because its list of the first state is gone;
+  - a claims list of more than about 45 claims samples only the source citations and the kit citations that are sampled anyway, and keeps every other claim. Two sentences disagreed on this;
+  - an agent whose command is refused never runs it in another form: it goes on, counts the point as not settled and names the command. The claim checker leaves such a claim without a verdict and returns its number, and the plan counts it as not checked. A practice whose kit status such a command leaves open gets no row and is listed as unread. A refused command that the pages print stops the run, whoever ran it;
+  - onboarding: a hook, MCP server or command rule whose name is redacted or shared is written as `project/bindings.md:3 (PreToolUse Bash, .claude/settings.json)`, with its file, so a team can tell two of one name apart;
+  - `extension-plan`: a plan says which tree it means where both trees hold a path.
+- **Why:** a made-up export that was cut off held 154 of 404 files and passed the old check, which asked only whether the folder was there. Two hooks on `PreToolUse Bash` in two files read the same in the team's table. The other points were rules that a run needs and no page gave, or that two sentences gave differently.
+- **Limits:** no real run has been resumed under the new text yet. A resume does not start an agent again that finished although one of its commands was refused, so those points stay not settled.
+- **Files:** `plugins/prior-art/skills/prior-art-review/` (`SKILL.md`, `references/run-protocol.md`, `references/briefs.md`), `plugins/prior-art/skills/practice-inventory/` (`SKILL.md`, `references/source-kinds.md`, `references/area-protocol.md`, `scripts/test_source_kinds_commands.py`), `plugins/prior-art/skills/practice-fit/references/verdicts.md`, `plugins/prior-art/skills/extension-plan/` (`SKILL.md`, `references/plan-format.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `prior-art-review` (every mode, and `--resume`), `practice-inventory`, `practice-fit`, `extension-plan`
+
+### SKILL-MODIFIED: `practice-inventory` keeps SSH2 and PuTTY private keys out of its copy
+- **What:** `acquire_local.py` also knows the first line of an SSH2 private key and of a PuTTY private key of any version. A Markdown or text file that holds one stays out of the copy and is listed with the reason "holds a private key" and the line. A public SSH2 key is still copied, and so is a text about key files that quotes no such first line.
+- **Why:** the content check knew PEM, OpenSSH and PGP keys only, and a PuTTY key was refused only by the file ending `.ppk`. Either key pasted into a Markdown file was copied for the agents of the run to read. Core's leak check already knew both shapes.
+- **Limits:** only the first line of such a key is known, so a file that holds just the lower part of one is copied. A text that quotes the first line stays out too, as it does with a PEM key.
+- **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `practice-inventory`, and `prior-art-review`, which runs it
+
 ### SKILL-MODIFIED: a retrospective that nobody asked for proposes its rule changes and applies none
 - **What:** the default for unasked runs of `session-retrospective` changed. When the agent starts it by itself, or because a hook's line suggested it, the run writes its report and its records (changelog entry, lessons, usage counts), lists its top rule and skill changes (P1 and P2) as proposals, and applies none; `learning-consolidator` picks them up. A retrospective that you ask for still applies them in the session. The seeded `AGENTS.md` and this repository's own say what an unasked run writes, and the pages that read such proposals name this case.
 - **Why:** `AGENTS.md` lets an agent start a retrospective unasked because it "only writes a report", yet the skill changed rules and skills in those runs too. This narrows the default of 2026-07-02, which covered unasked runs.
