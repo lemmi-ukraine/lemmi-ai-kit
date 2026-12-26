@@ -1041,6 +1041,8 @@ _SMALL_HELPER = (
 
 def _code_index(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    # The index imports a sibling script.
+    monkeypatch.setattr(sys, "path", [str(_FLOW_SCRIPTS), *sys.path])
     name = "code_index_under_trap"
     spec = importlib.util.spec_from_file_location(name, _FLOW_SCRIPTS / "code_index.py")
     assert spec is not None and spec.loader is not None
