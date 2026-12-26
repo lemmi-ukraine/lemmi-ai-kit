@@ -231,9 +231,12 @@ blocks.
 ### INFRA-MODIFIED: `service-index` no longer advises a member to write their own branch or an unread file into the team map
 - **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says who may
   accept: only a clone that stands on the branch the whole team merges into, pulled, with no edit or commit of its own and
-  no git-ignored file among those named. Any other clone, as on a feature branch or on an old commit, accepts nothing. A
-  file or folder that cannot be read now is named as unread, not as edited or gone, and its service gets no `--accept`
-  until it can be read.
+  no git-ignored file among those named, and never one of which the lookup says that only it differs from that branch. Any
+  other clone, as on a feature branch or on an old commit, accepts nothing. In a monorepo, whose map travels with the
+  change, the line asks to accept what the branch is to bring. The steps kit-setup gives an agent after a change in a
+  service follow the same rule: they no longer offer to update the map now from a feature branch. A file or folder that
+  the last write could read and this run cannot is named as unread, not as edited or gone, and its service gets no
+  `--accept` until it can be read.
 - **Why:** following the printed line put a feature branch's values into the team's map, or made a service `unknown`
   for every member.
 - **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, kit-setup's `references/workspace-mode.md`,

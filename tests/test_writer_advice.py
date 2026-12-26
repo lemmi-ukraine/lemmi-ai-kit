@@ -14,8 +14,10 @@ from pathlib import Path
 
 import pytest
 from test_service_index import (
+    LEAD_LIST,
     held_lines,
     map_of,
+    monorepo,
     si,
 )
 from test_shared_branch import (
@@ -36,6 +38,8 @@ from lemmi_ai_kit.cli import main
 OPENAPI = "openapi.yaml"
 API = "openapi: 3.0.3\ninfo:\n  title: {}\n  version: v1\n"
 ROOT = Path(__file__).parents[1]
+ONLY_CLONE = provenance.State.ONLY_CLONE
+CHANGED = provenance.State.CHANGED
 # The pages that give the advice of the printed line in words of their own.
 PAGES = (
     "plugins/core/skills/kit-setup/references/workspace-mode.md",
@@ -84,14 +88,21 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     assert held_lines(si(capsys, made.ws)) == []
 
 
-def accepts(advice: str, clone: Path, merges_into: str) -> bool:
-    """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`.
-    It is read as a person reads it, each condition by itself, in what git says of the clone:
-    "pulled" is about the branch they stand on, whichever it is. A condition that this reader does
-    not know stops the case."""
-    one_rule = re.search(
-        r"[Tt]hen accept only if (.+?); else accept nothing\.", " ".join(advice.split())
-    )
+def accepts(advice: str, clone: Path, merges_into: str, seen: str) -> bool:
+    """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`
+    and whose lookup printed `seen`. It is read as a person reads it, each condition by itself, in
+    what git says of the clone: "pulled" is about the branch they stand on, whichever it is. A
+    condition that this reader does not know stops the case."""
+    text = " ".join(advice.split())
+    if (
+        "only your clone differs, and your whole team merges into the branch it names, accept "
+        "nothing"
+        in text
+        and seen.startswith(ONLY_CLONE.value)
+        and f"origin/{merges_into} " in seen
+    ):
+        return False
+    one_rule = re.search(r"accept only if (.+?); else accept nothing\.", text)
     assert one_rule, advice
     status = git(clone, "status", "--porcelain", "--branch", "--ignored").splitlines()
     unpushed = git(clone, "rev-list", "HEAD", "--not", "--remotes").split()
@@ -147,6 +158,13 @@ def not_pushed(made: Service) -> None:
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
 
+def hidden(made: Service) -> None:
+    """An edit that git was told not to look at, as in a clone that checks out a part of the files."""
+    pulled(made)
+    git(made.clone, "update-index", "--skip-worktree", OPENAPI)
+    put(made.clone, {OPENAPI: API.format("hidden-api")})
+
+
 def on_develop(made: Service) -> None:
     git(made.clone, "switch", "-q", "develop")
 
@@ -173,10 +191,6 @@ def on_develop_not_pushed(made: Service) -> None:
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
 
-ONLY_CLONE = provenance.State.ONLY_CLONE
-CHANGED = provenance.State.CHANGED
-
-
 @pytest.mark.parametrize(
     ("merges_into", "map_holds", "stands", "says", "may"),
     [
@@ -187,6 +201,7 @@ CHANGED = provenance.State.CHANGED
         ("main", "main", edited, ONLY_CLONE, False),
         ("main", "main", not_pushed, ONLY_CLONE, False),
         ("main", "main", generated, ONLY_CLONE, False),
+        ("main", "main", hidden, ONLY_CLONE, False),
         ("develop", "main", on_a_feature_branch, ONLY_CLONE, False),
         ("develop", "main", on_develop, ONLY_CLONE, True),
         ("develop", "main", on_develop_not_pulled, ONLY_CLONE, False),
@@ -236,12 +251,43 @@ def test_the_advice_lets_only_a_clone_that_holds_the_teams_own_branch_accept(
     assert seen.startswith(says.value), seen
     line = held_lines(si(capsys, made.ws))[-1]
     pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
-    advised = [accepts(one, made.clone, merges_into) for one in (line, *pages)]
+    advised = [accepts(one, made.clone, merges_into, seen) for one in (line, *pages)]
     assert advised == [may] * 4
     if may:
         written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
         team_has = "newer-api" if map_holds == "older main" else "develop-api"
         assert team_has in map_of(made.ws).read_text(encoding="utf-8")
+
+
+def test_a_monorepos_service_may_be_accepted_on_the_branch_that_changes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In a monorepo the map goes to the team with the change, on one branch, and no lookup compares
+    a branch there: the line asks for neither, and the accept puts the change into the map."""
+    web = {f"apps/web/{name}": str(text) for name, text in FILES.items()}
+    shop = monorepo(tmp_path / "shop", {**web, LEAD_LIST: "apps/web\n"})
+    git(shop, "commit", "-q", "-m", "shop")
+    written(capsys, shop)
+    git(shop, "switch", "-q", "-c", "feature/x")
+    put(shop, {f"apps/web/{OPENAPI}": API.format("feature-api")})
+    line = held_lines(si(capsys, shop))[-1]
+    assert "accept only what your branch is to bring to the team" in line
+    assert "team-map" not in line and "accept nothing" not in line
+    written(capsys, shop, *shlex.split(line[line.index("--accept") :]))
+    assert "feature-api" in map_of(shop).read_text(encoding="utf-8")
+
+
+def test_the_steps_after_a_change_offer_no_write_from_a_feature_branch() -> None:
+    """The steps an agent follows once a task changed a service: they ask to update the map now only
+    from a clone that may accept, and name the monorepo as the exception."""
+    page = " ".join((ROOT / PAGES[0]).read_text(encoding="utf-8").split())
+    steps = page.partition("### When a service changes")[2].partition("## What")[0]
+    assert "Offer to update the map now only when your clone may accept" in steps
+    assert (
+        "On a feature branch, or in any other clone, write nothing and go to step 4"
+        in steps
+    )
+    assert "A monorepo is the exception" in steps
 
 
 @pytest.mark.parametrize("what", ["file", "folder"])

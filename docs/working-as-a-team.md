@@ -257,16 +257,19 @@ Each member writes the map from their own clones, so the map must not follow one
 
 - **A service you have not cloned keeps its row** and its recorded values.
 - **A held service.** When your clone of a service reads differently from what the last write
-  recorded, its row is held: kept as it is. The dry run lists each value that would change, the
-  file it read, and that your clone may be at another commit or hold edits. Run the lookup that the
-  dry run names first, and take its steps. Then accept only if your clone stands on the branch your
-  whole team merges into, pulled, with no edit or commit of your own, and git ignores none of the
-  files named above; else accept nothing. With any other clone you would put an old or a private value
-  over the team's. To apply the values, write again with `--accept "<service>"`, which names a service,
-  never a column. A changed clone URL never makes
-  a service held, since the last write's record does not cover it: the cell is the team's, a remote
-  that moved is only reported as `kept as`, and once you clear the Clone URL cell the next write fills
-  it with the new URL, or, while the service is held, the next write that accepts it.
+  recorded, its row is held: kept as it is. The dry run lists each value that would change, the file
+  it read, and that your clone may be at another commit or hold edits. Run the lookup that the dry
+  run names first, and take its steps: when it says that only your clone differs, and your whole
+  team merges into the branch it names, accept nothing. In every other case accept only if your
+  clone stands on the branch your whole team merges into, pulled, with no edit or commit of your
+  own, and git ignores none of the files named above; else accept nothing. In a monorepo the map
+  goes to the team on your branch, with the change, so accept there what the branch is to bring.
+  With any other clone you would put an old or a private value over the team's. To apply the values,
+  write again with `--accept "<service>"`, which names a service, never a column. A changed clone
+  URL never makes a service held, since the last write's record does not cover it: the cell is the
+  team's, a remote that moved is only reported as `kept as`, and once you clear the Clone URL cell
+  the next write fills it with the new URL, or, while the service is held, the next write that
+  accepts it.
 - **A git folder that is not a service** (a tool of your own inside the team folder) is listed as
   not in the team map. It gets a row only when a write names it with `--add "<name>"`.
 - **A merge conflict** in the map file stops each kit command that reads the map, with the conflict's

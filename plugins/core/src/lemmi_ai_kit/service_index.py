@@ -5687,7 +5687,28 @@ def _changed_file(service: str, path: str, change: str) -> str:
     return f"{service}/{name} ({change})"
 
 
-def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
+# Who may accept a held service. No condition alone is enough: a clone that checks out a part of the
+# files meets the second sentence, and only the lookup knows that the shared branch matches the map.
+WHO_MAY_ACCEPT = (
+    "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
+    "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
+    "In every other case accept only if your clone stands on the branch your whole team merges "
+    "into, pulled, with no edit or commit of your own, and git ignores none of the files named "
+    "above; else accept nothing."
+)
+IN_A_MONOREPO = (
+    "in a monorepo the map goes to the team on your branch, with the change: look at the files "
+    "named above and accept only what your branch is to bring to the team, and no file git ignores."
+)
+KEEPS_ITS_FORM = (
+    'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
+    "references/workspace-mode.md says what a write would do for every member"
+)
+
+
+def _held_lines(
+    holds: Mapping[str, _Hold], root: Path, folders: Collection[str]
+) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and, unless each of
     them only cannot be read now, the clone-state sentence; each value accepting it would change,
     with the file and line read; and the flag that applies it, for a name no shell reads
@@ -5695,7 +5716,8 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
     shared branch matches the map: the line sends the reader there first. Whatever the lookup says,
     only a clone that holds the branch the team merges into, as the team has it, may change the
     team's values, and the lookup cannot tell which branch that is: it compares the remote's
-    default one. So the line gives that one condition for every case."""
+    default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
+    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5734,7 +5756,7 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             named = ", ".join(_changed_file(name, *item) for item in unread)
             lines.append(
                 f"{name}: {named}: make it readable, `could not read` above says why it is "
-                "not, then run again; accept nothing before"
+                f"not, then run again; accept nothing before. For {KEEPS_ITS_FORM}"
             )
             continue
         changes = (
@@ -5746,14 +5768,17 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         )
         if not any(changes):
             lines.append(f"{name}: no value differs; only the stamp would change")
+        if SHELL_READS_RE.search(name):
+            lines.append(f"{name}: {SHELL_READS}")
+            continue
+        who = (
+            IN_A_MONOREPO
+            if name in folders
+            else WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
+        )
         lines.append(
-            f"{name}: {SHELL_READS}"
-            if SHELL_READS_RE.search(name)
-            else f"{name}: first run the kit's `team-map` with {_flag('--service', name)}, and "
-            "take the steps it names; then accept only if your clone stands on the branch your "
-            "whole team merges into, pulled, with no edit or commit of your own, and git ignores "
-            "none of the files named above; else accept nothing. To apply this and record your "
-            f"clone's stamp, write again with {_flag('--accept', name)}"
+            f"{name}: {who} To apply this and record your clone's stamp, write again with "
+            f"{_flag('--accept', name)}"
         )
     return lines
 
@@ -5998,7 +6023,9 @@ def run(
     # The sections of several writers stand after these, so `listed for the team` keeps its
     # place right after `kit values changed`, where every reader of the run looks for it.
     if holds:
-        lines += _section(HELD, _held_lines(holds, root))
+        repositories = prepared.scan.repositories
+        folders = {found.name for found in repositories if found.top is not None}
+        lines += _section(HELD, _held_lines(holds, root, folders))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)
     if kept:

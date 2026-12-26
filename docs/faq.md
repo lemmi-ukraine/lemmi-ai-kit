@@ -365,7 +365,8 @@ becomes the kit's, and a value of the kit's follows its source; with the table s
 `AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
 not read, it keeps every value and only fills empty cells. A service whose source files read
 differently from what the map last recorded keeps its row as it is until you run
-the command with `--write --accept "<service>"`.
+the command with `--write --accept "<service>"`. The run says who may: only a clone that
+stands on the branch your whole team merges into, pulled and with no edit of its own.
 
 Run it after you change package manager, add CI, or rename your test command.
 
