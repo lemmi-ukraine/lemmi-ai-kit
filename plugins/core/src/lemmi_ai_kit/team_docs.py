@@ -6,7 +6,7 @@ on disk or in one commit, and lays out the two reports. Nothing is fetched and n
 rules hold:
 
 1. **Each team doc has one verdict.** One changed service is enough for "may be out of date", also when
-   another service or path of the doc could not be checked, which is then named beside it. Without a
+   another service or path of the doc could not be checked, which is then named too. Without a
    change one entry that could not be checked makes the doc "not checked", and never "unchanged".
 2. **The reader sees how old the answer is.** For each service that a doc names, the report says which
    branch was compared and on which day the clone last fetched it, or that the day is not known, and when
@@ -276,7 +276,8 @@ def _report(
 
 
 def _judged(doc: TeamDoc, clones: Mapping[str, Clone]) -> tuple[str, date, str]:
-    """The verdict on `doc`, the day of its `As of`, the oldest of several, and its line."""
+    """The verdict on `doc`, the day of its `As of`, the oldest of several, and its line, with one
+    indented line below it for each service that changed, then for each that was not checked."""
     owner = f"owner {code(doc.owner)}" if doc.owner else "owner not named"
     if isinstance(doc.as_of, str):
         what = (
@@ -298,15 +299,18 @@ def _judged(doc: TeamDoc, clones: Mapping[str, Clone]) -> tuple[str, date, str]:
             continue
         answer = clone.answers[entry]
         if answer.changed:
-            paths = codes(path or "." for path in answer.changed)
-            changed.append(f"{service} changed in {paths}")
-        if answer.not_checked:
-            part = " in part" if answer.changed else ""
-            not_checked.append(f"{service} was not checked{part}: {answer.not_checked}")
+            line = (
+                f"{service} changed in {codes(path or '.' for path in answer.changed)}"
+            )
+            if answer.not_checked:
+                line += f"; it was not checked in part: {answer.not_checked}"
+            changed.append(line)
+        elif answer.not_checked:
+            not_checked.append(f"{service} was not checked: {answer.not_checked}")
     when = f", as of {min(days)}" if days else ""
     line = f"{code(doc.name)} ({owner}{when})"
     if said := (*changed, *not_checked):
-        line = f"{line}: {'; '.join(said)}"
+        line = "\n  - ".join((f"{line}:", *said))
     verdict = OUTDATED if changed else NOT_CHECKED if not_checked else UNCHANGED
     return verdict, min(days, default=date.max), line
 

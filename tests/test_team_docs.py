@@ -213,9 +213,10 @@ def docs_at(
 
 
 def listed(run: Run) -> dict[str, dict[str, str]]:
-    """The entries of each section, by the name in code each begins with, in their order."""
+    """The entries of each section, by the name in code each begins with, in their order; an entry
+    is its line and the indented ones below it."""
     found: dict[str, dict[str, str]] = {}
-    section = ""
+    section = entry = ""
     for line in run.lines:
         if line.startswith("## "):
             section = line.removeprefix("## ")
@@ -223,8 +224,11 @@ def listed(run: Run) -> dict[str, dict[str, str]]:
         elif line.startswith("- ") and not CHANGE_LINE_RE.match(line):
             named = re.match(r"- `([^`]+)`", line)
             assert named is not None, line
-            assert named[1] not in found[section], line
-            found[section][named[1]] = line
+            entry = named[1]
+            assert entry not in found[section], line
+            found[section][entry] = line
+        elif line.startswith("  - "):
+            found[section][entry] += f"\n{line}"
     return found
 
 
@@ -329,6 +333,37 @@ def test_the_oldest_as_of_comes_first_with_its_owner(
     services = listed(run)[SERVICES]
     assert list(services) == ["api", "web"]
     assert all("`main`" in line for line in services.values()), run.out
+
+
+def test_each_service_that_a_doc_is_listed_for_has_a_line_of_its_own_below_it(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The services that changed first, then those that were not checked; one that did not change has
+    no line."""
+    team = world(root)
+    api = land(team, "api", CODE, OLD)
+    web = land(team, "web", {"src/page.py": "x\n", "lib/d.py": "d\n"}, OLD)
+    entries = (
+        f"billing {api[:7]} src",
+        f"api {api[:7]} src/orders, src/pay, src/stock",
+        f"web {web[:7]} src",
+    )
+    put(team, "one.md", doc("; ".join(entries)))
+    put(team, "two.md", doc(f"web {web[:7]} lib; api {api[:7]} src/pay"))
+    land(team, "api", {"src/pay/b.py": "other\n", "src/stock/c.py": None})
+    land(team, "web", {"src/page.py": "other\n"})
+    run = docs(capsys, "stale", team)
+    assert run.code == 0, run.err
+    section = run.lines[run.lines.index(f"## {OUTDATED}") + 2 :]
+    without_why = [line.partition("checked: ")[0] for line in section]
+    assert without_why[: section.index("")] == [
+        f"- `docs/one.md` (owner `octocat`, as of {OLD}):",
+        "  - `api` changed in `src/pay`, `src/stock`",
+        "  - `web` changed in `src`",
+        "  - `billing` was not ",
+        f"- `docs/two.md` (owner `octocat`, as of {OLD}):",
+        "  - `api` changed in `src/pay`",
+    ]
 
 
 def in_the_working_copy(team: Team) -> None:
@@ -919,6 +954,7 @@ def test_a_clone_of_a_fork_tells_the_changes_it_has_and_calls_nothing_unchanged(
     assert list(out[OUTDATED]) == ["docs/stock.md"], run.out
     line = out[OUTDATED]["docs/stock.md"]
     assert "`api` changed in `src/stock`" in line and "in part" in line, line
+    assert line.count("\n") == 1, line  # one line for the service, with both
     for told in (*out[NOT_CHECKED].values(), line, out[SERVICES]["api"]):
         assert "`origin` " in told and "the Clone URL in the team map" in told, told
     assert "compared with `main`" in out[SERVICES]["api"], run.out
