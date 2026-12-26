@@ -208,7 +208,8 @@ extractor-output-schema.md). The rule counts need v9: a window built
 before version 9 has none, so write "not measured" for them there, never 0; a window whose rule
 actions are not configured or not counted writes that reason instead of the counts. Since v15 a session
 started above the project of the run counts only that project's READMEs, skill and rule files as inside:
-do not compare its home reads with those of a window built by an earlier version.}
+do not compare its home reads with those of a window built by an earlier version. The same holds
+between v15 and v16 for a run from a service of a specs layout or from a linked worktree.}
 
 ## Recommendations
 

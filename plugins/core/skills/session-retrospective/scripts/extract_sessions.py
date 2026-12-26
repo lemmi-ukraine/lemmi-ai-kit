@@ -117,6 +117,8 @@ SCHEMA_VERSION = 16
 # v16 renames and removes no key, and SCHEMA_KEYS gains none. It adds a shape to every
 # environmentShapes for each refusal of the kit's shell-prefix gate but the one it had, and it
 # MOVES their counts to `environment`, from `test-failure` and `runtime-exit` (GATE_DENIAL_ANCHORS).
+# The build that brought v16 also MOVES home reads: the run's project is where the run was started,
+# not a specs repository beside it nor a worktree inside its checkout (run_places).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -1312,8 +1314,8 @@ def process_session(
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
     it). The caller reports the number: it is not part of the returned session. `run`, when given, is
     {"ids": the ids of the run's sessions, "taken": the origins of the copies that forks already in
-    the run kept, "project": the path of the run's kit project, or None when it could not be
-    measured}: a record a fork copied is left out when another session counts it
+    the run kept, "places": the folders the run's project lies in (run_places), none when it could
+    not be measured}: a record a fork copied is left out when another session counts it
     (counted_elsewhere); with none, every copy is kept; and the home reads of a session started
     above that project are measured against it (_home_root). `copies`, when given, receives
     {session id: {"left out": number, "kept": number, "origins": those of the kept ones}} for a
@@ -1620,8 +1622,8 @@ def process_session(
     is_fork = copied["left out"] + copied["kept"] > 0  # by its main transcript alone
     fork = {"sid": sid, "run": run, "copied": copied}
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
-    project = None if run is None else run["project"]
-    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, project)
+    places = () if run is None else run["places"]
+    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, places)
     try:  # v10: a pass of its own, which never costs the session the keys above
         sess["kitUsage"] = kit_usage_for_session(jsonl_path)
     except Exception as exc:  # the class only: the message may hold a path or a name
@@ -1964,8 +1966,8 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
 # counts sit beside the classes, as the comment above ERROR_CATEGORIES asks of a new measure, so
 # no class, exit code or digest gate moves. Every count is a floor, and extractor-output-schema.md
 # says where each one stops.
-#   * The project root is the first `cwd` the main transcript records, or the kit project the run
-#     is started from when that lies below it: a session started in a folder that holds several
+#   * The project root is the first `cwd` the main transcript records, or the project of the run
+#     (run_places) when that lies below it: a session started in a folder that holds several
 #     projects is measured against the one the run is for (_home_root). A Read is a home read when
 #     it names a README.md inside the root (not the root's own), a SKILL.md or a file under a
 #     skill's references/ inside the root or under the plugin cache (~/.claude/plugins), or a file
@@ -2216,13 +2218,42 @@ def _classify_home(path, root, cache, base, home):
     return None if _home_shape(key[1]) is None else "outside"
 
 
-def _home_root(started, project, home):
-    """(text, placed) of the folder the home reads are measured against: `started`, the folder the
-    session started in, or `project`, the kit project of the run, when it lies below `started`. A
-    folder that holds several projects is no project of its own to a run for one of them. A session
-    that started anywhere else keeps its own folder."""
-    root, own = _path_key(started, home=home), _path_key(project, home=home)
-    return (project, own) if own != root and _is_inside(own, root) else (started, root)
+def run_places(kit, cwd):
+    """The folders the project of a run started in `cwd` lies in, as text, the one to measure
+    against first. The project is `kit`, the run's kit project (None when it has none), when that
+    holds `cwd`, or the main checkout of the linked worktree `cwd` is in; else the repository `cwd`
+    is in, because the kit project of a service can be a specs repository beside it. A project in a
+    linked worktree lies in the main checkout too, which comes first when it holds the worktree."""
+    here = Path(os.path.realpath(cwd))
+    top = next((up for up in (here, *here.parents) if _kp_marks(str(up), ".git")), None)
+    main = None if top is None else _kp_main_worktree(str(top))
+    held = [here] if main is None else [here, Path(main)]
+    if kit is not None and any(folder.is_relative_to(kit) for folder in held):
+        project = Path(kit)
+    else:
+        project = top or here
+    if top is None or main is None or not project.is_relative_to(top):
+        return [str(project)]
+    checkout = Path(main) / project.relative_to(top)
+    if project.is_relative_to(checkout):
+        return [str(checkout), str(project)]
+    return [str(project), str(checkout)]
+
+
+def _home_root(started, places, home):
+    """(text, placed) of the one folder the home reads are measured against: the first of
+    `places`, where the project of the run lies (run_places), that is below `started`, the folder
+    the session started in. A folder that holds several projects is no project of its own to a run
+    for one of them. A session that started in one of `places`, or anywhere else, keeps its own
+    folder."""
+    root = _path_key(started, home=home)
+    for place in places:
+        own = _path_key(place, home=home)
+        if own == root:
+            break
+        if _is_inside(own, root):
+            return place, own
+    return started, root
 
 
 def _skill_file(path, base, home):
@@ -2899,12 +2930,12 @@ def _prepared(uses, home):
     }
 
 
-def _counted_home_reads(main, sub, project):
+def _counted_home_reads(main, sub, places):
     """homeReads of both threads, each measured against one root (_home_root): the main thread's,
-    or the run's `project` below it."""
+    or the one of `places` below it."""
     home = _host_home()
     started = _path_key(main["root"], home=home)
-    text, root = _home_root(main["root"], project, home)
+    text, root = _home_root(main["root"], places, home)
     cache = None if home is None else _path_key(home + "/.claude/plugins")
     threads = {"main": _prepared(main, home), "subAgents": _prepared(sub, home)}
     return {
@@ -2913,15 +2944,15 @@ def _counted_home_reads(main, sub, project):
     }
 
 
-def knowledge_use(main, sub, rules=None, project=None):
+def knowledge_use(main, sub, rules=None, places=()):
     """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally),
-    the run's rule-action file (load_rule_actions; None when the walk was given none) and the path
-    of the run's kit project (None when it is not known). It is report-only, so a count that cannot
-    be made never costs the session its place in the run: both threads of that count then read not
-    counted, with the error's name as the reason. The home reads and the rule actions are guarded
-    apart, so either stands when the other fails."""
+    the run's rule-action file (load_rule_actions; None when the walk was given none) and the
+    folders the run's project lies in (run_places; none when it is not known). It is report-only,
+    so a count that cannot be made never costs the session its place in the run: both threads of
+    that count then read not counted, with the error's name as the reason. The home reads and the
+    rule actions are guarded apart, so either stands when the other fails."""
     try:
-        reads = _counted_home_reads(main, sub, project)
+        reads = _counted_home_reads(main, sub, places)
     except Exception as exc:  # report-only: the session is measured without this count
         reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
         reads = {
@@ -6731,10 +6762,9 @@ def main():
     since = None if selectors or notes else args.since
     until = None if selectors or notes else args.until
 
-    # The project this run is for, the kit project of the folder it is started from: the home reads
-    # of a session started above it are measured against it (_home_root). One that cannot be
-    # measured leaves each session its own folder.
-    project = None if unknown is not None else kit or os.getcwd()
+    # The home reads of a session started above the project this run is for are measured against it
+    # (_home_root). One that cannot be measured leaves each session its own folder.
+    places = [] if unknown is not None else run_places(kit, os.getcwd())
 
     # v9: the rule-action file of the kit project of the folder the run is started from, read once
     # per run (see the rule-action comment below knowledge_use). Report-only: nothing in it stops
@@ -6781,7 +6811,7 @@ def main():
     env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
     copies = {}  # session id -> the records it copied when it was forked (process_session)
-    run = {"ids": {f.stem for f in files}, "taken": set(), "project": project}
+    run = {"ids": {f.stem for f in files}, "taken": set(), "places": places}
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}

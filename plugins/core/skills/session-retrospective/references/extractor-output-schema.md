@@ -11,8 +11,12 @@ constant and the SKILL.md.
 `shadow-denial`, `assign-denial`, `modifier-denial`, `status-denial` and `pipestatus-denial`. It
 also MOVES their counts to `environment` (§ `errorTaxonomy`, below): v15 filed the refusal of `$?`
 after a pipe as `test-failure`, because its text says "failed", and the others as `runtime-exit`.
-**A report that compares a window with one built by v15 must say so:** those two classes read
-higher there.
+The same build MOVES home reads, which alone would move no version: the project of a run is now the
+service or the checkout it was started in, where v15 took the specs repository beside the service,
+or a worktree inside the checkout, and counted the project's own reads as `outsideRoot` (§
+`sessions[].knowledgeUse`, below). **A report that compares a window with one built by v15 must say
+so:** those two classes read higher there, and the home reads of a run from such a service or
+worktree are not comparable.
 
 v15 renames and removes no key. It adds `skillFiles` to
 `sessions[].knowledgeUse.homeReads`, main thread and sub-agents apart: the reads of each skill's
@@ -541,15 +545,18 @@ flags that cannot go together) is `not-counted` in `rules`, with its reason, and
 `counts`; the others are counted. Both threads carry the same status: they read one file.
 
 **Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
-either thread, does not move it. Since v15 the run's kit project (`kit project: <path>` on stderr,
-else the run's working directory) is the root instead when it lies below that folder: in a session
-started in a folder that holds several projects, the reads of the project the run is for count, and
-those of the others are `outsideRoot`. A session that started anywhere else keeps its own folder, as
-does every session of a run whose kit project cannot be measured. `root` says which folder it was.
-The kit project can be another folder than the one the work was in, and that folder's own reads are
-then `outsideRoot`: in the specs layout, for a run from a service and a session started in the team
-folder, it is the specs repository; for a run from a linked worktree inside the checkout that holds
-its own `.ai/`, and a session started in the checkout, it is the worktree.
+either thread, does not move it. Since v15 the project of the run is the root instead when it lies
+below that folder: in a session started in a folder that holds several projects, the reads of the
+project the run is for count, and those of the others are `outsideRoot`. A session that started
+anywhere else keeps its own folder, as does every session of a run whose kit project cannot be
+measured. `root` says which folder it was.
+
+The project of the run is its kit project (`kit project: <path>` on stderr, else the run's working
+directory). Since v16 it is the repository the run was started in when the kit project lies beside
+that one, as the specs repository of a service does, and a linked worktree inside its checkout
+counts as the checkout. A worktree anywhere else, and a worktree's copy of a project that is one
+folder of its repository, is the root itself when the session started above it; else the same folder
+of the main checkout is. Only one folder is the root, so reads in the other are `outsideRoot`.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root

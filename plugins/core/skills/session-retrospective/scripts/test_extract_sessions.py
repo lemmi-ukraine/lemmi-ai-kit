@@ -7463,6 +7463,122 @@ def test_a_session_started_elsewhere_is_measured_against_its_own_folder(
     assert _ku_seen(in_service) == {"readme": 1, "outsideRoot": 1}
 
 
+def _ku_git(folder, *args):
+    """git in `folder`, with an identity of its own and none of the variables a hook sets."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    who = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+    command = ["git", "-C", str(folder), *who, "-c", "commit.gpgsign=false", *args]
+    subprocess.run(command, check=True, capture_output=True, env=env)
+
+
+# Every folder of _ku_layouts whose docs/README.md the session reads.
+_KU_LAYOUT_FOLDERS = [
+    "team/team-project",
+    "team/orders",
+    "team/orders/.claude/worktrees/feat",
+    "team/orders-beside",
+    "team/billing",
+    "away/orders",
+    "shop/orders",
+    "shop/billing",
+    "away/shop-orders",
+    "repo",
+    "repo/apps/web",
+    "repo/apps/api",
+    "repo/.claude/worktrees/feat",
+    "repo/.claude/worktrees/feat/apps/web",
+    "repo/.claude/worktrees/other",
+    "away/repo",
+]
+
+
+@pytest.fixture(scope="module")
+def _ku_layouts(tmp_path_factory):
+    """A folder of real repositories. `team` is the specs layout: no repository, holding
+    `team-project`, whose map lists `orders`, and `orders` and `billing` beside it. `shop` is the
+    parent layout: the team folder is the repository that holds the map. `repo` is a project of
+    its own whose folder `apps/web` is one too. `orders` and `repo` have linked worktrees inside
+    their checkout, beside it and in `away`, `shop/orders` one in `away`; those of `repo` hold its
+    `.ai/`."""
+    space = tmp_path_factory.mktemp("layouts")
+    for name in ("team/team-project", "team/orders", "team/billing", "shop"):
+        (space / name).mkdir(parents=True)
+    for name in ("shop/orders", "shop/billing", "repo"):
+        (space / name).mkdir()
+    for name in ("team/team-project", "shop"):
+        (space / name / ".ai").mkdir()
+        (space / name / ".ai" / "team-map.md").write_bytes(_TEAM_MAP.encode("utf-8"))
+    for name in ("team/team-project", "team/billing", "shop", "shop/billing"):
+        _ku_git(space / name, "init", "-q")
+    for name, worktrees in {
+        "team/orders": [".claude/worktrees/feat", "../orders-beside", "../../away/orders"],
+        "shop/orders": ["../../away/shop-orders"],
+        "repo": [".claude/worktrees/feat", ".claude/worktrees/other", "../away/repo"],
+    }.items():
+        _ku_git(space / name, "init", "-q")
+        _ku_git(space / name, "commit", "-q", "--allow-empty", "-m", "start")
+        for worktree in worktrees:
+            _ku_git(space / name, "worktree", "add", "-q", "--detach", worktree)
+    (space / "team" / "orders" / "src").mkdir()
+    for name in ("repo", "repo/.claude/worktrees/feat", "away/repo"):
+        (space / name / ".ai").mkdir()
+        (space / name / "apps" / "web" / ".ai").mkdir(parents=True)
+    return space
+
+
+@pytest.mark.parametrize(
+    ("started", "run_from", "root"),
+    [
+        # the specs layout: the service is the project, not the specs repository beside it
+        ("team", "team/orders", "team/orders"),
+        ("team", "team/orders/src", "team/orders"),
+        ("team", "team/team-project", "team/team-project"),
+        ("team", "team/billing", "team/billing"),
+        ("team/billing", "team/orders", "team/billing"),
+        ("team", "away", "team"),
+        # the parent layout: the team folder is the project of each service in it
+        ("shop", "shop/orders", "shop"),
+        (".", "away/shop-orders", "shop"),
+        # a linked worktree inside the checkout is part of the checkout
+        ("team", "team/orders/.claude/worktrees/feat", "team/orders"),
+        ("repo", "repo/.claude/worktrees/feat", "repo"),
+        (".", "repo/.claude/worktrees/feat", "repo"),
+        # one anywhere else is the project when the session started above it, else its checkout is
+        ("team", "team/orders-beside", "team/orders-beside"),
+        ("team", "away/orders", "team/orders"),
+        ("repo", "away/repo", "repo"),
+        ("repo/.claude/worktrees", "repo/.claude/worktrees/feat", "repo/.claude/worktrees/feat"),
+        # a project that is one folder of its repository never widens to the repository
+        (
+            "repo",
+            "repo/.claude/worktrees/feat/apps/web",
+            "repo/.claude/worktrees/feat/apps/web",
+        ),
+        ("repo", "away/repo/apps/web", "repo/apps/web"),
+    ],
+)
+def test_the_reads_of_the_project_the_run_was_started_in_count_and_no_others(
+    started, run_from, root, _ku_layouts, tmp_path, monkeypatch
+):
+    """The session reads the module README of the same name in every folder. Those of the folders
+    below the root count, each once, and every other one is outside."""
+    space, cwd = _ku_layouts, str(_ku_layouts / started)
+    rows = [
+        _ku_read(f"r{n}", space / name / "docs" / "README.md", cwd)
+        for n, name in enumerate(_KU_LAYOUT_FOLDERS)
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    out = space / run_from / "out"
+    assert _task_run(store, out, monkeypatch, "--self-check") == 0
+    (written,) = space.rglob("out/aggregate.json")  # under the kit project of the run
+    reads = _ku(json.loads(written.read_text(encoding="utf-8")))["homeReads"]["main"]
+    shutil.rmtree(written.parent)
+    folders = [space / name for name in _KU_LAYOUT_FOLDERS]
+    own = [folder for folder in folders if folder.is_relative_to(space / root)]
+    assert reads["root"] == ex.redact(str(space / root))
+    assert (reads["readme"], reads["outsideRoot"]) == (len(own), len(rows) - len(own))
+
+
 # One call each: (tool, a Read's path or a command, the skills it names). `{there}` is a folder
 # outside the project; the session stands in the project.
 _KU_SKILL_FILE_CASES = [
