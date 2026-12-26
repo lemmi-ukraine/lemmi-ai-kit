@@ -228,6 +228,13 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `service-index` no longer writes interfaces of test data into the team map
+- **What:** an OpenAPI or `.proto` file below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures`, in any capitals, is listed with its name, its version and `not written: it lies below a test folder`, and never written into Produces.
+- **Why:** such documents describe test data. They went into the map as interfaces of the service and came back at the next write after a team had taken them out.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** kit-setup's workspace mode
+- **Adopter action:** when every member has this version, take the interfaces that came from test data out of Produces once. A member with an older kit puts them back.
+
 ### SKILL-MODIFIED: what the kit's own work taught since 15 December, written into its skills
 - **What:** new and changed texts in 95 files (those under Files, without the tests and `docs/upstream-sync.toml`). What an adopter meets first:
   - `post-task-review` has a new reference, `rule-text-review.md`, on how to read rule text before it ships; its pages on planted errors, fix rounds, claims and gate output gain rows;

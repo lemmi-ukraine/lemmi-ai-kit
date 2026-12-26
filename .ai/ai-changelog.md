@@ -181,6 +181,12 @@
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `service-index` no longer writes interfaces of test data into the team map
+- **What:** an OpenAPI or `.proto` file below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures`, in any capitals, is listed with its name, its version and `not written: it lies below a test folder`, and never written into Produces.
+- **Why:** such documents describe test data. They went into the map as interfaces of the service and came back at the next write after a team had taken them out.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** kit-setup's workspace mode
+
 ### CONSOLIDATION: Drain the lessons stores of 2026-12-25 (504 entries processed)
 - **What:**
   - Scope: the 641 distinct lessons that stood in this repository's store, in the maintainers' shared checkout and in their workspace when the plan was made. This removal covers this repository's store alone: 513 entries, of which 504 leave and 9 stay. Of the 504, 425 stand in a text, 18 went to task files and 61 are archived (54 already written in the kit, 4 true but changing nothing a session does, 3 no longer true or replaced). A second reader found 48 of the 61 held in full and 13 short of a detail: all 13 details are written in now, because the maintainer asked that every valuable one is adopted. The 122 lessons of the plan that only the maintainers' machine holds leave after the merge, on an approval of their own.

@@ -43,7 +43,8 @@ nothing in a repository is ever run, imported or executed.
   segment as the version, and the package itself is never a name. GraphQL root types (`Query`,
   `Mutation`, `Subscription` in `*.graphql` or `*.gql`) and route tables (a Method and Path table
   under a heading containing "Routes" in the root `AGENTS.md` or `README.md`) declare no name and
-  no version of their own, so they are always listed for the team, never written.
+  no version of their own, so they are always listed for the team, never written. Neither is an
+  interface of a file below a test folder of the service (`TEST_FOLDERS`).
 - Owner, Consumes, event contracts and shared-library contracts have no declared source: they
   are listed on every run for the team to fill or confirm.
 
@@ -385,6 +386,10 @@ LOCK_FILES: tuple[tuple[str, str], ...] = (
 OPENAPI_NAME_RE = re.compile(r"(?:openapi|swagger|.+\.openapi)\.(?:ya?ml|json)")
 PROTO_SUFFIX = ".proto"
 GRAPHQL_SUFFIXES = (".graphql", ".gql")
+# The folders of a repository that hold test data, compared in lower case. An interface declared
+# below one is listed with this reason and never written.
+TEST_FOLDERS = frozenset({"test", "tests", "__tests__", "testdata", "fixtures"})
+TEST_DATA = "not written: it lies below a test folder"
 ROUTES_WORD = "Routes"
 ROUTE_COLUMNS = ("Method", "Path")
 # The agents' limit on an instruction file: a result this large or larger is never written.
@@ -1213,7 +1218,14 @@ class _Reader:
             self.found.append(Found(TEST_COMMAND, f"`{command}`", path, line))
 
     def _produces(self, matched: Sequence[Path]) -> None:
-        for path in sorted(matched, key=lambda found: self._relative(found).as_posix()):
+        # Test data last: whether a real document declares a name is then known (`_interface`).
+        for path in sorted(
+            matched,
+            key=lambda found: (
+                self._in_test_data(found),
+                self._relative(found).as_posix(),
+            ),
+        ):
             name = path.name
             if OPENAPI_NAME_RE.fullmatch(name):
                 self._openapi(path)
@@ -1230,19 +1242,31 @@ class _Reader:
                     for line in _route_tables(document)
                 ]
 
+    def _in_test_data(self, path: Path) -> bool:
+        """Whether `path` lies below one of `TEST_FOLDERS` inside this repository; a folder
+        above the repository's own never counts."""
+        return any(
+            folder.lower() in TEST_FOLDERS for folder in self._relative(path).parts[:-1]
+        )
+
     def _interface(
         self, path: Path, line: int | None, name: str | None, version: str | None
     ) -> None:
-        """Write `name@version` when it fits the grammar; list it for the team otherwise, with
-        the name it declares."""
+        """Write `name@version` when it fits the grammar and is no test data; list it for the
+        team otherwise, with the name it declares. That name keeps a value an older kit wrote
+        from test data, so for test data it is left out once a real document declares it."""
         values = [value for value in (name, version) if value is not None]
         if any(UNPRINTABLE_RE.search(value) for value in values):
             self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
-        if name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
+        what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
+        if self._in_test_data(path):
+            what = f"{what}, {TEST_DATA}"
+            if any(_interface_name(found.value) == name for found in self.found):
+                name = None
+        elif name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
-        what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
         self.listed.append(Listed(path, line, what, PRODUCES, name))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
