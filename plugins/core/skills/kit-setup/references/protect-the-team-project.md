@@ -73,7 +73,7 @@ private one (unverified).
 | nothing | `false false` | nothing is on |
 | anything | `Branch not found` | a wrong branch name: nothing is known |
 | `Not Found` | `Not Found` | a wrong name, or a login that cannot see the repository: nothing is known |
-| an error that speaks of an upgrade | | a private repository on the free plan, which cannot have them (unverified: from memory) |
+| an error that speaks of an upgrade | | a private repository on the free plan, where nothing holds them (unverified: from memory) |
 
 - The first read shows only rules in force, never a ruleset that is disabled.
 - **Neither read shows who may bypass the rules.** That is the **Bypass list** on the ruleset's page. With **Always allow** there, that

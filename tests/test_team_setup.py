@@ -51,7 +51,7 @@ FOLDERS = ("flows", "journeys", "reference", "decisions")
 PAGE = "CONTRIBUTING.md"
 OWN_PAGE = "# How we work\n\nAsk in the team's channel first.\n"
 NOT_A_WINDOWS_NAME = pytest.mark.skipif(
-    sys.platform == "win32", reason='Windows forbids `*`, `?` and `"` in a name'
+    sys.platform == "win32", reason="Windows forbids `*` and `?` in a name"
 )
 
 

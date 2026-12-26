@@ -3,7 +3,7 @@
 
 This repository holds what the team shares: tasks, docs, decisions and rules. Every change to them is one pull request, also a
 small one, and another member reads and approves it before it is merged: the owner for somebody else's doc, the team lead for a rule,
-otherwise any member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
+the team map or the kit's release, otherwise any other member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
 
 With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
 
