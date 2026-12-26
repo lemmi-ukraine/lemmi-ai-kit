@@ -375,7 +375,7 @@ and pin that one. If a copy just made prints another pin, the folder changed: `d
 `harness-files.sha256` with the new one, then delete the run's, since its rows may now rest on two
 states of the folder, leave the pin as it is, and say so before any reader resumes. A row already
 judged that cites a file the two lists differ on is judged again and passes the later phases again;
-every other row stands.
+every other row stands. With no list of the run's left to compare, every row is judged again.
 For a target pinned by snapshot (practice-fit's `target-index.md`), keep no list:
 end the first line with `| shasum -a 256` in place of `> "<run>/harness-files.sha256"` and leave
 out the second.
