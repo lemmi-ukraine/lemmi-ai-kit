@@ -1865,6 +1865,49 @@ def test_other_languages_and_unparsed_python_are_read_by_indentation(
     ], "the reader is named only for a Python file that did not parse"
 
 
+# Names whose first letter is outside ASCII: a signature changed on the definition's own line and on a
+# line below it, a value and a body. `2026` and Arabic digits after a keyword are no name.
+_LETTERS_BASE = {
+    "src/words.py": '"""\n(old)\n"""\n\n\ndef über(x):\n    return x\n',
+    "web/words.ts": "export const ÄRMEL: number = 5;\nexport class Домик {\n  size = 1;\n}\n"
+    "function élan(a) {\n  return 1;\n}\n",
+    "pkg/words.go": "package words\n\nvar Ölung, Ñandú = 1, 2\n\n"
+    "func (s *Server) Überlauf(\n\tctx string,\n) error {\n\treturn nil\n}\n",
+    "lib/words.rs": "pub fn 計算する(a: u8) {}\n",
+}
+_LETTERS_EDITS = {
+    "src/words.py": (
+        ("(old)", "type 2026 text\nclass ٢٠٢٦ text"),
+        ("über(x)", "über(x, y)"),
+    ),
+    "web/words.ts": (("= 5", "= 6"), ("size = 1", "size = 2"), ("(a)", "(a, b)")),
+    "pkg/words.go": (("= 1, 2", "= 1, 3"), ("\tctx string,\n", "\tctx, req string,\n")),
+    "lib/words.rs": (("a: u8", "a: u16"),),
+}
+
+
+def test_a_name_that_starts_with_a_letter_outside_ascii_is_named_with_its_readers(
+    tmp_path: Path,
+) -> None:
+    signatures = ["Überlauf", "élan", "über", "計算する"]
+    inside = ["ÄRMEL", "Ñandú", "Ölung", "Домик"]
+    repo = _base_repo(tmp_path / "repo")
+    for path, text in _LETTERS_BASE.items():
+        _write(repo / path, text)
+    _write(repo / "lib" / "reader.rb", "\n".join([*signatures, *inside]))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "words")
+    for path, edits in _LETTERS_EDITS.items():
+        _write(repo / path, _edited(_LETTERS_BASE[path], edits))
+    lines = _section(_run(repo), 3)
+    changed = [x.split(" ")[0] for x in lines if " (signature changed): " in x]
+    assert changed == signatures, lines
+    assert [x.split(" ")[0] for x in lines if _LABEL in x] == inside, lines
+    readers = lines.count("  UNKNOWN\tlib/reader.rb\t1 hit(s)")
+    assert readers == len(signatures) + len(inside), lines
+    assert any(x.startswith("symbols: 4 derived from definition lines") for x in lines)
+
+
 def _read_by_indentation(run: _Run) -> list[str]:
     return [x for x in _section(run, 3) if "so it is read by indentation" in x]
 
@@ -1940,19 +1983,23 @@ def test_a_very_large_python_file_is_read_by_indentation(tmp_path: Path) -> None
 
 
 def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> None:
-    """Each change here is one the parser names, as it does in the same file under the size."""
+    """Each change here is one the parser names, as it does in the same file under the size. `ÜBER` is
+    the control: a plain value, whose first letter is outside ASCII, is read in both."""
     body = (
         b"\n\n@wrap(1)\ndef far():\n    return 1\n\n\n"
         b"def near():\n    a = 1\n# at the left edge\n    return 1\n\n\nTOTAL = 1\n"
         b"TOTAL += [\n    1,\n]\n(LEFT, RIGHT) = (\n    1,\n    2,\n)\n"
         b"HEAD, *REST = 1, 2\nholder.size = SIZE = 1\n"
-    ) + "ÜBER = 1\n".encode()
+    ) + "ÜBER = 1\nO\u0308LFARBE = 1\n".encode()
     edits = (
         *(b"@wrap(1)", b"edge\n    return 1", b"    1,\n]", b"    1,\n    2"),
-        *(b"*REST = 1", b"SIZE = 1", b"BER = 1"),
+        *(b"*REST = 1", b"SIZE = 1", b"BER = 1", b"FARBE = 1"),
     )
     names = {"far", "near", "TOTAL", "LEFT", "RIGHT", "HEAD", "REST", "SIZE", "ÜBER"}
-    for size, expected in ((2_000_001, set[str]()), (1_900_000, names)):
+    names.add(
+        "ÖLFARBE"
+    )  # the parser puts the letter and its combining mark into one character
+    for size, expected in ((2_000_001, {"ÜBER"}), (1_900_000, names)):
         repo = _base_repo(tmp_path / str(size))
         head, new = b"#" * size, body
         (repo / "src" / "big.py").write_bytes(head + body)
@@ -1975,9 +2022,9 @@ def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> Non
             "among others",
             "decorator alone changed",
             "`+=`",
+            "combining mark",
             "in brackets",
             "beside a starred name or an attribute",
-            "outside ASCII",
             "left-edge line",
         ):
             assert kind in told[1], (kind, limit)

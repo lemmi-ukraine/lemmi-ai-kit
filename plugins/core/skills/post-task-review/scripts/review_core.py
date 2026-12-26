@@ -120,11 +120,11 @@ _CODE_EXTENSIONS = frozenset(
 _MODIFIERS = r"(?:(?:export|default|async|public|private|protected|static|final|abstract|pub|unsafe)\s+|pub\([^)]*\)\s+)*"
 _DEFINITION = re.compile(
     rf"^\s*{_MODIFIERS}(?:def|class|function|func|fn|struct|enum|trait|interface|type)\s+"
-    r"(?:\([^)]*\)\s*)?([A-Za-z_]\w*)"
+    r"(?:\([^)]*\)\s*)?([^\W\d]\w*)"
 )
 # The name, or the list of names (`A, B = 1, 2`), that a line at the left edge gives a value.
 _ASSIGNMENT = re.compile(
-    rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[A-Za-z_]\w*\s*[,=]\s*)*[A-Za-z_]\w*)\s*(?::[^=]+)?=(?![=>])"
+    rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[^\W\d]\w*\s*[,=]\s*)*[^\W\d]\w*)\s*(?::[^=]+)?=(?![=>])"
 )
 _INSIDE = "body or value changed"
 _SKIP_RULE = "dunder, test_/Test, under 3 characters"
@@ -1678,8 +1678,8 @@ def main(argv: list[str] | None = None) -> int:
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), among others a function whose decorator alone changed, "
-        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name stands in brackets or beside a starred name or an attribute, "
-        "a name that starts with a letter outside ASCII, or a body below a left-edge line in it. "
+        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
+        "or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
@@ -1689,7 +1689,7 @@ def main(argv: list[str] | None = None) -> int:
         "config-driven wiring are invisible to it) and a common name over-counts. Derived names come only from "
         "definition lines and from changed lines inside the parentheses a definition line opens after its name "
         "(a parenthesis in a string or a comment is counted; a decorator and a parameter list that opens on a "
-        "later line are not seen), and are searched only in code files; a name given with --symbol is searched in every "
+        "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files; a name given with --symbol is searched in every "
         "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
