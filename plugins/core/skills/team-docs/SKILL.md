@@ -58,8 +58,8 @@ git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 **No program has checked that name.** When it holds any other sign than rule 2 allows, put it into no command, because a shell can run a
 part of it: the service counts as not checked, and you say that its default branch has such a name. The commands below do not help there.
 
-When that prints nothing, or a branch that `git -C "<service>" rev-parse --verify --quiet "<main>"` does not find, the service counts as
-not checked: say which of the two, and give the member these commands, to run in that service's folder, in this order:
+When the command above prints nothing, or prints a branch that `git -C "<service>" rev-parse --verify --quiet "<main>"` does not find, the
+service counts as not checked: say which of the two, and give the member these commands, to run in that service's folder, in this order:
 `git remote set-branches --add origin "*"` (only if the clone is bare or follows one branch), then `git fetch origin`, then
 `git remote set-head origin --auto`. Read only services that the status in step 1 calls `present`, or `present`
 with another remote or none: in an empty folder git would answer for the team project around it. One that the status finds in a
