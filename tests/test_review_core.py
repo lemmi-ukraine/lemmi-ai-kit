@@ -2028,6 +2028,15 @@ def test_a_forbidden_file_in_a_planned_folder_is_named(tmp_path: Path) -> None:
     assert _FORBIDDEN + "src/app.py" in run.lines, run.lines
 
 
+def test_a_run_of_wide_spaces_behind_a_sign_is_read_at_once(tmp_path: Path) -> None:
+    """No-break spaces pasted from a page: taken for signs as well, each one doubled the time."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    line = "\u26d4" + "\u00a0" * 60 + "src/user.py stays"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/app.py", line)))
+    assert (run.result.returncode, _listed(run)) == (0, {"src/app.py"}), run.lines
+
+
 def test_a_changed_submodule_that_the_plan_says_not_to_modify_is_named(
     tmp_path: Path,
 ) -> None:

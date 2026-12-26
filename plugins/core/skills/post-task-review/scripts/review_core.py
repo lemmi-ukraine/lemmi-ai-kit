@@ -295,7 +295,7 @@ _OTHER_WIDTH = 60
 # (`the API does not change`) says nothing about a path. Each word can have emphasis of its own, as in
 # `Files **NOT** to modify`, and a sign such as an emoji can stand before the label.
 _GAP = r"[*_]*\s+[*_]*"
-_SIGN = r"[^\w\x00-\x7f]"
+_SIGN = r"[^\w\s\x00-\x7f]"  # no space: two ways to read a run of them would double with each one
 _VERB = r"(?:modify|change|touch|edit)(?![^\W_])"
 _NOT_THESE = re.compile(
     rf"(?:[#|>*_+\s\d.)-]|\[[ xX]\]|{_SIGN})*"
