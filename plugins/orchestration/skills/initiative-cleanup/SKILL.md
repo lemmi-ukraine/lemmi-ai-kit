@@ -76,7 +76,7 @@ you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orch
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular. It flags nothing for a git-ignored file in a
-`node_modules` or `__pycache__` folder. It alone counts what lies in an archive folder: `kinds` and `coverage` leave out `backups`, `.ai/tmp`, `node_modules` and `__pycache__` without a word, so look for those folders yourself and give what they hold a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
+`node_modules` or `__pycache__` folder. `kinds` and `coverage` leave out those two alone and name each one they meet; what lies in a `backups` or `.ai/tmp` folder below the initiative is counted, so give it a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
 It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
@@ -283,7 +283,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cl
 **Use the script, not a bare `git grep`.** An earlier revision of this step recommended
 `git grep -l '<symbol>' origin/dev` — and that command is itself the defect: unscoped, it matches
 `README.md`, and on 2026-08-09 it produced **14 false "implemented" verdicts out of 34**, every one
-a doc hit. The script classifies by file type and refuses to score documentation as code. `--ref` is the ref Step 1 verified (default `HEAD` answers about your checkout, not the branch), and a hit only in a type it does not count, such as `.cs`, is NO VERDICT until `--code-suffix .cs` names it.
+a doc hit. The script classifies by file type and refuses to score documentation as code. `--ref` is the ref Step 1 verified (default `HEAD` answers about your checkout, not the branch). A hit only in a type it does not count, such as `.cs`, is NO VERDICT until `--code-suffix .cs` names it; one only in a spec folder, such as its `openapi.yaml`, is SPEC-ONLY.
 
 Pick the symbol from the spec's own acceptance criteria (a class, a route, a migration id, a settings
 field). **No symbol you can grep for is itself the finding**: a spec whose deliverable cannot be
@@ -402,29 +402,29 @@ survived its own audit.
 
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # a .specs that is a repository of its own, as in Step 0: (cd .specs && <command> census --root <initiative>); exit 2 = not measured (git or a folder gave no list), never a pass
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file; exit 2 = not measured, for `coverage` too: a folder that cannot be opened
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
                    --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; the plan writes each path, or a bare name that only one file has
 for name in <every deletion candidate>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite; exit 2 = not measured: no such target, or a folder around the project too large to search; the text says how to go on
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name" --plan .specs/<initiative>/cleanup-plan.md  # exit 1 = live refs or an authority cite; exit 2 = not measured: no such target, or a folder around the project too large to search; the text says how to go on
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop; exit 2 as for refs
 done
 for brief in <every scaffolding file proposed for archive>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays; exit 2 as for refs
 done
 for sym in <every 4a symbol>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # exit 1 = DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # exit 1 = SPEC-ONLY, DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
 done
 ```
 
-A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. **One exception, for `refs`:** it lists the clean-up plan itself where that writes the file's path, and for a brief the settled record that `extraction` requires. Write these two in the plan as expected; every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run `refs`, `fundep` or `extraction` again with `--within .` (`evidence` has no such option).
+A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. **`refs` prints two kinds of line as expected and does not count them:** those of the clean-up plan that `--plan` names, and for a brief that is still there the settled record that `extraction` requires. Once the brief is gone that record counts: repoint it (4b). Every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run that gate again with `--within .`.
 **Record each gate's exit code in the plan** — a gate whose output you did not read is UNRUN, and
 "it looked fine" is how the 34-verdict / 14-false-positive pass reported itself as complete.
 
 **And a gate that passed over a population it could not see is also UNRUN.** Before quoting any
 exit 0, state what that instrument cannot look at: `census` cannot see kind, `kinds` cannot see
 whether a condition is met, `refs` cannot see an executable's arguments, and every one of them was
-blind to something that mattered here. Establishing an instrument's blind spot is part of running it. **A PASS of `refs` or `fundep` is no proof that nothing reads the file:** they compare text, and miss a script that names the file beside it (`./x.json`, `"$HERE/x.json"`) or builds the path, and a document that writes `../design.md` or `./0001-x.md`. Open the scripts beside the file yourself. `extraction` misses an OPEN line that writes `./briefs/run.md`; `evidence` counts an `openapi.yaml` in the spec folder itself as code. No sweep reads a worktree or a clone beside the project unless a searched folder lies around both. Read an answer with "it cannot be opened" as not measured, also when it exits 0. The script's `--help` lists the limits under "What a pass does not prove".
+blind to something that mattered here. Establishing an instrument's blind spot is part of running it. **A PASS of `refs` or `fundep` is no proof that nothing reads the file:** they read one line after the other, and miss a path that a program puts together so that no line shows it. A path behind a variable (`"$HERE/x.json"`) is for `fundep` alone, which opens only the types it prints. Open the scripts beside the file yourself. No sweep reads a worktree or a clone beside the project unless a searched folder lies around both: the answer names those it finds. Read an answer with "it cannot be opened" as not measured, also when it exits 0. The script's `--help` lists the limits under "What a pass does not prove".
 
 ### 5.5b — Invoke `plan-critic`, and actually walk its reference files
 

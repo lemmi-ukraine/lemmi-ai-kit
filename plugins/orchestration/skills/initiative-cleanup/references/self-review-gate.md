@@ -252,7 +252,7 @@ Two failures in `audit_cleanup_targets.py`'s extraction check. (1) Finding that 
 citation can be a bare filename in a list. Check that the citing document reproduces the content, not
 that it mentions the path. (2) Matching on a **basename** conflates distinct files across
 directories, so `design.md` matches every spec's design doc; match on the repo-relative path.
-Regression cases for both now live with `cmd_extraction` / `_cites_this_file` / `OPEN_STATE_MARKERS`.
+Regression cases for both now live with `cmd_extraction` / `is_end` / `OPEN_STATE_MARKERS`.
 
 ---
 
