@@ -277,7 +277,7 @@ Called by the same workflows as `ai-changelog`, immediately after the changelog 
 - **Category:** Quality
 - **Hypothesis:** By adding explicit enum handling guidance to AGENTS.md, we expect fewer runtime AttributeError crashes in AI-parsed responses because the convention eliminates the ambiguity between .value and str().
 - **Signal:** Zero enum-related crashes in production logs for the 2 weeks following the convention addition.
-- **Risk:** Developers may over-apply str() to fields that are already strings in use_enum_values=True models, creating redundant wrapping.
+- **Risk:** `Cls(field).value` raises ValueError on a value the enum does not know, so a new model answer can stop the parse.
 - **Status:** PENDING
 - **Changelog ref:** 2026-03-15 — CONV-ADDED: Explicit enum handling for AI-parsed fields
 ```
