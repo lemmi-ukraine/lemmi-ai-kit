@@ -30,7 +30,7 @@ from code_index import (
     parsers_named,
     printable,
 )
-from flow_support import probe_project
+from flow_support import Once, probe_project
 
 REPO_ROOT = Path.cwd().resolve()
 DEFAULT_CODE_ROOT = REPO_ROOT
@@ -1965,10 +1965,11 @@ def run_probes() -> int:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("document", nargs="?", type=Path)
-    parser.add_argument("--project-root", type=Path, default=REPO_ROOT)
-    parser.add_argument("--code-root", type=Path)
+    parser.add_argument("--project-root", type=Path, action=Once)
+    parser.add_argument("--code-root", type=Path, action=Once)
     parser.add_argument(
         "--check",
+        action=Once,
         choices=CHECKS,
         help=(
             "print only this check's findings. A report-only check ("
@@ -2000,11 +2001,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--languages",
+        action=Once,
         type=parsers_named,
         metavar="LANGUAGE[,LANGUAGE...]",
         help=LANGUAGES_HELP,
     )
     args = parser.parse_args(argv)
+    # Set here: a default in add_argument would read to Once as a first value.
+    if args.project_root is None:
+        args.project_root = REPO_ROOT
     if not args.probe_stamps and args.document is None:
         parser.error("document is required unless --probe-stamps is used")
     if args.probe_stamps and args.document is not None:

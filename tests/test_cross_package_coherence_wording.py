@@ -292,7 +292,7 @@ def _route_list() -> str:
 @_agreement
 def test_the_route_list_and_the_denial_name_the_same_way_to_add_an_entry() -> None:
     routes = _denial_routes()
-    assert len(routes) == 3, routes
+    assert len(routes) == 4, routes
     assert _route_disagreements(_route_list(), routes) == []
 
 

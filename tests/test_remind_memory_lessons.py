@@ -148,7 +148,7 @@ def _context(out: str) -> str:
 
 
 def _run_as_script(
-    stdin: bytes, environ: Mapping[str, str], cwd: Path
+    stdin: bytes, environ: Mapping[str, str], cwd: Path, timeout: float = 60
 ) -> "subprocess.CompletedProcess[bytes]":
     """The real contract, as the host runs it: a process that reads stdin and prints JSON."""
     env = {
@@ -164,7 +164,7 @@ def _run_as_script(
         capture_output=True,
         env=env,
         cwd=cwd,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -395,6 +395,31 @@ def test_a_warning_names_the_kind_of_problem_and_is_fixed_text(tmp_path: Path) -
         warnings[kind] = replies[0]
 
     assert len(set(warnings.values())) == len(warnings) == 5, warnings
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_in_place_of_the_switch_file_does_not_hold_the_write(
+    tmp_path: Path,
+) -> None:
+    """A hook that waits for the pipe's writer holds the session after every note until the host
+    kills it, 10 seconds later. The pipe gets the warning a folder in its place gets. The control
+    is a regular file, read whole whatever its size."""
+    config = _config(tmp_path)
+    project = _project(tmp_path, switch=_ON + " " * 100_000)
+    switch = project / ".ai" / _SWITCH_NAME
+    raw, environ = _payload("Write", str(_note(config)), project), _env(config, project)
+    assert _context(_decide(raw, environ)) == _line()
+    switch.unlink()
+    switch.mkdir()
+    folder = _decide(raw, environ)
+    assert set(json.loads(folder)) == {"systemMessage"}
+    switch.rmdir()
+    os.mkfifo(switch)
+
+    done = _run_as_script(raw, environ, project, timeout=10)
+
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert done.stdout.decode("ascii") == folder
 
 
 def test_the_project_folder_comes_from_the_variable_then_from_the_payload(

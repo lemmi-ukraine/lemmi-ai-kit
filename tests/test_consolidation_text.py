@@ -10,12 +10,22 @@ What each remaining test asserts:
 * `test_every_printed_landing_audit_command_passes_a_base_ref`: Red before the fix: C1 of the critic passed the snapshot alone.
 * `test_c1_prints_the_landing_audit_with_both_ref_cases`: Red before the fix. C1 takes the reference's two ref cases, and says what exit 1 is.
 * `test_every_printed_support_cli_command_has_the_one_canonical_form`: Red before the fix: four commands carried an environment assignment, two were the bare module form, and none passed `--project` (which `uv --directory` makes mandatory). This pins the printed FORM; `test_printed_commands.py` parses each with the CLI's own parser.
+* `test_the_printed_credential_search_prints_each_planted_line`: Red before the fix: C2 of the critic's search passed over an assignment with spaces, a variable whose name ends in the word, and a line that is not UTF-8. Later it printed each value whole.
+* `test_the_printed_credential_search_reads_the_promoted_files_and_no_other`: Red before the fix: it read every changed and every untracked file of the repository, and a colour setting, an external diff program or a text converter left it blind.
+* `test_the_printed_credential_search_takes_a_name_as_it_is_written`: Red before the fix: a promoted name with `[`, or with `:!` in front, was read as a pattern, so the lines of other files were printed, and a new one with `-` in front as an option, so it was not read.
+* `test_the_printed_list_of_changed_files_names_each_file_of_a_new_folder`: Red before the fix: `git status --short` shows a new folder as one line.
+* `test_the_printed_credential_search_stops_when_no_promoted_file_is_named`: Red before the fix: with no file named, the whole repository was read.
 * `test_every_rule_sees_its_planted_positive`: A guard never shown to fail has not been shown to work.
 """
 
+import os
 import re
 import shlex
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
@@ -396,6 +406,257 @@ def test_every_printed_support_cli_command_has_the_one_canonical_form() -> None:
         if (problems := _kit_command_problems(_text(p)))
     }
     assert not offenders, f"support-CLI commands off the canonical form: {offenders}"
+
+
+# Lines that hold an invented credential, or pass one, in the forms a rule or a README prints them,
+# each with what the search shows of it: a word that holds a digit is hidden.
+_PLANTED_CREDENTIALS: tuple[tuple[bytes, bytes], ...] = (
+    (b'demo --token "$DEMO"', b'demo --token "$DEMO"'),
+    (b'token = "demo-value-1"', b'token = "***"'),
+    (b'"key" : "demo-value-1"', b'"key" : "***"'),
+    (b'accessToken = "demo-value-1"', b'accessToken = "***"'),
+    (b'demo "$MYTOKEN"', b'demo "$MYTOKEN"'),
+    (b"PASS=demo-value-1", b"PASS=***"),
+    (b"secret: d@mo!value#1%", b"secret: ***"),
+    (b"Authorization: Bearer demo-value-1", b"Authorization: Bearer ***"),
+    (b"https://demo:demo-value-1@example.invalid/", b"https://demo:***"),
+    (b'caf\xe9 --token "$DEMO"', b'caf\xe9 --token "$DEMO"'),
+    # A sign cuts the value, and its part without a digit is shown: the limit C2 states.
+    (b"PASS=demo,part$1", b"PASS=demo,part$***"),
+    (
+        b"++ token, a line that git prints like a file's header",
+        b"++ token, a line that git prints like a file's header",
+    ),
+)
+
+# Settings of a contributor, a machine or a project that change what `git diff` prints:
+# (global git config, environment, `.gitattributes`). `@ignore@` is a file that names `*.md`.
+_SETTINGS: dict[str, tuple[str, dict[str, str], str]] = {
+    "none": ("", {}, ""),
+    "color.ui": ("[color]\n\tui = always\n", {}, ""),
+    "color.diff": ("[color]\n\tdiff = always\n", {}, ""),
+    "diff.noprefix": ("[diff]\n\tnoprefix = true\n", {}, ""),
+    "diff.mnemonicPrefix": ("[diff]\n\tmnemonicPrefix = true\n", {}, ""),
+    "diff.external": ("[diff]\n\texternal = true\n", {}, ""),
+    "GIT_EXTERNAL_DIFF": ("", {"GIT_EXTERNAL_DIFF": "true"}, ""),
+    "driver-command": ('[diff "md"]\n\tcommand = true\n', {}, "*.md diff=md\n"),
+    "driver-textconv": (
+        '[diff "md"]\n\ttextconv = wc -l <\n',
+        {},
+        "*.md diff=md\n",
+    ),
+    "context-between-hunks": (
+        "[diff]\n\tinterHunkContext = 9\n\tsuppressBlankEmpty = true\n",
+        {},
+        "",
+    ),
+    "ignored-by-the-machine": ("[core]\n\texcludesFile = @ignore@\n", {}, ""),
+}
+
+
+class _SearchedRepository:
+    """A repository whose tree holds a batch of promotions, and the critic's search run over it.
+
+    git gets none of the contributor's own settings, which can change the lines it prints. Two
+    are planted first, so the isolation is seen to work: a global config that switches the
+    colours on, and a `GIT_DIR` that names no repository."""
+
+    def __init__(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        setting: str = "none",
+        tracked: tuple[str, ...] = (),
+    ) -> None:
+        home, self.root = tmp_path / "home", tmp_path / "repo"
+        home.mkdir()
+        self.root.mkdir()
+        (home / ".gitconfig").write_text(
+            "[color]\n\tui = always\n", encoding="utf-8", newline="\n"
+        )
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.setenv("GIT_DIR", str(tmp_path / "not-a-repository"))
+        ignore, config = tmp_path / "ignore", tmp_path / "gitconfig"
+        ignore.write_text("*.md\n", encoding="utf-8", newline="\n")
+        text, extra, attributes = _SETTINGS[setting]
+        config.write_text(
+            text.replace("@ignore@", ignore.as_posix()), encoding="utf-8", newline="\n"
+        )
+        self._env = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith("GIT_")
+        }
+        self._env.update(
+            GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1", LC_ALL="C.UTF-8"
+        )
+        self._env.update(extra)
+        shell = shutil.which("bash") or shutil.which("sh")
+        assert shell is not None, "the search runs in a POSIX shell, and none was found"
+        self._shell = shell
+
+        names = ("changed.md", "settings.yml", *tracked)
+        for name in names:
+            self.write(name, b"old line\n\nlast line\n")
+        self._git("init", "-q")
+        self._git("--literal-pathspecs", "add", "-f", "--", *names)
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+        self._git(*identity, "commit", "-q", "-m", "base")
+        if attributes:
+            (self.root / ".gitattributes").write_text(
+                attributes, encoding="utf-8", newline="\n"
+            )
+
+    def write(self, name: str, content: bytes) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    def _run(self, *command: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            command,
+            cwd=self.root,
+            env=self._env,
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+
+    def _git(self, *arguments: str) -> None:
+        done = self._run("git", *arguments)
+        assert done.returncode == 0, (arguments, done.stdout, done.stderr)
+
+    def search(self, promoted: str) -> subprocess.CompletedProcess[bytes]:
+        """Run C2's block as it is printed, `promoted` in place of its one placeholder."""
+        c2 = _section(_text(_CRITIC / "SKILL.md"), "### C2")
+        blocks = ["\n".join(b) for info, b in _fenced_blocks(c2) if info == "bash"]
+        assert len(blocks) == 1, (
+            f"C2 prints {len(blocks)} bash blocks, not the search alone"
+        )
+        return self.shell(blocks[0].replace("<promoted files>", promoted))
+
+    def shell(self, line: str) -> subprocess.CompletedProcess[bytes]:
+        return self._run(self._shell, "-c", line)
+
+
+def test_the_printed_credential_search_prints_each_planted_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red before the fixes: C2's search passed over an assignment with spaces, a variable whose
+    name ends in the word, and, in a UTF-8 locale, a line that is not UTF-8; later it printed
+    each value whole and no line number to name the hit by."""
+    repository = _SearchedRepository(tmp_path, monkeypatch)
+    planted = b"\n".join((b"a clean line", *(p for p, _ in _PLANTED_CREDENTIALS), b""))
+    (repository.root / "changed.md").write_bytes(b"old line\n\nlast line\n" + planted)
+    (repository.root / "added.md").write_bytes(planted)
+
+    done = repository.search("changed.md added.md")
+    assert done.returncode == 0, done.stderr
+    shown = [text for _, text in _PLANTED_CREDENTIALS]
+    assert done.stdout.splitlines() == [
+        b"+++ b/changed.md",
+        *(b"+%d:%s" % (number, text) for number, text in enumerate(shown, start=5)),
+        b"+++ b/added.md",
+        *(b"+%d:%s" % (number, text) for number, text in enumerate(shown, start=2)),
+    ]
+
+
+@pytest.mark.parametrize("setting", list(_SETTINGS))
+def test_the_printed_credential_search_reads_the_promoted_files_and_no_other(
+    setting: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red before the fix: every changed and every untracked file of the repository was read, so
+    a value of unrelated work was printed, and with one of these settings nothing was read, or
+    not all, which looked like a clean result."""
+    repository = _SearchedRepository(tmp_path, monkeypatch, setting)
+    (repository.root / "changed.md").write_bytes(
+        b'demo --token "$FIRST"\nold line\n\nlast line\ndemo --token "$SECOND"\n'
+    )
+    (repository.root / "new café rule-2.md").write_bytes(
+        b'demo --token "$DEMO_TOKEN"\n'
+    )
+    (repository.root / "settings.yml").write_bytes(b"password: other-work\n")
+    (repository.root / ".env.local").write_bytes(b"API_KEY=other-work\n")
+
+    done = repository.search("changed.md 'new café rule-2.md'")
+    assert done.returncode == 0, done.stderr
+    assert b"other-work" not in done.stdout + done.stderr
+    lines = done.stdout.splitlines()
+    names = [line for line in lines if line.startswith(b"+++ ")]
+    # git's prefix (`b/`, `w/` or none) follows the settings, and a tab ends a name with a space.
+    assert [re.sub(rb"^\+\+\+ (\w/)?|\t$", b"", name) for name in names] == [
+        b"changed.md",
+        "new café rule-2.md".encode(),
+    ]
+    assert [line for line in lines if line not in names] == [
+        b'+1:demo --token "$FIRST"',
+        b'+5:demo --token "$SECOND"',
+        b'+1:demo --token "$DEMO_TOKEN"',
+    ]
+
+
+_NO_COLON = pytest.mark.skipif(os.name == "nt", reason="no file name holds `:` there")
+
+
+@pytest.mark.parametrize("tracked", [True, False], ids=["changed", "new"])
+@pytest.mark.parametrize(
+    "name", ["app/[id]/N.md", "-rule.md", pytest.param(":!rule.md", marks=_NO_COLON)]
+)
+def test_the_printed_credential_search_takes_a_name_as_it_is_written(
+    name: str, tracked: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red before the fix, all but the changed `-rule.md`: git read `[id]` as "one of these
+    letters" and `:!` as "every file but", and printed the lines of other files; it did not read
+    the new `app/[id]/N.md` beside a tracked `app/i/N.md`, nor the new `-rule.md`."""
+    others = ("app/i/N.md", "settings.yml")
+    repository = _SearchedRepository(
+        tmp_path,
+        monkeypatch,
+        tracked=("app/i/N.md", name) if tracked else ("app/i/N.md",),
+    )
+    for other in others:
+        repository.write(other, b"password: other-work\n")
+    start = b"old line\n\nlast line\n" if tracked else b""
+    repository.write(name, start + b'demo --token "$DEMO"\n')
+
+    done = repository.search(shlex.quote(name))
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        f"+++ b/{name}".encode(),
+        b'+%d:demo --token "$DEMO"' % (4 if tracked else 1),
+    ]
+
+
+def test_the_printed_list_of_changed_files_names_each_file_of_a_new_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Red before the fix: C2 compares the files the search read with what `git status --short`
+    lists, and that shows a new folder as one line, so a file in it that nobody named was missed."""
+    c2 = _section(_text(_CRITIC / "SKILL.md"), "### C2")
+    lists = [span for span in _inline_spans(c2) if span.startswith("git status")]
+    assert len(lists) == 1, lists
+
+    repository = _SearchedRepository(tmp_path, monkeypatch)
+    new = ("rules/new/SKILL.md", "rules/new/references/how.md")
+    for name in new:
+        repository.write(name, b"a line\n")
+    done = repository.shell(lists[0])
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.decode().splitlines() == [f"?? {name}" for name in new]
+
+
+def test_the_printed_credential_search_stops_when_no_promoted_file_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`git diff HEAD --` with nothing behind it reads the whole repository. The block stops, and
+    says so, when its list is empty and when nobody filled it in."""
+    repository = _SearchedRepository(tmp_path, monkeypatch)
+    (repository.root / "settings.yml").write_bytes(b"password: other-work\n")
+    for promoted in ("", '""', "<promoted files>"):
+        done = repository.search(promoted)
+        assert done.returncode != 0, promoted
+        assert done.stdout == b"", promoted
+        assert done.stderr, promoted
 
 
 def test_every_rule_sees_its_planted_positive() -> None:

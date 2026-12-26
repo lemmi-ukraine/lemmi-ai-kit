@@ -18,6 +18,7 @@ import posixpath
 import subprocess
 import sys
 import tokenize
+import warnings
 from pathlib import Path, PurePath
 
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -133,8 +134,12 @@ def main(argv: list[str]) -> int:
             missing += 1
             continue
         try:
-            a = code_tokens(r.stdout)
-            b = code_tokens(Path(f).read_text(encoding="utf-8-sig"))
+            # A warning of the parser or the tokenizer about the project's code names no file
+            # (`<unknown>:2:`), so none is shown; code that either rejects still raises.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                a = code_tokens(r.stdout)
+                b = code_tokens(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, SyntaxError, tokenize.TokenError, UnicodeDecodeError) as e:
             print(f"PARSE-ERROR    {f}: {e}")
             bad += 1

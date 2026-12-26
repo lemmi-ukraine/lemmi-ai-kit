@@ -139,11 +139,12 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
     """
     path = os.path.join(project_dir, *CONFIG_PARTS)
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
+        raw = _kp_bytes(path, None)  # no wait for a writer when it is a named pipe
     except (FileNotFoundError, NotADirectoryError):
         return False, []
     except OSError:
+        raw = None
+    if raw is None:  # or it is not a regular file
         return False, ["it cannot be read"]
     try:
         data = json.loads(raw.decode("utf-8-sig"))

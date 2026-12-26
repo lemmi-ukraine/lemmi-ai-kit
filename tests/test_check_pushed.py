@@ -2153,16 +2153,24 @@ def test_an_interrupt_while_the_remote_is_asked_leaves_nothing_running(
     program.chmod(0o755)
     env = {**lab.env, "GIT_SSH_COMMAND": str(program)}
     output = tmp_path / "output"
-    with output.open("wb") as stream:
-        hook = subprocess.Popen(
-            [str(_HOOK), "origin", "git@example.invalid:x.git"],
-            cwd=lab.clone,
-            env=env,
-            stdin=subprocess.PIPE,
-            stdout=stream,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,  # a group of its own, as a terminal's foreground job
-        )
+    # A background run of the suite ignores the interrupt, and a child keeps that: set here,
+    # so every run starts the hook from such a parent.
+    inherited = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        with output.open("wb") as stream:
+            hook = subprocess.Popen(
+                [str(_HOOK), "origin", "git@example.invalid:x.git"],
+                cwd=lab.clone,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,  # a group of its own, as a terminal's foreground job
+                # The default again: a shell cannot trap a signal it started by ignoring.
+                preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
+            )
+    finally:
+        signal.signal(signal.SIGINT, inherited)
     assert hook.stdin is not None
     hook.stdin.write(_ref_line("refs/heads/topic", tip, _ZEROS).encode("ascii"))
     hook.stdin.close()
