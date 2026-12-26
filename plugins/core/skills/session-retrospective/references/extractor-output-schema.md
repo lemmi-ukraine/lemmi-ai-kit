@@ -412,7 +412,7 @@ reply or of a person is in it.
     "replies": [                   // one per cut, in transcript order, NOT capped
       {
         "time": "<iso>",           // of the cut record; null when it holds none that can be read
-        "model": "claude-a-1",     // of the reply that was cut; null when the transcript kept no record of it
+        "model": "claude-a-1",     // of the last reply before the cut, which can be an EARLIER one (below); null = no such reply, or it names none
         "kept": { "thinking": 120, "text": 22, "toolCall": 604 },   // characters the transcript KEPT, by kind; {} = nothing readable
         "nearestCause": { "kind": "sleep", "seconds": -930 }   // however far; below 0 = before the cut; null = the thread holds none, or `time` is null
       }
@@ -425,7 +425,7 @@ reply or of a person is in it.
   "nextToSeconds": 1200,           // the largest distance that counts as next to a cause
   "main": {
     "cuts": 40, "sleeps": 12,
-    "keptNothing": 31,             // cuts whose `kept` is {}
+    "keptNothing": 31,             // cuts whose `kept` is {}: the least number of replies of which nothing was kept (below)
     "nextTo": { "usage-limit": 3, "sleep": 5, "access-error": 0, "none": 32, "noTime": 0 },   // each cut in one group
     "shares": { "usage-limit": 0.075, "sleep": 0.125, "access-error": 0.0, "none": 0.8, "noTime": 0.0 }   // of `cuts`; null with no cut
   },
@@ -448,6 +448,13 @@ a thinking block signed and without its text; a reply of which only that is left
 thread that a model wrote: the harness's own, API errors and every other record whose model is
 `<synthetic>`, are passed over. When the harness cuts again before a new reply has a record, the
 second cut has none: `model` is `null` and `kept` is `{}`.
+
+**`model` and `kept` can be those of an earlier, finished reply.** When the transcript kept no record
+at all of the reply that was cut, the last one before the cut is a whole reply: the answer before the
+person's next prompt, or the tool call whose result came back. The cut then gets that reply's model and
+characters, and counts in `keptNothing` only when that one kept nothing either. Nothing in the file tells such a cut from the others,
+and how often it happens is not measured. So never report `kept` as what was saved of a lost reply
+without that reservation, and read `keptNothing` as the least number, not the exact one.
 
 **A cause next to a cut is a neighbour, not a proof.** `nearestCause` is the nearest in time of three
 kinds of record on the same thread, before or after the cut: `usage-limit` (the stop that the
