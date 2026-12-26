@@ -2624,12 +2624,13 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
 def _print_as_typed(line: str) -> None:
     """A line that may hold the project's path or the name of a docs home: UTF-8 bytes when it is
     not ASCII, whatever the console's encoding. `print` would end in an error on a letter that the
-    encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic."""
+    encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic. A byte of a path that is
+    not UTF-8, which Python holds as a lone surrogate, goes out as it is."""
     if line.isascii():
         print(line)
         return
     sys.stdout.flush()
-    sys.stdout.buffer.write(f"{line}\n".encode())
+    sys.stdout.buffer.write(f"{line}\n".encode(errors="surrogateescape"))
     sys.stdout.buffer.flush()
 
 

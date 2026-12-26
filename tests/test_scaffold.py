@@ -773,6 +773,31 @@ def test_scaffold_prints_a_path_whole_that_a_cp1252_console_cannot_write(
     assert printed.startswith(first.format(version=__version__, target=target))
 
 
+@pytest.mark.parametrize("locale", ["C", "C.UTF-8"])
+def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
+    tmp_path: Path, locale: str
+) -> None:
+    """The byte ff reaches a program as a lone surrogate, and it comes out as the byte it is. The
+    folder is missing, because macOS makes none of such a name."""
+    target = f"{tmp_path.resolve()}{os.sep}orders-\udcff"
+    env = {**os.environ, "LC_ALL": locale, "PYTHONDONTWRITEBYTECODE": "1"}
+    for name in ("PYTHONIOENCODING", "PYTHONUTF8"):
+        env.pop(name, None)
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", target],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
+    said = f"error: target is not a directory: {target}\n"
+    assert done.stdout == said.encode(errors="surrogateescape")
+
+
 # --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------
 #
 # The footer of a seeded AGENTS.md and the begin marker of the skills index name the version
