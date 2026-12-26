@@ -437,8 +437,8 @@ Full report: .ai/retrospectives/{date}-retrospective.md
 ```
 
 Then COMMIT to the default — do not end on an open ask-menu (the 06-22 retro flagged exactly
-that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when the project's
-`AGENTS.md` or its override document says to keep P1/P2 as proposals, step 1 registers them
+that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when the user did not ask for this
+retrospective (a hook's line is no ask), or the project's `AGENTS.md` or its override document says to keep P1/P2 as proposals, step 1 registers them
 instead of applying them and step 4 offers the consolidation; steps 2 and 3 run either way.
 
 1. **Apply the P1/P2 recommendations in-session now** — unless the seam applies: then **register
@@ -470,7 +470,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    seam, offer `learning-consolidator` instead, whose Phase 2 runs it.
 5. Only then offer discussion of findings and the P3/P5 items.
 
-On autonomous (model-initiated) runs, steps 1–4 ARE the behavior — no ask-menu.
+On autonomous (model-initiated) runs, steps 1–4 under the seam ARE the behavior — no ask-menu.
 
 ## Anti-Patterns to Avoid
 
