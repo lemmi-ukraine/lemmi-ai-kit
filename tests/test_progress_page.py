@@ -1832,19 +1832,45 @@ def test_a_write_that_stops_half_way_keeps_the_old_page(
     assert (project / PAGE).read_bytes() != old
 
 
+def written_in_time(project: Path, driver: str = "") -> str:
+    """The page that a process of its own writes, at most 5 seconds from its start to its end. The time
+    is checked first."""
+    started = time.perf_counter()
+    done = in_a_process(project, "--write", driver=driver)
+    took = time.perf_counter() - started
+    print(f"the page took {took:.2f} s")
+    assert took <= 5, f"the page took {took:.2f} s"
+    assert done.returncode == 0, done.stderr
+    return (project / PAGE).read_text(encoding="utf-8")
+
+
 def test_the_page_of_200_files_takes_at_most_5_seconds(root: Path) -> None:
-    """team-progress-and-docs#TC-132, a process from start to end."""
+    """team-progress-and-docs#TC-132"""
     specs = {f".specs/task-{at:03}/tasks.md": plan(4, 9) for at in range(20)}
     project = team(root, {**many(200), **specs})
-    started = time.perf_counter()
-    done = in_a_process(project, "--write")
-    took = time.perf_counter() - started
-    print(f"200 task files, 20 with a spec: {took:.2f} s")
-    assert took <= 5
-    assert done.returncode == 0, done.stderr
-    page = (project / PAGE).read_text(encoding="utf-8")
+    page = written_in_time(project)
     assert total(page) == Total(200, False)
     assert list(spec_cells(page).values()).count("4 of 9") == 20
+
+
+DELAYED = """\
+import sys, time
+from lemmi_ai_kit.cli import main
+time.sleep({seconds})
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+def test_a_page_with_a_delay_of_6_seconds_is_not_in_time(root: Path) -> None:
+    """team-progress-and-docs#TC-132, its control: the delayed process writes the right page, so the time
+    alone fails it. The control itself takes the delay and two small pages."""
+    project = team(root, GOOD)
+    page = written_in_time(project, DELAYED.format(seconds=0))
+    assert total(page) == Total(len(GOOD), False)
+    (project / PAGE).unlink()
+    with pytest.raises(AssertionError, match=r"^the page took [0-9.]+ s"):
+        written_in_time(project, DELAYED.format(seconds=6))
+    assert (project / PAGE).read_text(encoding="utf-8") == page
 
 
 # --- which project, and wrong use -----------------------------------------------------------
