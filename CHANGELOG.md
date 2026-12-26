@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-26
 
+### SKILL-MODIFIED: `team-docs` puts a service's default branch into no command when a shell could run a part of its name
+- **What:** the skill reads the name of a service's default branch from the clone and writes it into its reading commands. It now takes only a name of letters, digits, `.`, `_`, `-` and `/`; a service with another name counts as "not checked", and the skill says why. Rule 2 of `team-docs` and `team-progress`, on what may go into a command, now also names the team project's own default branch, which `team-project where` checks.
+- **Why:** git allows a branch name such as `x$(id)`, and inside double quotes a shell runs the part in brackets. The team project's default branch and docs folder were checked by the program, a service's branch by nobody. Who may name the default branch of a service could so have had a command run on a member's machine. Found by reading; no such name was seen.
+- **Files:** `plugins/core/skills/team-docs/SKILL.md`, `plugins/core/skills/team-progress/SKILL.md`; the stamp in Core's two `plugin.json`.
+- **Affected workflows:** `team-docs`, when it checks facts in a service; `team-progress`, the wording only.
+- **Adopter action:** none.
+
 ### SKILL-MODIFIED: in a clone of a fork, the review and planning pages read the base from the repository the pull requests go to
 - **What:**
   - `branch-diff-review` step 1, the stacked pull request workflow page (`.ai/git-stacked-pr-workflow.md`) and `stacked-pr-planner` say that the base branch is that of the repository the pull requests go to: the parent for a contribution, `origin` for a fork that takes its own pull requests. With no remote for that repository they print a fetch by url into `refs/link/<branch>` and the command that removes the ref at the end;
