@@ -66,11 +66,15 @@ dropped without a word.
 
 Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started
 there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
-SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. A program
-that went to a session of its own, such as an ssh master connection, runs on. As after a Ctrl-C on
-`git fetch` itself, the one lock that git is making in that moment can stay. SIGKILL and SIGQUIT end
-no git, also when they are sent to the script's whole process group: a fetch goes on without it. A
-signal that comes in the moment in which git starts can leave one running too.
+SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. So the
+script ends up to 5 seconds later while git removes many locks, or while a program lets SIGTERM pass
+or holds the output from a session of its own. A program that went to one, such as an ssh master
+connection, runs on. As after a Ctrl-C on `git fetch` itself, the one lock that git is making in
+that moment can stay. A fetch that writes more refs than git can clean up in the 5 seconds (above
+about 50,000 where it was measured, fewer on a slower disk) can leave thousands, and the next fetch
+stops at them. SIGKILL and SIGQUIT end no git, also when they are sent to the script's whole process
+group: a fetch goes on without it. A signal that comes in the moment in which git starts can leave
+one running too.
 
 THE SCRATCH NOTE
 ----------------
@@ -218,7 +222,7 @@ from typing import NoReturn
 
 FETCH_SECONDS = 30
 # How long git, and what it started, may take to end by themselves before they are killed: git needs
-# about 4 seconds to remove the locks of a fetch that writes 50,000 refs.
+# about 4 seconds to remove the locks of a fetch that writes 50,000 refs. Of a larger one some stay.
 END_SECONDS = 5
 # Settings that point git at another repository, and those that change how git reads a path. Every
 # git here names its own folder and says how each path is read, so none is passed on: an exported

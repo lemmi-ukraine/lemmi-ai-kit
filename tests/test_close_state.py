@@ -2452,7 +2452,10 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
     inner = _team_repo(root / "billing")
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
-    hint = " (a pattern is not expanded: "
+    hint = (
+        " (a pattern is not expanded: give the folder, or name each file, a deleted one until its "
+        "removal is committed, then leave it out; "
+    )
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
         _assert_refused(done, form, f"task path matches nothing: {path}{hint}")
@@ -2694,7 +2697,8 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
         assert "matches nothing" not in done.stdout, done
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
-    _assert_refused(done, form, f"task path matches nothing: {typed} (")
+    hint = "check the name, and leave a deleted file out once its removal is committed"
+    _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
 
 
 @pytest.mark.usefixtures("isolated_git")
