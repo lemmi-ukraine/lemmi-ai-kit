@@ -151,8 +151,8 @@ git -C "<tmp>/src" status --porcelain > "<tmp>/src-status-now.txt" && cmp "<tmp>
   `textconv`), and command-line settings do not stop the second (checked 2026-12-19).
 - **Submodules** are not cloned (that is git's default); list them as unread with their URLs
   from `.gitmodules`.
-- **A clone or fetch that fails:** record the command and its error and stop. Do not fall back
-  to a generated summary of the source as evidence (section 6).
+- **A clone, checkout or fetch that fails:** record the command and its error and stop. Do not fall
+  back to a generated summary of the source as evidence (section 6).
 - If the source keeps large files in Git LFS and the local git runs that filter, the checkout
   downloads them: one more outside call, recorded in `scope.md`.
 
