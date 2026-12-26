@@ -898,6 +898,92 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     assert both.said == [] and both.read.endswith("holds it")
 
 
+def conflicted(held: str) -> str:
+    """The map's text with conflict marks round the row of orders, as a commit of them holds it."""
+    (row,) = (line for line in held.split("\n") if line.startswith("| orders"))
+    return held.replace(row, f"<<<<<<< HEAD\n{row}\n=======\n{row}\n>>>>>>> x")
+
+
+def test_conflict_marks_on_the_shared_branch_call_for_no_command_on_a_whole_copy(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-43: a teammate pushed conflict marks. The recovery for a conflict in
+    the file on the disk would put them over the member's whole copy and drop an edit, so neither the
+    view nor the lookup prints it. Then the member's own last commit holds them, mended on the disk."""
+    both = shared_map(tmp_path, capsys)
+    whole = both.theirs.map.read_text(encoding="utf-8")
+    both.theirs.map.write_text(conflicted(whole), encoding="utf-8", newline="\n")
+    both.push("2026-11-12")
+    both.fetch()
+    both.mine.fill("billing", Owner="Team Blue")
+    (line,) = both.said
+    assert "not known" in line and "as origin/main holds it" in line
+    assert "git " not in line
+    _, second = both.mine.printed("--service", "payments", code=1)
+    assert second == line
+    git(both.mine.project, "commit", "-qam", "own")
+    git(both.mine.project, "merge", "-q", "-X", "theirs", "origin/main")
+    both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
+    both.theirs.map.write_text(whole, encoding="utf-8", newline="\n")
+    both.push("2026-11-13")
+    both.fetch()
+    (line,) = both.said
+    assert "as your last commit holds it" in line and "git " not in line
+
+
+def test_a_copy_that_holds_the_teams_rows_and_more_is_not_behind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-44: the member's branch is merged as one new commit, and the member
+    commits one more row of their own. A row the team then changes, or takes out, is lacking."""
+    both = shared_map(tmp_path, capsys)
+    both.mine.fill("billing", Owner="Team Blue")
+    both.mine.commit("2026-11-11")
+    both.theirs.fill("billing", Owner="Team Blue")
+    both.push("2026-11-12")
+    both.fetch()
+    both.mine.fill("orders", Owner="Team Red")
+    both.mine.commit("2026-11-13")
+    assert both.said == []
+    both.theirs.fill("catalog", Owner="Team Green")
+    both.push("2026-11-14")
+    both.fetch()
+    (line,) = both.said
+    assert BEHIND in line
+    both.mine.fill("catalog", Owner="Team Green")
+    both.mine.commit("2026-11-15")
+    assert both.said == []
+    both.theirs.rewrite(lambda rows: [row for row in rows if "orders" not in row])
+    both.push("2026-11-16")
+    both.fetch()
+    (line,) = both.said
+    assert BEHIND in line
+
+
+def test_a_map_that_the_shared_branch_no_longer_holds_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-45: a teammate took the map out. A map the member then makes anew, and
+    has not pushed, is behind nothing. Then a teammate puts a link there, whose rows are not read."""
+    both = shared_map(tmp_path, capsys)
+    held = both.mine.map.read_bytes()
+    git(both.theirs.project, "rm", "-q", MAP)
+    both.push("2026-11-10")
+    both.fetch()
+    (line,) = both.said
+    assert BEHIND in line
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    put(both.mine.project, {MAP: held})
+    assert both.said == []
+    both.mine.commit("2026-11-11")
+    assert both.said == []
+    put(both.theirs.project, {MAP: Link("elsewhere.md")})
+    both.push("2026-11-12")
+    both.fetch()
+    (line,) = both.said
+    assert "not known: the map file is a link on origin/main" in line
+
+
 def test_a_lookup_that_finds_no_row_says_that_the_copy_is_behind(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

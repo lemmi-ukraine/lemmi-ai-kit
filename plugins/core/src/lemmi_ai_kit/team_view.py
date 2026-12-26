@@ -17,6 +17,7 @@ map before `.ai/team-map.md`), keeps the commit it had there.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -68,6 +69,15 @@ MAP_NOT_COMPARED = (
     "whether your copy of the map is behind the team's is not known: {reason}"
 )
 NO_COMMON_COMMIT = "no commit in common with {branch} here"
+MAP_LINK_THERE = f"{MAP_IS_A_LINK} on {{branch}}"
+# A commit's copy that cannot be read. The reader's own text names a recovery for the file on the
+# disk, which is whole here: followed, it would put the broken copy over the whole one.
+MAP_NOT_READ = (
+    "the map cannot be read as {where} holds it, for conflict marks or a damaged kit block; "
+    "the file on your disk is whole and needs no change: whoever committed that copy repairs it"
+)
+LAST_COMMIT = "your last commit"
+COMMON_COMMIT = "the last commit you both hold"
 FRESHNESS = {
     provenance.State.UNCHANGED: "unchanged",
     provenance.State.CHANGED: CHANGED,
@@ -226,7 +236,7 @@ def map_is_behind(
     """The line for a map `block` that lacks a change which `shared`, the shared branch of its team
     project, holds, or for one that cannot be compared with it; empty for any other. The last commit
     is compared and not the files on the disk, and a change that only the reader has made is none of
-    the branch's: the map there is then the one both started from."""
+    the branch's: what the branch changed is counted from the commit both hold (`_lacks`)."""
     top = block.tracked_location
     if shared is None:
         return ""
@@ -237,12 +247,20 @@ def map_is_behind(
         files = {entry.path: entry for entry in _tree_entries(top, commit)}
         return _map_lines(replace(shared, files=files))
 
+    there = shared.files.get(workspace.MAP_FILE)
+    if there is not None and there.mode == shared_branch.LINK:
+        reason = MAP_LINK_THERE.format(branch=shared.name)
+        return MAP_NOT_COMPARED.format(reason=reason)
+    where = shared.name
     try:
         theirs = _map_lines(shared)
-        if not theirs or theirs == held("HEAD"):
+        where = LAST_COMMIT
+        mine = held("HEAD")
+        if theirs == mine:
             return ""
         both = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
-        if theirs == held(both.decode("ascii", "replace").strip()):
+        where = COMMON_COMMIT
+        if not _lacks(mine, theirs, held(both.decode("ascii", "replace").strip())):
             return ""
     except _GitFailed as failed:
         # `git merge-base` alone exits 1, and says nothing, when no commit is in both histories.
@@ -252,9 +270,27 @@ def map_is_behind(
             else without_absolute_paths(failed.line, top, Path(top.name))
         )
         return MAP_NOT_COMPARED.format(reason=reason)
-    except (CouldNotMeasure, shared_branch.NotWhole) as problem:
+    except CouldNotMeasure:
+        return MAP_NOT_COMPARED.format(reason=MAP_NOT_READ.format(where=where))
+    except shared_branch.NotWhole as problem:
         return MAP_NOT_COMPARED.format(reason=problem)
     return MAP_BEHIND.format(branch=shared.name, day=shared.fetched or NOT_NOTED)
+
+
+def _lacks(mine: list[str], theirs: list[str], both: list[str]) -> bool:
+    """Whether `mine` lacks a line that `theirs` added since `both`, or still holds one that it took
+    out, or a row, changed or not, of a service that it took out. A branch merged as one new commit
+    leaves the older common commit, so equal lines count and not equal maps; their order does not."""
+    has, there, before = Counter(mine), Counter(theirs), Counter(both)
+    return (
+        any(has[line] < there[line] for line in there - before)
+        or any(has[line] > there[line] for line in before - there)
+        or bool((_first_cells(both) - _first_cells(theirs)) & _first_cells(mine))
+    )
+
+
+def _first_cells(lines: list[str]) -> set[str]:
+    return {line.split("|")[1] for line in lines if line.startswith("|")}
 
 
 def _map_lines(held: shared_branch.Branch) -> list[str]:
