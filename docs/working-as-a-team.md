@@ -535,6 +535,10 @@ team project's
 In the monorepo layout there is one `.git`, so Codex reads `AGENTS.md` from the root down to the
 service folder (unverified). The kit adds no Codex hook.
 
+**In Codex, name the skill in your sentence:** *"Use lemmi-ai-kit-core:team-progress to start the
+refund task"*, or `lemmi-ai-kit-core:team-docs` for a shared doc. Your own words alone may not start
+it there ([why](../README.md#in-codex-name-the-skill-you-want), unverified).
+
 ## What an earlier kit release shows
 
 A member on a release from before team projects can still read a map this release wrote, but the

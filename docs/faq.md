@@ -18,7 +18,9 @@ and write a conventional commit message.
 Skills come in three kinds: **user-invocable** ones you type as a slash command,
 **auto-loaded** ones the agent pulls in as background knowledge when the topic comes
 up, and **internal** ones another skill calls in a pipeline. Only the first kind
-appears in your `/` menu, so that menu is always shorter than the catalog.
+appears in your `/` menu, so that menu is always shorter than the catalog. That is
+Claude Code; in Codex, ask for the skill you want by its full name, an auto-loaded one
+too ([how, and why](../README.md#in-codex-name-the-skill-you-want)).
 
 ## How is this different from a folder of prompts I copy into my repo?
 

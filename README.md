@@ -211,7 +211,8 @@ Ask for a change of medium size:
 
 1. The agent sizes the change and writes its plan to `.specs/<task>/`: an overview, the
    spec, the tasks and a test plan. Then it stops until you approve.
-2. It builds the tasks, with the convention skills of your packs loaded by themselves.
+2. It builds the tasks with the convention skills of your packs. Claude Code loads them by itself;
+   [in Codex, name them](#in-codex-name-the-skill-you-want).
 3. [`post-task-review`](#review-your-own-finished-work) checks the result, updates the docs
    it affects, saves what it learned to the task's own file in `.ai/learnings/`, and works out
    from git whether the work is safe to close.
@@ -221,7 +222,8 @@ Ask for a change of medium size:
 ## How it works
 
 The work moves through five stages. You start a stage's skill, or the agent loads it when
-the stage comes up; a small change skips the spec and is built when you ask for the change.
+the stage comes up ([in Codex, name it yourself](#in-codex-name-the-skill-you-want)); a small change
+skips the spec and is built when you ask for the change.
 
 ```mermaid
 flowchart LR
@@ -236,7 +238,7 @@ flowchart LR
 |---|---|---|
 | 1 · Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
 | 2 · Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
-| 3 · Build | Code with your packs' conventions, which load by themselves | the coding-convention skills of Core and Python |
+| 3 · Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of Core and Python |
 | 4 · Review | Check your own finished work, a branch, or a pull request | `post-task-review`; `branch-diff-review` and `pr-review-concise` with Orchestration |
 | 5 · Learn | Save each task's lessons, then promote them into project rules with your approval | `task-learnings`, `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
@@ -270,7 +272,8 @@ flowchart RL
 
 Pick the outcome you need below; linked names open the full skill instructions.
 In Claude Code, use `/lemmi-ai-kit-<pack>:<skill>`. In Codex, ask for the installed
-skill by its full name, for example:
+skill by its full name, also where a workflow below says to use your own words
+([why](#in-codex-name-the-skill-you-want)). For example:
 
 ```text
 Use lemmi-ai-kit-core:spec-driven-dev to plan account deletion.
@@ -633,7 +636,8 @@ step of its own, through Orchestration's `initiative-planner`.
 
 - **Your question:** “What does this AI API support now?”
 - **Skill:** Core · [ai-docs-lookup](plugins/core/skills/ai-docs-lookup/SKILL.md)
-- **You type:** Your question, as usual; this skill loads by itself
+- **You type:** In Claude Code your question, as usual: the skill loads by itself. In Codex,
+  *"Use lemmi-ai-kit-core:ai-docs-lookup"* and your question
 - **You get:** Current official documentation checked against the question
 
 **Research workflows:** parallel research uses [research-source-planner](plugins/research/skills/research-source-planner/SKILL.md)
@@ -741,7 +745,7 @@ Start with Core for the development lifecycle, then add the packs your work need
 | [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | Parallel research with explicit source ownership | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and auditing reusable skills | Core ≥ 0.2.0 |
-| [Python](plugins/python/README.md) | Coding and testing conventions, loaded when relevant | — |
+| [Python](plugins/python/README.md) | Coding and testing conventions | — |
 | [Prior Art](plugins/prior-art/README.md) | Analysing an outside repository, agent harness or article against your kit or project, and planning what to take | Core ≥ 1.4.0 |
 
 Install one pack, several, or all six. Fresh Claude installs of Orchestration or
@@ -834,6 +838,26 @@ Install only the packs you need. If you choose Skill Authoring, add or refresh
 Core to 0.2.0 or newer first, and to 1.4.0 or newer for Orchestration or Prior Art;
 Codex does not automatically install that dependency. You can also select packs from the **Lemmi**
 marketplace in Codex's plugin directory.
+
+#### In Codex, name the skill you want
+
+By default, since Codex CLI 0.176.0 (10 December 2026), the list of skills that Codex gives its model
+holds only each skill's name and location, not its description. Codex can still pick a skill whose
+name matches your task, but nothing in that list says when a skill applies. So:
+
+- **Ask for a skill by its full name,** also for one that loads by itself in Claude Code. Or type `$`
+  or `/skills` and pick it.
+- **For the Python pack, write it down once,** under `### Project rules` in your `AGENTS.md`, which
+  Codex reads before it starts work: *"Before Python work, use the skills
+  lemmi-ai-kit-python:python-conventions and lemmi-ai-kit-python:test-conventions."*
+- **Or bring the descriptions back** with the setting that
+  [Codex's page on skills](https://learn.chatgpt.com/docs/build-skills#skill-descriptions-in-codex-cli)
+  names. It covers all your skills, not only the kit's, and makes the prompt of every session longer.
+  With many skills Codex then shortens the descriptions to fit a limit; the same page says how to
+  raise it.
+
+This comes from Codex's documentation and source, read on 2026-12-26 at release 0.180.0. None of it
+was run here (unverified).
 
 ### How far these have been proven
 

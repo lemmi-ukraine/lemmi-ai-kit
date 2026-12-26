@@ -42,6 +42,9 @@ Skills come in three kinds, and the difference matters for what you will see:
 | **Auto-loaded** | the agent pulls it in as background knowledge when the topic comes up; you never type its name | `python-conventions` |
 | **Internal** | invoked by another skill in a pipeline; hidden from your `/` menu | `plan-critic` |
 
+The table says how it works in Claude Code. In Codex, ask for the skill you want by its full name, an
+auto-loaded one too: [how, and why](../README.md#in-codex-name-the-skill-you-want).
+
 ### What you get
 
 The kit ships six native plugins ("packs"). Install one, several, or all of
@@ -1358,8 +1361,10 @@ The manifest has no `version`, on purpose:
 ```
 
 The skill holds one company rule, for example which fields every API error returns. A `SKILL.md`
-opens with its `name` and `description` between two `---` lines, and the rule follows. The
-description tells the agent when to load it. The Skill Authoring pack's
+opens with its `name` and `description` between two `---` lines, and the rule follows. In Claude
+Code the description tells the agent when to load it. Codex by default shows its model only the
+name and location ([more](../README.md#in-codex-name-the-skill-you-want), unverified), so choose a
+name that says what the rule is about. The Skill Authoring pack's
 `/lemmi-ai-kit-skill-authoring:skill-creator` helps you write one.
 
 **In the plugin, write a company rule as a skill, not as a `CLAUDE.md`.** Claude Code does not load a
