@@ -470,6 +470,49 @@ def _table_starts(lines: Sequence[SourceLine]) -> list[int]:
     return starts
 
 
+# The start of another block, which ends a table on a page as a blank line and a fence do.
+_BLOCK_START_RE = re.compile(
+    r"\s*(?:#{1,6}(?:\s|$)|[<>]|[-*+]\s|[0-9]+[.)]\s|(?:[-*_]\s*){3,}$)"
+)
+
+
+def _is_shown_row(line: SourceLine) -> bool:
+    """Whether a page shows the line right under a table's row as one more row of it. A line
+    without a pipe is one too, of one cell, so a row wrapped onto a second line does not hide
+    the rows below it."""
+    return _is_row(line) or not (
+        line.fenced or not line.text.strip() or _BLOCK_START_RE.match(line.text)
+    )
+
+
+@dataclass(frozen=True)
+class CountedRow:
+    line: int
+    cells: int
+    columns: int  # how many cells the table's header row has
+
+
+def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
+    """Each table among `lines` as its delimiter row and then its body rows, counted.
+
+    `read_table` stops at the first row it cannot use; this is for a caller that names every
+    row of a document whose cells are not as many as its header's."""
+    tables: list[list[CountedRow]] = []
+    index = 0
+    for start in _table_starts(lines):
+        if start < index:
+            continue  # inside the table above, which goes on past a line without a pipe
+        columns = len(_cells(lines[start].text))
+        rows: list[CountedRow] = []
+        index = start + 1
+        while index < len(lines) and _is_shown_row(lines[index]):
+            line = lines[index]
+            rows.append(CountedRow(line.number, len(_cells(line.text)), columns))
+            index += 1
+        tables.append(rows)
+    return tables
+
+
 def read_table(
     path: Path,
     where: str,

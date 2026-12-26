@@ -74,6 +74,14 @@ while a dated event stays true.
   proposed.
 - Approving a document approves the decisions that carry its gate, so their Approval cells get the
   same event.
+- **Fill an empty last cell, an approval or an answer, by replacing the row's trailing `| |` with
+  `| <text> |`,** then run the check below. Text typed after the empty cell doubles the pipe, and a
+  pipe inside code splits its cell unless it is written `\|`: a page drops every cell past the last
+  column. Correct each row that the check names, until it prints `OVERVIEW OK`.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint overview "<absolute path of overview.md>" --project "<absolute project root>"
+```
 
 ### Ids and the one writer
 
@@ -197,9 +205,6 @@ Each of these left an approved spec saying something false while every checker p
 - **Write a marker bare** (`> Changed after approval: CH-nn`) or with a dated event once it has
   happened ("agreed by the owner <date>"), never with a pending state; when an agreement is
   recorded, grep the spec folder for that marker and update each one.
-- **Record an answer by replacing a row's trailing `| |` with `| <answer> |`,** and count each
-  changed row's cells against its header: an answer typed after the empty cell doubles the pipe and
-  the renderer drops it.
 - **Fixes from a cold read or a route review after an approval gate are changes after approval:**
   write the CH row in the same step as the fix, citing the finding, and before calling the table
   complete at the close, diff the commits after the last approval against the spec's ACs and
