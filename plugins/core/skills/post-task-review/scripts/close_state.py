@@ -403,19 +403,18 @@ def nothing_matches(paths: list[str]) -> str:
 
 
 def classify_paths(
-    root: Path, paths: list[str], removed: list[str]
+    root: Path, paths: list[str]
 ) -> tuple[list[str], list[str], list[str]]:
-    """Split the task's paths into (unmatched, ignored, measurable); `removed` is what
-    `removed_names` gives for the root.
+    """Split the task's paths into (unmatched, ignored, measurable).
 
     Unmatched: absent from disk, index and last commit. `git status -- <path>` prints nothing for a
     path that matches nothing, so a mistyped path read as clean and the line said yes (the cold read
-    of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed; a
-    folder of which it holds lessons alone is unmatched, because they are no task path. Ignored:
-    present, and git ignores it (`.specs/` and `tasks/` here, by ruling): git can never commit it,
-    so it is named in the notes, where it used to refuse the whole line. Measurable: every path that
-    is not unmatched, ignored ones included, because git status still lists a staged change of an
-    ignored path and never lists an untracked ignored file."""
+    of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed, and
+    status lists it; a folder of which it holds lessons alone is unmatched, because status is told
+    to leave them out. Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
+    ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
+    line. Measurable: every path that is not unmatched, ignored ones included, because git status
+    still lists a staged change of an ignored path and never lists an untracked ignored file."""
     unmatched: list[str] = []
     ignored: list[str] = []
     measurable: list[str] = []
@@ -425,14 +424,12 @@ def classify_paths(
         except OSError as exc:  # a folder outside the root that may not be entered
             raise Unmeasured(f"cannot read {path} ({exc.strerror})") from exc
         if not there:
-            held = git(root, "ls-files", "--error-unmatch", "--", literal(path))
-            inside = from_root(root, path)
-            if held.returncode == 0 or (
-                inside is not None and at_or_under([inside.as_posix()], removed)
-            ):
-                measurable.append(path)
-            else:
-                unmatched.append(path)
+            named = ("--", literal(path))
+            held = git(root, "ls-files", "--error-unmatch", *named).returncode == 0
+            if not held:  # with no commit yet git fails here, and prints no name
+                last = git(root, "ls-files", "--with-tree=HEAD", *named, *LESSONS_EXCLUDED)
+                held = last.stdout != ""
+            (measurable if held else unmatched).append(path)
         else:
             # It takes no `:(literal)`. It reads no patterns either, and a whole path never starts
             # with `:`.
@@ -1603,20 +1600,16 @@ def removed_names(folder: str, held: str, ceiling: str | None = None) -> list[st
     )
 
 
-def at_or_under(paths: list[str], names: list[str]) -> list[str]:
-    """Those of the names that are one of the paths, all from the root, or lie under one."""
+def unlisted_removals(paths: list[str], removed: list[str], dirty: list[str]) -> list[str]:
+    """The removals at or under the task paths, all from the root, that git status, whose entries are
+    `dirty`, did not list, whatever made it silent: they count as uncommitted all the same."""
+    given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
     return [
         name
-        for name in names
-        if any(each in (name, ".") or name.startswith(f"{each}/") for each in paths)
+        for name in removed
+        if name not in given
+        and any(each in (name, ".") or name.startswith(f"{each}/") for each in paths)
     ]
-
-
-def unlisted_removals(paths: list[str], removed: list[str], dirty: list[str]) -> list[str]:
-    """The removals at or under the task paths that git status, whose entries are `dirty`, did not
-    list, whatever made it silent: they count as uncommitted all the same."""
-    given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
-    return [name for name in at_or_under(paths, removed) if name not in given]
 
 
 class Spelling:
@@ -2056,8 +2049,7 @@ def report(args: argparse.Namespace) -> int:
         raise Unmeasured(f"git ls-files failed: {first_error_line(held)}")
     task_paths, asked = spelled_task_paths(root, args.paths, held.stdout)
     nested, unread = nested_groups(root, task_paths)
-    removed = removed_names(str(root), held.stdout)
-    missing, ignored, measurable = classify_paths(root, task_paths, removed)
+    missing, ignored, measurable = classify_paths(root, task_paths)
     missing = [path for path in missing if nested_repository(root, path) is None]
     if missing:
         raise Unmeasured(nothing_matches(missing))
@@ -2082,7 +2074,7 @@ def report(args: argparse.Namespace) -> int:
             for line in status_entries(status.stdout)
             if not measured_inside(root, line, nested)
         ]
-        dirty += unlisted_removals(asked, removed, dirty)
+        dirty += unlisted_removals(asked, removed_names(str(root), held.stdout), dirty)
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")

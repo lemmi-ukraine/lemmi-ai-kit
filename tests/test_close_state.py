@@ -2803,6 +2803,25 @@ def test_a_removal_that_git_status_lists_is_named_once(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+def test_a_removal_typed_with_its_accent_written_another_way_is_a_no(
+    tmp_path: Path, form: str
+) -> None:
+    """Git on macOS composes the accents of its arguments, so git itself has to say which removed
+    file a name means: compared letter by letter the name matched nothing."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "config", "core.precomposeunicode", "true")
+    _track(root, "\u0439.md", "n\n")
+    typed = unicodedata.normalize("NFD", "\u0439.md")
+    command = ["git", "ls-files", "--", typed]
+    if not subprocess.run(command, cwd=root, capture_output=True, check=True).stdout:
+        pytest.skip("this git reads the two ways as two names")
+    _git(root, "rm", "-q", "\u0439.md")
+    done = _close_of(root, form, typed)
+    assert "1 uncommitted task path(s): \u0439.md; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 def test_a_folder_that_held_lessons_alone_is_no_yes_once_they_are_removed(
     tmp_path: Path, form: str
 ) -> None:
