@@ -16,12 +16,16 @@ you nothing about what it says when it fails.
 
 from pathlib import Path
 
+import pytest
+
 from lemmi_ai_kit.manifest import (
     assets_root,
     load_manifest,
     repository_root,
     skill_dir,
 )
+
+pytestmark = pytest.mark.whole_surface
 
 
 def _text_files(root: Path) -> list[Path]:

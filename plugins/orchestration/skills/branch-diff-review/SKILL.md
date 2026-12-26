@@ -294,9 +294,10 @@ undecided, and a declined finding keeps its row and its reason (`references/find
 not-reviewed sections is a finished review, not a failed one.
 
 A report that also cites lines (`path:line`, `<commit>:path:line`) gets one more check once it is written: run
-`cite-check` over it with `--at` the HEAD SHA the report records, and fix each finding before step 7. It proves a
-cited line exists and its pinned commit is held by a ref that is no backup, never that the line supports the
-finding; set the two variables as the pack README says:
+`cite-check` over it with `--at` the HEAD SHA the report records, and fix each finding, and each
+citation it lists as not checked, before step 7. It proves a cited line exists and its pinned commit
+is held by a ref that is no backup, never that the line supports the finding; set the two variables
+as the pack README says:
 `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check "tasks/TECH-<slug>-review.md" --project "${KIT_PROJECT_ROOT}" --at "<HEAD SHA>"`
 
 ## Step 7 — Close out

@@ -839,6 +839,7 @@ def _shipped_eval_files_in_git() -> set[str]:
     return {raw for raw in listed.stdout.decode("utf-8").split("\0") if raw}
 
 
+@pytest.mark.whole_surface
 def test_every_shipped_eval_file_converts_and_a_planted_unknown_key_does_not(
     tmp_path: Path,
 ) -> None:

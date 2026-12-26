@@ -55,7 +55,11 @@ wc -l <path>                      # what you are about to rely on
 ```
 
 Re-measured before a later drain: **12** entries at `HEAD` against **303** in the worktree. If the two
-disagree materially, git history is *not* the backup — snapshot and commit before deleting.
+disagree materially, git history is *not* the backup — snapshot and commit before deleting (the
+lessons store of a repository that people outside the team can read: on a local branch that is never
+pushed, made with the block of `/lemmi-ai-kit-core:learning-consolidator`'s
+`references/consolidation-actions.md`, § Pre-Drain Snapshot, because a commit after `git checkout -b`
+leaves the new lessons behind when you switch back).
 
 Two related traps in the checks themselves: pass a FILE, never a directory and never a trailing slash
 (`check-ignore` can flip its verdict on one character), and read the `-v` output rather than reasoning

@@ -23,13 +23,17 @@ external content separate and labelled among its mitigations.
 
 Record the head commit once and build every input from it, in a folder only this run writes, outside
 the reviewed tree (`mktemp -d`): the root of a shared tree is where two sessions' runs collide.
+Compare the pull request's repository with the checkout's first (SKILL.md, "When this skill
+activates"), because a bare number, `{owner}/{repo}` and `origin` all follow the checkout. `<link>`
+is the pull request's link as that comparison prints it, and `<remote>` the remote of its repository
+or, with none, that repository's url.
 
 ```bash
-gh pr view <n> --json number,url,title,body,author,baseRefName,headRefName,baseRefOid,headRefOid > meta.json
-gh pr diff <n> --color never > patch.diff
+gh pr view <link> --json number,url,title,body,author,baseRefName,headRefName,baseRefOid,headRefOid > meta.json
+gh pr diff <link> --color never > patch.diff
 gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/files > files.json   # status, and a rename's old name
-gh pr view <n> --json headRefOid                                               # the same id as meta.json, or start again
-git fetch origin <baseRefName> "refs/pull/<n>/head"
+gh pr view <link> --json headRefOid                                            # the same id as meta.json, or start again
+git fetch <remote> <baseRefName> "refs/pull/<n>/head"
 git cat-file -e "<headRefOid>^{commit}"                                        # exit 0: the pinned head is readable here
 ```
 

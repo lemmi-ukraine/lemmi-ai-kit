@@ -52,8 +52,8 @@ code, cascading bottom-to-top — not collected into a new PR.**
 
 ## Step 1 — Inventory the comments, then challenge every one
 
-**Before any edit, every comment gets a verdict with evidence.** A reviewer is right most of the time
-and is still a claim.
+**Before this step, compare the pull request's repository with the checkout's ("Getting the comments", below), and start it only in a clone of the pull request's repository or of a fork of it:** every verdict reads and searches this checkout's code.
+**Before any edit, every comment gets a verdict with evidence.** A reviewer is right most of the time and is still a claim.
 
 | Verdict | Meaning | Required output |
 |---|---|---|
@@ -97,7 +97,7 @@ Rules:
 
 **Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), go on if `gh pr view <n or link> --json url` answers, with the host of that url, else ask before you stop or suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api` and `gh auth` call below: without it, `gh api` goes to github.com when the user is signed in to both. On GitHub, `gh` must be authenticated first — probe
 `gh auth status`; if it fails, **report UNKNOWN and ask the operator for `gh auth login`** rather than
-inferring PR state from local refs.
+inferring PR state from local refs. **Then, before the first read, compare the link's host, owner and repository**, as `gh pr view <n or link> --json url` prints them (a renamed repository's current name), with the checkout's, which `gh repo view --json url` prints: `gh` fills `{owner}/{repo}`, and looks a bare number up, in the checkout's repository (in `GH_REPO`'s, when that is set), where the same number can be another pull request. When they differ, that call fails, or `GH_REPO` is set, tell the operator, add `--hostname <host>` to every `gh api` call, replies included, with the link's owner and repository in place of `{owner}/{repo}`, give every `gh pr` call the link, never the number, and start Step 1 only in a clone of the link's repository or of a fork of it. The GraphQL query's `<owner>` and `<repo>` are always the link's.
 
 ```bash
 gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/comments   # inline review comments (the diff-line threads)
