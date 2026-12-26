@@ -1699,7 +1699,8 @@ class CitationForm(Enum):
     `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
     `WORKING_TREE`: `wt:` PATH `:` LINES.
     `PINNED_URL`: `https://github.com/` OWNER `/` REPO `/blob/` HEX `/` PATH `#L` N, with
-    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines.
+    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines, and
+    neither is `?plain=1` before the `#`, which GitHub writes in a link to lines of a Markdown file.
     `MOVING_REF`: REF `:` PATH `:` LINES whose REF is neither HEX nor `wt`, or a GitHub
     `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
     moves.
@@ -1892,6 +1893,8 @@ _GITHUB_LINES_URL_RE = re.compile(
     rf"/blob/(?P<pin>[^/?#]+)/(?P<path>[^?#]+)(?P<query>\?[^#]*)?"
     rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L(?P<last>{_LINE}){_COLUMN})?"
 )
+# GitHub shows a Markdown file as a page, which has no lines, and as its source with this query.
+_SOURCE_VIEW_QUERY = "?plain=1"
 _LINES_FRAGMENT_RE = re.compile(
     rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L?(?P<last>{_LINE}){_COLUMN})?\Z"
 )
@@ -1905,10 +1908,11 @@ def _url_citation(url: str, start: int) -> Citation | None:
         pin: str = github["pin"]
         path: str = github["path"]
         pinned = _HEX_RE.fullmatch(pin) is not None
-        # A URL at a commit is read only in the exact pinned shape: with a query, or a path
-        # the grammar does not read, it is left to the reader like another host's.
+        # A URL at a commit is read only in the exact pinned shape: with another query, or a
+        # path the grammar does not read, it is left to the reader like another host's.
         if not pinned or (
-            github["query"] is None and _URL_PATH_RE.fullmatch(path) is not None
+            github["query"] in (None, _SOURCE_VIEW_QUERY)
+            and _URL_PATH_RE.fullmatch(path) is not None
         ):
             first = int(github["first"])
             return Citation(

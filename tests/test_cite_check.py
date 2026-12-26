@@ -1881,6 +1881,13 @@ def test_tc01_each_form_cite_check_reads_resolves_to_the_lines_it_cites(
         ("plain, read at a branch", "docs/a.md:1", "main", _FORM.PLAIN, ("l1",)),
         ("plain, at an abbreviated id", "docs/a.md:2", a[:9], _FORM.PLAIN, ("l2",)),
         ("pinned URL", url, None, _FORM.PINNED_URL, ("l1", "l2")),
+        (
+            "pinned URL of a Markdown file's source",
+            url.replace("#", "?plain=1#"),
+            None,
+            _FORM.PINNED_URL,
+            ("l1", "l2"),
+        ),
     ]
 
     for label, citation, at, form, lines in rows:

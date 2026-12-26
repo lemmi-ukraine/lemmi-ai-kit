@@ -2654,6 +2654,14 @@ def test_a_github_url_is_pinned_at_the_same_lengths(
         ),
         (
             f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1",
+            checks.CitationForm.PINNED_URL,
+        ),
+        (
+            "https://github.com/o/r/blob/main/docs/a.md?plain=1",
+            checks.CitationForm.MOVING_REF,
+        ),
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1&w=1",
             checks.CitationForm.OTHER_LINE_URL,
         ),
     ],
@@ -2662,7 +2670,9 @@ def test_a_url_that_marks_columns_cites_its_lines(
     base: str, form: checks.CitationForm, fragment: str, lines: tuple[int, int]
 ) -> None:
     """GitHub writes a selection inside a line as `#L3C5-L4C2`. Read as no citation, the link was
-    neither checked nor counted. The last fragment, with no column, is the control."""
+    neither checked nor counted. The last fragment, with no column, is the control. In a link to
+    lines of a Markdown file GitHub puts `?plain=1` before the `#`, and with it a pinned link was
+    left to the reader, as one with any other query still is."""
     (citation,) = checks.scan_citations(_HOLDING.format(base + fragment))
 
     assert (citation.text, citation.form) == (base + fragment, form)
