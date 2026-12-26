@@ -147,8 +147,8 @@ open**. Still-open items enter this run's consolidation plan: P1/P2 as promotion
 candidates, P4 as expected intake entries (flag if the store never received them).
 Recommendations with no tracked lifecycle silently evaporate — this closes that loop from the
 consumer side. When the report is not durable (gitignored scratch, expected to be lost) or is
-absent, read the retrospective's changelog entry in `.ai/ai-changelog.md` instead — a project that
-keeps P1/P2 as proposals registers them there and leaves their application to this consolidation.
+absent, read the retrospective's changelog entry in `.ai/ai-changelog.md` instead — a run that nobody asked
+for, or any run in a project that keeps P1/P2 as proposals, registers them there and leaves their application to this consolidation.
 
 ### Phase 2: Entry-by-Entry Analysis
 

@@ -36,8 +36,8 @@ The summary goes to STDERR, so stdout line count == finding count.
 
 PROPOSALS ONLY
 --------------
-A project that keeps P1/P2 as proposals has its retrospective register them in the changelog
-entry and apply none, so there is no applied change to make a prediction about. With
+A retrospective that nobody asked for, or any in a project that keeps P1/P2 as proposals, registers
+them in the changelog entry and applies none, so there is no applied change to make a prediction about. With
 `--proposals-only` the durability check drops the companion-hypothesis requirement and
 nothing else: the changelog entry for the date is STILL required and still has to be
 reachable from HEAD, because it is the only durable record of the proposals a later

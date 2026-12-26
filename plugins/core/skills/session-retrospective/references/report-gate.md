@@ -63,8 +63,8 @@ session retrospective ("Record the session retrospective of <window>"; an entry 
 `session-retrospective` skill does not count), because any same-day heading used to pass, so another session's entry of the same
 day stood in for this run's record. Unless `--proposals-only` says the run applied nothing, it also
 asserts that a companion hypothesis
-exists for the same date. A project that keeps P1/P2 as proposals registers them in the entry and
-has no prediction to make, so `check_report.py --check durability --proposals-only` drops the
+exists for the same date. A run that nobody asked for, or any run in a project that keeps P1/P2 as
+proposals, registers them in the entry and has no prediction to make, so `check_report.py --check durability --proposals-only` drops the
 hypothesis requirement and only that one: the entry is still required and still has to be
 reachable, because it is the only durable record of the proposals. A project whose own rule gives a
 proposal no ledger entry and lets the session commit nothing runs `--check sections` and
