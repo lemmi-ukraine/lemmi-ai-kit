@@ -11,6 +11,8 @@ fetched and nothing is written. Three rules hold:
 2. **A change that is certain is told**, also beside a path of the same entry that nobody can check.
 3. **The code is the default branch as the clone last fetched it**, whatever is in the working copy or on
    another branch. A commit that is not on that branch is not compared: nobody else may have it.
+   A clone whose `origin` is not the Clone URL in the team map, as after a fork, or cannot be read, can
+   lack a change that the team has: what it shows is told, and nothing there is unchanged.
 
 A folder has changed when anything in it has, a right to run included, and a path that was moved or
 deleted has changed. A path may be typed with its accents joined to the letters or apart: the form that
@@ -23,7 +25,7 @@ import contextlib
 import os
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path, PurePosixPath
 
@@ -40,7 +42,12 @@ from lemmi_ai_kit.git_objects import (
 )
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.task_files import code, codes
-from lemmi_ai_kit.team_project import Layout, TeamProject
+from lemmi_ai_kit.team_project import (
+    Layout,
+    ServiceState,
+    TeamProject,
+    compared_remote,
+)
 
 _ORIGIN = "refs/remotes/origin/"
 _FOLDER = "40000 "  # how git begins the entry of a folder
@@ -62,6 +69,7 @@ class Clone:
     refused: str = ""  # why it answers nothing
     note: str = ""  # git's own words for that, which may hold a path of this machine
     branch: str = ""
+    elsewhere: str = ""  # why its `origin` may be another repository than the team's
     fetched: date | None = None  # None when the day is not known
     days: Mapping[str, date] = field(default_factory=dict[str, date])  # by commit
     answers: Mapping[Covered, Answer] = field(default_factory=dict[Covered, Answer])
@@ -272,14 +280,37 @@ def _look(folder: Path, inside: str, entries: Collection[Covered]) -> Clone:
     return Clone(branch=named.name, fetched=fetched, days=commits.days, answers=answers)
 
 
+def _elsewhere(folder: Path, clone: Clone, unread: CouldNotMeasure | None) -> Clone:
+    """`clone`, whose `origin` is not the Clone URL in the team map, or is `unread`: a change it shows
+    is one, and what looks unchanged there was not compared with the team's repository."""
+    missing = "so a change that the team has may be missing here; to fix, "
+    if unread is None:
+        why = "is not the Clone URL in the team map"
+        what = f"{why}, as after a fork, {missing}give the remote that address and run "
+        what += f"{code('git fetch origin')} in the folder {code(str(folder))}, or correct the map"
+    else:
+        why = "could not be read"
+        what = f"{why} ({unread.what}), {missing}correct {code(str(unread.path))}"
+        what += "" if unread.line is None else f", line {unread.line}"
+    what = f"the remote {code('origin')} of its clone {what}"
+    answers = {
+        entry: replace(
+            answer, not_checked="; ".join(filter(None, (answer.not_checked, what)))
+        )
+        for entry, answer in clone.answers.items()
+    }
+    return replace(clone, elsewhere=f"its {code('origin')} {why}", answers=answers)
+
+
 def ask(
     project: TeamProject,
-    services: Collection[str],
+    services: Mapping[str, str | None],
     service: str,
     entries: Collection[Covered],
 ) -> Clone:
     """What the clone of `service` answers to `entries`, each with a commit. `services` are the names in
-    the team map that was read with the docs, which may be the one of another commit."""
+    the team map that was read with the docs, which may be the one of another commit, each with its
+    Clone URL."""
     if service not in services:
         what = "the team map does not have this service; to fix, write a name as "
         return Clone(f"{what}{code(workspace.MAP_FILE)} has it")
@@ -293,7 +324,16 @@ def ask(
             return Clone(f"{what}{code('team-project status')} says what to do")
         if not workspace.is_folder(folder):
             return Clone("what lies in the place of its clone is no folder")
-        return _look(folder, "", entries)
+        clone = _look(folder, "", entries)
+        url = services[service]
+        if clone.refused or url is None:
+            return clone
+        try:
+            if compared_remote(folder, url) is ServiceState.PRESENT:
+                return clone
+        except CouldNotMeasure as problem:
+            return _elsewhere(folder, clone, problem)
+        return _elsewhere(folder, clone, None)
     except _GitFailed as failed:
         note = failed.line
     except CouldNotMeasure as problem:

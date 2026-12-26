@@ -75,8 +75,13 @@ the team files and writes them on your yes:
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
 | `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it into the team block, which holds at most 40 lines and 4,000 bytes in all | all three, optional |
 | `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional unless a repository, such as a submodule, sits directly inside |
+| `tasks/`, and the **docs home** (`docs/`, or the folder you name) with `flows/`, `journeys/`, `reference/` and `decisions/` | the team's tasks and the docs that several services share; empty at first | all three |
+| `CONTRIBUTING.md` | how a member changes a task or a doc, also without the kit; one you have is kept | all three |
 | `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
+- **What it asks about tasks and docs.** Which folder is the docs home, only when you have a `docs/` of your
+  own; whether the kit's draft of rules for tasks and docs goes into `.ai/team-rules.md`; and whether to add a
+  line to `.gitignore`, where git would ignore one of these places.
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
   folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,
   and for an http or https URL the user name too; an ssh user name such as `git@` is kept. A
@@ -145,8 +150,8 @@ pushes with force, tags or a mirror.
 **Do this before a second person can push.** Whoever can change the default branch can change what every
 member's agent reads. Three settings of the git host hold that: no direct push to the default branch, a
 pull request with one approval, and no push with force. You switch them on yourself, on the host's web
-page; the agent reads back whether they are on. A private repository on GitHub's free plan cannot have
-them. The steps for GitHub, the two commands that read them back and who approves which change are in
+page; the agent reads back whether they are on. On GitHub's free plan nothing holds them in a
+private repository, even when the page or the read-back shows them as on. The steps for GitHub, the two commands that read them back and who approves which change are in
 kit-setup's [protection page](../plugins/core/skills/kit-setup/references/protect-the-team-project.md).
 
 From then on a push to the default branch is refused, yours too: your own changes go on a branch and by a
@@ -155,8 +160,8 @@ pull request.
 ### Share (the lead)
 
 Say: **"Share it with the team,"** and name the team, the group or the people. The agent shows each
-grantee with the role it has now and the lowest role that can push to the default branch on your git
-host, never an admin role. One that can push already gets no command, so no role is lowered. The agent
+grantee with the role it has now and the lowest role that can push a branch and open a pull request on
+your git host, never an admin role. One that can push already gets no command, so no role is lowered. The agent
 grants each other one on your yes and reads each grant back. A repository you own yourself, not an
 organisation, gives each collaborator write access, and each must accept an invitation.
 
@@ -218,7 +223,7 @@ rest comes from Claude Code's documentation.
 
 - **Pull the team project before you start,** so your map, rules and specs are the team's latest.
 - **After a change to `.ai/team-rules.md`, the lead runs workspace mode again,** then commits and
-  pushes, by a pull request when the default branch is protected. That run copies the rules into the team block, which is what a session in a service
+  pushes, by a pull request once the team project is on its host. That run copies the rules into the team block, which is what a session in a service
   reads. In the specs layout a pull is not enough: each member's agent also rewrites the team
   folder's `CLAUDE.md`, on their yes, when the check says its team block is not current.
 - **The team block reaches every Claude Code session** started in the team folder or below it,
@@ -366,34 +371,70 @@ people.
 
 ## Tasks, the progress page and shared docs
 
-You ask in your own words, in any session in the team folder or below it. Two skills do the work, and both
-make each change in a folder of its own, so your checkout stays as it is:
+They lie in the team project, the one repository that every member has: a task is a file in `tasks/`, the
+progress page is `PROGRESS.md`, and shared docs are in `docs/` or the folder your team chose at the set-up. You ask
+in your own words, in any session in the team folder or below it. (When your team keeps the map as a table in
+`AGENTS.md`, not in `.ai/team-map.md`, ask in the team folder: from a service the skills do not find that map.) Two
+skills do the work:
 
 | You say | What happens |
 |---|---|
-| "add a task: refunds by card", "start the refund task", "block it, we wait for the client" | `team-progress` changes the lines at the top of the task's file in `tasks/` |
+| "add a task: refunds by card", "start the refund task", "block it, we wait for the client", "finish it" | `team-progress` changes the lines at the top of the task's file |
+| "track the file tasks/BUG-late-refund.md" | it gives an older task file, one without a status, its first lines, so that it is on the page |
+| "link this pull request to the refund task" | it adds the address to the task, so that the task can be compared later |
 | "what is in progress" | it reads the tasks as they are on the default branch |
 | "refresh the progress page" | it builds `PROGRESS.md` anew from the tasks |
-| "which merged tasks are not marked done" | it compares the tasks with their pull requests |
+| "which merged tasks are not marked done" | it compares each task with the pull requests linked in it |
 | "document how a refund runs", "write down why we chose this" | `team-docs` looks for a doc that says it already, then changes that one or adds a new one |
 | "which docs may be out of date" | it lists the docs whose code has changed since they were checked |
 
+**How a change gets in**
+
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
-  title and text of the pull request, and who is asked for a review. The agent merges none.
-- **The first lines of a task's file say where the task stands,** and nothing else does. `PROGRESS.md` is
-  built from them, so an edit by hand is lost at the next refresh. It shows the default branch as it was on
-  the day it names: an open pull request is not in it.
-- **The comparison works for `github.com` only.** The address of a pull request on another host, a company's
-  own GitHub address included, is listed as not checked, never as fine. The same holds for the list of open
-  pull requests, and there you open your own in the browser: the agent pushes the branch and gives you title and text.
-- **A merged pull request does not close its task.** The agent offers the change, and you say whether the task is done.
-- **A shared doc names what it was compared with:** the commit of each service and the folders it is about. "May be
-  out of date" means that this code has changed since, not that the doc is wrong. A service you have not cloned is
-  listed as not checked.
-- **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
-  reviews the change.
-- **Without the kit** a member edits the same files on the host's web page. When the team project holds a
-  `CONTRIBUTING.md` from the set-up, the forms are there.
+  title and text of the pull request, and who is asked for a review. The agent works in a folder of its own, so the
+  files you have open stay as they are. "Not now" keeps the change on your machine, to be sent later.
+- **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
+  never merge: a person does, on the host's web page (on GitLab, by default, only the lead). Where the lead has
+  [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
+  member has to approve it first. By agreement that is the owner for somebody else's doc, otherwise any other member; the host
+  accepts anybody with write access.
+- **The agent asks only a person whom the table names.** To have somebody asked for a review, say who, with
+  their login. For a doc that somebody else owns, the agent puts the owner into the table by itself.
+- **To take a change back:** say "cancel that" as long as it was not sent. Once it was sent, close the pull request that it
+  opened, or delete its branch when there is no pull request yet. Was it added to a pull request that was open before? Leave that one
+  open, and ask the agent for a change that takes yours back. After the merge, "reopen" a closed task,
+  have the doc changed again, or edit the first lines of the task by hand on the host's web page.
+
+**Tasks and the progress page**
+
+- **Only the first lines of a task's file hold its status.** `PROGRESS.md` is built from them, so what somebody types
+  there by hand is lost at the next refresh. The page names its day, and shows the default branch as it was then:
+  a change that is not merged is not in it.
+- **A merged pull request does not close its task.** When the work is merged, say "finish the refund task". The agent
+  names each linked pull request that is not merged yet, and you say whether the task is done.
+- **The comparison sees only what is linked.** Of the tasks under way or done without a link it gives the number, no more.
+- **It reads pull requests on `github.com` only.** One on another host, a company's own GitHub address included, is
+  listed as not checked, never as fine. There the agent also cannot open the pull request or ask for a review: it
+  pushes the branch and gives you the title and the text, and you do both in the browser.
+
+**Shared docs**
+
+- **A doc about code says what it was checked against:** a commit of each service, and the folders it is about. "May be
+  out of date" means that this code has changed since, not that the doc is wrong.
+- **First bring your copies of the services up to date** (`git fetch` in each). The skill compares with the copies on
+  your machine and never fetches them itself. A service you have not cloned is listed as not checked, and a doc that is
+  not on the list is not proven right.
+- **Do you work in a fork of a service?** Make `origin` the team's repository and keep the fork as a second remote. As long as
+  `origin` is not the team map's clone URL, which an ssh alias is not either, a doc about that service is listed as not
+  checked unless your clone shows a change. When you ask from that service, the agent asks whether it is the team's before it
+  changes anything.
+- **For a doc on the list, say "check it against the code again".** The agent reads what changed, corrects the doc or
+  notes that it still holds, and opens the change. The doc leaves the list when that is merged.
+- **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
+
+**Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
+the set-up offers, says what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the pattern, with your own values.
 
 ## Commit, close and push, per repository
 
@@ -422,8 +463,7 @@ written. A full commit id is also accepted, but then the check reads "unknown".
 
 1. **The lead moves first:** their own install, then the `release` line.
 2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
-   team block, and commits and pushes the team project, by a pull request when its default branch is
-   protected.
+   team block, and commits and pushes the team project, by a pull request once it is on its host.
 3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
    move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
    and that the move applies to all their projects. A release it cannot read is reported as unknown,
@@ -508,6 +548,7 @@ As of: 2026-12-25
 | team project | the one repository holding the team's kit files and the team map; workspace mode calls it the tracked location | the **team repository** of [sharing usage](sharing-usage-with-a-team.md), which holds shared usage records and is often, but not always, the same repository | `workspace.kit_project`; `team_project.services_folder` |
 | team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
 | team release | the kit release, or commit, the team works on, in `.ai/team-kit.toml` | the release a member has installed, which the check compares with it | `team_project.release_check` |
+| docs home | the team project's folder for docs that several services share: `docs/`, or the one that `.ai/team-kit.toml` names | a service's own docs folder | `team_project.read_team_kit` |
 | team rules | the rules in `.ai/team-rules.md` that the team block carries to every session | the `### Project rules` section of a repository's own `AGENTS.md` ([adoption guide](adoption-guide.md#5-the-seam--where-your-conventions-attach)) | `service_index.team_block` |
 | clone URL | the team map's last column: a service's `origin` remote, or its only remote, with any password removed, and for an http or https URL its user name too (an ssh user such as `git@` is kept); `-` when there is none | a service's remote as git holds it, which may carry a credential | `service_index.with_clone_url`; `team_project.check_clone_value` |
 | held service | a service whose clone reads differently from the last write's record; its row stays as it was until `--accept` names it | a row without a folder, which is kept and listed but not held | `service_index._held` |

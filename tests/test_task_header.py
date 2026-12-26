@@ -1130,6 +1130,43 @@ def test_a_file_without_one_of_the_fields_on_top_has_no_header(
     assert _read(_write(tmp_path, _READY)) is not None
 
 
+_BLOCK = "---\nstatus: blocked\nservices: [api]\n---\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        (f"\n{_BLOCK}\n# A title\n", 2),
+        (f"<!-- from the template -->\n{_BLOCK}", 2),
+        (f"# A title\n\n{_BLOCK}", 3),
+        (f"---\ntitle: a brief\n---\n\n{_BLOCK}", 5),
+        (f"---\n\n# A title\n\n{_BLOCK}", 5),
+        ("# A title\n---\n\ntitle: a brief\nStatus: ready\n---\n", 2),
+        ("", None),
+        ("# A brief\n\nstatus: ready\n", None),
+        ("# A brief\n\n---\nstatus: ready\n", None),
+        ("# A brief\n\n---\n\nThe text.\n\nOwner: the team\n\n---\n", None),
+        ("# A brief\n\n---\ntitle: a brief\n---\nstatus: ready\n\n---\n", None),
+        (f"# How to write a task\n\n```text\n{_BLOCK}```\n", None),
+    ],
+    ids=[
+        *("an empty line", "a comment", "a heading", "a block of other names"),
+        *("a line across the page", "a capital, below another name"),
+        *("empty", "no block", "no closing line", "text between two lines"),
+        *("a field below a block of other names", "in a code block"),
+    ],
+)
+def test_a_header_below_the_first_line_is_found_with_its_line(
+    tmp_path: Path, text: str, line: int | None
+) -> None:
+    """`read_task` finds none in these. A file that has one of its own at the top is not asked about."""
+    path = tmp_path / _NAME
+    for start in ("", "\ufeff"):
+        path.write_text(start + text, encoding="utf-8", newline="\r\n")
+        assert _read(path) is None
+        assert task_header.header_below(path.read_bytes()) == line
+
+
 @pytest.mark.parametrize(
     ("content", "line"),
     [
