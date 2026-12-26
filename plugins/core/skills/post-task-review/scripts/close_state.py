@@ -39,14 +39,13 @@ retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines
 A task path is the plain name of a file or folder, and git is asked about exactly that name, in its
 `:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
 while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that
-very name. For more than one file give the folder, or name each file, a deleted one too until its
-removal is committed, and then leave it out: its name matches nothing any more. Without `--repo`
-that is so as soon as the removal is staged, and until the commit only the folder shows it. Without
-quotes the shell expands the pattern, and leaves out a deleted file and one in a folder further
-down. Git would read a path that starts with `:` as an instruction (`:!docs` is everything but
-`docs`), so one is refused, unless a file or folder on disk, in the index or in the last commit has
-exactly that name. Refused too are an empty path, and one that goes up with `..` from a link or from
-a folder that is not there, which the disk and git read as two different paths.
+very name. For more than one file give the folder, or name each file. Name a deleted file until its
+removal is committed, and then leave it out: its name matches nothing any more. Without quotes the
+shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git would
+read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one is
+refused, unless a file or folder on disk, in the index or in the last commit has exactly that name.
+Refused too are an empty path, and one that goes up with `..` from a link or from a folder that is
+not there, which the disk and git read as two different paths.
 
 It is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py` as the
 `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
@@ -382,15 +381,16 @@ def literal(path: str) -> str:
 
 
 def nothing_matches(paths: list[str]) -> str:
-    """What is said of task paths that name nothing, with what to write in place of a pattern."""
-    said = f"task path matches nothing: {', '.join(paths)}"
+    """What is said of task paths that name nothing, with what to do about one."""
     if any(set("*?[") & set(path) for path in paths):
-        said += (
-            " (a pattern is not expanded: give the folder, or name each file, a deleted one until "
-            "its removal is committed, without --repo until it is staged; without quotes the shell "
-            "leaves deleted files out)"
+        hint = (
+            "a pattern is not expanded: give the folder, or name each file, a deleted one until its "
+            "removal is committed, then leave it out; without quotes the shell leaves deleted files "
+            "out"
         )
-    return said
+    else:
+        hint = "check the name, and leave a deleted file out once its removal is committed"
+    return f"task path matches nothing: {', '.join(paths)} ({hint})"
 
 
 def classify_paths(
@@ -398,9 +398,11 @@ def classify_paths(
 ) -> tuple[list[str], list[str], list[str]]:
     """Split the task's paths into (unmatched, ignored, measurable).
 
-    Unmatched: absent from disk and index. `git status -- <path>` prints nothing for a path that
-    matches nothing, so a mistyped path read as clean and the line said yes (the cold read of
-    2026-12-03 fired it). Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
+    Unmatched: absent from disk, index and last commit. `git status -- <path>` prints nothing for a
+    path that matches nothing, so a mistyped path read as clean and the line said yes (the cold read
+    of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed, and
+    status lists it; a folder of which it holds lessons alone is unmatched, because status is told
+    to leave them out. Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
     ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
     line. Measurable: every path that is not unmatched, ignored ones included, because git status
     still lists a staged change of an ignored path and never lists an untracked ignored file."""
@@ -413,11 +415,12 @@ def classify_paths(
         except OSError as exc:  # a folder outside the root that may not be entered
             raise Unmeasured(f"cannot read {path} ({exc.strerror})") from exc
         if not there:
-            held = git(root, "ls-files", "--error-unmatch", "--", literal(path))
-            if held.returncode != 0:
-                unmatched.append(path)
-            else:
-                measurable.append(path)
+            named = ("--", literal(path))
+            held = git(root, "ls-files", "--error-unmatch", *named).returncode == 0
+            if not held:  # with no commit yet git fails here, and prints no name
+                last = git(root, "ls-files", "--with-tree=HEAD", *named, *LESSONS_EXCLUDED)
+                held = last.stdout != ""
+            (measurable if held else unmatched).append(path)
         else:
             # It takes no `:(literal)`. It reads no patterns either, and a whole path never starts
             # with `:`.
@@ -1956,8 +1959,8 @@ def main(argv: list[str] | None = None) -> int:
         dest="given",
         default=[],
         help="the task's own files or folders by name, a deleted file until its removal is "
-        "committed (without --repo until it is staged), repository-relative; after a --repo, that "
-        "repository's; no pattern: without quotes the shell leaves deleted files out",
+        "committed, repository-relative; after a --repo, that repository's; no pattern: without "
+        "quotes the shell leaves deleted files out",
     )
     parser.add_argument(
         "--repo",

@@ -1360,10 +1360,10 @@ def test_tc56_with_the_team_project_committed_the_line_is_yes(tmp_path: Path) ->
 
     mistyped = _groups(team)
     mistyped[mistyped.index("y.py")] = "no/such/y.py"
-    _assert_line(
-        _team_close(team, *mistyped),
-        f"Safe to close: no - billing: task path matches nothing: no/such/y.py; {notes}",
-    )
+    done = _team_close(team, *mistyped)
+    reason = "Safe to close: no - billing: task path matches nothing: no/such/y.py ("
+    assert (done.returncode, done.stderr) == (0, ""), done
+    assert done.stdout.startswith(reason) and done.stdout.endswith(f"); {notes}"), done
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -2447,17 +2447,12 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
 ) -> None:
     """A task path is a plain name, so a pattern is not expanded, whatever it would match: a changed
     file, a clean one or one of another repository. It matches nothing, as any name that nothing has,
-    and the message says what to give. It names the deleted file, because the same pattern without
-    quotes is a `yes` over one: the shell leaves it out."""
+    and the message says what to give."""
     root = _spelled_repo(tmp_path)
     inner = _team_repo(root / "billing")
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
-    hint = (
-        " (a pattern is not expanded: give the folder, or name each file, a deleted one until its "
-        "removal is committed, without --repo until it is staged; without quotes the shell leaves "
-        "deleted files out)"
-    )
+    hint = " (a pattern is not expanded: "
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
         _assert_refused(done, form, f"task path matches nothing: {path}{hint}")
@@ -2655,7 +2650,8 @@ def test_the_removal_of_one_of_two_twin_names_is_never_a_yes(
 ) -> None:
     """The last commit holds `y.py` and `Y.py`, and `Y.py` is removed in the index alone, as a clean
     up of two such names starts: neither the index nor the folder spells it so any more, and git
-    still lists it. On a disk that ignores letter case the name opens `y.py`, which is clean."""
+    still lists it. On a disk that ignores letter case the name opens `y.py`, which is clean, and on
+    one that does not it opens nothing."""
     team = _services_inside(tmp_path)
     repository = team / folder
     if not folder:
@@ -2664,11 +2660,59 @@ def test_the_removal_of_one_of_two_twin_names_is_never_a_yes(
     _track(repository, "Y.py", "another text\n")
     _git(repository, "rm", "-q", "--cached", "--", "Y.py")
     done = _close_of(team, form, f"{folder}Y.py")
-    if form == "group" or _ignores_case(tmp_path) or folder:
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert "1 uncommitted task path(s): Y.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("removal", "typed"),
+    [
+        (["rm", "src/b.py"], "src/b.py"),
+        (["rm", "src/b.py"], "./src/b.py"),
+        (["rm", "-r", "-f", "src"], "src"),
+        (["rm", "-r", "-f", "src"], "src/"),
+        (["mv", "src/b.py", "src/c.py"], "src/b.py"),
+    ],
+    ids=["file", "dot", "folder", "folder-slash", "renamed"],
+)
+def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
+    tmp_path: Path, form: str, removal: list[str], typed: str
+) -> None:
+    """Without `--repo` a removal that was staged matched nothing, so a person who then left the name
+    out got a `yes` over it. A name that the last commit alone holds is measured in both forms, also
+    beside a clean path. Control: with the removal committed the name matches nothing, and the message
+    says what to do."""
+    root = _spelled_repo(tmp_path)
+    _git(root, *removal)
+    for beside in ([], ["old/kept.py"]):
+        done = _close_of(root, form, *beside, typed)
+        assert (done.returncode, done.stderr) == (0, ""), done
         assert done.stdout.startswith("Safe to close: no - "), done
-        assert "1 uncommitted task path(s): Y.py; " in done.stdout, done
-    else:
-        _assert_refused(done, form, "matches nothing: Y.py")
+        assert "uncommitted task path(s): src/" in done.stdout, done
+        assert "matches nothing" not in done.stdout, done
+    _git(root, "commit", "-q", "-m", "removed")
+    done = _close_of(root, form, typed)
+    _assert_refused(done, form, f"task path matches nothing: {typed} (")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_folder_that_held_lessons_alone_is_no_yes_once_they_are_removed(
+    tmp_path: Path, form: str
+) -> None:
+    """The last commit holds `.ai` and git status leaves the lessons in it out, so nothing is listed
+    for the name: it matches nothing, as before. Control: with a second file in it, that file is the
+    `no`."""
+    root = _repo(tmp_path)
+    _git(root, "rm", "-q", "--", ".ai/learnings.md")
+    _assert_refused(_close_of(root, form, ".ai"), form, "matches nothing: .ai")
+    _git(root, "reset", "-q", "--hard")
+    _track(root, ".ai/note.md", "1\n")
+    _git(root, "rm", "-q", "-r", "-f", "--", ".ai")
+    done = _close_of(root, form, ".ai")
+    assert "1 uncommitted task path(s): .ai/note.md; " in done.stdout, done
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -2786,6 +2830,8 @@ def test_a_repository_with_no_commit_yet_is_measured(tmp_path: Path, form: str) 
     typed = "New.md" if _ignores_case(root) else "new.md"
     done = _close_of(root, form, typed)
     assert "1 uncommitted task path(s): new.md; " in done.stdout, done
+    _git(root, "rm", "-q", "-f", "new.md")
+    _assert_refused(_close_of(root, form, "new.md"), form, "matches nothing: new.md")
 
 
 @pytest.mark.usefixtures("isolated_git")
