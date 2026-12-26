@@ -147,14 +147,10 @@ where, and the same step puts it into every brief that copies the old text: grep
 record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
 
 **Search before you log a `detail`.** Search the approved documents for each number, name and answer
-the change alters. A hit that a criterion, a decision, a contract or a "Files NOT to modify" entry rests
-on makes the row at least `design`, even when you did not edit that sentence: correct each criterion that
-holds the old answer (one still expected "4 of 4 dropped" after the rule had changed), and run any reader
-trial of the old text again. Any other hit stays as approved: the row's Was → now cell names the passage
-and says what holds now, so a renamed helper or test file that only a task names waits for nobody. A pass
-value that measures the text itself (its line count, `numstat`, a hunk header) is no such hit when it
-only records what the edit was expected to give (a limit that a criterion or an NFR sets is one): in the
-same commit put its new value into that cell, and run the check against it.
+the change alters. A hit makes the row at least `design`, even when you did not edit that sentence:
+correct each criterion that holds the old answer (one still expected "4 of 4 dropped" after the rule
+had changed), and run any reader trial of the old text again. In the same commit correct each pass
+value that measures the text itself (its line count, `numstat`, a hunk header).
 
 ### The marker line and the Agreed cell
 
