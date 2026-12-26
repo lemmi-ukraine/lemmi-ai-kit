@@ -76,7 +76,7 @@ you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orch
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular. It flags nothing for a git-ignored file in a
-`node_modules` or `__pycache__` folder. It names each repository below `.specs` and fails: look into those yourself before you delete.
+`node_modules` or `__pycache__` folder. It alone counts what lies in an archive folder: `kinds` and `coverage` leave out `backups`, `.ai/tmp`, `node_modules` and `__pycache__` without a word, so look for those folders yourself and give what they hold a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
 It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
@@ -417,14 +417,14 @@ for sym in <every 4a symbol>; do
 done
 ```
 
-A non-zero exit is not something to explain in the plan's prose. It means a row is wrong.
+A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. **One exception, for `refs`:** it lists the clean-up plan itself where that writes the file's path, and for a brief the settled record that `extraction` requires. Write these two in the plan as expected; every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run `refs`, `fundep` or `extraction` again with `--within .` (`evidence` has no such option).
 **Record each gate's exit code in the plan** — a gate whose output you did not read is UNRUN, and
 "it looked fine" is how the 34-verdict / 14-false-positive pass reported itself as complete.
 
 **And a gate that passed over a population it could not see is also UNRUN.** Before quoting any
 exit 0, state what that instrument cannot look at: `census` cannot see kind, `kinds` cannot see
 whether a condition is met, `refs` cannot see an executable's arguments, and every one of them was
-blind to something that mattered here. Establishing an instrument's blind spot is part of running it.
+blind to something that mattered here. Establishing an instrument's blind spot is part of running it. **A PASS of `refs` or `fundep` is no proof that nothing reads the file:** they compare text, and miss a script that names the file beside it (`./x.json`, `"$HERE/x.json"`) or builds the path, and a document that writes `../design.md` or `./0001-x.md`. Open the scripts beside the file yourself. `extraction` misses an OPEN line that writes `./briefs/run.md`; `evidence` counts an `openapi.yaml` in the spec folder itself as code. No sweep reads a worktree or a clone beside the project unless a searched folder lies around both. Read an answer with "it cannot be opened" as not measured, also when it exits 0. The script's `--help` lists the limits under "What a pass does not prove".
 
 ### 5.5b — Invoke `plan-critic`, and actually walk its reference files
 

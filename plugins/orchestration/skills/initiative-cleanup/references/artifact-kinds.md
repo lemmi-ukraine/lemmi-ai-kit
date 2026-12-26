@@ -57,6 +57,11 @@ has **another home**. Two independent failure modes, either of which keeps the f
 2. **No decision record cites it.** Then archiving removes the only copy from the repo. Extract the
    reasoning into a decision record *first*, or keep the file.
 
+A record settles a brief only where it names it in full or by its path from the project or from a folder that
+holds the record, without `./` or `../` before it. **An OPEN line that writes `./briefs/run.md` or
+`../briefs/run.md` is not seen,** so beside a settled line the brief reads SPENT: search the records for
+the brief's bare name too. A record in a worktree or a clone inside the project counts as the project's.
+
 **Measured case worth internalising:** a brief describing an archiving operation that
 **is finished** — the intuitive case for archiving the brief. `extraction` returns
 **NOT SPENT**, because zero decision records carry its reasoning. Finished work and spent scaffolding
@@ -84,6 +89,11 @@ that treats those like citations has silently become a code change. If `fundep` 
 repoint the executable **in the same commit** or do not move the file.
 
 Comment lines are excluded deliberately — a `#` line naming the path is a citation, not a dependency.
+
+**A PASS is no proof that nothing reads the file.** The guard compares text, in `.sh`, `.bash`, `.ps1`, `.py`,
+`.yaml` and `.yml` files only. It misses a script that names the file beside it (`./x.json`,
+`"$HERE/x.json"`), one that builds the path (`"$SPEC/x.json"`, `os.path.join(...)`), a path with backslashes,
+and every reader of another type, such as a `Makefile`. Open the scripts beside the file yourself.
 
 ## Declaring kinds for an initiative
 

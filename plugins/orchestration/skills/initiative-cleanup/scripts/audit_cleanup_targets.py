@@ -47,17 +47,41 @@ outermost: `refs`, `fundep`, `extraction` and `evidence` look there, and print e
 names the target as it was typed, in full, or by its path from a folder that holds both: `tasks/x.md` in a
 service of a monorepo is the service's own. `refs` does not count the bare name `x.md` in another file of
 that `tasks`, since many files share one. What lets a file go, which is code or a settled record, counts
-only in the project, and a record settles only what it names by such a path or in full; where that path
-leads to a file nearer to the record, it settles that one. From inside a `.specs` that is a repository of
-its own, the project is the one around it. A project of which git holds no file is no part of the
-repository around it.
+only in the project; a record in a worktree or a clone inside the project counts as the project's. A
+record settles only what it names in full or by such a path, written without `./` or `../` before it; where
+that path leads to a file nearer to the record, it settles that one. From inside a `.specs` that is a
+repository of its own, the project is the one around it. A project of which git holds no file is no part
+of the repository around it.
 
-The answer lists under "not searched" what it did not read: a repository that only holds the script,
-what `--within` leaves out, a link to a folder elsewhere, and what cannot be opened.
+The answer lists under "not searched" what it did not read: the repository that holds the script, when the
+working folder and the target lie elsewhere (for a worktree it may be the main checkout), what `--within`
+leaves out, a link to a folder elsewhere, and what cannot be opened. None of these changes the exit code,
+so read a pass beside "it cannot be opened" as not measured. `evidence` lists only the first of them and
+says nothing of a spec file that it cannot open, as `kinds` and `coverage` say nothing of such a folder.
+The census ends with 2 for a folder that it cannot open, and `extraction` for a record.
 
 A home folder under git may hold a million files. Past 100,000 files around the project the answer is
 exit 2, or exit 1 with what was found until then, and `--within <folder>` names the outermost folder to
 search, whatever its size.
+
+What a pass does not prove
+--------------------------
+These gates compare text, so a pass is no proof that nothing reads the file. They do not see:
+  * `fundep` and `refs`: a script that names the file beside it (`./x.json`, `"$HERE/x.json"`), builds the
+    path (`"$SPEC/x.json"`, `os.path.join(...)`) or writes it with backslashes.
+  * `fundep` and `refs`: a path with no folder before the name once `./` and `../` are taken off, such as
+    `../design.md` in a folder below the file or `./0001-x.md` beside it. For a folder as the target that
+    is `../billing/design.md` too, unless the folder lies directly in `.specs` or in a searched repository.
+  * `fundep`: any type but .sh, .bash, .ps1, .py, .yaml and .yml, so no Makefile and no package.json.
+    `refs` opens every type, but leaves out a file with a NUL byte near its start, such as a UTF-16 script.
+  * `extraction`: an OPEN line that writes `./briefs/run.md` or `../briefs/run.md`.
+  * `refs`, `fundep`, `extraction`, `kinds` and `coverage`: what lies in `.ai/tmp`, `backups`,
+    `node_modules` or `__pycache__`. Only `refs` says so. `kinds` and `coverage` pass a root that holds
+    nothing else, with 0 files; the census counts them.
+  * `refs`, `fundep` and `extraction`: a worktree or a clone beside the project, unless a searched folder
+    lies around both. `--within` can name such a folder. Only one that holds the script is named.
+`evidence` counts each file of a code type that the ref holds as code, also one in the spec folder itself:
+an `openapi.yaml` there reads IMPLEMENTED.
 
 Subcommands
 -----------
@@ -76,7 +100,7 @@ Subcommands
             status.
   fundep    Is a path read by an executable (shell array, python literal)? Then it is a
             FUNCTIONAL dependency, not a citation, and moving it breaks a program. The target is
-            read as in `refs`.
+            read as in `refs`. A pass says that no such line was found.
   evidence  Classify a symbol as CODE / DOC-ONLY / ABSENT in a ref (--ref, default HEAD),
             and flag it if it is shared across several spec directories on disk (a shared
             symbol proves nothing about any one). The symbol is searched as a fixed string,
@@ -97,8 +121,8 @@ Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that 
 read a 2 as ABSENT, as untracked or as a pass. A target of refs, fundep or extraction that neither
 the disk nor git holds ends with 2, and so does one with a repository around the project that is too
 large to search, unless something was found before the limit: that is 1. The census also stops with 2
-while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is refused when it is given twice; only
---code-suffix may repeat.
+while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is
+refused when it is given twice; only --code-suffix may repeat.
 """
 
 from __future__ import annotations
@@ -367,11 +391,14 @@ def _searched(*folders: Path, label: str = "searched in") -> str:
 
 def _holder_aside(folders: Collection[Path]) -> list[str]:
     """The repository that holds this script, when it is none of the searched `folders`: with
-    `~/.claude` under git its transcripts would name every target. The answer says that it was not read."""
+    `~/.claude` under git its transcripts would name every target. The answer says that it was not read:
+    it may also be the main checkout of the worktree that the script is started in."""
     its = _top_of(Path(__file__).resolve().parent)
     if its is None or any(_as_listed(its).is_relative_to(one) for one in folders):
         return []
-    return [f"{_as_listed(its).as_posix()} (it only holds this script)"]
+    return [
+        f"{_as_listed(its).as_posix()} (it holds this script, the working folder lies elsewhere)"
+    ]
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
@@ -1409,7 +1436,9 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
             "  STOP  a decision record still describes this work as OPEN. A citation is not"
         )
         print(
-            "        evidence of extraction when the citing line says the work is unfinished."
+            "        evidence of extraction when the citing line says the work is unfinished.\n"
+            "        A line in another checkout around the project speaks for that checkout. Once you\n"
+            "        have read it, `--within` with the project's folder leaves that checkout out."
         )
         sweep.print_cut()
         return 1
@@ -1436,10 +1465,11 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
         )
         print("        the reasoning into a decision record FIRST, or keep the file.")
         print(
-            "        A record names it by its path from the project, or from a folder that"
+            "        A record names it by its path from the project, or from a folder that holds"
         )
         print(
-            "        holds the record: the same name elsewhere is another folder's file."
+            "        the record, without ./ or ../ before it: the same name elsewhere is another\n"
+            "        folder's file."
         )
         return 1
 
@@ -1458,6 +1488,9 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
     one initiative's folder holds 9 capture paths in a `FILES=()` array; each is an
     argument to a running program, not a reference in prose. Crossing that line without
     noticing is how a documentation sweep silently becomes a code change.
+
+    A pass says that no line was found, not that no program reads the file: a script may name the file
+    beside it (`"$HERE/x.json"`) or build the path, and a Makefile is not opened.
     """
     try:
         sweep = _sweep_for(target, within)
@@ -1526,7 +1559,10 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
         return _unmeasured(target, sweep.cut + sweep.less)
 
     print()
-    print("PASS  no executable reads this path -- any inbound reference is a citation")
+    print(
+        "PASS  no executable was found that names this path. That is no proof that none reads it, since a\n"
+        "      script may name the file beside it or build the path. Look into those yourself."
+    )
     return 0
 
 
@@ -1534,7 +1570,8 @@ def _spec_dirs_naming(base: Path, symbol: str) -> list[str]:
     """Names of the folders directly under the spec root `base` whose files mention the symbol.
 
     Read from the working tree, never from a ref: spec folders are routinely untracked, so a
-    ref's `git grep` could not see them and a symbol named by several would never be SHARED.
+    ref's `git grep` could not see them and a symbol named by several would never be SHARED. A
+    file that cannot be opened counts as one that does not hold the symbol, and no line names it.
     """
     owning: list[str] = []
     for folder in sorted(p for p in base.iterdir() if p.is_dir()):
@@ -1575,7 +1612,8 @@ def cmd_evidence(
     not run is not ABSENT.
 
     Code counts only in the project, whose work this is. That a symbol is SHARED stops the delete in
-    a folder around it too.
+    a folder around it too, which may be another checkout. A spec file that cannot be opened is passed
+    over, so a symbol may be SHARED without a word of it.
     """
     if not _resolves_to_commit(root, ref):
         print(f"FAIL  ref does not resolve to a commit: {ref}\n{_searched(root)}")
@@ -1655,7 +1693,8 @@ def cmd_evidence(
             f"  WARN  symbol appears under {len(owning)} spec dirs -- it is SHARED, so it"
         )
         print(
-            "        proves nothing about any single one. Pick a symbol unique to the spec."
+            "        proves nothing about any single one. Pick a symbol unique to the spec.\n"
+            "        The folders below may lie in another checkout around the project: its specs count too."
         )
         for name in owning[:8]:
             print(f"          {(folder / name).as_posix()}")
@@ -1700,7 +1739,9 @@ def cmd_refs(target: str, within: str | None = None) -> int:
                 sweep.weigh(line, path)
 
     print(f"REFS  target={target}\n{sweep.report()}")
-    print(f"  live inbound references : {len(live)}  (archives/scratch skipped)")
+    print(
+        f"  live inbound references : {len(live)}  (archives, scratch and binary files skipped)"
+    )
     authority = [
         path
         for path, _, _ in live

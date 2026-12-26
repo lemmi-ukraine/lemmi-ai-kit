@@ -77,13 +77,15 @@ def _write(repo: Path, relative: str, text: str) -> None:
 
 
 def _init(folder: Path) -> None:
-    """A repository with an author of its own: git on another machine may know none."""
+    """A repository that takes nothing from the settings of the machine: git may know no author there,
+    or ignore folders that a test fills."""
     _git(folder, "init", "-q")
     for key, value in (
         ("user.name", "Fixture"),
         ("user.email", "fixture@example.invalid"),
         ("core.autocrlf", "false"),
         ("commit.gpgsign", "false"),
+        ("core.excludesFile", ""),
     ):
         _git(folder, "config", "--local", key, value)
 
@@ -97,8 +99,8 @@ def _commit(repo: Path, message: str) -> None:
 def consumer(tmp_path: Path) -> Consumer:
     """A copied-out skill beside a repository whose branch `feature` alone holds a symbol.
 
-    The copy sits outside this repository because the script looks for a `.git` above itself
-    and falls back to the working directory, which is the temporary repository here.
+    The copy sits outside any repository, as an installed plugin does. The script reads paths from the
+    working folder, but from the top of a repository that holds both that folder and the script.
     """
     installed = (
         tmp_path / "plugin cache" / "orchestration" / "skills" / "initiative-cleanup"
@@ -1390,6 +1392,7 @@ _GATES = {
     "evidence": ["evidence", "--symbol", "RATES"],
 }
 _SEARCHED = "  searched in : "
+_HOLDS_THE_SCRIPT = "it holds this script, the working folder lies elsewhere"
 
 
 def _project(consumer: Consumer) -> dict[str, int]:
@@ -1416,7 +1419,7 @@ def test_a_plugin_whose_folder_is_under_git_reads_the_project(
     assert before.returncode == after.returncode == right, _both(before) + _both(after)
     place = tmp_path.resolve().as_posix()
     around = f"{' ' * len(_SEARCHED)}{place}\n"
-    aside = f"  not searched: {place}/plugin cache (it only holds this script)\n"
+    aside = f"  not searched: {place}/plugin cache ({_HOLDS_THE_SCRIPT})\n"
     same = after.stdout.replace(around, "").replace(aside, "")
     assert same == before.stdout, _both(before) + _both(after)
 
@@ -1865,7 +1868,7 @@ def test_the_plugins_repository_says_nothing_of_a_project_without_git(
     right = {"census": 2, "evidence": 2, "refs": 0, "fundep": 0}.get(gate, 1)
     assert result.returncode == right, _both(result)
     place = plugins.resolve().as_posix()
-    said = result.stdout.replace(f"{place} (it only holds this script)", "")
+    said = result.stdout.replace(f"{place} ({_HOLDS_THE_SCRIPT})", "")
     assert place not in said, _both(result)
 
 
@@ -2175,7 +2178,7 @@ def test_a_repository_that_only_holds_the_script_is_named_and_not_searched(
     )
 
     place = aside.resolve().as_posix()
-    assert _passed_over(apart.stdout) == {place: "it only holds this script"}
+    assert _passed_over(apart.stdout) == {place: _HOLDS_THE_SCRIPT}
     assert "script aside/run.sh" not in apart.stdout, _both(apart)
     assert _passed_over(inside.stdout) == _passed_over(none.stdout) == {}
 
