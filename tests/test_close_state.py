@@ -1673,22 +1673,29 @@ def _in_process(
 @pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
 @pytest.mark.parametrize(
-    ("command", "quick"),
-    [("status", "none"), ("ls-files", "none"), ("ls-files", "--with-tree=HEAD")],
-    ids=["status", "both-listings", "index-listing"],
+    ("command", "slow", "quick"),
+    [
+        ("status", "status", "none"),
+        ("ls-files", "ls-files", "none"),
+        ("ls-files", "ls-files", "--with-tree=HEAD"),
+        ("ls-files", "-m", "none"),
+    ],
+    ids=["status", "both-listings", "index-listing", "marked-file"],
 )
 def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
+    slow: str,
     quick: str,
 ) -> None:
     """team-project-collaboration#TC-59, a repository too slow to answer: the `git` found first on
-    PATH sleeps past the limit on `status`, or on the two `ls-files` before it, or on the second of
-    them alone, and is the real one for the rest. The line names the command that was slow. Control:
-    with the real `git` first, the same group says `yes`."""
+    PATH sleeps past the limit on `status`, on the two `ls-files` before it, on the second of them
+    alone, or on the one that compares a marked file, and is the real one for the rest. The line
+    names the command that was slow. Control: with the real `git` first, the same group says `yes`."""
     team = _three_repositories(tmp_path)
+    _git(team / "billing", "update-index", "--assume-unchanged", "y.py")
     billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
     module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
     monkeypatch.chdir(team)  # process state the script reads: the session's folder
@@ -1696,16 +1703,16 @@ def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
 
     real = shutil.which("git")
     assert real is not None
-    slow = tmp_path / "slow"
-    slow.mkdir()
-    (slow / "git").write_text(
+    stand_in = tmp_path / "slow" / "git"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
         f'#!/bin/sh\ncase " $* " in *" {quick} "*) ;; '
-        f'*" {command} "*) exec sleep 60 ;; esac\nexec "{real}" "$@"\n',
+        f'*" {slow} "*) exec sleep 60 ;; esac\nexec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",
     )
-    (slow / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{slow}{os.pathsep}{os.environ['PATH']}")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
     # Lowered to prove the guard bites: the shipped limit is 60 s, and no fixture git is slower.
     monkeypatch.setitem(module.git.__kwdefaults__, "timeout", 1)
 
@@ -2260,6 +2267,8 @@ def test_a_folder_that_is_not_on_disk_is_measured_in_each_spelling_git_holds(
     `SRC/b.py`. Neither spelling is on disk to compare, so the disk's own rule for letter case
     decides whether the two are one folder. Control: with that file left out too, no line names it."""
     root = _repo(tmp_path)
+    _git(root, "config", "core.sparseCheckout", "true")
+    (root / ".git" / "info" / "sparse-checkout").write_text("/.ai/\n", encoding="utf-8")
     _track(root, "src/a.py", "1\n")
     _track(root, "SRC/b.py", "1\n")
     _git(root, "update-index", "--skip-worktree", "src/a.py")
@@ -2754,6 +2763,133 @@ def test_staged_work_outside_a_sparse_checkout_is_a_no(
         assert done.returncode == (2 if gone else 0), done
 
 
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("cone", ["--cone", "--no-cone"])
+def test_what_a_sparse_checkout_leaves_out_is_no_change(
+    tmp_path: Path, form: str, cone: str
+) -> None:
+    """A committed file that the checkout leaves out is not on disk, and with `--repo` it matched
+    nothing: a `no` over clean work. Git marks it as it marks a file that a person told it to skip.
+    Control: one that a person marked and deleted, inside the checkout, is a `no`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "sparse-checkout", "set", cone, "old")
+    assert not (root / "src").exists()
+    for typed in ("src/a.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: yes - "), (typed, done)
+    _git(root, "update-index", "--skip-worktree", "old/kept.py")
+    (root / "old" / "kept.py").unlink()
+    if not _knows_sparse_rules(root):
+        pytest.skip("this git cannot say what a sparse checkout leaves out")
+    done = _close_of(root, form, "old")
+    assert "1 uncommitted task path(s): old/kept.py; " in done.stdout, done
+
+
+def _knows_sparse_rules(root: Path) -> bool:
+    """Whether this git has `sparse-checkout check-rules`, which came with 2.41."""
+    command = ["git", "sparse-checkout", "check-rules"]
+    done = subprocess.run(
+        command, cwd=root, capture_output=True, input=b"", check=False
+    )
+    return done.returncode == 0
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mark", ["--skip-worktree", "--assume-unchanged"])
+@pytest.mark.parametrize("typed", ["src/b.py", "src", "."])
+def test_a_file_that_git_was_told_not_to_look_at_is_compared(
+    tmp_path: Path, form: str, mark: str, typed: str
+) -> None:
+    """Git status lists nothing for a marked file, so one that was edited or deleted was a `yes`. The
+    comparison starts no hook and leaves the repository as it was. Control: a marked file that is as
+    the index has it is a `yes`, also when only its time differs."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    hook, ran = tmp_path / "hooks" / "post-index-change", tmp_path / "ran"
+    hook.parent.mkdir()
+    hook.write_text(f"#!/bin/sh\n: > '{ran}'\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    _git(root, "update-index", mark, "src/b.py")
+    _git(root, "config", "core.splitIndex", "true")
+    _git(root, "config", "core.hooksPath", str(hook.parent))
+    held = root / "src" / "b.py"
+    os.utime(held, (1_600_000_000, 1_600_000_000))
+    before = _files(root / ".git")
+
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    held.write_text("2\n", encoding="utf-8", newline="\n")
+    edited = _close_of(root, form, typed)
+    held.unlink()
+    deleted = _close_of(root, form, typed)
+    for done in (edited, deleted):
+        assert done.stdout.startswith("Safe to close: no - "), done
+        assert "1 uncommitted task path(s): src/b.py; " in done.stdout, done
+        assert "matches nothing" not in done.stdout, done
+    assert (_files(root / ".git"), ran.exists()) == (before, False)
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    """Every file below a folder, with its bytes."""
+    found = (path for path in folder.rglob("*") if path.is_file())
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in found}
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("setting", ["diff.ignoreSubmodules", "submodule.sub.ignore"])
+def test_a_deleted_submodule_is_a_no_whatever_hides_it(
+    tmp_path: Path, form: str, setting: str
+) -> None:
+    """Git status lists nothing for a submodule that it is told to ignore, so one whose folder is gone
+    was a `yes`. Control: with its folder there, `yes`."""
+    root = _spelled_repo(tmp_path)
+    other = _team_repo(tmp_path / "other")
+    allowed = ("-c", "protocol.file.allow=always")
+    _git(root, *allowed, "submodule", "--quiet", "add", str(other), "sub")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "config", setting, "all")
+    for typed in ("sub", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: yes - "), (typed, done)
+    shutil.rmtree(root / "sub")
+    for typed in ("sub", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        assert "1 uncommitted task path(s): sub; " in done.stdout, (typed, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_link_that_names_nothing_is_a_task_path_of_its_own(
+    tmp_path: Path, form: str
+) -> None:
+    """Without `--repo` such a link matched nothing: exit 2, for one that git ignores and for a new one
+    alike. The first is named in the note, the second is uncommitted, and once committed it is clean."""
+    root = _spelled_repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("kept\n", encoding="utf-8")
+    for name in ("kept", "new"):
+        _link(root / name, root / "nowhere")
+    done = _close_of(root, form, "kept")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    assert (
+        "1 task path(s) git-ignored (kept on disk, never committed): kept; "
+        in done.stdout
+    ), done
+    done = _close_of(root, form, "new")
+    assert "1 uncommitted task path(s): new; " in done.stdout, done
+    _git(root, "add", "new")
+    _git(root, "commit", "-q", "-m", "link")
+    done = _close_of(root, form, "new")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
 def _folds(root: Path, kept: str, folded: str) -> bool:
     """Make the checkout sparse, with `kept` alone in it: whether the index holds `folded` as one."""
     for args in (
@@ -2836,9 +2972,13 @@ def test_a_folder_that_held_lessons_alone_is_no_yes_once_they_are_removed(
     tmp_path: Path, form: str
 ) -> None:
     """The last commit holds `.ai` and git status leaves the lessons in it out, so nothing is listed
-    for the name: it matches nothing, as before. Control: with a second file in it, that file is the
-    `no`."""
+    for the name. While the index holds it too, the folder is uncommitted; with the removal staged
+    it matches nothing, as before. Control: with a second file in it, that file is the `no`."""
     root = _repo(tmp_path)
+    shutil.rmtree(root / ".ai")
+    done = _close_of(root, form, ".ai")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert "1 uncommitted task path(s): .ai; " in done.stdout, done
     _git(root, "rm", "-q", "--", ".ai/learnings.md")
     _assert_refused(_close_of(root, form, ".ai"), form, "matches nothing: .ai")
     _git(root, "reset", "-q", "--hard")
@@ -2870,14 +3010,24 @@ def test_two_folders_that_differ_in_letter_case_are_two_task_paths(
 @pytest.mark.skipif(sys.platform == "win32", reason="the failing git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
-@pytest.mark.parametrize("works", ["none", "--with-tree=HEAD"], ids=["both", "index"])
+@pytest.mark.parametrize(
+    ("fails", "works"),
+    [
+        ("ls-files", "none"),
+        ("ls-files", "--with-tree=HEAD"),
+        ("update-index", "none"),
+        ("-m", "none"),
+    ],
+    ids=["both-listings", "index-listing", "marked-file-write", "marked-file-read"],
+)
 def test_an_index_git_cannot_list_is_never_a_yes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, works: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, fails: str, works: str
 ) -> None:
-    """With no tracked names there is no spelling to go by, and without the index's own listing a
-    removal reads as none: the `git` found first on PATH fails on every `ls-files`, or on the
-    index's alone, and is the real one for the rest. Control: with the real `git`, `yes`."""
+    """With no tracked names there is no spelling to go by, without the index's own listing a removal
+    reads as none, and a marked file that is not compared reads as clean: the `git` found first on
+    PATH fails on one of these and is the real one for the rest. Control: with the real `git`, `yes`."""
     root = _spelled_repo(tmp_path)
+    _git(root, "update-index", "--assume-unchanged", "src/b.py")
     done = _close_of(root, form, "src/b.py")
     assert done.stdout.startswith("Safe to close: yes - "), done
 
@@ -2887,7 +3037,7 @@ def test_an_index_git_cannot_list_is_never_a_yes(
     broken.mkdir()
     (broken / "git").write_text(
         f'#!/bin/sh\ncase " $* " in\n*" {works} "*) ;;\n'
-        '*" ls-files "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
+        f'*" {fails} "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",

@@ -57,9 +57,19 @@ given in other letters still matches nothing.
 A file that the last commit holds and the index does not is a removal that is not committed, also
 when git status lists nothing for it. Git runs with its sparse index off: such an index holds a
 folder outside a sparse checkout as one entry, and status, asked for a file in it, names no staged
-change. Status stays silent, and so does this line, about what git was told not to look at: a file
-marked `--skip-worktree` or `--assume-unchanged`, a file mode with `core.fileMode` off, a submodule
-with `ignore = all`, and what a `core.fsmonitor` hook does not report.
+change. Status is silent too about a file marked `--skip-worktree` or `--assume-unchanged`, and
+`ignoreSubmodules` can hide a submodule whose folder is gone. So git compares these once more, by an
+index in a temporary folder that holds them with no mark, and one that differs is uncommitted. So is
+a task path that is gone from the disk while the index holds it, also an `.ai` that held lessons
+alone. What a sparse checkout merely leaves out of the folder is no change, and neither is a conflict
+of a merge that was resolved as "ours": that file is as the last commit has it.
+
+Known limits. The line is silent, as status is, about a file mode with `core.fileMode` off, about any
+other change of a submodule with `ignore = all`, about a changed file outside a sparse checkout with
+`sparse.expectFilesOutsideOfPatterns` on, and about what a `core.fsmonitor` hook does not report. In
+a sparse checkout, a git before 2.41 cannot tell a file that a person marked and deleted from one
+that is left out. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both
+names are given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -152,12 +162,13 @@ not pushed (cached, not fetched)" or "<name>: pushed (cached, not fetched)" a no
 paths are the ones git status lists as ignored, a folder whole, so a task folder that holds tracked
 files is measured but not named. No fetch runs for a group, so its push note reads the
 remote-tracking refs as they are. In a group's folder git runs only as `git --no-optional-locks
-status`, `git --no-optional-locks ls-files` and `git rev-list`, with the folder's parent a ceiling,
-so a folder that is no repository's top is never read as the repository around it. A repository git
-cannot read is the reason "<name>: state unknown: <git's first error line>", and a path that matches
-nothing there is the reason "<name>: task path matches nothing: <paths>": an unknown is never a
-`yes`. The lessons note counts the store of the kit project of the working folder, and the team
-usage check looks around that folder.
+status`, `git --no-optional-locks ls-files` and `git rev-list`, and, for files that are marked, as
+commands that read its settings and write an index in a temporary folder. The folder's parent is a
+ceiling, so a folder that is no repository's top is never read as the repository around it. A
+repository git cannot read is the reason "<name>: state unknown: <git's first error line>", and a
+path that matches nothing there is the reason "<name>: task path matches nothing: <paths>": an
+unknown is never a `yes`. The lessons note counts the store of the kit project of the working
+folder, and the team usage check looks around that folder.
 
 A REPOSITORY BELOW THE ROOT
 ---------------------------
@@ -212,6 +223,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 from collections.abc import Sequence
@@ -306,14 +318,20 @@ def find_program(name: str) -> str:
 
 
 def git(
-    root: Path, *args: str, timeout: int = 60, ceiling: str | None = None
+    root: Path,
+    *args: str,
+    timeout: int = 60,
+    ceiling: str | None = None,
+    index: str | None = None,
+    given: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting, and in
     a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit, at an
     interrupt or at a signal that `stop_run` answers.
     The sparse index is off, or status and ls-files name nothing in a folder that it holds as one
     entry. That changes how git reads the index, and nothing here writes one.
-    `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
+    `ceiling`, a folder git must not look for a repository in, is added to any the caller set.
+    `index` is a file git takes for the repository's index, and `given` what it reads as its input."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     if ceiling is not None:
@@ -321,11 +339,13 @@ def git(
         env["GIT_CEILING_DIRECTORIES"] = (
             f"{held}{os.pathsep}{ceiling}" if held else ceiling
         )
+    if index is not None:
+        env["GIT_INDEX_FILE"] = index
     try:
         with subprocess.Popen(
             [find_program("git"), "-c", "index.sparse=false", *args],
             cwd=root,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if given is None else subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -335,7 +355,7 @@ def git(
             start_new_session=True,
         ) as started:
             try:
-                output, errors = started.communicate(timeout=timeout)
+                output, errors = started.communicate(given, timeout=timeout)
             except BaseException:  # the time is up, or a signal
                 end_group(started)
                 started.kill()
@@ -423,17 +443,8 @@ def classify_paths(
     ignored: list[str] = []
     measurable: list[str] = []
     for path in paths:
-        try:
-            there = (root / path).exists()
-        except OSError as exc:  # a folder outside the root that may not be entered
-            raise Unmeasured(f"cannot read {path} ({exc.strerror})") from exc
-        if not there:
-            named = ("--", literal(path))
-            held = git(root, "ls-files", "--error-unmatch", *named).returncode == 0
-            if not held:  # with no commit yet git fails here, and prints no name
-                last = git(root, "ls-files", "--with-tree=HEAD", *named, *LESSONS_EXCLUDED)
-                held = last.stdout != ""
-            (measurable if held else unmatched).append(path)
+        if not on_disk(root, path):
+            (measurable if is_held(root, path) else unmatched).append(path)
         else:
             # It takes no `:(literal)`. It reads no patterns either, and a whole path never starts
             # with `:`.
@@ -442,6 +453,17 @@ def classify_paths(
                 ignored.append(path)
             measurable.append(path)
     return unmatched, ignored, measurable
+
+
+def is_held(root: Path, path: str, ceiling: str | None = None) -> bool:
+    """Whether the index holds the path, or else the last commit does, the lessons in it left out.
+    Git itself is asked, because on macOS it composes the accents of its arguments."""
+    named = ("--", literal(path))
+    if git(root, "ls-files", "--error-unmatch", *named, ceiling=ceiling).returncode == 0:
+        return True
+    # With no commit yet git fails here, and prints no name.
+    last = ("ls-files", "--with-tree=HEAD", *named, *LESSONS_EXCLUDED)
+    return git(root, *last, ceiling=ceiling).stdout != ""
 
 
 def entries(text: str) -> list[list[str]]:
@@ -1589,36 +1611,104 @@ def held_paths(
     return held if held.returncode == 0 else git(Path.cwd(), *listing, ceiling=ceiling)
 
 
-def index_paths(
+def index_records(
     folder: str, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`git ls-files -z` in `folder`: every path of the index alone."""
-    listing = ("-C", folder, "--no-optional-locks", "ls-files", "-z")
+    """`git ls-files -v -s -z` in `folder`: `<mark> <mode> <object> <stage>`, a tab and the path for
+    every entry of the index. The mark is `S` for a file marked `--skip-worktree`, and a small letter
+    for one marked `--assume-unchanged`."""
+    listing = ("-C", folder, "--no-optional-locks", "ls-files", "-v", "-s", "-z")
     return git(Path.cwd(), *listing, ceiling=ceiling)
 
 
-def removed_names(held: str, index: str) -> list[str]:
-    """The files that the last commit holds and the index does not, the lessons left out, `held`
-    and `index` being the outputs of `held_paths` and `index_paths`. Each is a removal that is not
-    committed."""
-    gone = set(held.split("\0")) - set(index.split("\0"))
-    return sorted(
-        name
-        for name in gone
-        if name not in (LEGACY, STORE) and not name.startswith(f"{STORE}/")
-    )
+def record_path(record: str) -> str:
+    """The path of one of `index_records`."""
+    return record.partition("\t")[2]
 
 
-def unlisted_removals(paths: list[str], removed: list[str], dirty: list[str]) -> list[str]:
-    """The removals at or under the task paths, all from the root, that git status, whose entries are
-    `dirty`, did not list, whatever made it silent: they count as uncommitted all the same."""
-    given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
-    return [
-        name
-        for name in removed
-        if name not in given
-        and any(each in (name, ".") or name.startswith(f"{each}/") for each in paths)
+def within(name: str, paths: list[str]) -> bool:
+    """Whether a path from the root is one of `paths`, all from the root too, or lies under one."""
+    return any(each in (name, ".") or name.startswith(f"{each}/") for each in paths)
+
+
+def expected_on_disk(
+    folder: str, index: str, paths: list[str], ceiling: str | None
+) -> list[str]:
+    """The records of the index at or under the task paths, but those that a sparse checkout leaves
+    out of the folder. Git marks these `S` too, so its rules say which files are left out and which
+    a person marked; a git before 2.41 cannot say, and then each one is left out."""
+    every = index.split("\0")[:-1]
+    records = [each for each in every if within(record_path(each), paths)]
+    marked = [record_path(each) for each in records if each[0] in "Ss"]
+    asked = ("-C", folder, "config", "--type=bool", "core.sparseCheckout")
+    if not marked or git(Path.cwd(), *asked, ceiling=ceiling).stdout.strip() != "true":
+        return records
+    rules = ("-C", folder, "sparse-checkout", "check-rules", "-z")
+    kept = git(Path.cwd(), *rules, ceiling=ceiling, given="\0".join([*marked, ""]))
+    inside = set(kept.stdout.split("\0"))
+    return [each for each in records if each[0] not in "Ss" or record_path(each) in inside]
+
+
+def passed_over(folder: str, records: list[str], ceiling: str | None) -> list[str]:
+    """What differs from the index among these records of it although git status is told to pass over
+    it: a marked file, and a submodule whose folder is gone, which `ignoreSubmodules` can hide.
+
+    Git compares them, by an index in a temporary folder that holds these entries with no mark. That
+    write starts no hook, and leaves nothing in the repository."""
+    hidden = [
+        each[2:]
+        for each in records
+        if each[0] in "Shs"
+        or (each.startswith("160000", 2) and not on_disk(Path(folder), record_path(each)))
     ]
+    if not hidden:
+        return []
+    try:
+        with tempfile.TemporaryDirectory() as scratch:
+            own = os.path.join(scratch, "index")
+            here = ("-C", folder, "-c", f"core.hooksPath={scratch}", "-c", "core.splitIndex=false")
+            write = (*here, "update-index", "-z", "--index-info")
+            written = git(
+                Path.cwd(), *write, ceiling=ceiling, index=own, given="\0".join([*hidden, ""])
+            )
+            differs = git(Path.cwd(), *here, "ls-files", "-m", "-z", ceiling=ceiling, index=own)
+    except OSError as exc:
+        raise Unmeasured(f"marked files cannot be compared ({exc.strerror})") from exc
+    for done in (written, differs):
+        if done.returncode != 0:
+            raise Unmeasured(f"marked files cannot be compared: {first_error_line(done)}")
+    return [name for name in differs.stdout.split("\0") if name]
+
+
+def unlisted_changes(
+    folder: str, paths: list[str], held: str, index: str, dirty: list[str], ceiling: str | None = None
+) -> list[str]:
+    """What is not committed at or under the task paths, all from the root, and git status, whose
+    entries are `dirty`, did not list, whatever made it silent. `held` and `index` are the outputs of
+    `held_paths` and `index_records`.
+
+    A file that the last commit holds and the index does not is a removal, the lessons left out. What
+    is `passed_over` counts too, and so does a task path that is gone from the disk while the index
+    still holds something at it, such as an `.ai` that held lessons alone."""
+    records = expected_on_disk(folder, index, paths, ceiling)
+    gone = set(held.split("\0")) - {record_path(each) for each in index.split("\0")}
+    silent = [*gone, *passed_over(folder, records, ceiling)]
+    given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
+    found = sorted(
+        name
+        for name in silent
+        if name not in given
+        and within(name, paths)
+        and name not in (LEGACY, STORE)
+        and not name.startswith(f"{STORE}/")
+    )
+    for path in paths:
+        if on_disk(Path(folder), path) or path in given or path in found:
+            continue
+        listed_there = any(names_path(entry, path) for entry in (*dirty, *found))
+        if not listed_there and any(within(record_path(each), [path]) for each in records):
+            found.append(path)
+    return found
 
 
 class Spelling:
@@ -1871,7 +1961,7 @@ def group_state(
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
     try:
-        held, index = held_paths(folder, ceiling), index_paths(folder, ceiling)
+        held, index = held_paths(folder, ceiling), index_records(folder, ceiling)
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git ls-files passed its limit"], []
     for listing in (held, index):
@@ -1893,21 +1983,26 @@ def group_state(
         for line in found
         if not line.startswith("!! ") and not measured_inside(Path(real), line, nested)
     ]
-    if task_paths:
-        dirty += unlisted_removals(asked, removed_names(held.stdout, index.stdout), dirty)
+    try:
+        dirty += unlisted_changes(folder, asked, held.stdout, index.stdout, dirty, ceiling)
+        unmatched = [
+            path
+            for path in task_paths
+            if not on_disk(Path(real), path)
+            and nested_repository(Path(real), path) is None
+            and not any(names_path(entry, path) for entry in dirty)
+            and not is_held(Path(real), path, ceiling)
+        ]
+    except Unmeasured as exc:
+        return [f"{name}: could not measure: {exc}"], []
+    except subprocess.TimeoutExpired:
+        return [f"{name}: state unknown: git ls-files passed its limit"], []
     ignored_entries = [line[3:] for line in found if line.startswith("!! ")]
     reasons: list[str] = []
     if dirty:
         reasons.append(
             f"{name}: {len(dirty)} uncommitted task path(s): {listed(dirty)}"
         )
-    unmatched = [
-        path
-        for path in task_paths
-        if not on_disk(Path(real), path)
-        and nested_repository(Path(real), path) is None
-        and not any(names_path(entry, path) for entry in dirty)
-    ]
     if unmatched:
         reasons.append(f"{name}: {nothing_matches(unmatched)}")
     ignored = [
@@ -2053,7 +2148,7 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    held, index = held_paths(str(root)), index_paths(str(root))
+    held, index = held_paths(str(root)), index_records(str(root))
     for listing in (held, index):
         if listing.returncode != 0:
             raise Unmeasured(f"git ls-files failed: {first_error_line(listing)}")
@@ -2084,7 +2179,7 @@ def report(args: argparse.Namespace) -> int:
             for line in status_entries(status.stdout)
             if not measured_inside(root, line, nested)
         ]
-        dirty += unlisted_removals(asked, removed_names(held.stdout, index.stdout), dirty)
+        dirty += unlisted_changes(str(root), asked, held.stdout, index.stdout, dirty)
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
