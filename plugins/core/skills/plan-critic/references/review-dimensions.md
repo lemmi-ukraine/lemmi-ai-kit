@@ -69,6 +69,9 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Does this modify an existing API contract (request shape, response shape, HTTP status, message or event type)?
 - Are there consumers of changed interfaces outside the stated scope? (frontend, other backend features, internal clients)
 - Does this change the wire format of any message or event its consumers parse? Stale-client behavior must be defined.
+- Does the change say that a skill or a tool works on a host, a platform or a version? Run each of
+  its commands there, the untouched ones too (`git grep -n 'gh ' -- <skill folder>`), or name what
+  was not run: the older `gh api` calls of one skill went to the wrong host, past two plan reviews.
 - Does the plan answer test-planner's affected-area questions on the screens and roles that show or
   use the changed data and on backward compatibility (its `references/design-techniques.md`,
   questions 4, 5 and 7)? Minor, report-only.
@@ -112,6 +115,21 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Are happy-path, error and edge cases included, each at the level (or profile) the project's testing conventions assign?
 - Are external dependencies faked only at the project's sanctioned seams — never by patching application code?
 - Do asynchronous outcomes use bounded waits rather than fixed sleeps?
+- Is every command the plan prints shown running in the state it exists for (the leak is there, the
+  clone failed), in folders that the plan's own commands made? In five patches whose plans had been
+  read twice, five of the nine Majors showed only there.
+- Can a check that asks a reader fail? Give the reader other numbers than the text's example, one
+  case whose right answer is the opposite, files that compete for attention, and raw results without
+  the conclusion. Two of five plans reused the example's own figures.
+- Does the plan carry the exact text of its edits? Apply them in a clone, run the tests that read
+  the touched files (the whole suite only where the project calls it safe to run unattended), and
+  name each test that changes. Sort the failures by the rule behind them: 138 failures behind one
+  rule meant a wrong rule, not stale tests. Claim "no other test turns red" only from a run of the
+  whole suite; after a smaller one, name the test files that ran.
+- Does each acceptance check name the step after which it must hold? Read the builder's steps once in
+  order, and ask at each check which files exist by then: a check on the whole set of changed files
+  stood where 4 of 7 existed, so a builder told to stop at any difference would have stopped on a
+  correct tree. Ask it of a single-slice plan too, which SKILL.md's Step 2.7 skips.
 
 **Scope Hygiene**
 - Is out-of-scope explicitly stated?
@@ -253,8 +271,8 @@ real runs show how often it fires on sound plans)*
 
 ## Dimension 7 — Quantified Claims
 
-**Applies only when a plan or spec states attempts, retries, charges, or a field present per caller
-or per record.** Skip it for every document that states no such number.
+**Applies only when a plan or spec states attempts, retries, charges, a field present per caller or
+per record, or two limits on one quantity.** Skip it for every document that states no such number.
 
 - Was the set of callers or call sites taken from a full listing that was run, not from memory or
   from a reviewer's wording? A missing row makes the count wrong.
@@ -265,6 +283,9 @@ or per record.** Skip it for every document that states no such number.
   a claim about each emitter call site.
 - Was a sentence copied from a reviewer's report enumerated again? Once written into the plan it is
   the author's claim, and it needs its own listing.
+- Do two limits in the document hold the same quantity (a cap per wave and a bar per run, a time
+  limit inside another)? Write both in one unit and run the most the inner one allows through the
+  outer one: an inner maximum above the outer limit is a finding. Report-only.
 
 > Automatic flag: a count or per-caller claim with no enumerated rows beside it.
 
@@ -275,14 +296,36 @@ or per record.** Skip it for every document that states no such number.
 - **A claim about what CI runs or reads** passed three gates and three fresh readers and was false:
   open the workflow file at the pinned commit and cite its line, and give one reader a CI fact as its
   control claim.
+- **A number of the base quoted as a pass value** (a test count, a version stamp) goes stale when a
+  sibling branch lands: one test count went from 350 to 383. Write the command and what it must show
+  instead. A check that "every other line is unchanged" compares with the commit the branch starts
+  from, not the one the plan was read at. Where a total is needed, name its commit, and settle a
+  difference by comparing the two commits' `--collect-only` ids.
 - **A sentence that defers a question to a later gate** is false while another pass of the skill
   still asks it at the earlier one: grep for every pass that asks it and defer each, or put the
   leftover to the owner.
+- **"The run prints it and the reader confirms"** answers no risk while one caller has no reader:
+  list the callers with `git grep`, mark the unattended ones, and make the script itself refuse
+  there. An unattended usage sweep would have recorded a neighbour project's sessions.
 - **A count identity in an output format** ("N is M plus K") is false unless it covers every end
   state a finding can reach across the skill: list them and write the identity as definitions of its
   terms, and give a fresh reader the identity as a claim to refute.
+- **A rule shortened to fit a limit** can lose half of its decision while its size passes: list what
+  the decision asks, one item a line, and mark each item in the words that stay.
+- **A text planned to a few bytes under its cap** makes every later review fix a budget decision: one
+  plan had 10 bytes to spare and 1 after two rounds of review wording, and a Minor stayed open because
+  its fix would have crossed the cap. Leave room for one review round, about 50 to 100 bytes for five
+  rule lines (a starting value, uncalibrated), or a few lines of a SKILL.md. Size each fix with every
+  other fix applied, and after each round search the plan for the old total and the old margin: that
+  plan still gave both in several rows, the risk row among them.
 - **A stale-copy grep in an acceptance criterion** lists the plant literals its own test plan adds as
   expected hits.
+- **A remedy never tried on the failures it answers.** The count of incidents shows that the problem
+  is real, never that this tool solves it: run the tool over copies of the same incidents and write
+  "resolves n of N" (one approved script resolved 2 of the 12 that justified it). Then find the rule
+  that should have stopped them and ask why it did not: one "read first" rule had been skipped
+  because it cost about 74 readers for one clean-up, so the plan changed the size of the read. Tell
+  the approver any figure that speaks against the cheaper form.
 - **Reading cite-check.** It reads only `path:line` citations from the repository root, so a bare file
   name, a line-only citation or a line cited in prose is invisible to it (`CITE-CHECK NOT MEASURED`
   for a document with none); an abbreviated path reads as resolved to a person and as missing to the
@@ -291,8 +334,30 @@ or per record.** Skip it for every document that states no such number.
   plain citation is at that commit, and pin a second tree's citations in a checking copy (a tree
   with a root of its own gets a run of its own, SKILL.md Step 2.9). An untracked spec file is
   cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
-  `--tasks` in its own work folder. A `(@ fork base)` stamp is read at `--at` too and resolves to
+  `--tasks` in its own work folder. `--tasks` copies each cited line into its file, so a plan about
+  text that must not spread (a privacy scrub) cites those lines in prose and says which ones the
+  check did not read. A `(@ fork base)` stamp is read at `--at` too and resolves to
   other lines without a word: rewrite each stamped group as `<commit>:path:line` in the checking
-  copy. Record lines the kit prints inside a fixture as counted false positives rather than
-  rewording the expected output, and have a script that edits citations work on whole list items (a
+  copy. It skips fenced lines, so a test-cases file fences a fixture's tables and literal lists, whose
+  made-up `path:line` cells gave one file 18 false findings, and gives a fixture file no extension
+  where the case allows it. Record lines the kit prints inside a fixture, where they cannot be fenced,
+  as counted false positives rather than rewording the expected output, and have a script that edits
+  citations work on whole list items (a
   wrapped item is one logical line, reported at its first line), then run the check again.
+
+## What run 2's fresh reader is asked
+
+Ask these by name in the reader's brief, beside its claims list (SKILL.md, When This Skill
+Activates), and tell it what the files do not show: work that is finished and not merged, and the
+project's own rules for a release:
+
+- Does each question to the approver cover every command the change touches?
+- Can each count be other than zero for the cases it guards against?
+- Does the record behind each stated failure say what the plan says?
+- Which texts outside the plan does the change make false?
+- Does each change work when tried, in a long list of suggestions at least the top items: run the
+  command, open the caller, count what the remedy would act on, run a doubted case in a scratch
+  export of the base? Most of the 12 Majors that five such readers found came from a run.
+  Run each helper and pattern the text names on the live input too, not only read it.
+- Do sibling specs' drafts on the same decision contradict this one? Hand them over: one told
+  maintainers to re-run a CI job, which another's release standard counts as a failure.
