@@ -144,7 +144,8 @@ git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
   its lines belong in this change, or whether to go on without it. Write those lines into the file in the worktree by hand. In each case
   do step 9 later.
 - The first prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
-  edit, and a later pull stops on it. Name it, and ask whether to go on without it.
+  edit, and a later pull stops on it. Name it, and ask one thing only, whether to go on without it. When the member wants to share
+  that edit too, it is a change of its own.
 - The third prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
   `unknown revision` means that there is no such local branch; go on.
 
