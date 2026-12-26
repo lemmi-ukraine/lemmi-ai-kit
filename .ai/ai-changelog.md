@@ -12,6 +12,79 @@
 
 ## 2026-12-26
 
+### SKILL-MODIFIED: in a clone of a fork, the review and planning pages read the base from the repository the pull requests go to
+- **What:**
+  - `branch-diff-review` step 1, the stacked pull request workflow page (`.ai/git-stacked-pr-workflow.md`) and `stacked-pr-planner` say that the base branch is that of the repository the pull requests go to: the parent for a contribution, `origin` for a fork that takes its own pull requests. With no remote for that repository they print a fetch by url into `refs/link/<branch>` and the command that removes the ref at the end;
+  - step 1 also says how to see that `origin` is a fork, and to ask when nothing says where the pull request goes. `parallel-session-safety` section 10, `initiative-planner`, its execution plan template and `scout-review` point to it, and `orchestrate` leaves the base to that skill;
+  - the fetch by url carries `--no-tags`, in `pr-comment-resolver` too, so the other repository's tags do not stay in your clone, and it names the branch in full, `+refs/heads/<branch>:refs/link/<branch>`, so a second run renews the ref;
+  - `scout-review` also fetches a pull request's base commit when the clone lacks it;
+  - the review report counts the base's drift with `git rev-list --count`.
+- **Why:** in a contributor's clone `origin` is the fork, whose copy of the base is often old: a branch that was three commits behind read as 0 behind, landed work was not found, and the planner's merge preview said clean where the real trunk was in conflict. Release 1.4.0 does this too. The old drift line printed 0 for a ref that was not there. The fetch that `pr-comment-resolver` got in an entry of this date, in no release yet, named the branch by its short name: where the git setting `fetch.prune` is on, its second run deleted the ref.
+- **Limits:** when `gh` cannot answer whether `origin` is a fork (another git host, not signed in), the page does not say so: ask then too. `initiative-cleanup` still reads the fork's own copy of the base branch, so in a contributor's clone landed work can be recorded as not landed.
+- **Files:** `plugins/orchestration/skills/` (`branch-diff-review/SKILL.md` and `references/findings-report-format.md`, `stacked-pr-planner/SKILL.md`, `references/layer-mechanics.md` and `references/layer-triggers.md`, `pr-comment-resolver/SKILL.md`, `parallel-session-safety/SKILL.md`, `initiative-planner/SKILL.md` and `references/execution-plan-template.md`, `scout-review/SKILL.md`, `orchestrate/SKILL.md`), `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `README.md`, `tests/test_fork_clone_pages.py` (new), `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `branch-diff-review`, `scout-review`, `stacked-pr-planner`, `pr-comment-resolver`, `parallel-session-safety`, `initiative-planner`, `orchestrate`
+
+### SKILL-MODIFIED: `stacked-pr-planner` counts changed files with accented names, and `pr-comment-resolver` removes the private ref it makes
+- **What:**
+  - `stacked-pr-planner`: the class counters, the migration and production-code triggers and the declared-file guard ask git for file names as they are (`core.quotePath=false`). The first trigger points at the counters instead of printing their command again;
+  - `pr-comment-resolver`: before the report, the skill removes `refs/link/dev`, the ref it makes when no remote has the pull request's repository, and the report says whether it is gone.
+- **Why:** git prints a name with an accent or a Cyrillic letter in quotes, so no pattern that starts at the line's beginning matched it. In a trial layer with such names the counters printed 0, 0, 1 and 0 where 1, 1, 5 and 1 was right, so a layer of mixed risk read as clean, and the guard fired on files the layer had declared. The ref left behind held a commit that the base branch had dropped, and `cite-check` passed a citation of it.
+- **Limits:** a name that holds a double quote, a backslash, a tab, a newline or another control character is still not counted, and the page says so.
+- **Files:** `plugins/orchestration/skills/stacked-pr-planner/SKILL.md` and its `references/layer-triggers.md`, `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `tests/test_stacked_pr_planner_layer_wording.py`, `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `stacked-pr-planner` and `pr-comment-resolver`
+
+### SKILL-MODIFIED: workers read free memory before a heavy run, and end every program a time limit stops
+- **What:**
+  - the worker preamble of `agent-delegate`: before a heavy run (a full test suite, a whole-project type check, a container stack, a large git operation) a worker reads the machine's free memory and compares it with the project's memory idle line and memory stop line. With no lines written, it starts one heavy run only while no other is going on the machine;
+  - at a time limit the worker ends the whole process group: `timeout -s KILL <seconds>` right before the program, behind any lock command and never before a git write, or a new session ended with `os.killpg` and SIGKILL. Before it returns it lists the leftover shells and Python programs and stops only its own: other sessions' jobs stand in that list too, and the page says how to tell a row of its own;
+  - the brief template has a `Heavy runs` line, and `limit-recovery.md` points at both and says to tell a sub-agent whose run was stopped;
+  - `limit-recovery.md`, the hand-off template and the hand-off stub take the session's id from `CLAUDE_CODE_SESSION_ID` first, and from the transcript's file name only where that is empty.
+- **Why:** the memory rule stood only on a page for the coordinator, so no worker saw it. A limit on the launcher alone leaves its test programs running (once 132 endless shells). Measured on macOS: `timeout -k` left a child that ignores the first signal alive in 2 of 3 cases, `timeout -s KILL` in none.
+- **Files:** `plugins/orchestration/skills/agent-delegate/assets/` (`worker-preamble.md`, `handoff-stub.md`), `plugins/orchestration/skills/orchestrate/references/` (`brief-template.md`, `limit-recovery.md`), `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every delegation that points a worker at the preamble, every brief written from the template, and every hand-off note
+
+### SKILL-MODIFIED: the lessons clean-up counts no editor rule file that the project does not name
+- **What:** `learning-consolidator` greps an editor's rule file (`.cursor/rules/`, `.kiro/steering/`) only when the project's `AGENTS.md` names it as a home. `drain_audit.py` no longer has `.cursor/**/*.md`, `.cursor/**/*.mdc` and `.kiro/steering/*.md` among its default globs; a run names such a home with `--surface`.
+- **Why:** a lesson that only an unused Cursor or Kiro file mentioned read as covered, or as landed with exit 0, so the clean-up removed it though no rule in use held it. Release 1.4.0 does this too.
+- **Files:** `plugins/core/skills/learning-consolidator/` (`SKILL.md`, `references/consolidation-actions.md`, `references/cross-reference-targets.md`, `scripts/drain_audit.py`), `tests/test_drain_audit.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `learning-consolidator`, and `consolidation-critic`, which runs the same audit
+
+### SKILL-MODIFIED: the plan review looks for clashes with other open plans, and a prediction says who is counted
+- **What:**
+  - `plan-critic`: Dimension 4 asks whether another unfinished plan promised to leave alone a file this one changes, and prints the search, which also reads a `.specs` folder that is a link; a clash the document does not name is Major. Dimension 5 asks to open the file a check reads before its row is accepted;
+  - `ai-improvement-tracker`: signal rule 9 asks which runs, workers or folders are counted, whether the doubtful kind is in or out, and whose judgement decides. The Risk rule no longer says that all 3 refuted predictions share one cause.
+- **Why:** a decision paper named one approved plan that its repairs change; a fresh reader found a second, whose list of files not to modify held a file and a test of one repair. Two plans gave `lint changelog`, which reads only `.ai/ai-changelog.md`, as the check of a `CHANGELOG.md` entry. 3 of the 11 undecided verdicts in the 2026-12-15 synthesis had a signal that did not say who counts or who judges.
+- **Limits:** the search lists finished plans too, and the page does not say how to tell them apart.
+- **Files:** `plugins/core/skills/plan-critic/references/review-dimensions.md`, `plugins/core/skills/ai-improvement-tracker/SKILL.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `plan-critic`, and every workflow that runs it before a plan is shown; `ai-improvement-tracker`, and the workflows that record a prediction
+
+### RULE-MODIFIED: the seeded AGENTS.md says what follows a second bare go-ahead
+- **What:** in the template a project's `AGENTS.md` is seeded from, the sentence on a bare go-ahead now also says what to do when the one question for a push, a merge or a deletion is answered by another bare go-ahead: the step is deferred. The agent leaves it undone, names it under `Left:` with the yes it waits for, and does not ask again.
+- **Why:** the sentence said that a bare go-ahead is never that yes, and to ask for it once. It did not say what follows when the answer is a second one, so a session could ask again in every reply or drop the step without a word. The Orchestration pack's dispatch gates already had the answer, but a project with Core alone never loads them.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every session in a newly seeded project that stops before a push, a merge or a deletion
+
+### SKILL-MODIFIED: the pages no longer say that a test plan is always deleted once the work ships
+- **What:** `test-planner`, `release-readiness`, `test-case-review`, `plan-critic` and the seeded `test-plan.md` and `checklist.md` templates now say that a plan, a checklist or a spec folder is kept or deleted as the team records, or may be deleted. `test-planner` links to the rule in `spec-driven-dev` and says that no record means deleted. `release-readiness` gives a reason for not reading the plan as evidence that also holds for a kept plan: it says what was planned, not what ran.
+- **Why:** what happens to a shipped spec is the team's choice, recorded as `Shipped specs: <label>`. The pages still stated the deletion as a fact, which is false for a team that keeps its specs. The default does not change.
+- **Files:** `plugins/core/skills/test-planner/SKILL.md` and its `references/artifact-levels.md`, `plugins/core/skills/release-readiness/SKILL.md` and its `references/evidence.md` and `references/intake.md`, `plugins/core/skills/test-case-review/SKILL.md`, `plugins/core/skills/plan-critic/references/finding-format.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/` (`test-plan.md`, `checklist.md`), `.ai/templates/test-plan.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `test-planner`, `release-readiness`, `test-case-review`, `plan-critic`
+
+### SKILL-MODIFIED: corrections on skill pages: the enum sample, the gh version, and a count of cases
+- **What:**
+  - `ai-changelog`: the sample of a convention change recommended `str(field)` for an enum field of an AI response. It now recommends `Cls(field).value`, as the seeded `AGENTS.md` rule does, and the matching sample of `ai-improvement-tracker` names the risk of that rule;
+  - `pr-review-concise`: the two reference pages whose `gh api` calls take `--slurp` now say that it needs gh 2.48 or later;
+  - `post-task-review`: the page on reading a gate's output said five cases in its title and its introduction, and holds seven. It now gives no count.
+- **Why:** `str()` on a member of a `str, Enum` class gives `Cls.NAME` and not the value, so the sample taught what the kit's own rule forbids. An older `gh` does not know `--slurp`, and on the posting page the read-back call comes after the review is posted, so the reader needs to know before the first call.
+- **Files:** `plugins/core/skills/ai-changelog/SKILL.md`, `plugins/core/skills/ai-improvement-tracker/SKILL.md`, `plugins/core/skills/post-task-review/references/reading-gate-output.md`, `plugins/orchestration/skills/pr-review-concise/references/` (`posting-protocol.md`, `reading-the-change.md`), `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `ai-changelog`, `ai-improvement-tracker`, `post-task-review`, `pr-review-concise`
+
+### INFRA-MODIFIED: the security page says where to report a flaw in a hook or in the bundled file search
+- **What:** the scope lists of `SECURITY.md` name more things to report here: a security flaw in a hook that a pack registers, one in the launcher of Core's bundled FFF file search, a bundled FFF binary or SHA-256 digest that differs from FFF's official release, and a known vulnerability in the bundled FFF release that a newer release fixes. Any other flaw in the FFF program itself goes to its own project, which the page links.
+- **Why:** the page described the hooks and the bundled program as code that runs on a reader's machine, but its scope lists named neither, so a person who found a flaw in one could not tell where to send it.
+- **Files:** `SECURITY.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** none
+
 ### SKILL-MODIFIED: a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
 - **What:**
   - `practice-fit`: the Reason of a `have` or `better` row holds `ran: <what was run, and what it showed>` or `not run`. The catalogue checker reports a row with neither under rule 6, and its line `have or better rows:` counts both marks. A run is of the target, never of the source, on a throwaway project;

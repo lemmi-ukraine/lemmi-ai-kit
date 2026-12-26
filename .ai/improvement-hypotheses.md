@@ -19,6 +19,14 @@
 
 ## 2026-12-26
 
+### [SKILL-MODIFIED] workers read free memory before a heavy run, and end every program a time limit stops
+- **Category:** Quality
+- **Hypothesis:** By telling a worker to end the whole process group at a time limit and to look for leftovers before it returns, we expect no test program or shell of a worker to run on after that worker has returned, because until now no page a worker reads spoke of child processes.
+- **Signal:** The workers of this repository's maintainers' sessions whose brief points at the preamble of a build carrying this change, from the first such wave on until 2027-01-31. The session that runs `hypothesis-validator` takes the count by that day, from the transcripts, which are deleted after 30 days, and from the lessons of those sessions: a test program or shell started by a worker and found running after that worker's return is a case. Baseline: two recorded cases in December 2026. Confirmed with no case in 20 or more workers that ran tests; refuted by one case; inconclusive below 20.
+- **Risk:** The rule relies on a worker choosing to look, and a kill by process id can hit another session's program if the worker does not check that it is its own.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-26 — workers read free memory before a heavy run, and end every program a time limit stops
+
 ### [SKILL-MODIFIED] a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
 - **Category:** Quality
 - **Hypothesis:** By making each `have` or `better` row say `ran:` or `not run`, we expect a run to find rows whose verdict was wrong, because the mark shows which verdicts rest on reading alone, so a second look starts there.
