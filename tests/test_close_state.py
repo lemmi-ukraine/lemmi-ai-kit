@@ -2965,6 +2965,155 @@ def test_running_work_is_named_once_for_each_time_it_is_given(tmp_path: Path) ->
     ), done
 
 
+# --- What the task leaves in its scratch folder -----------------------------------------------------
+#
+# Copies of a repository that builders and test runs made stayed behind, and three times in one month
+# the disk was full, so that other sessions' checks failed. The close line is the one line a person
+# reads at the end of each task, so what is left shows there. It is a note, whatever it finds.
+
+
+def _scratch_notes(
+    root: Path, scratch: Path | str, *more: str, form: str = "alone"
+) -> str:
+    """The note on `scratch` in the close of a clean task and of a changed one: the same words in
+    both, at the end of a `yes` and of a `no`."""
+    asked = ["--scratch", str(scratch), *more]
+    plain = {path: _close_of(root, form, path) for path in ("src/b.py", "src/a.py")}
+    found: list[str] = []
+    for path, before in plain.items():
+        paths = ["--paths", path]
+        flags = ["--repo", ".", *paths] if form == "group" else [*paths, "--no-fetch"]
+        done = _run(root, *flags, *asked)
+        assert (done.returncode, done.stderr) == (0, ""), done
+        line = before.stdout.rstrip("\n")
+        assert done.stdout.startswith(f"{line}; "), (before, done)
+        found.append(done.stdout.removeprefix(f"{line}; ").rstrip("\n"))
+    assert plain["src/b.py"].stdout.startswith("Safe to close: yes - ")
+    assert plain["src/a.py"].stdout.startswith("Safe to close: no - ")
+    assert found[0] == found[1]
+    return found[0]
+
+
+def _planted(folder: Path, *repositories: str, worktree: str = "") -> Path:
+    """`folder` with a repository at each name in it, and a linked worktree of the first one."""
+    folder.mkdir()
+    for name in repositories:
+        _commit_team_files(_team_repo(folder / name), "a.md")
+    if worktree:
+        _git(folder / repositories[0], "worktree", "add", "-q", str(folder / worktree))
+    return folder
+
+
+_SMALL = "under 0.1 GB"
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_the_copies_left_in_a_scratch_folder_are_a_note(
+    tmp_path: Path, form: str
+) -> None:
+    """One clone; a linked worktree, whose `.git` is a file; and a clone inside a clone, which
+    counts with the outer one."""
+    root = _spelled_repo(tmp_path)
+    one = _planted(tmp_path / "one", "clone")
+    assert _scratch_notes(root, one, form=form) == (
+        f"{one} holds {_SMALL}, 1 repository copy among it"
+    )
+    two = _planted(tmp_path / "two", "clone", worktree="run/tree")
+    inner = _team_repo(two / "clone" / "in" / "deeper")
+    assert (inner / ".git").is_dir() and (two / "run" / "tree" / ".git").is_file()
+    assert _scratch_notes(root, two, "--scratch", str(one), form=form) == (
+        f"{two} holds {_SMALL}, 2 repository copies among it; "
+        f"{one} holds {_SMALL}, 1 repository copy among it"
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_large_scratch_folder_with_no_repository_in_it_is_named_by_its_size(
+    tmp_path: Path,
+) -> None:
+    """Most of what filled the disk lay in no repository: test runs' trees. A file with two names
+    takes its space once, and what a link leads to, a clone and a large file outside, is not the
+    folder's."""
+    root = _spelled_repo(tmp_path)
+    scratch = tmp_path / "scratch"
+    (scratch / "pt" / "run").mkdir(parents=True)
+    tree = scratch / "pt" / "run" / "tree.bin"
+    tree.write_bytes(os.urandom(1_000_000) * 80)  # twice as much would be 0.2 GB
+    if sys.platform != "win32":  # which gives a listed file no number of names
+        os.link(tree, scratch / "again.bin")
+    outside = _planted(tmp_path / "outside", "clone")
+    shutil.copyfile(tree, outside / "large.bin")
+    _link(scratch / "clone", outside / "clone")
+    _link(scratch / "large", outside / "large.bin")
+    _link(scratch / "round", scratch)
+    try:
+        note = _scratch_notes(root, scratch)
+    finally:  # the runner keeps its folders, and this is what fills a disk
+        shutil.rmtree(scratch)
+        shutil.rmtree(outside)
+    assert note == f"{scratch} holds 0.1 GB, 0 repository copies among it"
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_scratch_folder_that_cannot_be_read_is_unknown_and_changes_no_answer(
+    tmp_path: Path, form: str
+) -> None:
+    """An empty folder is the only one called empty. One that is missing, is a file or may not be
+    listed is unknown, and one with a folder in it that may not be read holds "at least" the rest."""
+    root = _spelled_repo(tmp_path)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _scratch_notes(root, empty, form=form) == f"{empty} is empty"
+
+    said = "what {} holds is unknown: {}"
+    gone, file = tmp_path / "gone", root / "task.py"
+    file.write_text("x\n", encoding="utf-8")
+    for folder in (gone, file, ""):
+        note = _scratch_notes(root, folder, form=form)
+        assert note.startswith(said.format(folder, "")), note
+        assert len(note) > len(said.format(folder, "")), note
+
+    shut = _planted(tmp_path / "part", "clone", "shut")
+    for mode in (0, 0o444):
+        (shut / "shut").chmod(mode)
+        try:
+            note = _scratch_notes(root, shut, form=form)
+            unknown = _scratch_notes(root, shut / "shut", form=form)
+        finally:
+            (shut / "shut").chmod(0o755)
+        assert note.startswith(f"{shut} holds at least 0.0 GB, at least "), note
+        if mode == 0:
+            assert note.endswith(" at least 1 repository copy among it"), note
+            assert unknown == said.format(shut / "shut", "Permission denied"), unknown
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("limit", ["SCRATCH_ENTRIES", "SCRATCH_SECONDS"])
+def test_a_search_of_a_scratch_folder_that_stops_says_at_least(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    limit: str,
+) -> None:
+    """Control: at the shipped limits the same folder is read whole."""
+    root = _spelled_repo(tmp_path)
+    scratch = _planted(tmp_path / "scratch", "clone", "other")
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    monkeypatch.chdir(root)  # process state the script reads: the session's folder
+    flags = ("--repo", ".", "--paths", "src/b.py", "--scratch", str(scratch))
+    line = _in_process(module, capsys, *flags)
+    assert f"{scratch} holds {_SMALL}, 2 repository copies among it" in line, line
+
+    # Lowered to prove the guard bites: the shipped ones are 1,000,000 entries and 10 seconds.
+    monkeypatch.setattr(module, limit, 3 if limit == "SCRATCH_ENTRIES" else 0)
+    line = _in_process(module, capsys, *flags)
+    assert line.startswith("Safe to close: yes - "), line
+    assert f"{scratch} holds at least 0.0 GB, at least " in line, line
+
+
 # --- What the fetch starts ------------------------------------------------------------------------
 
 

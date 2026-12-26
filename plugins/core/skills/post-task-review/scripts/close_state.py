@@ -11,7 +11,7 @@ line computed from the task's own paths cannot claim a commit that did not happe
 USAGE
 -----
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug> --paths <path> [<path> ...]
-        [--running "<work you started that still runs>"] [--no-fetch]
+        [--running "<work you started that still runs>"] [--scratch "<your scratch folder>"] [--no-fetch]
 
 `--paths` are the task's own files, relative to the repository root. The script prints one line in
 the form the hand-off lint reads:
@@ -53,6 +53,18 @@ given in other letters still matches nothing.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
+
+THE SCRATCH NOTE
+----------------
+`--scratch <folder>`, repeatable, names a folder the task made its copies and test runs in, which no
+command here can know. Each adds a note at the end of the line, in both forms: "<folder> holds <n> GB,
+<n> repository copies among it", or "<folder> is empty". The size is the space the whole folder takes
+on disk, a file with several names counted once, because most of it may lie in no repository. A
+repository copy is a folder that holds a `.git`, a folder or a file; one inside another counts with
+the outer one. No link in the folder is followed, no git runs and nothing is deleted. A search that
+reaches 1,000,000 entries or 10 seconds stops, and then, as when something in the folder cannot be
+read, each number is "at least". A folder that is missing or cannot be listed gives "what <folder>
+holds is unknown: <why>". Whatever it finds, it is a note: never a reason for `no`, nor for exit 2.
 
 THE LESSONS NOTE
 ----------------
@@ -104,6 +116,7 @@ SEVERAL REPOSITORIES
 --------------------
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug>
         --repo <dir> --paths <path> [<path> ...] [--repo <dir> --paths <path> ...] [--running "..."]
+        [--scratch "..."]
 
 A task that changed the team project and services gives each repository its own group: `--repo`
 names the repository's top folder, and the `--paths` right after it are that repository's task
@@ -176,6 +189,7 @@ import signal
 import stat
 import subprocess
 import sys
+import time
 import unicodedata
 from collections.abc import Sequence
 from contextlib import suppress
@@ -210,6 +224,9 @@ TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 # The folders a search for repositories inside a task path visits before it stops and says so.
 SEARCHED_FOLDERS = 20_000
+# What the search of one scratch folder looks at before it stops and says "at least".
+SCRATCH_ENTRIES = 1_000_000
+SCRATCH_SECONDS = 10
 
 
 class Unmeasured(Exception):
@@ -1213,6 +1230,61 @@ def team_reasons(root: Path, kit: Path | None = None) -> list[str]:
     return reasons
 
 
+def scratch_note(folder: str) -> str:
+    """What a folder that the task made its copies in still holds: its whole size on disk first, then
+    the repository copies in it. It only reads, and every failure is a part of the note, because no
+    state of this folder may change the line's answer."""
+    named = folder.encode("utf-8", "replace").decode("utf-8")  # a name the console can show
+    taken = copies = seen = 0
+    unread = False
+    counted: set[tuple[int, int]] = set()
+    stops = time.monotonic() + SCRATCH_SECONDS
+    waiting = [(folder, False)]
+    for here, in_copy in waiting:  # it grows as folders are found, so the nearest come first
+        if time.monotonic() > stops:
+            return held_in(named, taken, copies, at_least=True)
+        try:
+            with os.scandir(here) as listing:
+                entries = list(listing)
+        except (OSError, ValueError) as exc:
+            if here == folder:
+                why = getattr(exc, "strerror", None) or type(exc).__name__
+                return f"what {named} holds is unknown: {why}"
+            unread = True
+            continue
+        if here == folder and not entries:
+            return f"{named} is empty"
+        in_this = any(entry.name == ".git" for entry in entries)
+        copies += in_this and not in_copy
+        for entry in entries:
+            seen += 1
+            if seen > SCRATCH_ENTRIES or time.monotonic() > stops:  # one folder can hold them all
+                return held_in(named, taken, copies, at_least=True)
+            try:
+                found = entry.stat(follow_symlinks=False)
+            except OSError:
+                unread = True
+                continue
+            if stat.S_ISDIR(found.st_mode):
+                if not _kp_is_link(entry.path):
+                    waiting.append((entry.path, in_copy or in_this))
+            elif found.st_nlink > 1:
+                if (found.st_dev, found.st_ino) in counted:
+                    continue
+                counted.add((found.st_dev, found.st_ino))
+            blocks = getattr(found, "st_blocks", None)  # Windows has none
+            taken += found.st_size if blocks is None else blocks * 512
+    return held_in(named, taken, copies, at_least=unread)
+
+
+def held_in(folder: str, taken: int, copies: int, *, at_least: bool) -> str:
+    """The words of `scratch_note` for a folder that was read, in whole or in part."""
+    least = "at least " if at_least else ""
+    size = f"{taken / 1e9:.1f} GB" if at_least or taken >= 5e7 else "under 0.1 GB"
+    copy = "copy" if copies == 1 else "copies"
+    return f"{folder} holds {least}{size}, {least}{copies} repository {copy} among it"
+
+
 # --- several repositories: one `--repo <dir> --paths ...` group each ------------------------------
 
 
@@ -1787,10 +1859,12 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
     return kit, note, None
 
 
-def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
+def report_groups(
+    slug: str, groups: list[Group], running: list[str], scratch: list[str]
+) -> int:
     """The line over several repositories: each group's reasons first, then the declared running
     work, the team usage check and the kit project, as `report` orders them; then each group's
-    push note and the lessons note."""
+    push note, the lessons note and the scratch notes."""
     reasons: list[str] = []
     notes: list[str] = []
     names = group_names([folder for folder, _ in groups])
@@ -1803,7 +1877,7 @@ def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
     reasons += team_reasons(kit)
     if unknown is not None:
         reasons.append(unknown)
-    notes.append(lessons)
+    notes += [lessons, *map(scratch_note, scratch)]
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:
@@ -1848,6 +1922,12 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="work this session started that still runs; repeat for each",
     )
+    parser.add_argument(
+        "--scratch",
+        action="append",
+        default=[],
+        help="a folder you made copies in; a note says what it still holds; repeat for each",
+    )
     parser.add_argument("--no-fetch", action="store_true", help="skip the fetch before the push note")
     args = parser.parse_args(argv)
     try:
@@ -1859,7 +1939,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if groups:
-            return report_groups(args.slug, groups, args.running)
+            return report_groups(args.slug, groups, args.running, args.scratch)
         return report(args)
     except (Unmeasured, subprocess.TimeoutExpired) as exc:
         print(f"close_state: could not measure: {exc}", file=sys.stderr)
@@ -1920,6 +2000,7 @@ def report(args: argparse.Namespace) -> int:
         lessons_note(root, args.slug, kit)
         if unknown is None
         else f"lesson count for {args.slug} unknown: the kit project could not be measured",
+        *map(scratch_note, args.scratch),
     ]
     if ignored:
         shown = ", ".join(ignored[:3]) + (
