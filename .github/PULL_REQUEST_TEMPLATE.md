@@ -12,7 +12,7 @@
 
 Run `uv run ruff check . && uv run ruff format --check . && uv run basedpyright && uv run pytest`
 before ticking these. CI runs those on every PR regardless of base branch, plus the
-skill audit, the publish check and the ledger lint — see
+skill audit, the publish check, the ledger lint and the tests on the newest Python — see
 `.github/workflows/ci.yaml` for the current list rather than a count written here,
 which would go stale.
 

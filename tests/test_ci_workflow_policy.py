@@ -16,7 +16,10 @@ nothing proves nothing; where the key sits in `include` cells, every cell has it
 holds the report job `portability` to its shape: the job itself carries
 `continue-on-error: true` and none of its steps does, and each cell differs from the gate
 job `checks` in one thing, its system or its Python (the one `.python-version` pins), so
-that a red cell names its cause.
+that a red cell names its cause. A fifth holds the job `newest-python` to being a gate:
+neither the job nor a step of it carries `continue-on-error`, the job has no `if:`, because
+a skipped job fails no run, and it runs the suite on `checks`'s system with one other
+Python, which each of its uv commands names as a literal.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name. Of a pin's comment
@@ -43,7 +46,8 @@ pin rule:
   one behind another word (`cd x && uv run ...`), and the flag written `--python=...` or
   `-p`; and a `strategy:`, `matrix:` or `include:` written inline or as an expression;
 - in the job `portability`: a matrix with a key besides `include`, and a `runs-on` that is
-  an expression other than one matrix key.
+  an expression other than one matrix key;
+- in the job `newest-python`: a Python named by an expression, a matrix included.
 
 **What it reads wrong, unseen.** The step reader (`_parse_step`) reads a step's keys at the
 step's own indent and skips the lines further in, which hold a key's block (`with:`) but
@@ -128,6 +132,13 @@ _REPORT_JOB = "portability"
 _GATE_JOB = "checks"
 _PINNED_PYTHON = _REPO_ROOT / ".python-version"
 _MATRIX_KEY = re.compile(r"^\$\{\{ matrix\.(?P<key>[\w-]+) \}\}$")
+
+# The gate job on the newest Python, by id, and the literal that each of its uv commands
+# names, right after the command's own flags, as `_HOLDS_THE_CELL_PYTHON` asks of a cell.
+_NEWEST_JOB = "newest-python"
+_NAMES_A_PYTHON = re.compile(
+    r"^uv (?:sync|run)(?: --[\w-]+)* --python (?P<python>\d+\.\d+)(?: |$)"
+)
 
 # A mapping's keys, each with its inline value as written and the lines nested under it.
 _Entries = dict[str, tuple[str, list[str]]]
@@ -416,6 +427,16 @@ def _keys_anywhere(text: str) -> list[str]:
     return [pair["key"] for pair in keys if pair is not None]
 
 
+def _uv_commands(job: list[str]) -> list[str]:
+    """Every command of a job's steps that has the word `uv`, whatever stands before it."""
+    return [
+        command
+        for step in _read_steps("\n".join(job))
+        for command in step.commands
+        if "uv" in command.split()
+    ]
+
+
 def _python_findings(where: str, text: str) -> list[str]:
     """A job whose matrix names a Python tests that Python, and no setting overrides it."""
     jobs = _mapping(_block(_mapping(text.splitlines(), where), "jobs", where), where)
@@ -438,12 +459,7 @@ def _python_findings(where: str, text: str) -> list[str]:
                 for cell in cells
                 if "python" not in cell
             ]
-        commands = [
-            command
-            for step in _read_steps("\n".join(lines))
-            for command in step.commands
-            if "uv" in command.split()
-        ]
+        commands = _uv_commands(lines)
         if not any(command.split()[:2] == ["uv", "run"] for command in commands):
             findings.append(
                 f"{where}: job `{job}` names a Python but runs no `uv run`, so nothing "
@@ -531,6 +547,54 @@ def _report_job_findings(where: str, text: str, pinned: str) -> list[str]:
                 f"({gate_system}, Python {pinned}); a cell changes one of the two, so "
                 "that a red cell names its cause"
             )
+    return findings
+
+
+def _newest_python_findings(where: str, text: str, pinned: str) -> list[str]:
+    """The job on the newest Python gates: a test that fails only there fails the run.
+
+    It differs from the gate job in its Python alone, so that a red run names its cause.
+    """
+    jobs = _mapping(_block(_mapping(text.splitlines(), where), "jobs", where), where)
+    missing = [job for job in (_NEWEST_JOB, _GATE_JOB) if job not in jobs]
+    if missing:
+        return [f"{where}: no job `{job}`, so nothing was checked" for job in missing]
+    job_where = f"{where} job `{_NEWEST_JOB}`"
+    lines = jobs[_NEWEST_JOB][1]
+    newest = _mapping(lines, job_where)
+    gate = _mapping(jobs[_GATE_JOB][1], f"{where} job `{_GATE_JOB}`")
+    steps = _items(_block(newest, "steps", job_where), job_where)
+    findings = [
+        f"{job_where} carries `{key}`, on the job or on a step, so a run can pass while "
+        "the suite fails or is not run on that Python"
+        for key, holders in (
+            ("continue-on-error", [newest, *steps]),
+            ("if", [newest]),
+        )
+        if any(key in holder for holder in holders)
+    ]
+    system, gate_system = _inline(newest, "runs-on"), _inline(gate, "runs-on")
+    if system != gate_system:
+        findings.append(
+            f"{job_where} runs on `{system}`, `{_GATE_JOB}` on `{gate_system}`: it changes "
+            "only the Python, so that a red run names its cause"
+        )
+    commands = _uv_commands(lines)
+    if not any(command.split()[:2] == ["uv", "run"] for command in commands):
+        findings.append(f"{job_where} runs no `uv run`, so nothing was checked")
+    named = [_NAMES_A_PYTHON.match(command) for command in commands]
+    findings += [
+        f"{job_where} runs `{command}`, which names no Python; put `--python <number>` "
+        "right after the uv command's own flags"
+        for command, python in zip(commands, named, strict=True)
+        if python is None
+    ]
+    pythons = {python["python"] for python in named if python is not None}
+    if len(pythons) > 1 or pinned in pythons:
+        findings.append(
+            f"{job_where} names Python {', '.join(sorted(pythons))}, where one Python "
+            f"other than the {pinned} of `{_GATE_JOB}` is expected"
+        )
     return findings
 
 
@@ -977,4 +1041,79 @@ def test_a_report_job_that_could_gate_or_blur_a_cell_is_named(name: str) -> None
             _report_job_findings(where, planted, pinned)
         return
     findings = _report_job_findings(where, planted, pinned)
+    assert any(named in finding for finding in findings), (named, findings)
+
+
+def test_the_newest_python_is_a_gate() -> None:
+    live = _CI.read_text(encoding="utf-8")
+    findings = _newest_python_findings(_where(_CI), live, _pinned())
+    assert not findings, "\n".join(findings)
+
+
+# Each way the gate on the newest Python could stop gating, planted in the live ci.yaml as
+# `_PYTHON_PLANTS` are: (pattern, replacement, words the findings hold).
+_NEWEST = r"(?s)^(  newest-python:\n(?:(?!^  \S).)*?"
+_NEWEST_PLANTS: dict[str, tuple[str, str, str]] = {
+    "flag-on-the-job": (
+        _NEWEST + r"^    runs-on: [^\n]*\n)",
+        "\\1    continue-on-error: true\n",
+        "carries `continue-on-error`",
+    ),
+    "flag-on-the-suite-step": (
+        _NEWEST + r"^      - name: Tests \(pytest\)\n)",
+        "\\1        continue-on-error: true\n",
+        "carries `continue-on-error`",
+    ),
+    "a-condition-on-the-job": (
+        _NEWEST + r"^    runs-on: [^\n]*\n)",
+        "\\1    if: ${{ github.event_name == 'push' }}\n",
+        "carries `if`",
+    ),
+    "no-job": (
+        r"^  newest-python:$",
+        "  another-job:",
+        "no job `newest-python`, so nothing was checked",
+    ),
+    "another-system": (
+        _NEWEST + r"^    runs-on: )[^\n]*",
+        r"\1macos-latest",
+        "runs on `macos-latest`",
+    ),
+    "a-bare-uv-run": (
+        r"^(\s+run: uv run --locked) --python \d+\.\d+( pytest)$",
+        r"\1\2",
+        "`uv run --locked pytest`, which names no Python",
+    ),
+    "no-uv-run": (
+        r"^(\s+run:) uv run --locked --python \d+\.\d+ (pytest)$",
+        r"\1 \2",
+        "runs no `uv run`, so nothing was checked",
+    ),
+    "the-gates-python": (
+        r"(--python )\d+\.\d+",
+        rf"\g<1>{_pinned()}",
+        f"names Python {_pinned()}, where one Python other than",
+    ),
+    "two-pythons": (
+        r"^(\s+run: uv sync --dev --locked --python )\d+\.\d+$",
+        r"\g<1>3.14",
+        "names Python 3.14, ",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(_NEWEST_PLANTS))
+def test_a_newest_python_job_that_stops_gating_is_named(name: str) -> None:
+    pattern, replacement, named = _NEWEST_PLANTS[name]
+    where = _where(_CI)
+    live = _CI.read_text(encoding="utf-8")
+    planted, count = re.subn(pattern, replacement, live, flags=re.MULTILINE)
+    assert count >= 1, (
+        f"the plant {name} matched nothing: rebuild it from the live text"
+    )
+    pinned = _pinned()
+    assert _newest_python_findings(where, live, pinned) == [], (
+        "the live file is the positive control"
+    )
+    findings = _newest_python_findings(where, planted, pinned)
     assert any(named in finding for finding in findings), (named, findings)

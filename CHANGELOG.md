@@ -35,6 +35,20 @@ blocks.
 
 ---
 
+## 2026-12-27
+
+### INFRA-MODIFIED: a test that fails only on Python 3.15 now fails CI
+- **What:**
+  - the Linux cell with Python 3.15 leaves the `portability` report and becomes a job of its own, `newest-python`, with no `continue-on-error`. The Windows and macOS cells stay a report that blocks nothing;
+  - `tests/test_ci_workflow_policy.py` fails when that job, or a step of it, carries `continue-on-error`, when the job carries an `if:`, and when it runs on another system than `checks`, or names no Python or the pinned one;
+  - the trap test has no step of its own in the new job: it runs inside the suite, as in `checks`;
+  - `AGENTS.md` and `CONTRIBUTING.md` list the new command and say how to run it without rebuilding `.venv`.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, and a change that broke only the newest one passed CI. The rule in `docs/working-on-the-kit.md`, "The portability report", asks for 10 clean runs in a row on `main`. By the evening of 2026-12-26 the cell had finished 91 times there, each time with success. With the flag put on the new job by hand, every earlier policy test still passed, so a rule of its own holds it.
+- **Limits:** a merge that waits for `checks` alone does not wait for the new job, so whoever merges reads both. The new job is the slower one: over 60 finished runs on `main` since 2026-12-25 the cell took 29 minutes on average, and `checks` 22.
+- **Files:** `.github/workflows/ci.yaml`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/syncing-from-upstream.md`, `tests/test_ci_workflow_policy.py`, `tests/test_ci_gates_documented.py`
+- **Affected workflows:** every CI run of this repository; nothing an adopter installs
+- **Adopter action:** none
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service

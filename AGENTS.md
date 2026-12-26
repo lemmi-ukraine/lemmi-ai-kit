@@ -3,7 +3,7 @@
 ## Commands
 
 Run from the repository root. Every command below except `uv sync --dev` is a CI gate:
-CI runs each as its own step, in this order, and all must be green.
+CI runs each as its own step, in this order, the last in a job of its own, and all must be green.
 `.github/workflows/ci.yaml` is the authority on which gates exist and what each runs,
 so none is counted here, and `tests/test_ci_gates_documented.py` fails if one goes missing.
 
@@ -39,6 +39,10 @@ uv run python -B -m lemmi_ai_kit publish-check
 uv run python -B -m lemmi_ai_kit lint changelog
 uv run python -B -m lemmi_ai_kit lint hypotheses
 uv run python -B -m lemmi_ai_kit lint learnings
+
+# CI's job `newest-python`: the suite again, on the newest Python. Here, run it on the tests of the files
+# you changed, in an environment of its own: without the variable it rebuilds .venv on that Python.
+UV_PROJECT_ENVIRONMENT=<scratch>/venv-newest uv run --locked --python 3.15 pytest -q --basetemp <scratch>/pt <test files>
 ```
 
 There is nothing to run or serve: the kit is a plugin plus a support CLI.
