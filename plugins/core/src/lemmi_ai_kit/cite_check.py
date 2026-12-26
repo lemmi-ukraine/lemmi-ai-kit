@@ -525,8 +525,14 @@ def _string_content(path: Path, where: str, value: str) -> tuple[list[str], int]
     ends the text before it, as it ends a block in Markdown: the result is one text for each run
     of lines between fences. A fence that never closes, or a block that holds the opening fence
     of another, makes the document could not measure, as the Markdown reader has it, and the
-    error names the JSON path of the string. The number is that of the citations in the comments."""
+    error names the JSON path of the string. A string of one line holds no block: a fence there
+    hides nothing, and a document that keeps a text as a list of its lines has one in a string of
+    its own, so the line is read as it is, and so are the lines such a list shows between two
+    fences. The number is that of the citations in the comments."""
     inner = parse_document(path, value)
+    if len(inner.lines) == 1:
+        text, hidden = _without_comments([inner.lines[0].text])
+        return [text], hidden
     blocks = fences(inner)
     if any(block.close_line is None for block in blocks):
         raise CouldNotMeasure(
@@ -571,7 +577,7 @@ def read_claim_units(path: Path) -> ClaimUnits:
     A file named `*.json` is read as JSON and anything else as Markdown, both through the
     strict reading of `spec_tables.read_document`: could not measure when it is absent, is not
     UTF-8 text, or (Markdown) holds a code fence that never closes, or (JSON) is not JSON,
-    repeats a key, or holds a string with a code fence that never closes.
+    repeats a key, or holds a string of several lines with a code fence that never closes.
     """
     is_json = path.suffix.lower() == JSON_SUFFIX
     document = read_document(path, markdown=not is_json)
@@ -1775,7 +1781,7 @@ _TASKS_TITLE = (
     "- Quoted lines are copied as they are, so a line that holds a credential is quoted too: keep "
     "this file out of git, and rotate a credential that reaches a tracked file.",
     "- A document that quotes dead citations as examples keeps them in a code fence or an HTML "
-    "comment, where they are not read.",
+    "comment (in JSON, within one string), where they are not read.",
 )
 _QUESTION = (
     "- Question: Do the quoted lines say what the claim says? Judge from the lines, not from "

@@ -4515,6 +4515,29 @@ def test_a_json_string_with_a_fence_that_never_closes_is_could_not_measure(
     assert _cited(closed) == []
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~", "  ```text", "```\n"], ids=ascii)
+def test_a_json_list_of_a_texts_lines_is_read_line_by_line(
+    tmp_path: Path, fence: str
+) -> None:
+    """A document can keep a text as a list of its lines. A fence is then alone in its string, where
+    it hides nothing, and it stopped the run. Each line is read, those between two fences too: a
+    list of strings is not known to be one text. The controls are the same text in one string, where
+    the fence is a block, and a string of two lines whose fence never closes, which still stops the
+    run."""
+    text = ["Example:", fence, "see docs/a.md:77", fence.strip()[:3], "see docs/a.md:4"]
+
+    as_list = _units(tmp_path, json.dumps({"lines": text}), "list.json")
+    as_one = _units(tmp_path, json.dumps({"lines": "\n".join(text)}), "one.json")
+
+    assert _cited(as_list) == ["docs/a.md:77", "docs/a.md:4"]
+    assert [unit.json_path for unit in as_list.units] == [
+        f"$.lines[{index}]" for index in range(5)
+    ]
+    assert _cited(as_one) == ["docs/a.md:4"]
+    with pytest.raises(CouldNotMeasure):
+        _units(tmp_path, json.dumps(["```\nsee docs/a.md:77"]), "two.json")
+
+
 # citation-resolver#CH-06, X1 and X8: a Markdown document is could not measure for two shapes of
 # fence, and a JSON string follows both. The first is a fence that never closes. The second is a
 # fence that holds the opening of another block, a fence line of its own character, as long as its
