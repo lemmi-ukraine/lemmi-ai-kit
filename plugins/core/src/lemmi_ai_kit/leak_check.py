@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import codecs
 import re
+from bisect import bisect_left
 from collections.abc import Iterator, Sequence
 
 from lemmi_ai_kit import checks
@@ -20,6 +21,7 @@ from lemmi_ai_kit.secret_forms import (
     FORMS,
     LIMITS,
     REFUSED_NAMES,
+    SecretForm,
     _matches,  # pyright: ignore[reportPrivateUsage]
     secrets_in,
     secrets_in_name,
@@ -201,11 +203,34 @@ def masked(line: str) -> str:
         before = line
         for form in FORMS:
             shown, at = "", 0
-            for match in _matches(form, line):
-                shown += f"{line[at : match.start()]}[{form.name}]"
-                at = match.end()
+            for start, end in _places(form, line):
+                shown += f"{line[at:start]}[{form.name}]"
+                at = end
             line = shown + line[at:]
     return line
+
+
+def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
+    """Where the values of `form` in `line` start and end, in their order. The line is read as it
+    stands and with each `\\_` as `_`, as `secrets_in` reads it. Where both readings show a value, the
+    place is that of the two together: read as it stands, a key can end before its first `\\_`."""
+    # Where the `_` of each `\\_` stands in the second reading; each before a place moves it by one.
+    found = (match.start() for match in re.finditer(r"\\_", line))
+    escaped = [at - count for count, at in enumerate(found)]
+    places = [match.span() for match in _matches(form, line)]
+    if escaped:
+        for match in _matches(form, line.replace("\\_", "_")):
+            start, end = match.span()
+            places.append(
+                (start + bisect_left(escaped, start), end + bisect_left(escaped, end))
+            )
+    joined: list[tuple[int, int]] = []
+    for start, end in sorted(places):
+        if joined and start < joined[-1][1]:
+            start, last = joined.pop()
+            end = max(end, last)
+        joined.append((start, end))
+    return joined
 
 
 def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
