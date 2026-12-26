@@ -615,7 +615,7 @@ def cmd_census(root: Path, target: str) -> int:
                 at = target if root == Path.cwd() else base.as_posix()
                 counted = "<initiative>"
             print(
-                "      To count its files, run the census inside it, in brackets, so that the shell stays here:\n"
+                "      To count its files, run the census inside it. The brackets keep the shell where it is.\n"
                 f"      (cd {shlex.quote(at)} && <command> census --root {counted})"
             )
             return 1
