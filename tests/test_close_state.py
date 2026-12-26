@@ -2705,13 +2705,15 @@ def test_a_task_path_the_index_holds_as_typed_is_not_read_as_its_twin(
 ) -> None:
     """Two tracked names that differ only in letter case share one file on a disk that ignores it,
     so git always lists one of them as changed. The one it calls clean, typed as git holds it, is
-    `yes`; the other is `no`."""
+    `yes`; the other is `no`. That holds too where the folder lists the file by the other name."""
     root = _spelled_repo(tmp_path)
     _track(root, "src/B.py", "another text\n")
-    done = _close_of(root, form, "src/b.py")
-    assert done.stdout.startswith("Safe to close: yes - "), done
-    done = _close_of(root, form, "src/B.py")
-    assert "1 uncommitted task path(s): src/B.py; " in done.stdout, done
+    for on_disk in ("b.py", "B.py") if _ignores_case(root) else ("b.py",):
+        (root / "src" / "b.py").rename(root / "src" / on_disk)
+        done = _close_of(root, form, "src/b.py")
+        assert done.stdout.startswith("Safe to close: yes - "), (on_disk, done)
+        done = _close_of(root, form, "src/B.py")
+        assert "1 uncommitted task path(s): src/B.py; " in done.stdout, (on_disk, done)
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -4012,10 +4014,13 @@ def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
         "except SystemExit:\n"
         "    print(signal.getsignal(signal.SIGINT).__name__)\n"
         "    print(*{signal.getsignal(each).name for each in ignored})\n"
+        "for each in ignored:\n"
+        "    signal.signal(each, signal.getsignal(signal.SIGTERM))\n"
         "try:\n"
         "    signal.raise_signal(signal.SIGTERM)\n"
         "except SystemExit as first:\n"
-        "    signal.raise_signal(signal.SIGTERM)\n"
+        "    for each in (signal.SIGTERM, *ignored):\n"
+        "        signal.raise_signal(each)\n"
         "    print('ended once', first.code)\n"
     )
     done = subprocess.run(
@@ -4027,6 +4032,33 @@ def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
         timeout=60,
     )
     assert done.stdout.endswith("\nstop_run\nSIG_IGN\nended once 143\n"), done
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows sends no such signal")
+def test_a_signal_after_git_could_not_start_ends_the_run(tmp_path: Path) -> None:
+    """A signal is kept while git starts. Where no git is found, that start is over too, and a signal
+    after it must not be kept for a process that never comes."""
+    runner = (
+        "import runpy, signal, sys\n"
+        "module = runpy.run_path(sys.argv[1])\n"
+        "signal.signal(signal.SIGTERM, module['stop_run'])\n"
+        "try:\n"
+        "    module['git'](sys.argv[2], 'status')\n"
+        "except module['Unmeasured'] as none:\n"
+        "    print(none, flush=True)\n"
+        "signal.raise_signal(signal.SIGTERM)\n"
+        "print('kept')\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", runner, str(_SCRIPT), str(tmp_path)],
+        env={**os.environ, "PATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert (done.returncode, done.stdout) == (143, "git is not installed\n"), done
 
 
 def _alive(pids: list[int]) -> list[int]:
