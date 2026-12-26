@@ -798,6 +798,34 @@ def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
     assert done.stdout == said.encode(errors="surrogateescape")
 
 
+@pytest.mark.parametrize(
+    ("command", "under"),
+    [(("scaffold",), ""), (("audit-skills", "--project"), "missing")],
+    ids=["a file that cannot be read", "a folder that is not there"],
+)
+def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
+    tmp_path: Path, command: tuple[str, ...], under: str
+) -> None:
+    """The errors that every command ends with in one place, exit 2: with a traceback the exit code
+    is 1, which means findings."""
+    project = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    (project / "AGENTS.md").mkdir(parents=True)
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", *command, str(project / under)],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
+    (line,) = done.stdout.decode("utf-8").splitlines()
+    assert line.startswith("error: ") and project.name in line, line
+
+
 # --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------
 #
 # The footer of a seeded AGENTS.md and the begin marker of the skills index name the version

@@ -2622,7 +2622,7 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
 
 
 def _print_as_typed(line: str) -> None:
-    """A line that may hold the project's path or the name of a docs home: UTF-8 bytes when it is
+    """A line that may hold a path, as the project's, or the name of a docs home: UTF-8 bytes when it is
     not ASCII, whatever the console's encoding. `print` would end in an error on a letter that the
     encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic. A byte of a path that is
     not UTF-8, which Python holds as a lone surrogate, goes out as it is."""
@@ -3775,7 +3775,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
-        print(f"error: {exc}")
+        _print_as_typed(f"error: {exc}")
         return 2
     except Exception as exc:
         # Anything else is a defect in the kit, not a finding: could not measure, exit 2.
