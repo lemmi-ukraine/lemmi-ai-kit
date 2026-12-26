@@ -132,6 +132,9 @@ The sound scan reads `git diff`, which lists tracked and staged files only, so a
 untracked or ignored adds no line and its entries read as losses. The report names each such file
 the globs match on its `untracked` and `ignored` lines and counts none of them as a landing: the
 commit will not carry that home, so its entries stay rows to adjudicate until it is staged.
+The index it reads is the project's ordinary one, in a commit hook too: `git commit -- <paths>`
+leaves behind a staged home that it does not name, and the audit has counted that home as landed.
+After such a commit, look for the home in `git status`.
 
 Forces UTF-8 stdout so the output is readable on consoles that default to a legacy codepage.
 """

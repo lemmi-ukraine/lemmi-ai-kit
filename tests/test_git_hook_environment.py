@@ -39,6 +39,8 @@ _LESSON = "# Learnings\n\n## Pitfalls\n\n### [2031-02-19] {title}\n- **Entity**:
 _NOT_USED = "GIT_DIR is set and is not used"
 # What git may set for a hook to name a repository, which a run of this suite inside one inherits.
 _NAMES_A_REPOSITORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+# Where each of them points in the repository it names.
+_AT = dict(zip(_NAMES_A_REPOSITORY, (".git", ".", ".git", ".git/index"), strict=True))
 
 
 def _environment(host: Path, **more: str) -> dict[str, str]:
@@ -311,6 +313,27 @@ def test_a_hook_of_another_repository_changes_no_answer(
     if "GIT_DIR" in given:
         inside = inside.replace(f"; {_NOT_USED}", "")
     assert inside == outside
+
+
+@pytest.mark.parametrize("name", list(_CASES))
+def test_no_variable_that_names_another_repository_changes_an_answer(
+    tmp_path: Path, name: str
+) -> None:
+    """Each variable alone, naming the stranger: the two kinds of hook above set only two of the
+    four, and the others are as wrong when a caller sets them. A run may leave a record behind, so
+    each has a project of its own."""
+    case = _CASES[name]
+    env = _environment(tmp_path / "host")
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    alone = _asked(tmp_path / "alone" / "asked", env, case)
+    outside = _run(case, alone, env)
+    assert case.says in outside, outside
+
+    for variable in _NAMES_A_REPOSITORY:
+        asked = _asked(tmp_path / variable / "asked", env, case)
+        told = _run(case, asked, {**env, variable: str(stranger / _AT[variable])})
+        told = told.replace(str(asked.parent), str(alone.parent))
+        assert told.replace(f"; {_NOT_USED}", "") == outside, variable
 
 
 @pytest.mark.parametrize("name", ["buffer_table", "validate_register"])

@@ -630,7 +630,9 @@ def version_drift(root: Path, payload: tuple[str, ...]) -> tuple[VersionDrift, .
     A deleted manifest is held to the version in the other one, and blocks if any commit
     that carried that version still had it.
     A version in no commit yet has nothing to compare against; the working-tree probe
-    blocks on it instead.
+    blocks on it instead. Git is asked for the present path alone, so the commit that moved
+    a pack, or the folder the kit is in, counts as the one that set the version: a change
+    made before the move, or in it, is not seen.
 
     A shallow clone raises: the commit that set a version may be below the cut, and a
     walk that stops early reports a newer baseline and less drift than there is.
