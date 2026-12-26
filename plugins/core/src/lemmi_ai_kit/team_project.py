@@ -2609,21 +2609,31 @@ def _the_one_map(
 def _repositories_in(folder: Path, unread: list[CouldNotMeasure]) -> list[Path]:
     """The repositories directly inside `folder`, in name order, links not followed. What the
     system does not show goes to `unread`, but for a name that begins with a dot, such as the
-    trash of a desktop."""
+    trash of a desktop, and for a file: the listing tells it apart, also where a sandbox hides it."""
     try:
-        children = sorted(folder.iterdir())
+        with os.scandir(folder) as listed:
+            entries = sorted(listed, key=lambda entry: folder / entry.name)
     except OSError as error:
         what = f"the folder could not be listed ({type(error).__name__})"
         unread.append(CouldNotMeasure(folder, None, what))
         return []
     found: list[Path] = []
-    for child in children:
+    for entry in entries:
+        child = folder / entry.name
         try:
-            if not workspace.is_link(child) and _is_checkout(child):
+            if (
+                entry.is_dir(follow_symlinks=False)
+                and not workspace.is_link(child)
+                and _is_checkout(child)
+            ):
                 found.append(child)
-        except CouldNotMeasure as problem:
-            if not child.name.startswith("."):
-                unread.append(problem)
+        except (CouldNotMeasure, OSError) as problem:
+            if child.name.startswith("."):
+                continue
+            if not isinstance(problem, CouldNotMeasure):
+                what = f"it could not be read ({type(problem).__name__})"
+                problem = CouldNotMeasure(child, None, what)
+            unread.append(problem)
     return found
 
 
