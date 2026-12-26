@@ -54,6 +54,10 @@ with the limit of its own instrument. Section 3 reads a signature from the line 
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed".
 
+The repository read is that of the folder the script is started in. Git's variables that name another
+one, or another index (GIT_DIR and GIT_INDEX_FILE, as a git hook sets them), are not used, and the
+first line says so when GIT_DIR is set.
+
 A repository inside this one (a submodule, a clone, a service of a workspace) has its own git, so no
 section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one
 (a pattern, or a path with `..` in it, is not looked up), is a NOT CHECKED line that names it. Without
@@ -231,6 +235,16 @@ _LONE_RETURN = re.compile(rb"\r(?!\n)")
 # Git's own words in the C locale. The name can hold an apostrophe or a line break.
 _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
+# What git lists as local to one repository (`git rev-parse --local-env-vars`) and what changes how it
+# reads a path, as `_GIT_REDIRECTING` in the support CLI's checks.py has them. A git hook sets some, and
+# they win over the folder git runs in, so no git here gets one. The `GIT_CONFIG...` ones are kept: a
+# container may mark its checkout as safe with them.
+_REDIRECTING = re.compile(
+    r"GIT_(?:DIR|WORK_TREE|IMPLICIT_WORK_TREE|PREFIX|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY"
+    r"|ALTERNATE_OBJECT_DIRECTORIES|SHALLOW_FILE|GRAFT_FILE|NO_REPLACE_OBJECTS|REPLACE_REF_BASE"
+    r"|NAMESPACE|(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS)"
+)
+
 
 class _GitError(Exception):
     pass
@@ -286,7 +300,9 @@ def _git(
 ) -> bytes:
     """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
     C locale's words then: a translation can put a name in quotes of its own."""
-    env = None if warned is None else {**os.environ, "LC_ALL": "C"}
+    env = {k: v for k, v in os.environ.items() if not _REDIRECTING.fullmatch(k)}
+    if warned is not None:
+        env["LC_ALL"] = "C"
     try:
         command = [
             find_program("git"),
@@ -1295,10 +1311,12 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
     report = _Report()
     warned: list[bytes] = []
+    # It may name the project's own git folder, which cannot be told from a hook's of another one.
+    unused = "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
     try:
         root = Path(_git(None, "rev-parse", "--show-toplevel").decode("utf-8").strip())
     except _GitError as exc:
-        report.fail(f"not inside a git work tree ({exc})")
+        report.fail(f"not inside a git work tree ({exc}){unused}")
         return report.finish(0, 0)
     try:
         sha = (
@@ -1317,10 +1335,10 @@ def main(argv: list[str] | None = None) -> int:
         index = _split_nul(_git(root, "ls-files", "-z", "--stage"))
     except _GitError as exc:
         report.fail(
-            f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>"
+            f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>{unused}"
         )
         return report.finish(0, 0)
-    print(f"review_core: base={args.base} ({sha[:7]})")
+    print(f"review_core: base={args.base} ({sha[:7]}){unused}")
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     entries: list[str] | None = None
