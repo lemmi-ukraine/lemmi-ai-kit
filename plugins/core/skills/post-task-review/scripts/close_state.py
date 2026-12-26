@@ -58,12 +58,13 @@ given in other letters still matches nothing.
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
 
-Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started,
-such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and with SIGKILL whatever
-still runs 5 seconds later. As after a Ctrl-C on `git fetch` itself, the one lock that git is making
-in that moment can stay. SIGKILL and SIGQUIT end no git, also when they are sent to the script's
-whole process group: a fetch goes on without it. A signal that comes in the moment in which git
-starts can leave one running too.
+Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started
+there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
+SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. A program
+that went to a session of its own, such as an ssh master connection, runs on. As after a Ctrl-C on
+`git fetch` itself, the one lock that git is making in that moment can stay. SIGKILL and SIGQUIT end
+no git, also when they are sent to the script's whole process group: a fetch goes on without it. A
+signal that comes in the moment in which git starts can leave one running too.
 
 THE SCRATCH NOTE
 ----------------
@@ -342,10 +343,10 @@ def end_group(started: subprocess.Popen[str]) -> None:
     In between it waits until nothing holds git's two pipes any more, `END_SECONDS` at most; a
     second signal cuts the wait short. It does not collect git before the last signal: the number of
     a process that is not collected, here also the group's, is given to nobody else. Only a git that
-    ends by itself in the quarter second after a Ctrl-C was collected by Python; then the signals
-    follow at once, and find no group or what git left in it."""
-    with suppress(AttributeError, OSError):  # Windows has no `killpg`
-        try:
+    ended by itself in the quarter second after a Ctrl-C was collected by Python, and then the
+    signals find no group, or what git left in it."""
+    try:
+        with suppress(AttributeError, OSError):  # Windows has no `killpg`
             os.killpg(started.pid, signal.SIGTERM)
             until = time.monotonic() + END_SECONDS
             with selectors.DefaultSelector() as pipes:
@@ -356,7 +357,10 @@ def end_group(started: subprocess.Popen[str]) -> None:
                     for ready, _ in pipes.select(left):
                         if not os.read(ready.fd, 65_536):
                             pipes.unregister(ready.fileobj)
-        finally:
+    finally:
+        # Its own `suppress`: macOS refuses a signal to a group of ended processes alone, and that
+        # error would take the place of a signal that came during the wait, and the run would go on.
+        with suppress(AttributeError, OSError):
             os.killpg(started.pid, signal.SIGKILL)
 
 

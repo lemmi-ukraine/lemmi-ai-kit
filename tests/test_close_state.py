@@ -3220,7 +3220,8 @@ def test_a_fetch_cut_short_leaves_nothing_running(
 ) -> None:
     """The remote answers over ssh, and a stand-in for that program waits without end. Git alone
     was ended at the limit, and the ssh it had started ran on. A signal goes to the script's own
-    process, as `timeout`, or a program that runs the script, would send one."""
+    process, as `timeout`, or a program that runs the script, would send one. Once both have ended
+    nothing is waited for: at the limit the wait after the first signal may last 1,000 seconds here."""
     root = _repo(tmp_path)
     _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
     program, started = tmp_path / "ssh", tmp_path / "started"
@@ -3231,7 +3232,7 @@ def test_a_fetch_cut_short_leaves_nothing_running(
     )
     program.chmod(0o755)
     monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
-    closing = _closing(root, 3 if end == "the limit" else None)
+    closing = _closing(root, 3 if end == "the limit" else None, wait=1000)
     waiting: list[int] = []
     try:
         waiting = [int(pid) for pid in _written(started, closing).split()]
@@ -3315,6 +3316,51 @@ def test_what_does_not_end_at_the_first_signal_is_killed(
         assert output == "" and "KeyboardInterrupt" in errors, (output, errors)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("end", ["SIGINT", "SIGTERM"])
+def test_a_signal_in_the_wait_after_the_limit_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    """A program in a session of its own, as an ssh master connection is, holds git's error output
+    after git has ended, so the script waits. macOS refuses the last signal to a group that holds
+    ended processes alone, and that error took the place of the interrupt: the run went on to a
+    `yes`."""
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
+    program, started = tmp_path / "ssh", tmp_path / "started"
+    program.write_text(
+        f"#!/bin/sh\n'{sys.executable}' -c 'import os, time; os.setsid(); "
+        f'print(os.getppid(), os.getpid(), file=open("{started}", "w"), flush=True); '
+        "time.sleep(1000)' &\nexec sleep 1000\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
+    closing = _closing(root, 3, wait=1000)
+    waiting: list[int] = []
+    try:
+        waiting = [int(pid) for pid in _written(started, closing).split()]
+        until = time.monotonic() + 60
+        while _alive(waiting[:1]):  # the ssh, which ends with git at the limit
+            assert closing.poll() is None and time.monotonic() < until, "no limit"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        assert closing.poll() is None, "nothing was waited for"
+        closing.send_signal(getattr(signal, end))
+        output, errors = closing.communicate(timeout=60)
+        assert _alive(waiting[1:]), "the program ended, so it held nothing"
+    finally:
+        closing.kill()
+        for pid in waiting:
+            with suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert output == "", (output, errors)
+    assert closing.returncode == (143 if end == "SIGTERM" else -signal.SIGINT), errors
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
 @pytest.mark.usefixtures("isolated_git")
 @pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
@@ -3356,9 +3402,9 @@ def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
     _git(root, "fetch", "-q")
 
 
-def _closing(root: Path, limit: int | None) -> subprocess.Popen[str]:
+def _closing(root: Path, limit: int | None, wait: int = 1) -> subprocess.Popen[str]:
     """The close of `task.py` in `root` with its fetch, started and not waited for; `limit` stands
-    in for the fetch's 30 seconds, and then 1 second for the wait after the first signal.
+    in for the fetch's 30 seconds, and then `wait` for the 5 seconds after the first signal.
 
     A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
     test run there passes that on: the runner sets each back to what a plain start has."""
@@ -3372,7 +3418,8 @@ def _closing(root: Path, limit: int | None) -> subprocess.Popen[str]:
     else:
         runner += (
             "module = runpy.run_path(sys.argv.pop(1)); "
-            f"module['main'].__globals__.update(FETCH_SECONDS={limit}, END_SECONDS=1); "
+            f"module['main'].__globals__.update(FETCH_SECONDS={limit}, END_SECONDS={wait}); "
+            "signal.signal(signal.SIGTERM, module['stop_run']); "
             "sys.exit(module['main']())"
         )
     return subprocess.Popen(
