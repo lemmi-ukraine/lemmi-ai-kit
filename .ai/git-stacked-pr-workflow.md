@@ -11,6 +11,15 @@ automatic cascade + retarget when a bottom PR merges, and whole-stack merges. **
 path; the manual sections below are the fallback** — and the verification rules stay mandatory
 either way.
 
+**Decide native or merge-in before the first layer.** GitHub merges a native stack only when its
+history is linear, so layers that each merge the one below stay ordinary pull requests, chained by
+base. Before asking for a merge, read `.stack` in `gh api repos/<owner>/<repo>/pulls/<n>`: missing
+or null means an ordinary pull request; when it is set, `gh pr merge` refuses, and a merge-in stack
+has to be dissolved first (`gh api -X POST repos/<owner>/<repo>/stacks/<number>/unstack`), so ask
+for that in the same question as the merge. GitHub's asynchronous merge is untested on a stack that
+holds merge commits. On a native stack an admin bypass works only for the bottom-most unmerged pull
+request, so a merge of several layers at once needs the required review on each of them.
+
 **Prerequisites (probe once per session):** `gh --version` succeeds and `gh extension list`
 shows `gh-stack`. Missing → use the manual workflow below and say which path you used. Install
 (interactive, user-run): `winget install GitHub.cli`, `gh auth login`,
@@ -91,6 +100,11 @@ branch refs in one pass**. Never hand-rebase each descendant. Force-push the mov
 > commit with no error. This is why `OLD` is captured explicitly *before* the commit rather than
 > derived afterwards.
 
+**Before you commit the fix, `git grep` the owning branch for each document or fact that the message or
+the changed text cites:** a finding is often read on the combined top. One message credited "the FAQ"
+with a sentence that only a later layer's FAQ holds, and where a stack takes new commits only, the wrong
+credit stays. When only a later layer holds the fact, name that layer or its pull request.
+
 **Guard before any force-push** — a per-branch integrity check: `own-commits >= 1` and
 `behind-dev == 0`. Run it for every branch the rebase moved, not just the one you edited.
 
@@ -124,9 +138,10 @@ git log --oneline origin/dev..<top> | grep -c '<your fix marker>'   # must equal
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before
+> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff /tmp/refs-before -
+> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static
@@ -269,6 +284,13 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   branch's commits; rehearse each refusal at a planted case against a local bare repository first.
 - **"Pushed" means no remote lacks the commit:** count `git rev-list --count HEAD --not --remotes` after
   a fetch, never the upstream count, which reads a branch pushed without `-u` as unpushed.
+  That count reads this clone's tracking refs, and after `git remote set-url` they still name the old
+  address's branches: in a clone of a local checkout, private commits passed as published. Before you call a
+  commit public, ask the remote (`git ls-remote <address>`). Before you write that one was never published,
+  fetch every branch, tag and pull request head from the server
+  (`git fetch <address> '+refs/heads/*:refs/pubcheck/heads/*' '+refs/tags/*:refs/pubcheck/tags/*' '+refs/pull/*/head:refs/pubcheck/pull/*'`)
+  and run `git for-each-ref --contains <commit> refs/pubcheck`: one line means it is public, and no line does
+  not rule out a branch or tag deleted since. Open each short id with `git show --stat`.
 - **`gh api` prints a 404's error body on stdout and skips `-q`, and `gh pr list --head` also matches
   a fork's pull request.** Accept a head only if it is 40 hex characters and test the exit status,
   never emptiness; treat an existing pull request as the wanted one only if it is open, not
@@ -276,8 +298,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   back after `gh pr create` even when that exited non-zero. These were read from the GitHub CLI
   source and its manual on 2026-12-09, not run against GitHub. In a rehearsal, the reader, not the
   author, writes the `gh` stub: the author's stub encoded the author's belief about both behaviours.
-- **A publishing tool's row selector is required:** stop with nothing written when it is unset, and
-  check the content against the plan, refusing the held item by name. Add a test that runs the tool
+- **A tool that publishes, merges or deletes needs its row selector:** it stops with nothing written
+  when the selector is unset, empty or unknown, "everything" is a word the caller types, and it
+  checks the content against the plan, refusing the held item by name. Add a test that runs the tool
   with the selector unset: every rehearsal passed while none ran without it.
 - **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
   side: check that no date heading appears twice and that both blocks' lines survive.
@@ -288,6 +311,15 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   git's `ours` stand first, and in a rebase those are the layer below's. An entry both sides added may
   stand twice: delete one copy. If it prints `REFUSE` (exit 1), the file is as it was: do what the
   message says, else merge it by hand.
+  By hand, look first at the line below the conflict: git keeps a last line that both new entries
+  share (`- **Adopter action:** none`) there once, so joining the two sides leaves the upper entry
+  without it. Give that entry its own copy and a blank line.
+  For `CHANGELOG.md` the surer way settles no line between the markers: take one side's whole file,
+  paste the other side's entry whole under its date from its own commit
+  (`git show <commit>:CHANGELOG.md`), see that no marker is left, then count with `grep -c '^### '` and
+  `grep -c '^- \*\*Adopter action:\*\*'` in the merge base, both parents and the result. Each count in
+  the result is the two parents' added, less the merge base's. `tests/test_changelog_adopter_action.py` sees
+  an entry without its line, not an entry that is gone, and reads `CHANGELOG.md` only; no lint sees either.
 - **A `CHANGELOG.md` entry dated 2026-12-16 or later** carries one `- **Adopter action:**` line, `none` or the
   one step an adopter takes: `tests/test_changelog_adopter_action.py` fails without it, so add the line to every
   such entry a merge or rebase brings in.
@@ -297,10 +329,25 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **A clean merge says nothing about a module's names.** Git merged two branches' copies of one new
   module constant with no conflict and left it defined twice: trial-merge the two, read every cleanly
   merged file for duplicate definitions (`grep -c '^NAME = '`), and run the gates on the merged tree.
+  It says nothing about the tests either: one that landed on `main` after a branch froze failed on a
+  file only that branch held. Before a frozen branch is handed over, run `-m whole_surface` on its
+  merge with today's `main`.
+- **A remark that another branch's check will refuse this branch's files is a claim until it is fired,**
+  and firing it takes minutes: export that branch's tip to a scratch folder, lay this branch's folder over
+  it (`git archive <this branch's tip> <folder> | tar -x -C <scratch>`), delete by hand what this branch
+  deleted there, index the result (`git init` and `git add -A`, no commit), because the payload scans list
+  files with git, and run that branch's test there in the export's own environment. Run it once without
+  the overlay, indexed the same way, as the control. One such remark went from review to review unfired;
+  left so, it would have reached the later branch's merge as a red suite.
 - **A batch with a payload-wide guard owes work to every row that lands below it:** trial-rebase it
   onto each new row below as soon as that row exists, and convert at the landing in one delta. To fold
   a late fix into an earlier commit that shares a file with a later one, build the earlier commit's
   file as the final file less the later commit's hunks, then run each commit's tests at that commit.
+- **A decision the owner may still reverse gets a commit of its own,** also when it shares files with
+  other fixes, or its revert takes them with it. Without `git add -p`: save the full files, write them
+  without the decision's hunks by replacements that are each asserted to occur once, commit by path,
+  restore the full files and commit again. Each commit script asserts its own base commit as well as the
+  tree: an assertion copied from the first script stopped a later commit before it ran.
 - **When the coordinator changes an earlier commit of a builder's cumulative patch series,** cut each
   later increment from the builder's per-task snapshots (snapshot N-1 to N) instead of re-applying a
   cumulative patch, and check the clone for `.orig` and `.rej` files. Ask for a snapshot per task in
@@ -308,6 +355,20 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   `git restore --source=<base> --worktree -- <paths>` then the next cumulative patch gives the next
   commit's tree with the index untouched; `git checkout <commit> -- <paths>` writes the index too and
   left staged base copies.
+- **A fix to an accepted row is trial-merged with every open row above it,** not only its own tip
+  (`git merge-tree --write-tree <fix> origin/<branch>`, which does not see edits still uncommitted in
+  that branch's worktree: `git -C <worktree> -c core.fsmonitor= diff-index -p HEAD -- <file>`, because
+  `git diff` can rewrite its index), before it is reviewed: one, built and reviewed, could not land. On
+  a conflict ask whoever keeps the stack which row takes it, and say what ships without the fix if the
+  rows below merge first. A fix that merges cleanly with every row above goes up as a fast-forward of
+  its own row. One that conflicts but stays in its row is merged up through every row locally and
+  pushed top row first (a new stack goes up bottom first), so each lower push still merges cleanly;
+  then replay every merge from `main` and compare the final tree.
+- **A hand-over's merge table (the branches the change conflicts with)** is made at the frozen tip of
+  the row below, its new stamp included, and names that commit. It covers finished branches that have
+  no pull request yet (ask the receiver for its list) and lists only the conflicts the change adds:
+  trial-merge each branch twice, onto the bare base and onto the change, and leave out a conflict
+  that both show. Redo it when that commit changes, and once more right before the hand-over is sent.
 - **Rehearse a landing on a replay of the merge result** (a bundle of the predicted merge) instead of
   waiting for the merges: build, cold-read and gate it there, `publish-check` in a fresh clone
   included, then move to the real base and re-gate once.
@@ -318,6 +379,10 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **A stack is delivered ready for the owner's review:** complete rows, current descriptions, a review
   guide that says what to skip and how a change is carried up. Ask about merging only after the owner
   says the review is done; a relay that names who merges is routing, not a time to merge.
+  Before a series is handed over, have one reader read all its branches together, looking only for what a
+  branch-by-branch review cannot see: one change gave a folder's absence a meaning, another creates that
+  folder, and both had passed every review of their own. The hand-over names that read, or says "not
+  run", so that the owner can order it before merging.
 
 ## Related
 

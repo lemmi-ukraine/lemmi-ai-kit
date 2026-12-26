@@ -58,6 +58,9 @@ In Step 2, Validate Inputs:
   failure to the person (to connect, sign in or open the page) rather than working around it, and
   never weaken transport security to get through. A half-done analysis presented as complete
   misleads; a named gap does not.
+- **Before a skill stops for a missing file, name what else may hold that knowledge and accept it,
+  quoted with file and lines.** One gate stopped a session that had just read the facts in the
+  project's `AGENTS.md`. Try the skill once in a project that never ran its setup.
 - **Let the quality of what was read set the shape of the output.** Use a concrete input as given.
   Turn a vague one into a draft with TODO markers where the values belong, plus a question list. When
   the part the output is built from is missing (a ticket with no acceptance criteria), produce only
@@ -201,6 +204,10 @@ must keep phase state in files (`.specs/`), not in the skill body.
 skill is active) — it does NOT restrict the tool pool; use `disallowed-tools` for restriction.
 It accepts permission-rule syntax (`Bash(git add *)`) and, for project skills, is gated by
 workspace trust — review grants as a security surface.
+
+The body a session reads starts at the first heading, without the frontmatter, so a scope changed only
+in `description` or `when_to_use` leaves the body teaching the old one: in the same edit, search the
+whole body for each sentence that states the old scope, its "not for" table and its first step first.
 
 ## Eval Methodology (ecosystem awareness)
 
@@ -380,16 +387,43 @@ Key techniques:
   measure, and 2 takes precedence over 1.** The skill presents 2 as not measured, never as a pass: a
   check that could not see its subject has not passed (Pattern 8 applies this to a diagnostic). Its
   tests plant an input for each exit, 1 and 2 included.
+- **Print a comparison as a command instead of describing it.** "When neither line is the folder
+  `scope.md` names" is a step nobody can test; `[ . -ef '<folder>' ]` is the rule and its test subject
+  in one, and a mutant of it shows that the test can fail.
 - **Import only from the standard library, and name the oldest Python the script supports** in its
   docstring and once in SKILL.md, beside the first line that runs it: the oldest you ran its tests
   under, since a scan of the features it uses gives only a lower bound. A script that needs a package
   fails on the first machine without it, and a stated floor lets the person check before the run.
+- **A script whose exit 1 means a finding stops an older Python itself, with exit 2, at the top of the
+  file.** Otherwise newer syntax fails at import, outside any catch-all, and that exit 1 reads as
+  problems found: a Mac's `python3` can be the Command Line Tools' 3.9.6, and uv can pick it (the
+  launcher bullet below). The stop runs only where the whole file still compiles: `X = int | str`
+  does on 3.9, a `match` statement does not, and no check in a file that opens with
+  `from __future__ import annotations` can stop 3.6. Ruff calls the stop outdated (UP036): add the
+  `noqa` with its reason. A printed line that asks uv for the version (`--python "~=3.11"`) also
+  closes the hole, for whoever uses that line.
+- **Put a script you load with `importlib` into `sys.modules` before `exec_module`,** as its tests may
+  have to: with `from __future__ import annotations` in it, a dataclass otherwise fails with
+  `'NoneType' object has no attribute '__dict__'` (seen on Python 3.9 and 3.11 to 3.13).
+- **Send every end of a script whose exit code or report is read through one guarded function:** a
+  crash, a closed pipe, a bad flag, `--help`, a signal. Python exits 1 on a crash and 120 on a closed
+  pipe, and exit 1 often means a finding. Flush standard output inside that function, leave with
+  `os._exit` after a failed write (a catch-all around the run did not help), and test with a pipe
+  whose reader is gone, on a short output and a long one (`sys.exit` in a catch-all still gives 120
+  on a short one). Test the exits from the parser's own list (an unknown flag, a missing value,
+  `--help`, a bad value): on one script three review rounds each found one more.
+- **A free-text line added to a file that a script parses opens with fixed words and holds its ids
+  after them.** An id at the start that opens a code fence or an HTML comment changes how the rest of
+  the file is read: one scorer ended at exit 2 on such a line, and with the words `Same gap as ` first,
+  200 synthetic cases (10 shapes of id, 5 states, 4 endings) left its output and exit code as they
+  were. One anchored `grep -c` then counts these lines too. Keep a blank line between the line and any
+  table, and fire the parser at ids that open a fence, a comment, a list and a heading.
 - **Run a script by its path.** Measured 2026-12-02 (Python 3.11.15 and 3.12.13, uv 0.10.12, Windows)
   with a `json.py` planted in the current folder: a script run by its path had its own folder on the
   import path, not the current folder, and the planted module was not imported. Under `python -c`
   and `python -m` the current folder was on the path and the planted module was imported, and so it
   was when `PYTHONPATH` named the folder.
-- **Isolated mode (`-I`) closes the rest of Python's import path, at a cost.** It ignores
+- **Isolated mode (`-I`) closes most of the rest of Python's import path, at a cost.** It ignores
   `PYTHONPATH`, the other `PYTHON*` variables and the user site: the planted module stayed out of
   every `-I` run (scripts under plain `python` and under `uv run --no-project`, and `-c`). Its costs:
   the script's own folder leaves the path, so a sibling import fails with `ModuleNotFoundError` until
@@ -399,25 +433,57 @@ Key techniques:
   wrote the sibling's `.pyc` into `__pycache__` beside the script); and `-m` no longer finds a module in the
   current folder (exit 1). This kit's printed script form leaves `-I` out for the sibling-import
   cost and takes `-E`, which ignores the `PYTHON*` variables and keeps the script's own folder on
-  the path; a kit script keeps to that form. Outside the kit, add `-I` to a skill whose scripts
-  inherit an environment you do not trust, with the folder insert and `-B`.
+  the path; a kit script keeps to that form, unless it reads text you do not trust, or runs in an
+  environment you do not trust. Such a script, inside the kit (the Prior Art pack's take `-B -E -I -S`) or outside it, adds
+  `-I -S`, and the folder insert when it imports a sibling: `-I` still runs the
+  `.pth` files of an activated environment, and only `-S` stops them (a planted one ran under
+  `-I -B` and not under `-I -S -B`, 2026-12-21, and again on Python 3.13, 2026-12-25). `-S` also
+  takes installed packages away, which a standard-library script does not miss.
 - **`-I` does not reach a launcher such as uv, which reads the working folder first.** Measured
   2026-12-02 (uv 0.10.12, Windows), from a folder: `uv run --no-project` ran a `.venv` there or in a
   parent folder when no environment was active, followed a `.python-version` there or in a parent
   naming an interpreter in the folder even with one active, and applied settings from a `uv.toml` or
   a `[tool.uv]` table there or in a parent. `--no-config` stopped the pin and the settings, not the
-  `.venv`. `uv tool run` reads none of the four: measured 2026-12-17 (uv 0.5.26 to 0.13.13, macOS),
+  `.venv`. `uv run --no-project` also takes the interpreter from `VIRTUAL_ENV`, `CONDA_PREFIX` and
+  `UV_PYTHON` (again 2026-12-25, uv 0.13.13), and with
+  no Python of uv's own the first `python3` on the path, so `env -i PATH="$PATH"` shields nothing where
+  an activated environment stands first there (25 of 25 printed lines ran its `.pth`). `uv tool run`
+  reads none of the folder's four: measured 2026-12-17 (uv 0.5.26 to 0.13.13, macOS),
   each planted in front of an empty uv cache, `uv tool run --python "~=3.11" python` ran a Python
   of uv's own or of the system and kept the person's user-level uv settings, such as an index or a
-  mirror. So a kit script keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
+  mirror. So a kit script, but for that exception, keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
   which the kit's printed-commands test holds to, and the same form serves outside the kit, from a
   folder you do not trust or one inside it. It needs uv 0.5.26 or newer.
+  `uv tool run` followed none of those three variables either (2026-12-25, uv 0.13.13). Yet no form keeps every
+  `.pth` out: uv starts an interpreter it has not met before once itself, with `-I -B`, whatever flags
+  the line carries, and where it has no Python of its own `uv tool run` does that to an activated
+  environment on the path (2026-12-25).
+  To test a printed line, plant a `.pth` in an activated venv and in a conda environment, unset
+  `VIRTUAL_ENV` and `CONDA_PREFIX` one at a time, give each plant a control with the option removed,
+  and run it all once more where uv has no Python of its own. Run it from a copy of the skill outside
+  any repository, because inside a checkout uv can find that checkout's `.python-version` or `.venv`:
+  five forms of one line each looked safe until the next reader planted another case.
 - **Design the script so a secret never passes through its arguments or its output.** It reads the
   secret from where the person entered it, a credential store or a prompt that does not echo (the
   credential rule in the AGENTS.md template), or from the integration's own stored login, and prints
   no line that carries it, the diagnostic's included. A secret it finds in the data it reads is
   reported by where it is, never quoted. A variable set on the typed command line does not get
   around the rule: the shell's history keeps that line, variable and all.
+- **A rule that hides or protects a file compares the file's identity, links followed, never its path,
+  its folder or a scope's name:** `os.path.samefile` on the file whose bytes are read and each protected
+  one. A privacy rule tied to the scope's name, then to the folder, was got round by three common
+  layouts: a repository rooted at the home folder, a package folder of a dotfiles tool, one linked
+  file. In the same test put a file beside it that must still print, so that a rule that hides
+  everything fails too. Equal device and inode numbers are no proof on every file system (Python 3.11
+  on ReFS), so never leave a file unread because its pair was seen.
+- **A script that copies or reads the files of a list resolves each path, source and destination, and
+  checks that it stays inside its folder, at the call that opens it.** Every program that reads the
+  list does so itself: `realpath` in one does not cover its sibling. A copy that keeps links (`cp -P`,
+  `find -type l`) carried a credential file and a linked skill's `.env`; `join(<to>, path)` opened the
+  source for writing and emptied it, because a line break in a name had made the second path absolute.
+  Give pattern files that must agree the same flags (a case-insensitive grep beside a case-sensitive
+  one let an upper-case host file through), and read git's names with `-z`: without it `git ls-files`
+  quotes a non-ASCII name, which `-c core.quotePath=false` stops, and one with a quote or a line break.
 - **Give an agent definition the shortest tool list its job needs** (verified 2026-12-02 against
   code.claude.com/docs/en/sub-agents — re-fetch before editing). In an agent definition that goes
   with a skill (`.claude/agents/` for a project skill, `~/.claude/agents/` for a personal one; the
@@ -442,7 +508,7 @@ Key techniques:
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.
 11. **A cross-cutting pattern, or a ruling on a shared rule, written without opening the sibling skills** — it can teach the opposite of what they do; SKILL.md's composability checklist item says how to check.
 
-## Two lessons from the kit's own skills
+## Lessons from the kit's own skills
 
 - **Keep `${CLAUDE_PLUGIN_ROOT}` as the exact token in skill text,** never a parameter-expansion
   variant, and when one snippet sets a variable that a later one reads, tell the agent to repeat the
@@ -451,3 +517,14 @@ Key techniques:
   run: a "not to be confused with" column described only by what it holds found 1 of 4 senses of a
   term, and one sentence naming the search found 4 of 4. Probe the command on a scratch repository
   against every form it must match before it ships.
+- **In a report template, a line that belongs to a table stands above it, with a blank line between.**
+  Written directly under the table it renders as one more row: one such line became a row of six empty
+  cells, after the verdicts it was meant to precede, while the source looked right, and no gate reads
+  the rendered form. Above the table it was a paragraph in 5 of 5 fills. Render a changed template once
+  with sample values, the old form as the control, before it is approved.
+- **When a mode of a skill skips a phase, list that phase's jobs and name who does each one in that
+  mode.** A rescan that dropped the pilot also lost the areas of new files and the only control on
+  its readers. Check that each role's brief carries that mode's inputs, that every pointer's target
+  exists, that a fallback command prints what the primary one prints, and that a rule moved to
+  another artifact can still be computed from what that one holds. When a reference gives a duty to
+  an actor that does not load it, write the duty into that actor's brief.

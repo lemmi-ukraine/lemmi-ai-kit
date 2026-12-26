@@ -145,6 +145,18 @@ text passes. After the commit, name the commit id, not `HEAD`, which a peer may 
 A `0` means the entry is describing a change that does not exist. Fix the code or fix the entry —
 do not commit the pair.
 
+**Then read the entry clause by clause.** After the build, and again after every fix round, point
+each clause at the line of the changed file that makes it true; a clause with no such line is a
+finding. An entry pasted from its plan held three false clauses while the tests passed. In an entry
+copied into a second changelog, name the file instead of "this file", read the copy as a reader of
+that second file, and carry no count or claim about the first file's structure into it.
+
+**An absence is a claim about the whole tree.** Before an entry says "only in X" or "no Y ships",
+search the whole tree at the commit it lands on, with case ignored and every run of whitespace, line
+breaks included, folded to one space, after the same pattern has found a copy you know is there, and
+claim no more than you searched. One of four such claims in one entry was false: the search was
+line-based and minded case.
+
 **Why this step exists.** A changelog entry was written recording an infrastructure fix, under
 `INFRA-MODIFIED`, naming the exact file. The prose was accurate about the intent, the entry was
 committed, and **the code change never landed**. The grep above returns `0` against the file the

@@ -765,6 +765,13 @@ service the map lists:
 4. Left for later: name the service and the values in your report and in the pull request's text, so
    whoever merges updates the map.
 
+**A `changed since read` that no task of yours explains** may come only from a feature branch in
+your clone. To test it, copy the map file into a temporary folder at the same path, unpack
+`git archive <shared branch>` of each service beside it, give each an empty `.git` folder, and run
+the lookup there: `unchanged` means that the row is right for the team. Stop when the branch does
+not resolve, because an empty export reads as a service whose files are all gone. Two real alarms
+both came from feature branches.
+
 In the old layout (the table is in `AGENTS.md`) nothing is held: the dry run says `kept as` for each
 changed value, and a write without `--in-agents-md` would move the table. There, change the approved
 cells by hand in `AGENTS.md`, then write once with `--in-agents-md` so the overview follows.
@@ -780,7 +787,7 @@ row without a folder.
 
 | Value | Declared source (the first hit wins, except for Language and Produces) |
 |---|---|
-| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript). A `*.csproj`, `*.sln`, `go.mod` or `pyproject.toml` in the repository's root folder decides: the language with the most of them, a tie going to C#, then Go, then Python. With none there, a language wins only with more than three times the build files of the next. Otherwise the files disagree: nothing is written (a cell already in the map is kept), and the counts are listed for the team to fill. A `*.sln` counts only when the repository holds a `*.csproj` |
+| Language | `pyproject.toml`, `setup.cfg` or `requirements*.txt` (Python); `*.csproj` or `*.sln` (C#); `go.mod` (Go); `package.json` (TypeScript beside a `tsconfig.json` or with a `typescript` dependency, else JavaScript). A `*.csproj`, `*.sln`, `go.mod` or `pyproject.toml` in the repository's root folder decides: the language with the most of them, a tie going to C#, then Go, then Python. With none there, a language wins only with more than three times the build files of the next. Otherwise the files disagree: nothing is written (a cell already in the map is kept), and the counts are listed for the team to fill. A `*.sln` counts only when the repository holds a `*.csproj`. The cell names one winner, not every language the service holds (`go.mod` and `pyproject.toml` at one root read `Go`), so never skip or delete something because no row names a language: read the services' files or ask |
 | Test command | a line `Test command: <command>` in the root `AGENTS.md`, then the root `README.md`; else the root `package.json`'s `scripts.test`, written `<manager> test` for the one lock file beside it; else a root `Makefile` `test` target, written `make test` |
 | Rules file | `AGENTS.md` at the repository root |
 | Produces | OpenAPI files (`openapi.*`, `*.openapi.*`, `swagger.*`): `info.title` and `info.version`; `.proto` files: each `service` name, with the package's `vN` segment as its version. Every hit counts, but one below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures` is listed as test data and never written: put it into the cell only when the team says it is the service's own |

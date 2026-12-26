@@ -107,6 +107,14 @@ against:
 **Record disconfirming evidence with equal weight — never confirm by default.** If you find
 yourself searching only for supporting instances, stop and search for counter-instances.
 
+Before a verdict says that sessions had not read a rule, search each counted session's transcript
+for the rule's own words in an attachment of type `instructions` (loaded at the start) or
+`nested_memory` (loaded later, by reading in its folder), loaded before the counted event and, where
+a compaction came between, loaded again after it (the root instruction file and rules without
+`paths` are loaded again by themselves), and write "in context in N of M". One such verdict stood
+against 5 of 6. A rule that was in context and still broken needs a check, not another copy. A claim
+check of verdicts gets the reasons as claims too, not only the counts.
+
 ### Step 4: Propose verdicts (closed vocabulary)
 
 | Verdict | When |
@@ -130,6 +138,13 @@ On an elapsed window, evidence that exists but this pass has no access to (CI or
 data behind a token it lacks) is `INCONCLUSIVE` too: name the credential and the read that
 would settle it, so the user can supply that read at the Step 5 gate. Never leave it PENDING
 or mark it DORMANT, which is only for an event that has not occurred.
+
+Save each verdict with the cases it counted: the command that lists the candidates in date order,
+then one line per case with its date, the words that qualify it and the side it falls on. A second
+reader could not hold 6 of 19 proposed verdicts, because the counted cases were not saved or the
+result hung on one judgement. When a result turns on one doubtful case or one reader's judgement,
+propose INCONCLUSIVE and say what would settle it; clear cases that land exactly on the bar are
+scored as the Signal words it.
 
 ### Step 5: Approval gate (mandatory)
 
