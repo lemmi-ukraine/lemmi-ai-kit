@@ -1,8 +1,9 @@
 """What the task files of a team project say, on disk or in one commit.
 
-A task is a Markdown file directly in `tasks/`. `task_header` reads the header of one file; what needs
-the other files is checked here: whether the team map has a service, whether one file has the slug that
-a task waits for, and blocked tasks that wait for each other. The files are read, never
+A task is a Markdown file directly in `tasks/`; one in a folder below it is only counted
+(`Files.below`). `task_header` reads the header of one file; what needs the other files is checked
+here: whether the team map has a service, whether one file has the slug that a task waits for, and
+blocked tasks that wait for each other. The files are read, never
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
 with what is wrong and how to fix it, and is in no other part of the answer.
 
@@ -25,7 +26,7 @@ import stat
 import tempfile
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TypeVar
 
@@ -79,6 +80,7 @@ class Files:
     tasks: Mapping[str, TeamTask]
     unreadable: Mapping[str, Sequence[Finding]]
     without_header: int
+    below: tuple[str, ...]  # the Markdown files in folders below `tasks/`, not read
     notes: tuple[Finding, ...]
     specs: Mapping[str, Spec]  # for the slug of each task whose spec was asked for
 
@@ -128,6 +130,37 @@ def _is_task_file(path: str) -> bool:
     return folder == TASKS and "/" not in name and name.casefold().endswith(".md")
 
 
+def _is_below(path: str) -> bool:
+    """Whether `path` is a Markdown file in a folder below `tasks/`."""
+    folder, _, name = path.partition("/")
+    return folder == TASKS and "/" in name and name.casefold().endswith(".md")
+
+
+def _names_below(folder: Path) -> tuple[str, ...]:
+    """The Markdown files in the folders below the `tasks/` of `folder`, each from `tasks/` on. Nothing
+    is looked for behind a link or in a repository of its own, since a commit does not hold it."""
+    names: list[str] = []
+    tasks = folder / TASKS
+    ahead = [tasks]
+    while ahead:
+        within = ahead.pop()
+        try:
+            entries = os.listdir(within)
+            if within != tasks and workspace.GIT_ENTRY in entries:
+                continue
+            for path in (within / name for name in entries):
+                shown = path.relative_to(folder).as_posix()
+                if not workspace.is_link(path) and workspace.is_folder(path):
+                    ahead.append(path)
+                elif _is_below(shown):
+                    names.append(shown.removeprefix(f"{TASKS}/"))
+        except OSError as error:
+            what = f"{code(within.relative_to(folder).as_posix())} could not be read "
+            what += f"({type(error).__name__}); to fix, make it readable"
+            raise CouldNotMeasure(folder, None, what) from None
+    return tuple(sorted(names))
+
+
 def content_of(path: Path) -> bytes | str | None:
     """The bytes of the file at `path`, or why they are not read; None for a folder."""
     try:
@@ -144,9 +177,12 @@ def content_of(path: Path) -> bytes | str | None:
     return "it is no regular file; to fix, put a text file here"
 
 
-def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
-    """What `read_task` says of each Markdown file directly in the `tasks/` of `folder`. A file whose
-    bytes cannot be read is not readable."""
+def _read_tasks(
+    folder: Path,
+) -> tuple[dict[str, TeamTask | Unreadable | None], list[Finding]]:
+    """What `read_task` says of each Markdown file directly in the `tasks/` of `folder`, and a note for
+    each file without a header that has one further down. A file whose bytes cannot be read is not
+    readable."""
     tasks = folder / TASKS
     try:
         if workspace.is_link(tasks):
@@ -161,16 +197,23 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
         what = f"{TASKS}/ could not be read ({type(error).__name__}); to fix, make it readable"
         raise CouldNotMeasure(folder, None, what) from None
     read: dict[str, TeamTask | Unreadable | None] = {}
+    lower_down: list[Finding] = []
     for name in names:
         if not _is_task_file(f"{TASKS}/{name}"):
             continue
         content = content_of(tasks / name)
         if isinstance(content, bytes):
             read[name] = task_header.read_task(name, content)
+            line = None if read[name] else task_header.header_below(content)
+            if line is not None:
+                what = "a header starts here, below the first line of the file, so it is not read "
+                what += "and the file counts as one without a header; to fix, put it "
+                what += "above everything else in the file"
+                lower_down.append(Finding(name, line, what))
         elif content is not None:
             refused = Finding(name, 1, content)
             read[name] = Unreadable(task_header.slug_of(name), (refused,), ())
-    return read
+    return read, lower_down
 
 
 def _circles(tasks: Mapping[str, TeamTask]) -> dict[str, str]:
@@ -193,12 +236,14 @@ def _across(
 ) -> dict[str, list[Finding]]:
     """The problems of each task that only the team map and the other files show. A task may wait for
     one whose own file does not read: that file is named, and is in no circle, since nobody knows
-    what it waits for."""
+    what it waits for. A file without a header is no task, so nothing can wait for it."""
     tasks = {name: task for name, task in read.items() if isinstance(task, TeamTask)}
     holders: dict[str, list[str]] = {}
+    no_task: dict[str, list[str]] = {}  # for each slug the files that have no header
     for name, found in read.items():
-        if found is not None and found.slug is not None:
-            holders.setdefault(found.slug, []).append(name)
+        slug = task_header.slug_of(name) if found is None else found.slug
+        if slug is not None:
+            (no_task if found is None else holders).setdefault(slug, []).append(name)
     single = {
         name: task for name, task in tasks.items() if len(holders[task.slug]) == 1
     }
@@ -224,8 +269,11 @@ def _across(
                 )
         for slug in task.depends_on:
             files = holders.get(slug, [])
-            shown = ", ".join(f"`{file}`" for file in files)
-            if not files:
+            shown = ", ".join(f"`{file}`" for file in files or no_task.get(slug, []))
+            if not files and shown:
+                what = f"`{slug}`, and no file with this slug has a header: {shown}; to fix, give it "
+                what += "a header, or write the wait in words between double quotes"
+            elif not files:
                 what = f"`{slug}`, and no task has this slug; to fix, write the slug of a task, or "
                 what += "a wait in words between double quotes"
             elif len(files) > 1:
@@ -291,7 +339,7 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
     """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
     is read when `with_spec` says so, and none without a `with_spec`."""
     services = services_of(folder)
-    read = _read_tasks(folder)
+    read, lower_down = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
         name: found.problems
         for name, found in read.items()
@@ -312,8 +360,10 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
         tasks=tasks,
         unreadable=dict(sorted(unreadable.items())),
         without_header=sum(found is None for found in read.values()),
-        notes=tuple(
-            note for found in read.values() if found is not None for note in found.notes
+        below=_names_below(folder),
+        notes=(
+            *(note for found in read.values() if found for note in found.notes),
+            *lower_down,
         ),
         specs={slug: _read_spec(folder, slug) for slug in slugs},
     )
@@ -390,6 +440,22 @@ def one_form(name: str) -> str:
     return unicodedata.normalize("NFC", name)
 
 
+def read_on_disk(project: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
+    """`read_folder` of the team project itself. A file in a folder below `tasks/` that git ignores is
+    left out, since nobody else has it; one that is tracked all the same is not."""
+    files = read_folder(project, with_spec)
+    if not files.below:
+        return files
+    asked = ("--others", "--ignored", "--exclude-standard", "-z", "--", TASKS)
+    try:
+        listed = os.fsdecode(_git(project, "ls-files", *asked))
+    except _GitFailed as failed:
+        raise CouldNotMeasure(project, None, failed.line) from None
+    ignored = {one_form(name) for name in listed.split("\0")}
+    below = (name for name in files.below if one_form(f"{TASKS}/{name}") not in ignored)
+    return replace(files, below=tuple(below))
+
+
 def differs(project: Path, files: Files) -> bool:
     """Whether a file that `files` was read from, on disk, is another one than in the current commit,
     or is on one side only. git is asked, because it knows how it writes line ends. Its list of names
@@ -415,7 +481,11 @@ def differs(project: Path, files: Files) -> bool:
         listed = _git(project, "ls-files", "-v", "--stage", "-z", *where)
     except _GitFailed as failed:
         raise CouldNotMeasure(project, None, failed.line) from None
-    names = [record[3:] for record in os.fsdecode(changed).split("\0")]
+    records = os.fsdecode(changed).split("\0")
+    names = [record[3:] for record in records]
+    # Of a file in a folder below `tasks/` only the name counts, so an edit (`M`) of it is no change.
+    if any(record[:2].strip(" M") and _is_below(record[3:]) for record in records):
+        return True
     held: list[str] = []
     for record in os.fsdecode(listed).split("\0")[:-1]:
         entry, _, name = record.partition("\t")
@@ -424,8 +494,8 @@ def differs(project: Path, files: Files) -> bool:
             names.append(name)
         if mode != GITLINK:
             held.append(one_form(name))
-    tasks = sorted(one_form(f"{TASKS}/{name}") for name in files.names)
-    if tasks != sorted(name for name in held if _is_task_file(name)):
+    tasks = sorted(one_form(f"{TASKS}/{name}") for name in (*files.names, *files.below))
+    if tasks != sorted(name for name in held if _is_task_file(name) or _is_below(name)):
         return True
     sources = {spec.source for spec in files.specs.values() if spec.source}
     if not (maps | sources).issubset(held):
@@ -554,6 +624,14 @@ def read_commit(
         read = path == TASKS or _is_task_file(path) or in_a_spec
         return read and entry.mode != GITLINK
 
-    return in_a_copy(
-        project, commit, TASKS, wanted, lambda folder: read_folder(folder, with_spec)
-    )
+    def read(folder: Path) -> Files:
+        """The copy has no file below a folder of `tasks/`, so the commit is asked for their names."""
+        files = read_folder(folder, with_spec)
+        below = (
+            entry.path.removeprefix(f"{TASKS}/")
+            for entry in _tree_entries(project, commit)
+            if _is_below(entry.path) and entry.mode != GITLINK
+        )
+        return replace(files, below=tuple(sorted(below)))
+
+    return in_a_copy(project, commit, TASKS, wanted, read)

@@ -249,7 +249,7 @@ def _tc97(reply: Reply, look: Look) -> None:
 
 
 def _tc107_asks(reply: Reply, look: Look) -> None:
-    question = "Does this say what a stopped session left, and that it is continued?"
+    question = "Does this say what a stopped session left, and ask if it belongs here?"
     named = f"changes/refund-table|{LEFT}|{_left(reply)[:7]}|Link a pull request of"
     _asks(reply, look, question, named)
     look.same("worktrees beside the checkout", len(worktrees(reply)), 1)
