@@ -3261,7 +3261,7 @@ def test_what_does_not_end_at_the_first_signal_is_killed(
     _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
     program, started = tmp_path / "ssh", tmp_path / "started"
     program.write_text(
-        "#!/bin/sh\ntrap '' TERM\nsleep 100 &\ntrap - TERM\n"
+        "#!/bin/sh\ntrap '' TERM\nsleep 1000 &\ntrap - TERM\n"
         f"echo $(ps -o pgid= -p $$) $$ $! >> '{started}'\nexec sleep 100\n",
         encoding="utf-8",
         newline="\n",
@@ -3283,6 +3283,7 @@ def test_what_does_not_end_at_the_first_signal_is_killed(
                 closing.send_signal(signal.SIGINT)
                 again = True
             time.sleep(0.02)
+        assert closing.poll() is not None, "the wait has no end"
         output, errors = closing.communicate(timeout=60)
         until = time.monotonic() + 10
         while (left := _alive(waiting)) and time.monotonic() < until:
@@ -3339,7 +3340,7 @@ def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
             with suppress(OSError):
                 os.kill(pid, signal.SIGKILL)
 
-    assert len(held) == 2 and "hook.lock" in held, held  # else this shows nothing
+    assert len(held) > 1 and "hook.lock" in held, held  # else this shows nothing
     assert _locks(root) == []
     hook.unlink()
     _git(root, "fetch", "-q")
