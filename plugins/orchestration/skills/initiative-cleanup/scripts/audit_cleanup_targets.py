@@ -37,21 +37,70 @@ off-repo, it never needed to be in git", and every one of them is load-bearing: 
 invoked by a brief whose header says "DO NOT RUN THIS YET", others are the declared replay
 point for an upload that has not happened.
 
+Where paths are read from, and what is searched
+-----------------------------------------------
+Start the script in the project root: every path is read from the working folder. Only a copy of the
+script that lies in the project's own repository reads them from the top folder of that.
+
+What keeps a file counts in every repository around that folder and around the target, up to the
+outermost: `refs`, `fundep`, `extraction` and `evidence` look there, and print each folder. A file
+names the target as it was typed, in full, or by its path from a folder that holds both: `tasks/x.md` in a
+service of a monorepo is the service's own. `refs` does not count the bare name `x.md` in another file of
+that `tasks`, since many files share one. What lets a file go, which is code or a settled record, counts
+only in the project; a record in a worktree or a clone inside the project counts as the project's. A
+record settles only what it names in full or by such a path, written without `./` or `../` before it; where
+that path leads to a file nearer to the record, it settles that one. From inside a `.specs` that is a
+repository of its own, the project is the one around it. A project of which git holds no file is no part
+of the repository around it.
+
+The answer lists under "not searched" what it did not read: the repository that holds the script, when the
+working folder and the target lie elsewhere (for a worktree it may be the main checkout), what `--within`
+leaves out, a link to a folder elsewhere, and what cannot be opened. None of these changes the exit code,
+so read a pass beside "it cannot be opened" as not measured. `evidence` lists only the first of them and
+says nothing of a spec file that it cannot open, as `kinds` and `coverage` say nothing of such a folder.
+The census ends with 2 for a folder that it cannot open, and `extraction` for a record.
+
+A home folder under git may hold a million files. Past 100,000 files around the project the answer is
+exit 2, or exit 1 with what was found until then, and `--within <folder>` names the outermost folder to
+search, whatever its size.
+
+What a pass does not prove
+--------------------------
+These gates compare text, so a pass is no proof that nothing reads the file. They do not see:
+  * `fundep` and `refs`: a script that names the file beside it (`./x.json`, `"$HERE/x.json"`), builds the
+    path (`"$SPEC/x.json"`, `os.path.join(...)`) or writes it with backslashes.
+  * `fundep` and `refs`: a path with no folder before the name once `./` and `../` are taken off, such as
+    `../design.md` in a folder below the file or `./0001-x.md` beside it. For a folder as the target that
+    is `../billing/design.md` too, unless the folder lies directly in `.specs` or in a searched repository.
+  * `fundep`: any type but .sh, .bash, .ps1, .py, .yaml and .yml, so no Makefile and no package.json.
+    `refs` opens every type, but leaves out a file with a NUL byte near its start, such as a UTF-16 script.
+  * `extraction`: an OPEN line that writes `./briefs/run.md` or `../briefs/run.md`.
+  * `refs`, `fundep`, `extraction`, `kinds` and `coverage`: what lies in `.ai/tmp`, `backups`,
+    `node_modules` or `__pycache__`. Only `refs` says so. `kinds` and `coverage` pass a root that holds
+    nothing else, with 0 files; the census counts them.
+  * `refs`, `fundep` and `extraction`: a worktree or a clone beside the project, unless a searched folder
+    lies around both. `--within` can name such a folder. Only one that holds the script is named.
+`evidence` counts each file of a code type that the ref holds as code, also one in the spec folder itself:
+an `openapi.yaml` there reads IMPLEMENTED.
+
 Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
             assertion: every file on disk must be claimed by exactly one partition. One
-            repository is asked: the one that holds this script, or, when none does, that of the
-            working folder. A root that belongs to another one, or is a worktree or a submodule,
-            fails, whatever it holds: look there before you remove it. A file in a folder named
-            backups, node_modules or __pycache__, or in .ai/tmp, is left out without a word:
-            look into such a folder yourself before you remove what holds it.
+            repository is asked: that of the folder that paths are read from. A root that belongs to
+            another one, or is a worktree or a submodule, fails, whatever it holds: look there before
+            you remove it. A repository below the root fails too, and is named, also when it holds
+            no file or git ignores it. An ignored file has no history either, so its entry is flagged
+            as an untracked one is; one in a node_modules or __pycache__ folder is counted as a cache
+            and flags nothing. Only what lies in a .git folder is left out.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
-            record. A brief with no other home is not spent, whatever its session's status.
+            record of the project. A brief with no other home is not spent, whatever its session's
+            status.
   fundep    Is a path read by an executable (shell array, python literal)? Then it is a
-            FUNCTIONAL dependency, not a citation, and moving it breaks a program.
+            FUNCTIONAL dependency, not a citation, and moving it breaks a program. The target is
+            read as in `refs`. A pass says that no such line was found.
   evidence  Classify a symbol as CODE / DOC-ONLY / ABSENT in a ref (--ref, default HEAD),
             and flag it if it is shared across several spec directories on disk (a shared
             symbol proves nothing about any one). The symbol is searched as a fixed string,
@@ -59,15 +108,21 @@ Subcommands
             documentation is NO VERDICT; --code-suffix counts a type as code.
   refs      Inbound-reference sweep for a deletion target, using a working-tree walk of
             every non-binary file -- `git grep` reads the index and cannot see untracked
-            files.
+            files. One that is not on the disk could not be measured, unless git still knows it:
+            then what is found are references to a file that is gone, and nothing found says nothing
+            of a file that was renamed.
   coverage  Assert that every FILE under a root is dispositioned by the plan document, so a
-            partial audit cannot present itself as a complete one.
+            partial audit cannot present itself as a complete one. A name after a slash is the end of
+            a path: the plan for `b/spec.md` does not cover `a/spec.md`. A bare name counts where no
+            other entry has it.
 
 Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not run
 (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): never
-read a 2 as ABSENT, as untracked or as a pass. The census also stops with 2 while GIT_DIR,
-GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is refused
-when it is given twice; only --code-suffix may repeat.
+read a 2 as ABSENT, as untracked or as a pass. A target of refs, fundep or extraction that neither
+the disk nor git holds ends with 2, and so does one with a repository around the project that is too
+large to search, unless something was found before the limit: that is 1. The census also stops with 2
+while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is
+refused when it is given twice; only --code-suffix may repeat.
 """
 
 from __future__ import annotations
@@ -78,8 +133,14 @@ import errno
 import ntpath
 import os
 import posixpath
+import re
+import shlex
+import stat
 import subprocess
 import sys
+import unicodedata
+from collections.abc import Collection, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 # Extensions treated as CODE for implementation evidence. A hit in a documentation file --
@@ -106,6 +167,17 @@ ARCHIVE_MARKERS = (
     "/node_modules/",
     "/__pycache__/",
 )
+
+# Folders that only a tool fills, and fills again. The census counts what git ignores in them and
+# flags nothing for it: else each folder with a Python script that has run would read MIXED. No other
+# cache is listed, since it is one row of the census. `backups` and `.ai/tmp` are no caches: what
+# someone put there may exist nowhere else.
+CACHE_FOLDERS = frozenset({"node_modules", "__pycache__"})
+
+# How many files a sweep reads around the working folder, which it always reads in full. A home folder
+# under git holds a million, and the gates are run once per file: 200,000 took 40 seconds. Past this
+# the answer is "could not measure", never a pass, and `--within` names the folder to stop at.
+FILES_AROUND = 100_000
 
 # Files whose citation of a spec makes that spec an authority (a decision record), not a
 # disposable implementation artifact. A 2026-08-09 run nearly deleted a decision
@@ -220,15 +292,113 @@ MANIFEST_NAME = "cleanup-kinds.txt"
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
+def _top_of(folder: Path) -> Path | None:
+    """The top folder of the repository around `folder`. As for git, an empty `.git` folder is none."""
+    for around in (folder, *folder.parents):
+        entry = around / ".git"
+        try:
+            if entry.is_file() or (entry.is_dir() and any(entry.iterdir())):
+                return around
+        except PermissionError:  # it is there, and git will say that it cannot be read
+            return around
+    return None
+
+
+def _repositories_around(folder: Path) -> list[Path]:
+    """The top folders of all repositories around `folder`, the innermost first."""
+    tops: list[Path] = []
+    for around in (folder, *folder.parents):
+        if _top_of(around) == around:
+            tops.append(around)
+    return tops
+
+
+def _is_part(folder: Path, top: Path) -> bool:
+    """Does the repository `top` hold a file of `folder`, which lies in it? A home folder under git may
+    hold the plugin and ignore each project below it: nothing it holds is theirs. A `.specs` is judged by
+    the folder that holds it, since a project may ignore its own. No answer from git is a no: a yes lets
+    more go."""
+    parts = folder.relative_to(top).parts
+    if ".specs" in parts:
+        parts = parts[: parts.index(".specs")]
+    if not parts:
+        return True
+    try:
+        return bool(git(top, "ls-files", "-z", "--", f":(literal){'/'.join(parts)}"))
+    except OSError:
+        return False
+
+
+def _root_for(folder: Path) -> Path:
+    """The folder that paths are read from when the script is started in `folder`: `folder` itself.
+
+    Only a copy of the script in the same repository, which may be started in any folder of it, reads
+    them from the top. Another repository that holds the script, such as a `~/.claude` under git,
+    holds nothing of the project.
+    """
+    ours, its = _top_of(folder), _top_of(Path(__file__).resolve().parent)
+    if ours is None or its is None or not ours.samefile(its):
+        return folder
+    return its if _is_part(folder, ours) else folder
+
+
 def repo_root() -> Path:
-    """Walk up from this file to the checkout root, else the working directory.
+    """The root of the gates that look into a folder.
 
     Never hardcode an absolute path: drive letter, username and clone location all
-    differ per engineer. The fallback is what makes this work from a plugin install,
-    where no ancestor of this script is inside the adopter's repository at all.
+    differ per engineer.
     """
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / ".git").exists()), Path.cwd())
+    return _root_for(Path.cwd())
+
+
+def _ways_here() -> list[Path]:
+    """The working folder as the disk has it and, where it was reached through a link, as the shell
+    or the `.specs` of the script's repository leads to it. A `.specs` may be a link to a folder
+    elsewhere, and only such a path shows the project around it."""
+    here = Path.cwd()
+    ways = [here]
+    shell = Path(os.environ.get("PWD", ""))
+    if shell.is_absolute() and shell.is_dir() and shell.samefile(here):
+        ways.append(shell)
+    its = _top_of(Path(__file__).resolve().parent)
+    if its is not None and (its / ".specs").is_dir():
+        linked = (its / ".specs").resolve()
+        if here.is_relative_to(linked):
+            ways.append(its / ".specs" / here.relative_to(linked))
+    return list(dict.fromkeys(ways))
+
+
+def project_root() -> Path:
+    """The folder whose code and records may allow a delete. A `.specs` that is a repository of its own
+    holds no code, so from there it is the project around it."""
+    for way in reversed(_ways_here()):
+        top = _top_of(way)
+        if top is not None and top.name == ".specs":
+            return _root_for(top.parent)
+    return repo_root()
+
+
+def _rows(label: str, rows: list[str]) -> str:
+    return "\n".join(
+        f"  {'' if number else label:<12}{' ' if number else ':'} {row}"
+        for number, row in enumerate(rows)
+    )
+
+
+def _searched(*folders: Path, label: str = "searched in") -> str:
+    return _rows(label, [folder.as_posix() for folder in folders])
+
+
+def _holder_aside(folders: Collection[Path]) -> list[str]:
+    """The repository that holds this script, when it is none of the searched `folders`: with
+    `~/.claude` under git its transcripts would name every target. The answer says that it was not read:
+    it may also be the main checkout of the worktree that the script is started in."""
+    its = _top_of(Path(__file__).resolve().parent)
+    if its is None or any(_as_listed(its).is_relative_to(one) for one in folders):
+        return []
+    return [
+        f"{_as_listed(its).as_posix()} (it holds this script, the working folder lies elsewhere)"
+    ]
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
@@ -354,14 +524,476 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
 
 
 def _read_text_unless_binary(path: Path) -> str | None:
-    """The file's text, or None when it is unreadable or `git grep -I` would skip it as binary."""
-    try:
-        data = path.read_bytes()
-    except OSError:
-        return None
-    if b"\0" in data[:BINARY_SNIFF_BYTES]:
-        return None
+    """The file's text, or None when `git grep -I` would skip it as binary. Raises OSError."""
+    with path.open("rb") as file:
+        data = file.read(BINARY_SNIFF_BYTES)
+        if b"\0" in data:
+            return None
+        data += file.read()
     return data.decode("utf-8", errors="replace")
+
+
+# What follows a name that is only the beginning of a longer one: `notes.md` in `notes.md.bak`.
+_NAME_GOES_ON = re.compile(r"[-._]*[^\W_]")
+
+
+def _stands_whole(
+    text: str, name: str, others: Collection[str] = (), joined: str = "_-."
+) -> bool:
+    """Does `name` stand in `text` as a whole name, and not only as a part of a longer one?
+
+    A longer one is a word (`billing-v2` holds `billing`) or, since a name may hold a space, one of
+    `others`. A path that ends in the name holds it whole, unless `joined`, the characters that tie
+    what stands before to the name, has the slash too. Markdown's `_name_` holds it whole."""
+
+    def longer(at: int, end: int) -> bool:
+        before = text[max(0, at - 1) : at]
+        if before == "_" == text[end : end + 1]:
+            before = text[max(0, at - 3) : at].rstrip("_")[-1:]
+        if before.isalnum() or (before and before in joined):
+            return True
+        if _NAME_GOES_ON.match(text, end):
+            return True
+        return any(
+            text.find(other, max(0, end - len(other)), at + len(other)) >= 0
+            for other in others
+            if name in other and other != name
+        )
+
+    at = text.find(name)
+    while at >= 0:
+        if not longer(at, at + len(name)):
+            return True
+        at = text.find(name, at + 1)
+    return False
+
+
+def _path_from(root: Path, target: str) -> str:
+    """The path of `target` from `root`: "." for `root` itself, "" for one outside it. The disk says
+    what lies in `root`, because a full path may come through a link."""
+    full = _full(root / target)
+    for above in (full, *full.parents):
+        if above.exists() and above.samefile(root):
+            return full.relative_to(above).as_posix()
+    return ""
+
+
+def _full(path: Path) -> Path:
+    """The full path of `path` through no link but `path` itself."""
+    if path.name in ("", ".."):
+        return Path(os.path.realpath(path))
+    return Path(os.path.realpath(path.parent)) / path.name
+
+
+def _as_listed(path: Path) -> Path:
+    """The full path with each name as its folder lists it. A disk that ignores letter case finds
+    `Billing` for `billing`, and one letter may have two Unicode forms: no line that writes one holds
+    the other."""
+    full = _full(path)
+    listed = Path(full.anchor)
+    for part in full.parts[1:]:
+        # A name that is not there, or a folder that may not be listed, stays as it was typed.
+        with contextlib.suppress(OSError):
+            entries = os.listdir(listed)
+            if part not in entries:
+                same = unicodedata.normalize("NFC", part).casefold()
+                part = next(
+                    entry
+                    for entry in [*entries, part]
+                    if unicodedata.normalize("NFC", entry).casefold() == same
+                    and (listed / entry).samefile(listed / part)
+                )
+        listed /= part
+    return listed
+
+
+def _git_holder(path: Path) -> str:
+    """Where git holds `path`, which is not on the disk: "" when nowhere.
+
+    A target that git knows is measured without its files, because Step 4b sweeps again once a file is
+    removed, to find what still names it. The index knows a file that only the disk lost, the history
+    of HEAD one that `git rm`, `git mv` or a commit took away."""
+    folder = path.parent
+    while not folder.is_dir():
+        folder = folder.parent
+    name = f":(literal){path.relative_to(folder).as_posix()}"
+    if git(folder, "ls-files", "-z", "--", name):
+        return "the index"
+    # Without --full-history git passes over a side branch that added the file and took it away.
+    newest = ("rev-list", "-n1", "--full-history", "HEAD", "--", name)
+    return "the history of HEAD" if git(folder, *newest) else ""
+
+
+_CUT = "only a part of it: too many files"
+
+
+@dataclass
+class _Sweep:
+    """Where and under which names the readers of a target are looked for.
+
+    A sweep compares text, so a folder that is not read or a name that is not known finds nothing, and
+    nothing found reads as a pass. So what names the target counts in each repository around the
+    working folder and around the target, up to the outermost, wherever the script lies."""
+
+    here: Path  # where paths are read from
+    folders: list[Path]  # `here` and what lies in it, then the innermost first
+    target: Path
+    held: str  # where git holds a target that is not on the disk, else ""
+    typed: list[str]  # names that count in every file
+    names: dict[Path, list[str]]  # names that count in the files below a folder
+    paths: dict[Path, list[str]]  # those from each folder above it, and in full
+    project: Path  # the repository around the working folder, or that folder
+    own: list[Path]  # where a record may allow a delete
+    left: list[Path]  # repositories around that `--within` leaves out
+    most: int | None = FILES_AROUND
+    cut: str = field(default="", init=False)  # why not every file was read
+    less: str = field(default="", init=False)  # the call that reads fewer files
+    unread: dict[str, list[Path]] = field(default_factory=dict, init=False)  # by reason
+    sure: bool = field(default=False, init=False)  # one hit can only mean this target
+
+    def files(self) -> Iterator[Path]:
+        """Each file outside the target, once. Archives and scratch are left out by the path from the
+        innermost folder: the project may itself lie in a `backups`."""
+        done: set[Path] = {self.target}
+        around = 0
+        for top in self.folders:
+            for folder, below, names in os.walk(top, onerror=self._note_folder):
+                at = Path(folder)
+                rel = f"/{at.relative_to(top).as_posix()}/".replace("/./", "/")
+                below[:] = [
+                    name
+                    for name in below
+                    if at / name not in done
+                    and not any(m in f"{rel}{name}/" for m in ARCHIVE_MARKERS)
+                    and not self._is_link(at / name)
+                ]
+                if not top.is_relative_to(self.here):
+                    around += len(names)
+                    if self.most is not None and around > self.most:
+                        self._stop_at(top, done)
+                        return
+                for name in names:
+                    path = at / name
+                    if path != self.target and self._is_file(path):
+                        yield path
+            done.add(top)
+
+    def note(self, path: Path, reason: str = "it cannot be opened") -> None:
+        """`path` was not read: the answer says so."""
+        self.unread.setdefault(reason, []).append(path)
+
+    def _note_folder(self, error: OSError) -> None:
+        self.note(Path(os.fsdecode(error.filename)))
+
+    def _is_link(self, folder: Path) -> bool:
+        """Is `folder` a link, which is not followed? What lies in a searched folder is read there."""
+        if not folder.is_symlink():
+            return False
+        real = Path(os.path.realpath(folder))
+        if not any(real.is_relative_to(top) for top in self.folders):
+            self.note(folder, "a link to a folder elsewhere")
+        return True
+
+    def _is_file(self, path: Path) -> bool:
+        try:
+            return stat.S_ISREG(path.stat().st_mode)
+        except FileNotFoundError:  # a link to nothing
+            return False
+        except OSError:
+            self.note(path)
+            return False
+
+    def _stop_at(self, top: Path, done: set[Path]) -> None:
+        """The search ends in `top`, which holds too many files; `done` are the folders read before."""
+        for one in self.folders:
+            if one not in done:
+                self.note(one, _CUT if one == top else "not reached")
+        whole = Path(os.path.commonpath(self.folders))
+        self.cut = (
+            f"{top.as_posix()}, a repository around the working folder or the target, has over"
+            f" {self.most:,} more files.\n"
+            f"      --within {shlex.quote(whole.as_posix())} reads them all, however long that takes."
+        )
+        for folder in reversed(self.folders):
+            if folder in done and all(
+                one.is_relative_to(folder) for one in (self.here, self.target)
+            ):
+                self.less = (
+                    f"\n      --within {shlex.quote(folder.as_posix())} reads that folder alone:"
+                    f" a reader elsewhere in {whole.as_posix()} is then not seen."
+                )
+                break
+
+    def is_own(self, path: Path) -> bool:
+        """Is `path` a file of the project, whose record may allow a delete?"""
+        return any(path.is_relative_to(folder) for folder in self.own)
+
+    def shown(self, path: Path) -> str:
+        """`path` from the folder that paths are read from, or in full when it lies around it."""
+        inside = path.is_relative_to(self.here)
+        return (path.relative_to(self.here) if inside else path).as_posix()
+
+    def names_for(self, path: Path) -> list[str]:
+        """The names by which the file `path` can name the target."""
+        return list(dict.fromkeys([*self.typed, *_known(self.names, path)]))
+
+    def paths_for(self, path: Path) -> list[str]:
+        """The target's path from each folder that holds the file `path` and the target. Written there
+        it means the target; the same words in another folder mean what lies in that."""
+        return _known(self.paths, path)
+
+    def is_named(self, name: str, line: str, path: Path) -> bool:
+        """Does this line of the file `path` name the target by `name`? A folder's name alone is a word.
+        It counts as a path where it was typed, behind `./` or `../`, or where a slash follows and none
+        stands before."""
+        if name not in self.typed and "/" not in name:
+            name, whole = re.escape(name), r"(?![-._]*[^\W_])"
+            end = r"/" if self._is_folder() else whole
+            paths = rf"(?<![\w./-])(?:(?:\.\.?/)+{name}{whole}|{name}{end})"
+            return bool(re.search(paths, line))
+        return name in line and not self.only_itself(line, path, name)
+
+    def is_cited(self, line: str, path: Path) -> bool:
+        """Does this line of the file `path` hold a path to the target from a folder around both?"""
+        line = _UPWARDS.sub("", line)
+        return any(
+            "/" in one
+            and _is_path_in(line, one)
+            and not self.only_itself(line, path, one)
+            for one in self.paths_for(path)
+            if one in line
+        )
+
+    def is_settled(self, line: str, path: Path) -> bool:
+        """Does this line of the record `path` name the target by a path that leads to it? A path is
+        followed from the record's own folder first: a nearer file of that path is another brief."""
+        for one in self.paths_for(path):
+            if _is_path_in(line, one):
+                places = (folder / one for folder in path.parents)
+                first = next(filter(os.path.exists, places), self.target)
+                if os.path.samefile(first, self.target):
+                    return True
+        return False
+
+    def weigh(self, line: str, path: Path) -> None:
+        """Remember a hit that can only mean this target, since no call may leave it out."""
+        self.sure |= any(_stands_whole(line, one) for one in self.paths_for(path))
+
+    def only_itself(self, line: str, path: Path, name: str) -> bool:
+        """Is `path` a neighbour, and does this line of it hold `name`, the target's path or the end of
+        it, only as a part of the neighbour's own name?"""
+        if not path.as_posix().startswith(self.target.as_posix()):
+            return False
+        neighbour = path.parts[len(self.target.parts) - 1]
+        longer = name[: len(name) - len(self.target.name)] + neighbour
+        return not _stands_whole(line, name, (longer,))
+
+    def _is_folder(self) -> bool:
+        return not self.target.suffix if self.held else self.target.is_dir()
+
+    def report(self) -> str:
+        halted = [
+            one for why in (_CUT, "not reached") for one in self.unread.get(why, [])
+        ]
+        whole = [
+            top
+            for top in self.folders
+            if top not in halted
+            and (top == self.here or not top.is_relative_to(self.here))
+        ]
+        lines = [_searched(self.target, label="target"), _searched(*whole)]
+        rows = [f"{one.as_posix()} (--within leaves it out)" for one in self.left]
+        rows += _holder_aside([*self.folders, *self.left])
+        for reason, paths in self.unread.items():
+            rows += [f"{self.shown(path)} ({reason})" for path in paths[:5]]
+            if len(paths) > 5:
+                rows.append(f"... +{len(paths) - 5} more ({reason})")
+        if rows:
+            lines.append(_rows("not searched", rows))
+        if self.held:
+            lines.append(
+                f"  NOTE  not on the disk: git holds it in {self.held}. Nothing of that name is there to delete.\n"
+                "        If it was renamed, ask for its new name: this answer says nothing about that one."
+            )
+        return "\n".join(lines)
+
+    def print_cut(self) -> None:
+        """An answer that stands without the files that were not read still says that some were not."""
+        if self.cut:
+            print(f"\n  NOT ALL WAS READ: {self.cut}")
+
+    def print_hint(self, found: list[Path], shown: int) -> None:
+        """What to do when every file found lies around the project and may mean another target; the
+        lines of the first `shown` were printed. After a cut there may be more, so nothing is said."""
+        if (
+            self.cut
+            or self.sure
+            or not self.target.is_relative_to(self.project)
+            or any(path.is_relative_to(self.project) for path in found)
+        ):
+            return
+        seen = set(found[:shown])
+        rest = dict.fromkeys(path for path in found if path not in seen)
+        if rest:
+            print("\n  The other files that hold one:")
+        for path in rest:
+            print(f"    {self.shown(path)}")
+        print()
+        print(
+            "  All of these files lie around the project. Open each one first: it may read this target."
+        )
+        print(
+            "  Where all of them mean another target of that name, or belong to another checkout of this"
+        )
+        print("  repository, this call leaves them out:")
+        print(f"  --within {shlex.quote(self.project.as_posix())}")
+
+
+def _is_in(path: Path, folder: Path) -> bool:
+    return path.as_posix().startswith(f"{folder.as_posix().rstrip('/')}/")
+
+
+def _known(table: dict[Path, list[str]], path: Path) -> list[str]:
+    """What `table` holds for the folders around the file `path`."""
+    return [one for top, names in table.items() if _is_in(path, top) for one in names]
+
+
+# What leads from a file to a folder around it: `../` and `./`.
+_UPWARDS = re.compile(r"(?<![\w./-])(?:\.\.?/)+|(?<=_)(?:\.\.?/)+")
+
+
+def _is_path_in(line: str, path: str) -> bool:
+    """Does `line` hold `path` itself, and not as the end or the beginning of another path?"""
+    return _stands_whole(line, path, joined="_-./")
+
+
+def _place_of(typed: str, near: list[Path], around: list[Path]) -> tuple[Path, str]:
+    """The folder that `typed` is read from, and where git holds it when it is not on the disk (else
+    ""). Raises ValueError when neither the disk nor git has it."""
+    unknown = ""
+    for folders in (near, around):
+        for folder in folders:
+            if os.path.lexists(folder / typed):
+                return folder, ""
+        for folder in folders:
+            try:
+                holder = _git_holder(_full(folder / typed))
+            except OSError as error:
+                unknown = f"\n      Git gave no answer: {error}"
+                continue
+            if holder:
+                return folder, holder
+    raise ValueError(
+        "there is no such file or folder, and git holds none.\n"
+        f"{_searched(*dict.fromkeys([*near, *around]))}{unknown}\n"
+        "      Start the script in the project root and write the path from there. For a target that you\n"
+        "      removed and git never held, use the search of Step 4b."
+    )
+
+
+def _folders_around(ways: list[Path]) -> list[Path]:
+    """The working folder, the project and each repository around them."""
+    folders = [ways[0], project_root()]
+    for way in ways:
+        folders += _repositories_around(way)
+    return list(dict.fromkeys(_as_listed(folder.resolve()) for folder in folders))
+
+
+def _sweep_for(target: str, within: str | None) -> _Sweep:
+    """Raises ValueError for a target whose readers cannot be looked for, and says what to do."""
+    typed = target.rstrip("/")
+    if not typed:
+        raise ValueError("it is no path of a file or folder of the project")
+    ways = _ways_here()
+    started, here = (_as_listed(at.resolve()) for at in (ways[0], repo_root()))
+    folders = _folders_around(ways)
+    start, held = _place_of(typed, list(dict.fromkeys([here, started])), folders)
+    place = _as_listed(start / typed)
+    if place == here or place in here.parents:
+        raise ValueError(
+            f"{here.as_posix()} lies in it, and paths are read from there: start the script outside the target"
+        )
+
+    # The paths that lead to the target: through no link, and through each one that was taken.
+    leads = [place, start / typed]
+    if start == started:
+        leads += [way / typed for way in ways]
+    leads = [Path(os.path.normpath(lead)) for lead in leads]
+    leads = [lead for lead in dict.fromkeys(leads) if _as_listed(lead) == place]
+    folders += [_as_listed(top) for top in _repositories_around(place.parent)]
+    if not any(place.is_relative_to(folder) for folder in folders):
+        if not any(top in lead.parents for lead in leads for top in folders):
+            raise ValueError(
+                f"{place.as_posix()} lies in no repository and outside the working folder: start the script in a\n"
+                "      folder around it"
+            )
+        folders.append(place.parent)  # behind a link of the project
+    most: int | None = FILES_AROUND
+    left: list[Path] = []
+    if within is not None:
+        outer = _as_listed(Path(within).resolve())
+        if not outer.is_dir() or not all(
+            one.is_relative_to(outer) for one in (started, place)
+        ):
+            raise ValueError(
+                f"--within {within} is no folder that holds the working folder and the target"
+            )
+        left = [one for one in dict.fromkeys(folders) if not one.is_relative_to(outer)]
+        folders = [folder for folder in folders if folder.is_relative_to(outer)]
+        folders.append(outer)
+        most = None
+        here = here if here.is_relative_to(outer) else started
+
+    names: dict[Path, list[str]] = {}
+    paths: dict[Path, list[str]] = {}
+    for lead in leads:
+        passed: list[Path] = []
+        for top in lead.parents:
+            passed.append(_as_listed(top.resolve()))
+            # A file of the project that lies behind a link lies outside the project's folder.
+            for folder in passed:
+                if folder == passed[-1] or not folder.is_relative_to(passed[-1]):
+                    known = paths.setdefault(folder, _forms(lead))
+                    known += [
+                        n for n in _forms(lead.relative_to(top)) if n not in known
+                    ]
+            # Spec paths are also written from `.specs` and from the folder that holds it, which in a
+            # monorepo is a service and no repository.
+            if passed[-1] in folders or ".specs" in (
+                top.name,
+                lead.parts[len(top.parts)],
+            ):
+                for folder in passed:
+                    names.setdefault(folder, []).extend(_forms(lead.relative_to(top)))
+    own = project_root()
+    top = _top_of(own)
+    project = own if top is None or not _is_part(own, top) else top
+    return _Sweep(
+        here=here,
+        project=_as_listed(project.resolve()),
+        own=[here, _as_listed(own.resolve())],
+        folders=sorted(
+            set(folders),
+            key=lambda folder: (not folder.is_relative_to(here), -len(folder.parts)),
+        ),
+        target=place,
+        held=held,
+        typed=list(dict.fromkeys([typed, *_forms(Path(typed))])),
+        names=names,
+        paths=paths,
+        left=left,
+        most=most,
+    )
+
+
+def _forms(path: Path) -> list[str]:
+    """`path` in both Unicode forms: a disk may keep one of them and an editor write the other."""
+    return [unicodedata.normalize(form, path.as_posix()) for form in ("NFC", "NFD")]
+
+
+def _unmeasured(target: str, reason: object) -> int:
+    print(f"FAIL  could not measure {target}: {reason}")
+    return 2
 
 
 def _partition(root: Path, target: str) -> tuple[set[str], set[str], set[str]]:
@@ -385,23 +1017,43 @@ def _holds_repository(folder: Path) -> bool:
     return True
 
 
-def _files_on_disk(root: Path, base: Path) -> set[str]:
-    """The files under `base` outside the archives, named from `root`. Raises OSError for a damaged
-    repository around `base`, for one below it and for a folder that cannot be read, unless these
-    lie in an archive, and for any folder that can be listed and not entered. Raises ValueError for
-    a `base` whose path does not start with `root`."""
+def _is_bare(folder: Path, below: list[str], names: list[str]) -> bool:
+    """Is `folder`, which holds `below` and `names`, a repository without a `.git` of its own: a bare
+    one, or a `.git` folder that was given another name?"""
+    if "HEAD" not in names or not {"objects", "refs"}.issubset(below):
+        return False
+    try:
+        git(folder, "rev-parse", "--resolve-git-dir", ".")
+    except OSError:
+        return False  # its files are counted as any others
+    return True
 
-    def archived(folder: Path) -> bool:
-        shown = f"/{folder.relative_to(root).as_posix()}/"
-        return any(marker in shown for marker in ARCHIVE_MARKERS)
+
+def _is_cached(path: Path, base: Path) -> bool:
+    """Does `path` lie in a cache folder below `base`?"""
+    return not CACHE_FOLDERS.isdisjoint(path.relative_to(base).parts)
+
+
+def _files_on_disk(root: Path, base: Path) -> tuple[set[str], list[str]]:
+    """The files under `base` outside `.git`, and the repositories below it, named from `root`. Raises
+    OSError for a damaged repository around `base`, for one below it and for a folder that cannot be
+    read, unless these lie in a cache, and for any folder that can be listed and not entered. Raises
+    ValueError for a `base` whose path does not start with `root`."""
+
+    def in_git_folder(folder: Path) -> bool:
+        return ".git" in folder.relative_to(base).parts
 
     def refuse(error: OSError) -> None:
-        if not archived(Path(error.filename)):
+        folder = Path(error.filename)
+        if not in_git_folder(folder) and not _is_cached(folder, base):
             raise error
 
+    base.relative_to(root)
     for around in (base.resolve(), *base.resolve().parents):
         if _holds_repository(around):
             break
+    repositories: list[str] = []
+    broken: set[Path] = set()
     # git and rglob() pass over a folder they cannot read, and from Python 3.14 on is_file() says
     # False for a file in a folder that cannot be entered: this walk looks for both.
     for folder, below, names in os.walk(base, onerror=refuse):
@@ -409,13 +1061,31 @@ def _files_on_disk(root: Path, base: Path) -> set[str]:
         for name in (*below, *names):
             with contextlib.suppress(FileNotFoundError):  # gone since it was listed
                 (here / name).lstat()
-        if not archived(here):
-            _holds_repository(here)
-    return {
+        if in_git_folder(here):
+            continue
+        try:
+            found = _holds_repository(here)
+        except OSError:
+            # A package may ship a broken `.git` among its test data, and nobody can repair that.
+            if not _is_cached(here, base):
+                raise
+            found = False
+            broken.add(here / ".git")
+        if here != base and (found or _is_bare(here, below, names)):
+            repositories.append(here.relative_to(root).as_posix())
+    files = {
         path.relative_to(root).as_posix()
         for path in base.rglob("*")
-        if path.is_file() and not archived(path.parent)
+        if path.is_file() and not in_git_folder(path.parent) and path not in broken
     }
+    return files, sorted(repositories)
+
+
+# What a repository may hold that the one around it knows nothing of.
+_LOOK_THERE = (
+    "look there for uncommitted, untracked and ignored files,\n"
+    "      stashes, and commits that are not pushed or that no branch or tag holds."
+)
 
 
 def cmd_census(root: Path, target: str) -> int:
@@ -426,7 +1096,7 @@ def cmd_census(root: Path, target: str) -> int:
     base = root / target
     try:
         if not base.exists():
-            print(f"FAIL  target does not exist: {target}")
+            print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
             return 1
         top, asked = (
             git(at, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
@@ -436,18 +1106,27 @@ def cmd_census(root: Path, target: str) -> int:
             print(
                 f"FAIL  {target} belongs to {top}, a repository, worktree or submodule of its own.\n"
                 f"      Nothing is counted: this run asks only the repository {asked}.\n"
-                "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
-                "      stashes, and commits that are not pushed or that no branch or tag holds."
+                f"      Before you remove it, {_LOOK_THERE}"
+            )
+            inside = _path_from(Path(top), str(base))
+            at, counted = top, shlex.quote(inside)
+            if inside in ("", "."):
+                at = target if root == Path.cwd() else base.as_posix()
+                counted = "<initiative>"
+            print(
+                "      To count its files, run the census inside it. The brackets keep the shell where it is.\n"
+                f"      (cd {shlex.quote(at)} && <command> census --root {counted})"
             )
             return 1
         tracked, untracked, ignored = _partition(root, target)
-        on_disk = _files_on_disk(root, base)
+        on_disk, repositories = _files_on_disk(root, base)
     except (OSError, ValueError) as error:
         print(f"FAIL  could not measure {target}: {error}")
         return 2
     unclaimed = on_disk - tracked - untracked - ignored
 
     dirs: dict[str, dict[str, int]] = {}
+    cached = {path for path in on_disk & ignored if _is_cached(root / path, base)}
     for path in sorted(on_disk):
         # Group ONE level below the target, never by absolute path depth. The previous key
         # was the first two path components, so a --root already two deep (an initiative
@@ -455,34 +1134,67 @@ def cmd_census(root: Path, target: str) -> int:
         # `census --root .specs/<initiative>` printed ONE line for 156
         # files and called it a complete per-file inventory.
         key = f"{target}/{(root / path).relative_to(base).parts[0]}"
-        row = dirs.setdefault(key, {"tracked": 0, "untracked": 0, "ignored": 0})
+        row = dirs.setdefault(
+            key, {"tracked": 0, "untracked": 0, "ignored": 0, "cached": 0}
+        )
         if path in tracked:
             row["tracked"] += 1
         elif path in untracked:
             row["untracked"] += 1
         elif path in ignored:
             row["ignored"] += 1
+            row["cached"] += path in cached
 
     print(f"CENSUS  {target}   ({len(dirs)} entries, {len(on_disk)} files on disk)")
+    print(_searched(root))
     print()
     print(f"  {'entry':<52} {'trk':>4} {'untrk':>6} {'ign':>4}  flag")
-    fully_untracked = 0
-    mixed = 0
+    # An ignored file is in no commit either. Caches are ignored too, so an entry that only ignored
+    # files make untracked or mixed (True below) is told apart from the others.
+    fully_untracked: list[bool] = []
+    mixed: list[bool] = []
     for name, row in sorted(dirs.items()):
         flag = ""
-        if row["tracked"] == 0 and row["untracked"] > 0:
-            flag = "NO GIT HISTORY - deletion is permanent"
-            fully_untracked += 1
-        elif row["tracked"] > 0 and row["untracked"] > 0:
-            flag = "MIXED - dir-level checks lie here"
-            mixed += 1
+        ignored_alone = row["untracked"] == 0
+        if row["untracked"] + row["ignored"] > row["cached"]:
+            if row["tracked"] == 0:
+                flag = "NO GIT HISTORY - deletion is permanent"
+                fully_untracked.append(ignored_alone)
+            elif ignored_alone:
+                flag = "MIXED - its ignored files have no git history"
+                mixed.append(True)
+            else:
+                flag = "MIXED - dir-level checks lie here"
+                mixed.append(False)
+        elif row["cached"] > 0 and row["tracked"] == 0:
+            flag = "caches alone"
         print(
             f"  {name:<52} {row['tracked']:>4} {row['untracked']:>6} {row['ignored']:>4}  {flag}"
         )
 
     print()
-    print(f"  fully untracked entries : {fully_untracked}")
-    print(f"  mixed entries           : {mixed}")
+    for label, entries in (
+        ("fully untracked entries", fully_untracked),
+        ("mixed entries", mixed),
+    ):
+        apart = f"  ({sum(entries)} by ignored files alone)" if any(entries) else ""
+        print(f"  {label:<23} : {len(entries)}{apart}")
+    if cached:
+        print(
+            f"  {'cache files, not flagged':<23} : {len(cached)}  (git ignores them, in {' or '.join(sorted(CACHE_FOLDERS))})"
+        )
+
+    if repositories:
+        print()
+        print(
+            f"FAIL  {len(repositories)} repositor(ies) below the target. This run asks only the one around them, which\n"
+            "      knows nothing of their history:"
+        )
+        for path in repositories[:20]:
+            print(f"        {path}")
+        if len(repositories) > 20:
+            print(f"        ... +{len(repositories) - 20} more")
+        print(f"      Before you remove one or what holds it, {_LOOK_THERE}")
 
     if unclaimed:
         print()
@@ -495,6 +1207,7 @@ def cmd_census(root: Path, target: str) -> int:
             "      git claims no file behind a link or in another repository. A .git file in this list\n"
             "      marks a worktree or a submodule: look there for what only it holds."
         )
+    if repositories or unclaimed:
         return 1
 
     print()
@@ -558,7 +1271,7 @@ def cmd_kinds(
     """
     base = root / target
     if not base.exists():
-        print(f"FAIL  target does not exist: {target}")
+        print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
         return 2
 
     rules = _load_manifest(root, target, manifest) + list(DEFAULT_KIND_RULES)
@@ -578,7 +1291,7 @@ def cmd_kinds(
         else:
             buckets.setdefault(kind, []).append(rel)
 
-    print(f"KINDS  {target}   ({len(files)} files)")
+    print(f"KINDS  {target}   ({len(files)} files)\n{_searched(root)}")
     print(
         f"  manifest: {target}/{MANIFEST_NAME}"
         f"{'' if (root / target / MANIFEST_NAME).exists() else '  (ABSENT -- defaults only)'}"
@@ -654,25 +1367,27 @@ def _cites_this_file(line: str, target: str, name: str) -> bool:
     return False
 
 
-def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
+def cmd_extraction(target: str, records: list[str], within: str | None = None) -> int:
     """Is this scaffolding file SPENT? Only if its reasoning already lives elsewhere.
 
     Two independent ways to fail, and either one keeps the file:
       1. The file's own text says its work has not happened yet (PENDING_MARKERS).
-      2. No decision record cites it, so archiving it is the only copy leaving the repo.
+      2. No decision record of the project cites it, so archiving it is the only copy leaving the
+         repo. A record in a folder around the project counts only where it calls the work open.
 
     Measured 2026-08-19: several briefs in one initiative's folder carry traps
     recorded nowhere else, and one is a brief for a deferred-gates session
     scheduled ~2 weeks out. "The session returned" is not the test; "the reasoning has
     another home" is.
     """
-    path = root / target
-    if not path.exists():
-        print(f"FAIL  target does not exist: {target}")
-        return 2
-
-    text = path.read_text(encoding="utf-8", errors="replace")
-    name = path.name
+    try:
+        sweep = _sweep_for(target, within)
+        if not sweep.target.is_file():
+            raise ValueError("it is no file on the disk")
+        text = sweep.target.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError) as error:
+        return _unmeasured(target, error)
+    name = sweep.target.name
     pending = [m for m in PENDING_MARKERS if m.lower() in text.lower()]
 
     record_globs = records or [
@@ -685,23 +1400,27 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
     ]
     homes: list[tuple[str, int, str]] = []
     open_cites: list[tuple[str, int, str]] = []
-    for candidate in root.rglob("*.md"):
-        rel = candidate.relative_to(root).as_posix()
-        if any(m in f"/{rel}" for m in ARCHIVE_MARKERS) or rel == target:
+    for path in sweep.files():
+        if path.suffix != ".md" or not any(
+            PurePosixPath(path.name).match(g) for g in record_globs
+        ):
             continue
-        if not any(PurePosixPath(candidate.name).match(g) for g in record_globs):
-            continue
-        body = candidate.read_text(encoding="utf-8", errors="replace")
+        try:
+            body = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as error:
+            return _unmeasured(target, error)
+        names = sweep.names_for(path)
         for lineno, line in enumerate(body.splitlines(), 1):
-            if not _cites_this_file(line, target, name):
+            if not any(_cites_this_file(line, known, name) for known in names):
                 continue
-            row = (rel, lineno, line.strip()[:88])
+            row = (sweep.shown(path), lineno, line.strip()[:88])
             if any(m in line.lower() for m in OPEN_STATE_MARKERS):
                 open_cites.append(row)
-            else:
+            # `briefs/run.md` in the record of another folder is that folder's own brief.
+            elif sweep.is_own(path) and sweep.is_settled(line, path):
                 homes.append(row)
 
-    print(f"EXTRACTION  {target}")
+    print(f"EXTRACTION  {target}\n{sweep.report()}")
     print(f"  decision records citing it as SETTLED : {len(homes)}")
     print(f"  decision records citing it as OPEN    : {len(open_cites)}")
     for rel, lineno, line in homes[:12]:
@@ -717,8 +1436,11 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
             "  STOP  a decision record still describes this work as OPEN. A citation is not"
         )
         print(
-            "        evidence of extraction when the citing line says the work is unfinished."
+            "        evidence of extraction when the citing line says the work is unfinished.\n"
+            "        A line in another checkout around the project speaks for that checkout. Once you\n"
+            "        have read it, `--within` with the project's folder leaves that checkout out."
         )
+        sweep.print_cut()
         return 1
 
     if pending:
@@ -729,7 +1451,11 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
         print(
             "        Scaffolding for a session that has not run is NOT spent. It stays."
         )
+        sweep.print_cut()
         return 1
+
+    if sweep.cut:
+        return _unmeasured(target, sweep.cut + sweep.less)
 
     if not homes:
         print()
@@ -738,6 +1464,13 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
             "        Archiving it now removes the only copy from the repo. Either extract"
         )
         print("        the reasoning into a decision record FIRST, or keep the file.")
+        print(
+            "        A record names it by its path from the project, or from a folder that holds"
+        )
+        print(
+            "        the record, without ./ or ../ before it: the same name elsewhere is another\n"
+            "        folder's file."
+        )
         return 1
 
     print()
@@ -747,7 +1480,7 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
     return 0
 
 
-def cmd_fundep(root: Path, target: str) -> int:
+def cmd_fundep(target: str, within: str | None = None) -> int:
     """Is this path READ BY A PROGRAM rather than merely cited by a document?
 
     A citation goes stale silently and is fixed by an edit. A functional dependency BREAKS,
@@ -755,13 +1488,19 @@ def cmd_fundep(root: Path, target: str) -> int:
     one initiative's folder holds 9 capture paths in a `FILES=()` array; each is an
     argument to a running program, not a reference in prose. Crossing that line without
     noticing is how a documentation sweep silently becomes a code change.
-    """
-    needle = target.rstrip("/")
-    base = needle.rsplit("/", 1)[-1]
-    hits: list[tuple[str, int, str]] = []
 
-    for path in root.rglob("*"):
-        if not path.is_file() or path.suffix not in {
+    A pass says that no line was found, not that no program reads the file: a script may name the file
+    beside it (`"$HERE/x.json"`) or build the path, and a Makefile is not opened.
+    """
+    try:
+        sweep = _sweep_for(target, within)
+    except (OSError, ValueError) as error:
+        return _unmeasured(target, error)
+    base = sweep.target.name
+    hits: list[tuple[Path, int, str]] = []
+
+    for path in sweep.files():
+        if path.suffix not in {
             ".sh",
             ".py",
             ".bash",
@@ -770,13 +1509,12 @@ def cmd_fundep(root: Path, target: str) -> int:
             ".yml",
         }:
             continue
-        rel = path.relative_to(root).as_posix()
-        if any(m in f"/{rel}" for m in ARCHIVE_MARKERS) or rel.startswith(needle):
-            continue
         try:
             body = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
+            sweep.note(path)
             continue
+        names = sweep.names_for(path)
         for lineno, line in enumerate(body.splitlines(), 1):
             stripped = line.strip()
             if stripped.startswith(("#", "//", '"""', "'''")):
@@ -788,14 +1526,20 @@ def cmd_fundep(root: Path, target: str) -> int:
             #   * a program addresses a file by PATH, so require a separator. Without it this
             #     gate flagged its own SKILL.md prose ("a regeneration script holds 9
             #     capture paths") as a functional dependency.
-            if "/" not in line or not _cites_this_file(line, needle, base):
+            if "/" not in line or not (
+                sweep.is_cited(line, path)
+                or any(_cites_this_file(line, name, base) for name in names)
+            ):
                 continue
-            hits.append((rel, lineno, stripped[:88]))
+            if sweep.only_itself(line, path, base):
+                continue
+            hits.append((path, lineno, stripped[:88]))
+            sweep.weigh(line, path)
 
-    print(f"FUNDEP  target={needle}")
+    print(f"FUNDEP  target={target}\n{sweep.report()}")
     print(f"  executable references : {len(hits)}")
-    for rel, lineno, line in hits[:20]:
-        print(f"    {rel}:{lineno}: {line}")
+    for path, lineno, line in hits[:20]:
+        print(f"    {sweep.shown(path)}:{lineno}: {line}")
     if len(hits) > 20:
         print(f"    ... +{len(hits) - 20} more")
 
@@ -808,29 +1552,36 @@ def cmd_fundep(root: Path, target: str) -> int:
             "        behaviour. Repoint the executable in the same commit, or do not move"
         )
         print("        the file. Do not treat these as citations to re-annotate.")
+        sweep.print_cut()
+        sweep.print_hint([path for path, _, _ in hits], 20)
         return 1
+    if sweep.cut:
+        return _unmeasured(target, sweep.cut + sweep.less)
 
     print()
-    print("PASS  no executable reads this path -- any inbound reference is a citation")
+    print(
+        "PASS  no executable was found that names this path. That is no proof that none reads it, since a\n"
+        "      script may name the file beside it or build the path. Look into those yourself."
+    )
     return 0
 
 
-def _spec_dirs_naming(root: Path, spec_root: str, symbol: str) -> list[str]:
-    """Names of the folders directly under the spec root whose files mention the symbol.
+def _spec_dirs_naming(base: Path, symbol: str) -> list[str]:
+    """Names of the folders directly under the spec root `base` whose files mention the symbol.
 
     Read from the working tree, never from a ref: spec folders are routinely untracked, so a
-    ref's `git grep` could not see them and a symbol named by several would never be SHARED.
+    ref's `git grep` could not see them and a symbol named by several would never be SHARED. A
+    file that cannot be opened counts as one that does not hold the symbol, and no line names it.
     """
-    base = root / spec_root
-    if not base.is_dir():
-        return []
     owning: list[str] = []
     for folder in sorted(p for p in base.iterdir() if p.is_dir()):
         for path in folder.rglob("*"):
             rel = path.relative_to(base).as_posix()
             if not path.is_file() or any(m in f"/{rel}" for m in ARCHIVE_MARKERS):
                 continue
-            text = _read_text_unless_binary(path)
+            text = None
+            with contextlib.suppress(OSError):
+                text = _read_text_unless_binary(path)
             if text is not None and symbol in text:
                 owning.append(folder.name)
                 break
@@ -859,14 +1610,20 @@ def cmd_evidence(
     the ones on disk under `spec_root`, tracked or not. The symbol is searched as a fixed
     string, and a `git grep` that fails exits 2 too: an empty answer from a command that did
     not run is not ABSENT.
+
+    Code counts only in the project, whose work this is. That a symbol is SHARED stops the delete in
+    a folder around it too, which may be another checkout. A spec file that cannot be opened is passed
+    over, so a symbol may be SHARED without a word of it.
     """
     if not _resolves_to_commit(root, ref):
-        print(f"FAIL  ref does not resolve to a commit: {ref}")
+        print(f"FAIL  ref does not resolve to a commit: {ref}\n{_searched(root)}")
         return 2
 
     hits, failure = _git_grep_files(root, symbol, ref)
     if failure is not None:
-        print(f"FAIL  git grep failed while searching {ref} ({failure})")
+        print(
+            f"FAIL  git grep failed while searching {ref} ({failure})\n{_searched(root)}"
+        )
         return 2
     paths = [h.split(":", 1)[1] for h in hits if ":" in h]
 
@@ -875,7 +1632,15 @@ def cmd_evidence(
     docs = [p for p in paths if p not in code and Path(p).suffix in DOC_SUFFIXES]
     other = [p for p in paths if p not in code and p not in docs]
 
-    print(f"EVIDENCE  symbol={symbol!r}  ref={ref}")
+    around = _folders_around(_ways_here())
+    spec_roots = [
+        folder / spec_root for folder in around if (folder / spec_root).is_dir()
+    ]
+    print(f"EVIDENCE  symbol={symbol!r}  ref={ref}\n{_searched(root)}")
+    if spec_roots:
+        print(_searched(*spec_roots, label="specs"))
+    if aside := _holder_aside(around):
+        print(_rows("not searched", aside))
     if code:
         verdict = "IMPLEMENTED"
     elif other:
@@ -919,23 +1684,26 @@ def cmd_evidence(
         print("       another repo) -- this tool can only see this working tree")
         print("  If no symbol resolves, the verdict is NO VERDICT and the spec STAYS.")
 
-    owning = _spec_dirs_naming(root, spec_root, symbol)
-    if len(owning) > 1:
+    for folder in spec_roots:
+        owning = _spec_dirs_naming(folder, symbol)
+        if len(owning) < 2:
+            continue
         print()
         print(
             f"  WARN  symbol appears under {len(owning)} spec dirs -- it is SHARED, so it"
         )
         print(
-            "        proves nothing about any single one. Pick a symbol unique to the spec."
+            "        proves nothing about any single one. Pick a symbol unique to the spec.\n"
+            "        The folders below may lie in another checkout around the project: its specs count too."
         )
         for name in owning[:8]:
-            print(f"          {spec_root}/{name}")
+            print(f"          {(folder / name).as_posix()}")
         return 1
 
     return 0 if code else 1
 
 
-def cmd_refs(root: Path, target: str) -> int:
+def cmd_refs(target: str, within: str | None = None) -> int:
     """Inbound-reference sweep over the WORKING TREE.
 
     `git grep` reads the index and cannot see untracked files. Measured 2026-08-04: after a
@@ -946,35 +1714,41 @@ def cmd_refs(root: Path, target: str) -> int:
     and binary files, the one filter `git grep -I` also applies: a suffix list cannot know
     which language cites the target (a C# comment naming a spec folder was never opened).
     """
-    needle = target.rstrip("/")
-    live: list[tuple[str, int, str]] = []
-    archived = 0
+    try:
+        sweep = _sweep_for(target, within)
+    except (OSError, ValueError) as error:
+        return _unmeasured(target, error)
+    live: list[tuple[Path, int, str]] = []
 
-    for path in root.rglob("*"):
-        if not path.is_file():
+    for path in sweep.files():
+        try:
+            text = _read_text_unless_binary(path)
+        except OSError:
+            sweep.note(path)
             continue
-        rel = path.relative_to(root).as_posix()
-        if rel.startswith(needle):
-            continue  # self-references die with the target
-        if any(m in f"/{rel}" for m in ARCHIVE_MARKERS):
-            archived += 1
+        if text is None:
             continue
-        text = _read_text_unless_binary(path)
-        if text is None or needle not in text:
+        names = [name for name in sweep.names_for(path) if name in text]
+        if not names and not any(one in text for one in sweep.paths_for(path)):
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
-            if needle in line:
-                live.append((rel, lineno, line.strip()[:90]))
+            if sweep.is_cited(line, path) or any(
+                sweep.is_named(name, line, path) for name in names
+            ):
+                live.append((path, lineno, line.strip()[:90]))
+                sweep.weigh(line, path)
 
-    print(f"REFS  target={needle}")
-    print(f"  live inbound references : {len(live)}  (archives/scratch skipped)")
+    print(f"REFS  target={target}\n{sweep.report()}")
+    print(
+        f"  live inbound references : {len(live)}  (archives, scratch and binary files skipped)"
+    )
     authority = [
-        r
-        for r in live
-        if Path(r[0]).name in AUTHORITY_FILES or r[0].startswith(".claude/skills/")
+        path
+        for path, _, _ in live
+        if path.name in AUTHORITY_FILES or "/.claude/skills/" in path.as_posix()
     ]
-    for rel, lineno, line in live[:25]:
-        print(f"    {rel}:{lineno}: {line}")
+    for path, lineno, line in live[:25]:
+        print(f"    {sweep.shown(path)}:{lineno}: {line}")
     if len(live) > 25:
         print(f"    ... +{len(live) - 25} more")
 
@@ -987,9 +1761,37 @@ def cmd_refs(root: Path, target: str) -> int:
             "        A spec cited as an authority is a DECISION RECORD -- it transitions"
         )
         print("        status, it is never deleted. Confirm before proposing removal.")
-        return 1
 
-    return 1 if live else 0
+    if live:
+        sweep.print_cut()
+        sweep.print_hint([path for path, _, _ in live], 25)
+        return 1
+    return _unmeasured(target, sweep.cut + sweep.less) if sweep.cut else 0
+
+
+def _disposed(text: str, above: str, entry: str, twins: dict[str, list[str]]) -> bool:
+    """Does the plan `text` name `entry`, a file or folder of the folder `above`? By its path from the
+    project root or from that folder, by the end of its path where that fits no other entry, or by its
+    bare name where no other entry has it (`twins` are the entries by name). A name after a slash is
+    the end of a path: `old/spec.md` does not name `spec.md`."""
+
+    def ways(one: str) -> list[str]:
+        parts = [part for part in f"{above}/{one}".split("/") if part != "."]
+        return ["/".join(parts[start:]) for start in range(len(parts))]
+
+    name = entry.rsplit("/", 1)[-1]
+    taken = {way for one in twins[name] if one != entry for way in ways(one)}
+    others = {*taken, *twins} - {name}
+    whole, *_ = ways(entry)
+    # Whatever leads to the project root may stand before the whole path.
+    if (whole != name or name not in taken) and _stands_whole(text, whole, others):
+        return True
+    own = [way for way in ways(entry) if way not in taken]
+    if entry != name:
+        own.append(entry)
+    return any(
+        _stands_whole(text, way, others, joined="_-./") for way in (*own, f"./{entry}")
+    )
 
 
 def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> int:
@@ -1006,11 +1808,14 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
     """
     plan_path = root / plan
     if not plan_path.exists():
-        print(f"FAIL  plan not found: {plan}")
+        print(f"FAIL  plan not found: {plan}\n{_searched(root)}")
         return 2
     text = plan_path.read_text(encoding="utf-8", errors="replace")
 
     base = root / target
+    if not base.is_dir():
+        print(f"FAIL  target is no folder: {target}\n{_searched(root)}")
+        return 2
     if per_file:
         entries = sorted(
             p.relative_to(base).as_posix()
@@ -1020,20 +1825,23 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
                 m in f"/{p.relative_to(root).as_posix()}" for m in ARCHIVE_MARKERS
             )
         )
-        # A file counts as dispositioned if the plan names it by relative path or by its
-        # own basename -- never by its parent directory, which is the trap this mode closes.
-        missing = [
-            rel
-            for rel in entries
-            if rel not in text and rel.rsplit("/", 1)[-1] not in text
-        ]
+        # A file is never dispositioned by its parent directory, which is the trap this mode closes.
         unit = "file"
     else:
         entries = sorted(p.name for p in base.iterdir() if p.is_dir())
-        missing = [name for name in entries if name not in text]
         unit = "directory"
+    twins: dict[str, list[str]] = {}
+    for entry in entries:
+        twins.setdefault(entry.rsplit("/", 1)[-1], []).append(entry)
+    above = base.relative_to(root).as_posix()
+    slashed = text.replace("\\", "/")  # a path as Windows writes it
+    missing = [
+        entry for entry in entries if not _disposed(slashed, above, entry, twins)
+    ]
 
-    print(f"COVERAGE  plan={plan}  population={target}  granularity={unit}")
+    print(
+        f"COVERAGE  plan={plan}  population={target}  granularity={unit}\n{_searched(root)}"
+    )
     print(f"  entries in population : {len(entries)}")
     print(f"  named in plan         : {len(entries) - len(missing)}")
     if missing:
@@ -1043,9 +1851,15 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
         )
         print("      complete while silently covering a subset:")
         for name in missing[:25]:
-            print(f"        {target}/{name}")
+            print(f"        {target.rstrip('/')}/{name}")
         if len(missing) > 25:
             print(f"        ... +{len(missing) - 25} more")
+        print(
+            "      Write each as it stands here, or by its bare name where no other entry has that."
+        )
+        print(
+            "      A name after a slash counts only as the end of the path that stands here."
+        )
         return 1
 
     print()
@@ -1167,6 +1981,14 @@ def main() -> int:
     )
     p_fd.add_argument("--target", action=_Once, required=True)
 
+    for sweeping in (p_refs, p_extr, p_fd):
+        sweeping.add_argument(
+            "--within",
+            action=_Once,
+            metavar="FOLDER",
+            help="the outermost folder to search, whatever its size (default: every repository around)",
+        )
+
     args = parser.parse_args()
     root = repo_root()
 
@@ -1175,16 +1997,18 @@ def main() -> int:
     if args.cmd == "kinds":
         return cmd_kinds(root, args.root, args.manifest, args.listing)
     if args.cmd == "extraction":
-        return cmd_extraction(root, args.target, args.records or [])
+        return cmd_extraction(args.target, args.records or [], args.within)
     if args.cmd == "fundep":
-        return cmd_fundep(root, args.target)
+        return cmd_fundep(args.target, args.within)
     if args.cmd == "evidence":
         suffixes = tuple(
             s if s.startswith(".") else f".{s}" for s in args.code_suffixes
         )
-        return cmd_evidence(root, args.symbol, args.spec_root, args.ref, suffixes)
+        return cmd_evidence(
+            project_root(), args.symbol, args.spec_root, args.ref, suffixes
+        )
     if args.cmd == "refs":
-        return cmd_refs(root, args.target)
+        return cmd_refs(args.target, args.within)
     if args.cmd == "coverage":
         return cmd_coverage(root, args.root, args.plan, args.per_file)
     return 2
