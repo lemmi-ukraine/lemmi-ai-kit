@@ -2153,6 +2153,26 @@ def test_an_origin_of_which_nothing_is_here_gets_both_ways_out(
     assert_found(where(capsys, team.project), answer(team))
 
 
+def test_an_only_branch_that_the_host_deleted_is_named_and_not_called_unfetched(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After `git fetch --prune` no branch of origin is left here, and `origin/HEAD` still names the one
+    that was: the project was pushed, so nobody is told to publish it. With a new branch on the host the
+    way out works."""
+    team = made(root, "parent")
+    git(team.host, "update-ref", "-d", "refs/heads/main")
+    git(team.project, "fetch", "-q", "--prune")
+    assert git(team.project, "for-each-ref", "refs/remotes/origin/") == ""
+    run = where(capsys, team.services / "api")
+    assert_branch_not_known(run, team)
+    assert "origin/HEAD names the branch main" in run.lines[2], run.out
+    assert "publish" not in run.out and "fetched here yet" not in run.out, run.out
+    git(team.project, "push", "-q", "origin", "main:trunk")
+    git(team.host, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    fetch_and_set_head(team.project)
+    assert_found(where(capsys, team.project), answer(team, branch="trunk"))
+
+
 def test_a_worktree_of_a_plain_bare_clone_gets_a_way_out_that_works(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

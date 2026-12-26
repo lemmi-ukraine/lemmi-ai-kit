@@ -148,6 +148,7 @@ from lemmi_ai_kit.git_objects import (
     _Entry,  # pyright: ignore[reportPrivateUsage]
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
+    _gone_branch,  # pyright: ignore[reportPrivateUsage]
     _tree_entries,  # pyright: ignore[reportPrivateUsage]
     branch_not_known,
     default_branch,
@@ -3004,7 +3005,8 @@ def project_branch(project: Path) -> str:
         return branch.name
     if branch.state is BranchState.NO_ORIGIN:
         what = f"{project} has no remote origin; publish the team project first"
-    elif not fetched:
+    elif not fetched and not _gone_branch(project):
+        # An `origin/HEAD` that names a branch came with a clone or a fetch, so origin was here.
         what = (
             "nothing of origin was fetched here yet; if it was never pushed, publish "
             f"the team project first; if it was, {way_to_the_branch(project)}"
