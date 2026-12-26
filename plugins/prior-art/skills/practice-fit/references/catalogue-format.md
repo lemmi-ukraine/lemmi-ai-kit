@@ -61,12 +61,13 @@ in [verdicts.md](verdicts.md).
   apply: a `measure` row ends with `falsifier: <what is measured, and the result that refutes
   it>; closes with: <the record written when it finds nothing>`; a row whose claim digit is 1 ends
   with `confirmed by: <URL, or the target record's path:line>`, so the claim check can open the
-  second source; an `n/a` row of a scope the owner cut names the ruling. **`conflict: `** at the
-  start is reserved: it marks a row whose mechanism contradicts a target rule that loads in the same
-  sessions (rule 7), in every mode, so its Kit evidence holds a path citation of that rule at the
-  target's pin (work in flight alone is no conflict yet). It is read as a reader sees it: in any
-  case, with any spacing around the colon, behind characters nobody sees (`Conflict:x` is a
-  conflict). No other single word followed by a colon may open a Reason (`Confict:`,
+  second source; a `have` or `better` row holds `ran: <what was run, and what it showed>` or
+  `not run` (verdicts.md, "Read, or run"); an `n/a` row of a scope the owner cut names the ruling.
+  **`conflict: `** at the start is reserved: it marks a row whose mechanism contradicts a target rule
+  that loads in the same sessions (rule 7), in every mode, so its Kit evidence holds a path citation
+  of that rule at the target's pin (work in flight alone is no conflict yet). It is read as a reader
+  sees it: in any case, with any spacing around the colon, behind characters nobody sees
+  (`Conflict:x` is a conflict). No other single word followed by a colon may open a Reason (`Confict:`,
   `falsifier:`), nor a first word that starts like the prefix (`Conflicts with ...:`, `conflict
   with ...`): the checker reports each under rule 7, so a mistyped marker never turns a conflict
   into a `replace`. A colon followed by `/` or `\` opens a URL or a path, not a label.
@@ -267,7 +268,7 @@ kit status: have=19, better=11, partial=28, absent=20, n/a=9, other=0, empty=0 (
 action: adopt=6, adapt=14, measure=9, depend=0, recommend=1, defer=8, reject=19, keep=30, other=0, empty=0 (of 87 rows)
 grade source: A=12, B=40, C=21, D=4, E=10, F=0, other=0, empty=0 (of 87 rows)
 grade claim: 1=5, 2=61, 3=20, 4=1, other=0, empty=0 (of 87 rows)
-have or better rows: 30, with a covers clause: 30
+have or better rows: 30, with a covers clause: 30, run: 4, not run: 26
 tier: 1=4, 2=5, 3=3, M=2, other=0, empty=0 (of 14 suggestions)
 cost: S=7, M=5, L=2, other=0, empty=0 (of 14 suggestions)
 planning rows: 30, in suggestions: 30
@@ -330,14 +331,14 @@ Exit 2 takes precedence over 1: a run that cannot measure still lists the proble
 | `duplicate id` | an id an earlier row holds |
 | `vocabulary` | a kind, carrier, kit status, action or grade outside its list |
 | `citation` | a citation of no known form, an absolute, drive-letter, backslash or climbing path, a misspelt prefix, a backward range, a quote of 0 or over 25 words or holding a `"`, a form the cell or the source's kind does not take, or kit evidence on an `n/a` row; a coverage clause with no citation, a `spec:` or other form it does not take, no surface, a backtick never closed, or a misspelt `covers:` |
-| `rule 1` to `rule 7` | the consistency rules of [verdicts.md](verdicts.md), at stage `verdicts` only; rule 5 also reports a `have` or `better` with no coverage clause (checked once its Kit evidence holds no `citation` problem), and one whose clauses cite only work in flight past rule 5's caps; rule 7 also reports a Reason opened by any single word and a colon other than `conflict:`, or by a first word that starts like it, and a `conflict:` row whose Kit evidence holds no path citation |
+| `rule 1` to `rule 7` | the consistency rules of [verdicts.md](verdicts.md), at stage `verdicts` only; rule 5 also reports a `have` or `better` with no coverage clause (checked once its Kit evidence holds no `citation` problem), and one whose clauses cite only work in flight past rule 5's caps; rule 6 also reports a `have` or `better` whose Reason holds neither `ran: <...>` nor `not run`; rule 7 also reports a Reason opened by any single word and a colon other than `conflict:`, or by a first word that starts like it, and a `conflict:` row whose Kit evidence holds no path citation |
 | `lesson coverage` | with `--plan`: a lesson of the Lessons table whose Target opens with `met` (any case) and holds no coverage clause, or a malformed one; the row's label is `lesson <n>`, its place in the table |
 | `resolution` | with a root: a path citation whose file is not there, leaves the root through a link, is written in another letter case than the tree's, or whose line is past the file's end |
 | `plan coverage` | with `--plan`: a planning row (adopt, adapt, measure, depend, recommend) in no From cell |
 | `plan from` | with `--plan`: an empty From cell, a From id not in the catalogue, or one whose action is reject, defer or keep |
 | `plan vocabulary` | with `--plan`: a No. that is not a whole number, or a Tier, Cost or Urgent value outside its list |
 | `duplicate suggestion` | with `--plan`: a suggestion number used twice |
-| `plan citation` | with `--plan`: a `path:line` anywhere in the plan that no root given resolves: a shortened path (`scaffold.py:414-425`, `SKILL.md:30-31`), a missing file, a line past the file's end, another letter case than the tree's; with or without a root, a line with no path (`:115`), a line written as a link anchor or with an `L` of either case (`scaffold.py#L12`, `scaffold.py#12`, GitHub's `scaffold.py#L12C3-L15C9`, `scaffold.py:L12`), an absolute or climbing path, a backward range. The message names the whole paths under the pinned roots that end in the shortened one (up to three, else their count); the row is `-`. A line written in words or after a query (`scaffold.py line 12`, `scaffold.py (L12)`, `guide.md?plain=1#L30`) is neither read nor named: the `plan path citations:` count leaves it out. A link to a heading (`guide.md#3-install`, `notes.md#l1-cache`, a date `changelog.md#2026-12-21`) and an issue reference (`owner/repo#7`) are no citation; one to a repository named like a file (`owner/tool.js#7`) still reads as a line. A bare `#<n>` after a path with no extension (`scripts/run#12`, `docker/Dockerfile#12`) is a line written as an anchor, a problem, when a root given holds a file at that path, and an issue reference when none does; with a root not given it is counted in `not checked: <n> '<path>#<n>' references ...`, never passed |
+| `plan citation` | with `--plan`: a `path:line` anywhere in the plan that no root given resolves: a shortened path (`scaffold.py:414-425`, `SKILL.md:30-31`), a missing file, a line past the file's end, another letter case than the tree's; with or without a root, a line with no path (`:115`), a line written as a link anchor or with an `L` of either case (`scaffold.py#L12`, `scaffold.py#12`, GitHub's `scaffold.py#L12C3-L15C9`, `scaffold.py:L12`), one directly inside underscores (`_docs/a.md:3_`, where the first may be the file's own: write it in backticks), an absolute or climbing path, a backward range. The message names the whole paths under the pinned roots that end in the shortened one (up to three, else their count); the row is `-`. A line written in words or after a query (`scaffold.py line 12`, `scaffold.py (L12)`, `guide.md?plain=1#L30`) is neither read nor named: the `plan path citations:` count leaves it out. A link to a heading (`guide.md#3-install`, `notes.md#l1-cache`, a date `changelog.md#2026-12-21`) and an issue reference (`owner/repo#7`) are no citation; one to a repository named like a file (`owner/tool.js#7`) still reads as a line. A bare `#<n>` after a path with no extension (`scripts/run#12`, `docker/Dockerfile#12`) is a line written as an anchor, a problem, when a root given holds a file at that path, and an issue reference when none does; with a root not given it is counted in `not checked: <n> '<path>#<n>' references ...`, never passed |
 | `onboard coverage` | with `--onboard`: a catalogue row in no local item's From, or in two; a local item with an empty From, which no other onboarding rule then reads |
 | `onboard from` | with `--onboard`: a From id not in the catalogue |
 | `onboard outcome` | with `--onboard`: an outcome outside conflict, replace, keep, merge, or not the one its rows derive |
@@ -384,6 +385,7 @@ where the two differ plan-format.md is right and the script is the one to fix.
 
 - Whether a cited line says what its row claims. A citation that resolves proves only that the line
   exists; the claim check reads the lines of every load-bearing claim.
+- Whether the run that a `ran:` names took place.
 - Whether a coverage clause's surface is the source practice's surface, or the only target surface
   that does the job: the checker holds the clause's form, the claim check reads `<kit citation>
   covers <surface>`, and the reader's search for the source's tokens finds what the clause leaves

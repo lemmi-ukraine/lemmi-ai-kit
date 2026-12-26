@@ -474,7 +474,7 @@ and every expected result cites its source"; artifact-levels.md says when the ot
 | Proving behaviour mainly through end-to-end cases | Brittle, slow, and it hides which unit is broken | Default downward; justify upward moves |
 | An invented expected value | Reads as specific and survives review; encodes a wrong assertion | The Step 4 citation gate |
 | BVA on enums or booleans | Meaningless boundaries; real rule combinations untested | Decision table |
-| A matrix maintained after the spec ships | Requirements move, cases do not, and it certifies a dead version | The document dies with the spec — see State Contract |
+| A matrix maintained after the spec ships | Requirements move, cases do not, and it certifies a dead version | The plan is build-time only — see State Contract |
 | An NFR with a performance test in a project that bans them | A test that conventions require deleting on sight | `observability` + a named metric |
 | A case set sized for completeness rather than risk | Nobody runs or maintains it, and the risky case drowns among low-value ones | Depth follows risk and the time budget; the rest is stated non-coverage |
 
@@ -487,14 +487,14 @@ and every expected result cites its source"; artifact-levels.md says when the ot
 - **State transitions:** harvested → expanded → levelled → reconciled → approved (user); on the
   ticket entry, classified → level confirmed (user) → generated → approved (user)
 - **Lifetime — build-time only.** These documents exist to drive test writing. Once the work
-  ships, **the tests themselves are the truth** and the plan is deleted with the rest of the
-  spec by `initiative-cleanup`. Do not maintain it afterwards: a traceability matrix kept past
-  its purpose rots quietly under deadline pressure and then certifies coverage that no longer
-  exists. If a durable artifact is warranted, relocate it into the test suite's own
-  documentation before deletion, never leave a second copy behind.
-- **Ticket entry.** A checklist belongs to its task and is deleted with it. Full written cases
-  worth keeping live in the team's test management system, entered there by a person from the
-  copy-ready text; the spec folder's copy is deleted with the rest.
+  ships, **the tests themselves are the truth**, and `initiative-cleanup` keeps or deletes the plan
+  with the rest of the spec, as [the team records](../spec-driven-dev/references/spec-folder.md#shipped-specs-the-teams-choice)
+  (no record: deleted). Do not maintain it afterwards: a traceability matrix used past its purpose
+  rots quietly under deadline pressure and then certifies coverage that no longer exists. If a
+  durable artifact is warranted, relocate it into the test suite's own documentation, never copy it.
+- **Ticket entry.** A checklist belongs to its task and is kept or deleted with it. Full written
+  cases worth keeping live in the team's test management system, entered there by a person from the
+  copy-ready text; the spec folder's copy is kept or deleted with the rest.
 - **Not state:** `.ai/critical-journeys.md` is project-owned and outlives every spec. This skill
   reads it and proposes changes to its owner.
 - **Cleanup:** owned by `initiative-cleanup`, not by this skill.

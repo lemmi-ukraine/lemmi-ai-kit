@@ -5,7 +5,11 @@
 Before writing a new initiative's fork base, and again at the start of each session that builds on
 the chain and at each dispatch round that builds a branch from it (a chain can land on the trunk as
 new commits within the hour), list what HEAD carries that the trunk does not (fetch first: the range
-reads the cached remote-tracking ref):
+reads the cached remote-tracking ref). The trunk is that of the repository the pull requests go to. In
+a fork's clone that can be another one than `origin`, the fork, whose copy is often old: then, on this
+page, read the trunk from that repository's remote (`git remote -v`). With no such remote, fetch with
+`git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<trunk>` every time, read
+`refs/link/<trunk>`, and remove it at the end with `git update-ref -d refs/link/<trunk>`.
 
 ```bash
 git log --oneline origin/<trunk>..HEAD

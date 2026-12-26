@@ -50,6 +50,12 @@ skill and your working tree.
 - A way past the Prior Art pack's allowlist copy (`acquire_local.py`) or its
   hidden-character scan (`scan_hidden_text.py`): a file it should skip that
   reaches an agent, or hidden characters it does not report.
+- A security flaw in a hook that a pack registers, such as one that runs part of a
+  tool call as a command, or in the launcher of Core's bundled FFF file search,
+  `fff.py`.
+- A bundled FFF binary, or a SHA-256 digest shipped beside it, that differs from
+  FFF's official release.
+- A known vulnerability in the bundled FFF release that a newer release fixes.
 - A supply-chain problem in the plugin or marketplace manifests: a `source` or
   `path` that resolves somewhere unintended.
 - A dependency in `pyproject.toml` with a known vulnerability that affects this
@@ -61,8 +67,10 @@ skill and your working tree.
   not a vulnerability in it. Decide your own agent's permissions accordingly.
 - A skill giving advice you disagree with, or advice that is simply wrong. That
   is a bug — open a public issue.
-- Vulnerabilities in Claude Code, Codex, or any model provider. Report those to
-  the vendor.
+- Vulnerabilities in Claude Code, Codex, any model provider, or, unless a newer
+  release already fixes it, the FFF program itself, which Core bundles unmodified.
+  Report those to the vendor, for FFF to
+  [its project](https://github.com/dmtrKovalenko/fff).
 - Anything requiring an attacker who already has write access to your machine or
   to this repository.
 

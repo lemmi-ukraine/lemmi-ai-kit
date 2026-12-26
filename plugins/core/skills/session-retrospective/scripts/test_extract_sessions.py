@@ -480,6 +480,45 @@ def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(sho
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
+@pytest.mark.parametrize("name", ["a.b", "a/b", "a\nb"], ids=["dot", "folder", "line-break"])
+def test_a_folder_whose_sessions_all_started_elsewhere_is_used_with_one_warning_line(
+    name, short_tmp, capsys
+):
+    """A directory Claude Code never ran in whose path gives the name of another one's folder: a
+    project that was moved looks the same, so the folder is used, and one line on stderr names the
+    other directory. A sub-agent that started here does not make the folder this directory's."""
+    home, project = short_tmp / "home", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    other = f"{short_tmp}/w/{name}"
+    folder = _fake_store(home, project)[project]  # by the first name, whatever short_tmp holds
+    (transcript,) = folder.glob("*.jsonl")
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": other}])
+    _write_rows_deep(
+        folder / transcript.stem / "subagents" / "agent-one.jsonl",
+        [{**_SESSION_ROW, "cwd": str(project)}],
+    )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line.startswith("WARNING: ") and repr(other) in line
+
+
+@pytest.mark.parametrize("own_start", [True, False], ids=["one-started-here", "none-recorded"])
+def test_a_folder_that_may_be_the_directorys_own_gives_no_warning(own_start, short_tmp, capsys):
+    """One session that started here makes the folder this directory's, whatever the others record;
+    sessions that record no directory show nothing about a twin."""
+    home, project = short_tmp / "home", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    folder = _fake_store(home, project)[project]
+    if own_start:
+        for number, start in ((2, short_tmp / "w" / "a.b"), (3, project)):
+            _write_rows(
+                folder / f"s000000{number}-0000-0000-0000-000000000000.jsonl",
+                [_SESSION_ROW, {**_SESSION_ROW, "cwd": str(start)}],
+            )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+    assert capsys.readouterr().err == ""
+
+
 # Every test above puts the project BESIDE the fake home, and most real projects sit BELOW the home
 # directory (it holds the folders the repositories are cloned into). The layout needs tests of its
 # own, because in none of the tests above is the home an ancestor of the working directory. Without
@@ -629,6 +668,22 @@ def test_an_installed_copy_derives_the_folder_of_a_project_below_the_home_direct
     assert done.returncode == 0, done.stderr
     agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
     assert Path(agg["generatedFor"]["sessionDir"]).samefile(folders[project])
+    assert agg["stats"]["totalSessions"] == 1
+
+
+def test_an_installed_copy_reports_a_twins_sessions_and_says_so_once(short_tmp):
+    """The whole run in a directory whose folder holds only another one's sessions: the report is
+    written, the exit code is 0, and stderr holds the warning once."""
+    home, project = _fake_home_and_project(short_tmp)
+    folders = _fake_store(home, project)
+    (transcript,) = folders[project].glob("*.jsonl")
+    twin = str(short_tmp / "work.proj")
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": twin}])
+    done = _run_installed_copy(home, project, "out")
+    assert done.returncode == 0, done.stderr
+    warned = [line for line in done.stderr.splitlines() if "WARNING" in line]
+    assert len(warned) == 1 and repr(twin) in warned[0], done.stderr
+    agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
     assert agg["stats"]["totalSessions"] == 1
 
 
@@ -6577,6 +6632,7 @@ _KU_THREAD_KEYS = {
     "rule",
     "outsideRoot",
     "shellReads",
+    "skillFiles",
 }
 _KU_HOME_KINDS = {"readme", "skill", "rule"}
 # What one thread of ruleActions holds (v9).
@@ -6756,7 +6812,7 @@ def test_with_no_recorded_cwd_home_reads_are_not_counted_and_the_digest_says_why
     for thread, calls in (("main", 1), ("subAgents", 0)):
         reads = _ku(agg)["homeReads"][thread]
         assert (reads["status"], reads["reason"]) == ("not-counted", "no project root")
-        kinds = ("root", "readme", "skill", "rule", "outsideRoot", "shellReads")
+        kinds = sorted(_KU_THREAD_KEYS - {"status", "reason", "toolCalls"})
         assert [reads[k] for k in kinds] == [None] * len(kinds), reads
         assert reads["toolCalls"] == calls, reads
     section = _digest_section(_task_digest(out), "## Knowledge use")
@@ -6834,15 +6890,15 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 14, every v6 key kept, knowledgeUse v7's one new
-    session key (v8 then adds transcriptOmittedBytes, v9 none, v10 kitUsage and v14 cutReplies)
+    """The schemaVersion is 15, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes, v9 none, v10 kitUsage, v14 cutReplies)
     holding homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
     knowledgeUse block, its version and that version's paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 14
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 15
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -6881,7 +6937,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
-    assert paragraph is not None and "cutReplies" in paragraph, paragraph
+    assert paragraph is not None and "skillFiles" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
     # no paragraph of the current version.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
@@ -7259,6 +7315,177 @@ def test_a_secret_in_a_counted_command_is_redacted_in_its_sample(tmp_path, monke
     assert "[REDACTED_GITHUB_TOKEN]" in section
     written, files = _every_output(out)
     assert files >= 3 and token not in written
+
+
+# --- knowledge use (schema v15): the project of the run, and the skills read as files -----------
+def _ku_workspace(tmp_path):
+    """A folder that holds two projects, `one` and `two`, as (the folder, one, two)."""
+    space = tmp_path / "space"
+    one, two = space / "one", space / "two"
+    one.mkdir(parents=True)
+    two.mkdir()
+    return space, one, two
+
+
+def test_a_session_started_above_the_project_counts_the_reads_of_the_runs_project(
+    tmp_path, monkeypatch
+):
+    """A session started in the folder that holds two projects reads a module README of each, on
+    both threads. A run from `one` counts one's and sets two's apart, one's own README is no home
+    read there, and a relative path is still placed from the folder the session started in. A run
+    from that folder measures against it, as before."""
+    space, one, two = _ku_workspace(tmp_path)
+    cwd = str(space)
+    rows = [
+        _ku_read("r1", one / "docs" / "README.md", cwd),
+        _ku_read("r2", two / "docs" / "README.md", cwd),
+        _ku_read("r3", one / "README.md", cwd),
+        _ku_read("r4", "two/lib/README.md", None),
+        _ku_shell("b1", "cat one/docs/README.md; cat two/docs/README.md", cwd),
+    ]
+    helper = [
+        _ku_read("s1", one / "docs" / "README.md", cwd),
+        _ku_read("s2", two / "docs" / "README.md", cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, rows, {"a": helper})
+    code, agg, out = _ku_run(one, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    reads = _ku(agg)["homeReads"]
+    assert _ku_seen(reads["main"]) == {"readme": 1, "outsideRoot": 2, "shell readme": 1}
+    assert _ku_seen(reads["subAgents"]) == {"readme": 1, "outsideRoot": 1}
+    named = ex.redact(str(one))
+    assert reads["main"]["root"] == reads["subAgents"]["root"] == named
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    (line,) = [ln for ln in section.split("\n") if ln.startswith("- Project root")]
+    assert f"`{named}`" in line
+    code, agg, _ = _ku_run(space, store, monkeypatch)
+    assert code == 0
+    reads = _ku(agg)["homeReads"]
+    assert reads["main"]["root"] == ex.redact(cwd)
+    assert _ku_seen(reads["main"]) == {"readme": 4, "shell readme": 2}
+    assert _ku_seen(reads["subAgents"]) == {"readme": 2}
+
+
+def test_a_run_from_a_subfolder_measures_against_the_kit_project_above_it(
+    tmp_path, monkeypatch
+):
+    """The project of the run is its kit project, not its working directory: a run started in a
+    subfolder of `one`, which holds `.ai/`, measures a session started above `one` against `one`,
+    so a README of `one` outside that subfolder counts. The report lands in `one` too."""
+    space, one, two = _ku_workspace(tmp_path)
+    (one / ".ai").mkdir()
+    service = one / "service"
+    service.mkdir()
+    cwd = str(space)
+    rows = [
+        _ku_read("r1", service / "docs" / "README.md", cwd),
+        _ku_read("r2", one / "docs" / "README.md", cwd),
+        _ku_read("r3", two / "docs" / "README.md", cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    assert _task_run(store, service / "out", monkeypatch, "--self-check") == 0
+    agg = json.loads((one / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    main = _ku(agg)["homeReads"]["main"]
+    assert main["root"] == ex.redact(str(one))
+    assert _ku_seen(main) == {"readme": 2, "outsideRoot": 1}
+
+
+def test_a_session_started_elsewhere_is_measured_against_its_own_folder(
+    tmp_path, monkeypatch
+):
+    """The run's project replaces the folder a session started in only when it lies below that
+    folder: a session started in `two`, and one started in a folder below `one`, keep their own
+    when the run starts in `one`."""
+    _, one, two = _ku_workspace(tmp_path)
+    below = one / "service"
+    store = _ku_write(
+        tmp_path, str(two), [_ku_read("r1", two / "docs" / "README.md", str(two))]
+    )
+    started_below = [
+        _ku_read("r2", below / "docs" / "README.md", str(below)),
+        _ku_read("r3", one / "docs" / "README.md", str(below)),
+    ]
+    _ku_session(store, _KU_SID2, str(below), started_below)
+    code, agg, _ = _ku_run(one, store, monkeypatch)
+    assert code == 0
+    uses = _ku_by_session(agg)
+    in_two = uses[_KU_SID]["homeReads"]["main"]
+    assert in_two["root"] == ex.redact(str(two))
+    assert _ku_seen(in_two) == {"readme": 1}
+    in_service = uses[_KU_SID2]["homeReads"]["main"]
+    assert in_service["root"] == ex.redact(str(below))
+    assert _ku_seen(in_service) == {"readme": 1, "outsideRoot": 1}
+
+
+# One call each: (tool, a Read's path or a command, the skills it names). `{there}` is a folder
+# outside the project; the session stands in the project.
+_KU_SKILL_FILE_CASES = [
+    ("Read", "skills/one-skill/SKILL.md", {"one-skill": 1}),
+    ("Read", "{there}/skills/one-skill/SKILL.md", {"one-skill": 1}),
+    ("Read", "skills/one-skill/references/more.md", {}),
+    ("Read", "skills/one-skill/SKILL.md.orig", {}),
+    ("Read", "skills/a skill/SKILL.md", {"_other": 1}),
+    ("Bash", "cat skills/one/SKILL.md skills/two/SKILL.md", {"one": 1, "two": 1}),
+    ("Bash", 'sed -n 1,9p "$ROOT/skills/one-skill/SKILL.md"', {"one-skill": 1}),
+    ("Bash", "sed s/a/b/ skills/one-skill/SKILL.md", {}),
+    ("Bash", "cd {there}/skills/one-skill && cat SKILL.md", {"one-skill": 1}),
+    ("Bash", "cd skills/one-skill/references && cat ../SKILL.md", {"one-skill": 1}),
+    ("Bash", 'cd "$X" && cat SKILL.md', {"_other": 1}),
+    ("Bash", 'cat "$X/../SKILL.md"', {"_other": 1}),
+    ("Bash", "for s in a b; do cat skills/$s/SKILL.md; done", {"_other": 1}),
+    ("Bash", "grep -n x skills/one-skill/SKILL.md", {}),
+    ("Bash", "echo 'cat skills/one-skill/SKILL.md'", {}),
+    ("Bash", "git show HEAD:p/skills/one-skill/SKILL.md | head -9", {"one-skill": 1}),
+    ("Bash", 'git -C {there} show "$REV:skills/one-skill/SKILL.md"', {"one-skill": 1}),
+    ("Bash", "cd skills/one-skill && git show HEAD:./SKILL.md", {"one-skill": 1}),
+    ("Bash", "git show HEAD:SKILL.md", {"_other": 1}),
+    ("Bash", "git show HEAD -- skills/one-skill/SKILL.md", {}),
+    ("Bash", "git log -p HEAD:skills/one-skill/SKILL.md", {}),
+    ("Bash", "echo git show HEAD:skills/one-skill/SKILL.md", {}),
+    ("PowerShell", "Get-Content skills\\one-skill\\SKILL.md", {"one-skill": 1}),
+]
+
+
+@pytest.mark.parametrize(("tool", "text", "named"), _KU_SKILL_FILE_CASES)
+def test_each_read_of_a_skills_page_is_counted_under_the_skills_name(
+    tool, text, named, tmp_path
+):
+    """A `Read`, a shell read and a `git show <revision>:<path>` of a SKILL.md count under the
+    name of the folder that holds it, wherever the folder is; a name that cannot be told counts
+    under `_other`; no other file, and no search, counts."""
+    project, cwd = _ku_project(tmp_path)
+    text = text.format(there=(tmp_path / "there").as_posix())
+    main, sub = ex.new_use_tally(), ex.new_use_tally()
+    ex.note_cwd(main, {"cwd": cwd})
+    inp = {"file_path": text} if tool == "Read" else {"command": text}
+    ex.tally_tool_use(main, tool, inp, {"cwd": cwd})
+    reads = ex.knowledge_use(main, sub)["homeReads"]
+    assert reads["main"]["skillFiles"] == named
+    assert reads["subAgents"]["skillFiles"] == {}
+
+
+def test_a_skill_followed_from_its_file_is_named_in_the_aggregate_and_the_digest(
+    tmp_path, monkeypatch
+):
+    """No Skill call loads the skill: the main thread reads its page with `git show` and a helper
+    with `Read`, and both the aggregate and the digest name it, with the reads of each thread. A
+    session that reads no such page has no line for it."""
+    project, cwd = _ku_project(tmp_path)
+    page = tmp_path / "there" / "skills" / "one-skill" / "SKILL.md"
+    show = "git show HEAD:skills/one-skill/SKILL.md"
+    rows = [_ku_shell("g1", show, cwd), _ku_shell("g2", show, cwd)]
+    store = _ku_write(tmp_path, cwd, rows, {"a": [_ku_read("s1", page, cwd)]})
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    assert agg["stats"]["skillsUsed"] == []
+    reads = _ku(agg)["homeReads"]
+    assert reads["main"]["skillFiles"] == {"one-skill": 2}
+    assert reads["subAgents"]["skillFiles"] == {"one-skill": 1}
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    (line,) = [ln for ln in section.split("\n") if ln.startswith("- Skills whose")]
+    assert "main thread `one-skill` 2; sub-agents `one-skill` 1" in line
+    use = {"homeReads": {"main": {**reads["main"], "skillFiles": {}}, "subAgents": {}}}
+    assert "SKILL.md" not in "\n".join(ex._knowledge_use_lines("## Knowledge use", use))
 
 
 # --- knowledge use: placed as text --------------------------------------------------------------
@@ -8230,7 +8457,7 @@ def test_a_count_that_cannot_be_made_reads_not_counted_and_the_session_stays_mea
         reads = _ku(agg)["homeReads"][thread]
         assert reads["status"] == "not-counted", reads
         assert reads["reason"] == "could not be counted (RuntimeError)"
-        kinds = ("root", "readme", "skill", "rule", "outsideRoot", "shellReads")
+        kinds = sorted(_KU_THREAD_KEYS - {"status", "reason", "toolCalls"})
         assert [reads[k] for k in kinds] == [None] * len(kinds), reads
         assert reads["toolCalls"] == calls
     section = _digest_section(_task_digest(out), "## Knowledge use")

@@ -87,6 +87,15 @@ banned operation.
 
 ## Step 1 — Establish the input, and state what it excludes
 
+**The base is that of the repository the pull request goes to.** In a fork's clone that can be another
+one than `origin`, the fork, whose copy is often old, so a branch that is behind reads as up to date:
+then, wherever this page says `origin`, fetch and read `<base>` from that repository's remote
+(`git remote -v`). With no such remote, fetch with
+`git fetch --no-tags <its url> +refs/heads/<base>:refs/link/<base>` every time, read
+`refs/link/<base>`, and remove it at the end with `git update-ref -d refs/link/<base>`.
+`gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one and
+nothing says where the pull request goes, ask.
+
 ```bash
 git fetch origin <base>                      # never review against an unfetched ref
 git rev-parse --verify origin/<base>         # resolve it explicitly; a || fallback cannot

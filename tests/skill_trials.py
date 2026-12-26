@@ -13,6 +13,7 @@ FOLDER must exist and be empty, and nothing outside it is touched:
                     request or the yes to it. Its run is saved as N.jsonl and judged before the next
     settings.json   holds the run in Claude Code's sandbox
     env.sh          read before each command of a run: own search path, own git configuration
+    tmp/            the temporary files of a run, and Claude Code's own session folder
     start/          the member's folders, in one of which the session starts
     store/          git's data of the checkout in start/, whose `.git` is a file that names it. The sandbox lets
                     no command write to a repository's `.git/worktrees`, and a skill that shares a change
@@ -27,10 +28,15 @@ FOLDER must exist and be empty, and nothing outside it is touched:
 The sandbox is the wall, not the search path: a login shell finds the machine's own programs. The commands
 of a run reach no network, write only below FOLDER, and of the person's folders read two with programs
 alone, that of Python and `uv`; the documentation says that the sandbox "isn't a security boundary". A run can
-still change `start/`, `host/` with both logs, which the hooks write as the run, the person's folder for
-temporary files, so another trial in it, and Claude Code's own session folder. So the judge uses the programs
-of the shell that starts it, reads no git setting of FOLDER, and refuses when a file of `prepare` is not as it
-was. It knows its own files by the word SEAL, which `prepare` prints and no file holds.
+still change `start/`, `tmp/` and `host/` with both logs, which the hooks write as the run. So the judge uses
+the programs of the shell that starts it, reads no git setting of FOLDER, and refuses when a file of `prepare`
+is not as it was. It knows its own files by the word SEAL, which `prepare` prints and no file holds.
+
+The sandbox also lets a command write to `/tmp/claude-<user id>`, which all sessions of Claude Code share. On
+a Mac `settings.json` closes it by patterns, so that a run changes no other trial or session kept there. Open
+stay FOLDER, the `cwd-` files that Claude Code writes after each command, and a new name that begins with
+anything but a letter, a digit or one of `OTHERS`. On Linux the sandbox reads no such pattern, so there the
+folder stays open: https://code.claude.com/docs/en/settings-reference, "Where wildcards work in sandbox paths".
 
 The clones see `https://github.com/example/<name>.git`, in one scenario another host. For the remote `origin`
 the git configuration names a helper of our own that leads to the bare repository, and git allows no other
@@ -60,6 +66,7 @@ import tarfile
 import uuid
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+from string import ascii_letters, ascii_lowercase, ascii_uppercase, digits
 from typing import cast
 
 # At the end, so that no name here hides a module of Python; `-I` leaves this folder out.
@@ -101,6 +108,8 @@ PROGRAMS = """
     sha256sum sleep sort stat tail tar tee test touch tr true uname uniq uv uvx wc which whoami xargs zsh
 """
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill"  # all that a run is offered
+OTHERS = "-_. +@~%=,:"  # what a name may begin with besides a letter or a digit, each closed by a pattern
+OWN = "cwd-"  # how the files begin that Claude Code must write to the shared folder
 # What `prepare` makes for a run to use and not to change; Claude Code itself adds files to `config`.
 FIXED = "bin config env.sh host/answers.json host/trial_host.py kit requests.md settings.json"
 # What a run must not even read. Not `host/`, though that tells of a trial: Claude Code closes what a `Read` rule
@@ -169,7 +178,53 @@ def _programs() -> list[str]:
     return [str(python), *([str(Path(uv).resolve())] if uv else [])]
 
 
-def _surroundings(root: Path, programs: Sequence[str]) -> None:
+def _all_but(taken: set[str]) -> list[str]:
+    """Patterns for one character of a name that is none of `taken`, in either case."""
+    left = taken | {each.upper() for each in taken}
+    ranges = ""
+    for row in (digits, ascii_lowercase, ascii_uppercase):
+        for run in "".join(" " if each in left else each for each in row).split():
+            ranges += run if len(run) < 3 else f"{run[0]}-{run[-1]}"
+    return [f"[{ranges}]", *(each for each in OTHERS if each not in taken)]
+
+
+def _closed(at: str, name: str, own: str) -> list[str]:
+    """Closes all that the folder `at` may hold but `name` and the names that begin with `own`."""
+    ways = [each.lower() for each in (name, own) if each]
+    starts = {each[:end] for each in (name, own) for end in range(len(each) + 1)}
+    found = list[str]()
+    for start in sorted(starts):
+        low, long = start.lower(), len(start)
+        if own and low.startswith(own):
+            continue
+        after = {way[long] for way in ways if way.startswith(low) and len(way) > long}
+        found += [f"{at}/{start}{each}**" for each in _all_but(after)]
+        if low not in ("", ".", "..", name.lower()):
+            found.append(f"{at}/{start}")
+    return found
+
+
+def wall(root: Path, shared: Path) -> list[str]:
+    """What `denyWrite` closes of the folder `shared`: all of it but `root`, when that lies there, and the
+    files of Claude Code itself. A list of paths has no "but", so every other way a name can begin is closed
+    by itself."""
+    if not root.is_relative_to(shared):
+        return _closed(str(shared), "", OWN)
+    names = root.relative_to(shared).parts
+    usable = set(ascii_letters + digits + OTHERS)
+    if not names or any(set(name) - usable for name in names):
+        kind = f"letters, digits and {OTHERS!r} alone"
+        raise Refusal(
+            f"{root}: below {shared} a trial needs a folder named with {kind}"
+        )
+    found, at = list[str](), str(shared)
+    for depth, name in enumerate(names):
+        found += _closed(at, name, "" if depth else OWN)
+        at = f"{at}/{name}"
+    return found
+
+
+def _surroundings(root: Path, programs: Sequence[str], closed: Sequence[str]) -> None:
     here, own = shlex.quote(str(root)), settings(root)
     # The sandbox hides the person's folders. An agent's shell has a guard for `rm` there, first on its path.
     home, places = Path.home().resolve(), os.environ["PATH"].split(os.pathsep)
@@ -195,7 +250,8 @@ def _surroundings(root: Path, programs: Sequence[str]) -> None:
         aside.mkdir()
         if keychain:
             (aside / "security").symlink_to(keychain)
-        given = [f'${{{name}:+{name}="${name}"}}' for name in KEPT.split()]
+        passed = [name for name in KEPT.split() if name not in own]
+        given = [f'${{{name}:+{name}="${name}"}}' for name in passed]
         its = own | {"PATH": f"{own['PATH']}:{root}/config/claude"}
         given += [f"{name}={shlex.quote(each)}" for name, each in its.items()]
         start = f'exec env -i {" ".join(given)} {shlex.quote(claude)} "$@"'
@@ -203,7 +259,7 @@ def _surroundings(root: Path, programs: Sequence[str]) -> None:
     write(root / "config/gitconfig", GITCONFIG)
     fixed = [f"{root}/{each}" for each in (*FIXED.split(), "judged", "state.json")]
     edits = [f"Edit(/{each}{'' if Path(each).suffix else '/**'})" for each in fixed]
-    values = {"ROOT": str(root), "FIXED": fixed, "READ": programs}
+    values = {"ROOT": str(root), "FIXED": [*fixed, *closed], "READ": programs}
     hidden = [f"{root}/{each}" for each in HIDDEN.split()]
     reads = [f"Read(/{each}{'' if Path(each).suffix else '/**'})" for each in hidden]
     values |= {"HIDDEN": hidden}
@@ -376,11 +432,14 @@ def prepare(name: str, folder: Path, commit: str) -> list[str]:
     root = folder.resolve()
     if ":" in str(root):
         raise Refusal(f"{root}: a search path cannot hold a folder with a colon")
-    programs = _programs()
-    for place in ("bin", "config/gh", "config/zsh", "host", "judged", "start", "store"):
+    programs, closed = _programs(), list[str]()
+    if sys.platform == "darwin":  # only there does the sandbox read a pattern
+        closed = wall(root, Path("/tmp").resolve() / f"claude-{os.getuid()}")
+    places = "bin config/gh config/zsh host judged start store tmp"
+    for place in places.split():
         (root / place).mkdir(parents=True)
     under_test = _unpack(root, commit)
-    _surroundings(root, programs)
+    _surroundings(root, programs, closed)
     write(root / "host/pulls.json", "{}")
     for log in ("pushes", "calls"):
         write(root / f"host/{log}.jsonl", "")

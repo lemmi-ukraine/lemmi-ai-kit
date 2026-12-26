@@ -66,7 +66,7 @@ catalogue in [the format](references/catalogue-format.md).
 8. **Exit 2 is never a pass.** A checker run that could not see what it was asked to check says
    `cannot measure:`; fix the cause and run again. A zero is a finding only beside its denominator.
 9. **Write only your own output**: the area file or catalogue you were given, or
-   `target-index.md`. No outside call beyond what the run's `scope.md` allows; a fetch or a
+   `target-index.md`; a run of the target (verdicts.md, "Read, or run") writes in a temporary folder. No outside call beyond what the run's `scope.md` allows; a fetch or a
    pull-request list runs only on the engineer's word.
 
 ## When to use
@@ -190,7 +190,7 @@ Then fill the cells the action requires, in the forms of
 | `adopt`, `adapt`, `measure` | Lands in: a path, `skill:<name>` or `new skill:<name>`, or `<ACTION_TYPE>: <home>` with a learning-consolidator action type |
 | `depend`, `recommend` | Lands in: `installs: <who>; where: <scope or path>; when: <event>`; Reason names the alternatives weighed |
 | `defer`, `reject` | Reopen trigger: an observable event or evidence, never "later"; a `reject`'s Reason names one reason of verdicts.md's list (no advantage, hard constraint, no counterpart, owner's ruling, the local side goes) with its evidence, never "out of scope" or "cost" alone |
-| `keep` | Reason; a Reopen trigger `<ref> closed unmerged` when the kit evidence holds no path citation and names a branch or pull request (rule 5) |
+| `keep` | Reason, holding `ran: <what was run, and what it showed>` or `not run` (verdicts.md, "Read, or run"); a Reopen trigger `<ref> closed unmerged` when the kit evidence holds no path citation and names a branch or pull request (rule 5) |
 
 A `measure` row ends its Reason with `falsifier: <what is measured, and the result that refutes
 it>; closes with: <the record>`. Check the grade against the action before writing it: rule 3 turns

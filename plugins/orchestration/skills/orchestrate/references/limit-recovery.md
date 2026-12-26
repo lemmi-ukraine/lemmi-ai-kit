@@ -70,7 +70,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   together. Above the project's memory stop line a heavy lane may start, and below its memory idle
   line only alone on the machine, once the one before it has ended, lanes of your sub-agents and of
   other sessions counted. At or below the stop line start no heavy lane, and stop one that you or a
-  sub-agent of yours started, with its child processes: a running test suite first, else the newest
+  sub-agent of yours started, with its child processes (and tell that sub-agent, or it may start the
+  run again): a running test suite first, else the newest
   heavy lane other than a git operation that writes a working tree (a checkout, a merge, a rebase),
   which you let finish, because a checkout stopped halfway leaves changed files that nobody edited
   and refuses to run again; start the stopped lane again once memory is back above the idle line. Two
@@ -78,7 +79,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   gate run at a time, between waves of workers and not inside one, as
   [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says, so each brief
   of a wave names the targeted tests its worker runs and leaves the full suite and the type check
-  out; light read-only lanes may run beside a gate run. Until the project has written its lines, or
+  out; light read-only lanes may run beside a gate run. A worker that may start a heavy lane gets its
+  part of this rule from the brief's `Heavy runs` line and section 2 of the
+  [worker preamble](../../agent-delegate/assets/worker-preamble.md). Until the project has written its
+  lines, or
   where its host has no command, run one heavy lane at a time, counted the same way. A token budget
   does not show this: a
   full local gate run failed out of memory and ended the session's previous process, two tests
@@ -99,10 +103,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Read your own context at your first call and after every wave, and write each reading into
   your checkpoint.** Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
   where TRANSCRIPT is `<session id>.jsonl` in this project's folder under `~/.claude/projects/` and
-  the session id comes from this session's transcript file name, a task-output path or a workflow
-  journal's `sessionId`, never from the scratchpad path. The meter reads a main
-  session's Claude Code transcript only: a sub-agent's own file prints NOT MEASURED, and a host
-  that writes no such transcript records no reading.
+  the session id is the value of `CLAUDE_CODE_SESSION_ID`; where that is empty, take it from this
+  session's transcript file name, a task-output path or a workflow journal's `sessionId`, never from
+  the scratchpad path. The meter reads a main session's Claude Code transcript only: a sub-agent's
+  own file prints NOT MEASURED, and a host that writes no such transcript records no reading.
 - **Plan the next wave from the last wave's measured cost per returned item, not from an
   estimate:** the growth between two readings divided by the items the wave returned. In a
   consumer project a plan of 10K tokens a batch met 41K to 67K, and the session closed after 3 of

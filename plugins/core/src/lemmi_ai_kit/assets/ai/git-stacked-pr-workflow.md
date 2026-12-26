@@ -10,6 +10,14 @@ The later sections hold recipes for delivering a branch from a shared checkout w
 (see "Plumbing from a shared checkout" and "Hand-over checks in a shared checkout"); the kit's
 `parallel-session-safety` owns the generic shared-index rules.
 
+**`<trunk>` is that of the repository the pull requests go to.** In a fork's clone that can be another
+one than `origin`, the fork, whose copy is often old, so a layer that is behind reads as up to date:
+then, in this file, fetch and read `<trunk>` from that repository's remote (`git remote -v`). With no
+such remote, fetch with `git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<trunk>` every
+time, read `refs/link/<trunk>`, and remove it at the end with `git update-ref -d refs/link/<trunk>`. Read a layer
+from the remote that holds its head branch. `gh repo view <origin url> --json parent` prints `null`
+when `origin` is no fork; when it is one and nothing says where the pull requests go, ask.
+
 ## Native stacks first (`gh stack`, public preview 2026-07-30)
 
 GitHub now ships stacked PRs natively: the `gh stack` CLI extension, a REST/webhook surface,

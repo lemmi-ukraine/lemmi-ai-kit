@@ -38,13 +38,14 @@ retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines
 
 A task path is the plain name of a file or folder, and git is asked about exactly that name, in its
 `:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
-while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that very
-name. For more than one file give the folder, or name each file, a deleted one too: without quotes
-the shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git
-would read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one
-is refused, unless a file or folder on disk, in the index or in the last commit has exactly that
-name. Refused too are an empty path, and one that goes up with `..` from a link or from a folder that
-is not there, which the disk and git read as two different paths.
+while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that
+very name. For more than one file give the folder, or name each file. Name a deleted file until its
+removal is committed, and then leave it out: its name matches nothing any more. Without quotes the
+shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git would
+read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one is
+refused, unless a file or folder on disk, in the index or in the last commit has exactly that name.
+Refused too are an empty path, and one that goes up with `..` from a link or from a folder that is
+not there, which the disk and git read as two different paths.
 
 It is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py` as the
 `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
@@ -53,13 +54,27 @@ commit's, which alone holds a file whose removal is staged, and the folder's own
 holds letter for letter is that file alone, whatever else git holds in other letters. A deleted file
 given in other letters still matches nothing.
 
+A file that the last commit holds and the index does not is a removal that is not committed, also
+when git status lists nothing for it. Git runs with its sparse index off: such an index holds a
+folder outside a sparse checkout as one entry, and status, asked for a file in it, names no staged
+change. Status stays silent, and so does this line, about what git was told not to look at: a file
+marked `--skip-worktree` or `--assume-unchanged`, a file mode with `core.fileMode` off, a submodule
+with `ignore = all`, and what a `core.fsmonitor` hook does not report.
+
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
 
-Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started,
-such as a fetch's ssh. SIGKILL and SIGQUIT do not, also when they are sent to the script's whole
-process group: a fetch goes on without it. A signal that comes in the moment in which git starts can
-leave one running too.
+Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started
+there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
+SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. So the
+script ends up to 5 seconds later while git removes many locks, or while a program lets SIGTERM pass
+or holds the output from a session of its own. A program that went to one, such as an ssh master
+connection, runs on. As after a Ctrl-C on `git fetch` itself, the one lock that git is making in
+that moment can stay. A fetch that writes more refs than git can clean up in the 5 seconds (above
+about 50,000 where it was measured, fewer on a slower disk) can leave thousands, and the next fetch
+stops at them. SIGKILL and SIGQUIT end no git, also when they are sent to the script's whole process
+group: a fetch goes on without it. A signal that comes in the moment in which git starts can leave
+one running too.
 
 THE SCRATCH NOTE
 ----------------
@@ -192,6 +207,7 @@ import ntpath
 import os
 import posixpath
 import re
+import selectors
 import signal
 import stat
 import subprocess
@@ -205,6 +221,9 @@ from types import FrameType
 from typing import NoReturn
 
 FETCH_SECONDS = 30
+# How long git, and what it started, may take to end by themselves before they are killed: git needs
+# about 4 seconds to remove the locks of a fetch that writes 50,000 refs. Of a larger one some stay.
+END_SECONDS = 5
 # Settings that point git at another repository, and those that change how git reads a path. Every
 # git here names its own folder and says how each path is read, so none is passed on: an exported
 # GIT_DIR and GIT_WORK_TREE would answer for the repository they name, and GIT_LITERAL_PATHSPECS
@@ -292,6 +311,8 @@ def git(
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting, and in
     a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit, at an
     interrupt or at a signal that `stop_run` answers.
+    The sparse index is off, or status and ls-files name nothing in a folder that it holds as one
+    entry. That changes how git reads the index, and nothing here writes one.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
@@ -302,7 +323,7 @@ def git(
         )
     try:
         with subprocess.Popen(
-            [find_program("git"), *args],
+            [find_program("git"), "-c", "index.sparse=false", *args],
             cwd=root,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -316,8 +337,7 @@ def git(
             try:
                 output, errors = started.communicate(timeout=timeout)
             except BaseException:  # the time is up, or a signal
-                with suppress(AttributeError, OSError):  # Windows has no `killpg`
-                    os.killpg(started.pid, signal.SIGKILL)  # with what git started
+                end_group(started)
                 started.kill()
                 raise
     except FileNotFoundError as exc:
@@ -325,6 +345,35 @@ def git(
     return subprocess.CompletedProcess(
         started.args, started.returncode, output, errors
     )
+
+
+def end_group(started: subprocess.Popen[str]) -> None:
+    """End git with what it started, all in the session of its own that `git` gave it: SIGTERM, at
+    which git removes its lock files, then SIGKILL for what is left. SIGKILL alone left them behind,
+    and every later git that needs the same lock stopped at it.
+
+    In between it waits until nothing holds git's two pipes any more, `END_SECONDS` at most; a
+    second signal cuts the wait short. It does not collect git before the last signal: the number of
+    a process that is not collected, here also the group's, is given to nobody else. Only a git that
+    ended by itself in the quarter second after a Ctrl-C was collected by Python, and then the
+    signals find no group, or what git left in it."""
+    try:
+        with suppress(AttributeError, OSError):  # Windows has no `killpg`
+            os.killpg(started.pid, signal.SIGTERM)
+            until = time.monotonic() + END_SECONDS
+            with selectors.DefaultSelector() as pipes:
+                for pipe in (started.stdout, started.stderr):
+                    if pipe is not None and not pipe.closed:
+                        pipes.register(pipe, selectors.EVENT_READ)
+                while pipes.get_map() and (left := until - time.monotonic()) > 0:
+                    for ready, _ in pipes.select(left):
+                        if not os.read(ready.fd, 65_536):
+                            pipes.unregister(ready.fileobj)
+    finally:
+        # Its own `suppress`: macOS refuses a signal to a group of ended processes alone, and that
+        # error would take the place of a signal that came during the wait, and the run would go on.
+        with suppress(AttributeError, OSError):
+            os.killpg(started.pid, signal.SIGKILL)
 
 
 def is_lessons_path(root: Path, path: str) -> bool:
@@ -345,14 +394,16 @@ def literal(path: str) -> str:
 
 
 def nothing_matches(paths: list[str]) -> str:
-    """What is said of task paths that name nothing, with what to write in place of a pattern."""
-    said = f"task path matches nothing: {', '.join(paths)}"
+    """What is said of task paths that name nothing, with what to do about one."""
     if any(set("*?[") & set(path) for path in paths):
-        said += (
-            " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
-            "without quotes the shell leaves deleted files out)"
+        hint = (
+            "a pattern is not expanded: give the folder, or name each file, a deleted one until its "
+            "removal is committed, then leave it out; without quotes the shell leaves deleted files "
+            "out"
         )
-    return said
+    else:
+        hint = "check the name, and leave a deleted file out once its removal is committed"
+    return f"task path matches nothing: {', '.join(paths)} ({hint})"
 
 
 def classify_paths(
@@ -360,9 +411,11 @@ def classify_paths(
 ) -> tuple[list[str], list[str], list[str]]:
     """Split the task's paths into (unmatched, ignored, measurable).
 
-    Unmatched: absent from disk and index. `git status -- <path>` prints nothing for a path that
-    matches nothing, so a mistyped path read as clean and the line said yes (the cold read of
-    2026-12-03 fired it). Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
+    Unmatched: absent from disk, index and last commit. `git status -- <path>` prints nothing for a
+    path that matches nothing, so a mistyped path read as clean and the line said yes (the cold read
+    of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed, and
+    status lists it; a folder of which it holds lessons alone is unmatched, because status is told
+    to leave them out. Ignored: present, and git ignores it (`.specs/` and `tasks/` here, by
     ruling): git can never commit it, so it is named in the notes, where it used to refuse the whole
     line. Measurable: every path that is not unmatched, ignored ones included, because git status
     still lists a staged change of an ignored path and never lists an untracked ignored file."""
@@ -375,11 +428,12 @@ def classify_paths(
         except OSError as exc:  # a folder outside the root that may not be entered
             raise Unmeasured(f"cannot read {path} ({exc.strerror})") from exc
         if not there:
-            held = git(root, "ls-files", "--error-unmatch", "--", literal(path))
-            if held.returncode != 0:
-                unmatched.append(path)
-            else:
-                measurable.append(path)
+            named = ("--", literal(path))
+            held = git(root, "ls-files", "--error-unmatch", *named).returncode == 0
+            if not held:  # with no commit yet git fails here, and prints no name
+                last = git(root, "ls-files", "--with-tree=HEAD", *named, *LESSONS_EXCLUDED)
+                held = last.stdout != ""
+            (measurable if held else unmatched).append(path)
         else:
             # It takes no `:(literal)`. It reads no patterns either, and a whole path never starts
             # with `:`.
@@ -1535,6 +1589,33 @@ def held_paths(
     return held if held.returncode == 0 else git(Path.cwd(), *listing, ceiling=ceiling)
 
 
+def removed_names(folder: str, held: str, ceiling: str | None = None) -> list[str]:
+    """The files that the last commit holds and the index does not, the lessons left out, `held`
+    being the output of `held_paths`. Each is a removal that is not committed."""
+    listing = ("-C", folder, "--no-optional-locks", "ls-files", "-z")
+    index = git(Path.cwd(), *listing, ceiling=ceiling)
+    if index.returncode != 0:
+        raise Unmeasured(f"git ls-files failed: {first_error_line(index)}")
+    gone = set(held.split("\0")) - set(index.stdout.split("\0"))
+    return sorted(
+        name
+        for name in gone
+        if name not in (LEGACY, STORE) and not name.startswith(f"{STORE}/")
+    )
+
+
+def unlisted_removals(paths: list[str], removed: list[str], dirty: list[str]) -> list[str]:
+    """The removals at or under the task paths, all from the root, that git status, whose entries are
+    `dirty`, did not list, whatever made it silent: they count as uncommitted all the same."""
+    given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
+    return [
+        name
+        for name in removed
+        if name not in given
+        and any(each in (name, ".") or name.startswith(f"{each}/") for each in paths)
+    ]
+
+
 class Spelling:
     """How git spells the task paths of the repository at `root`, which holds the files `held`.
 
@@ -1791,6 +1872,7 @@ def group_state(
     if held.returncode != 0:
         return [f"{name}: state unknown: {first_error_line(held)}"], []
     try:
+        removed = removed_names(folder, held.stdout, ceiling)
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
         status = group_status(folder, ceiling, asked if task_paths else paths)
@@ -1806,6 +1888,8 @@ def group_state(
         for line in found
         if not line.startswith("!! ") and not measured_inside(Path(real), line, nested)
     ]
+    if task_paths:
+        dirty += unlisted_removals(asked, removed, dirty)
     ignored_entries = [line[3:] for line in found if line.startswith("!! ")]
     reasons: list[str] = []
     if dirty:
@@ -1917,9 +2001,9 @@ def main(argv: list[str] | None = None) -> int:
         const="--paths",
         dest="given",
         default=[],
-        help="the task's own files or folders by name, a deleted file too, repository-relative; "
-        "after a --repo, that repository's; no pattern: without quotes the shell leaves deleted "
-        "files out",
+        help="the task's own files or folders by name, a deleted file until its removal is "
+        "committed, repository-relative; after a --repo, that repository's; no pattern: without "
+        "quotes the shell leaves deleted files out",
     )
     parser.add_argument(
         "--repo",
@@ -1978,6 +2062,7 @@ def report(args: argparse.Namespace) -> int:
     if measurable:  # an empty pathspec would make `git status --` scan the whole repository
         status = git(
             root,
+            "--no-optional-locks",  # a run cut short here would leave the index's lock behind
             "status",
             "--porcelain",
             "-z",
@@ -1993,6 +2078,7 @@ def report(args: argparse.Namespace) -> int:
             for line in status_entries(status.stdout)
             if not measured_inside(root, line, nested)
         ]
+        dirty += unlisted_removals(asked, removed_names(str(root), held.stdout), dirty)
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")

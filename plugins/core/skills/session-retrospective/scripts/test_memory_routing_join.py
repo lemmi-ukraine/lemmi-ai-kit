@@ -1035,6 +1035,21 @@ def test_a_list_path_inside_the_configuration_directory_is_refused(
     assert _listing(world.config) == before
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_as_the_list_is_refused_and_never_waited_on(
+    short_tmp: Path,
+) -> None:
+    """Opening a named pipe for writing waits for a reader: a run that does ends at the timeout."""
+    world = _private_world(short_tmp)
+    pipe = short_tmp / "note-list.tsv"
+    os.mkfifo(pipe)
+
+    done = world.run("--list", str(pipe))
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "the list path is not a regular file; nothing was written" in done.stdout
+
+
 def test_a_list_path_inside_a_repository_is_refused_unless_git_ignores_it(
     short_tmp: Path,
 ) -> None:

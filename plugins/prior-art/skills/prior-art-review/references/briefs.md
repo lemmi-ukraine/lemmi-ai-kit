@@ -62,7 +62,8 @@ How to fill a template:
    your file tool right before you edit it, and write scripts with your file tool, not a heredoc.
 10. Return the path of your output file and at most 10 lines, never the file's body. If the harness
     refuses your write, return the file's full text instead and say the write was refused; the
-    coordinator saves it.
+    coordinator saves it. If it refuses a command, never run it in another form to get past the
+    refusal: go on, count what it would have settled as not settled, and name it in your return.
 ```
 
 ## 1. Pilot (strong model)
@@ -139,7 +140,7 @@ Do:
    | its docs | | |
    | its config files | | |
 
-[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent, MCP server and command rule, as practice-inventory's area-protocol.md says; a hook binding, MCP server or command rule's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook, MCP or command-rule line whose Name is `-` and whose Detail is not `in <path>` (its name redacted), or whose Name another line of the same bindings.md also has, is an item of its own, Path `<folder>/bindings.md:<line> (<name>)`, the line it is on and its Name as printed (`project/bindings.md:3 (PreToolUse Bash)`, or `(-)`), so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
+[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent, MCP server and command rule, as practice-inventory's area-protocol.md says; a hook binding, MCP server or command rule's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook, MCP or command-rule line whose Name is `-` and whose Detail is not `in <path>` (its name redacted), or whose Name another line of the same bindings.md also has, is an item of its own, Path `<folder>/bindings.md:<line> (<name>, <file>)`, the line it is on and its Name and File cells as printed (`project/bindings.md:3 (PreToolUse Bash, .claude/settings.json)`, a redacted name as `-`), so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
 6. The partition: at most <n> areas, each a disjoint file set with a letter (A, B, C, D) and a one-line
    scope. Every surface to read is in exactly one area, or listed unread with its reason.
 [standard or deep] 7. For each area, five facts a reader can settle only by reading its files (what a file holds, a count, a behaviour), each with its `<path>:<line>` at the pin, under the area's letter in <facts folder>/area-facts.md. Write none of them into map.md.
@@ -211,7 +212,8 @@ Do:
    that role, from the table `## Target in the source's role` in target-index.md, never set aside
    because the target does not ship it. A `have` or `better` names, in a `covers:` clause of its kit
    evidence, the surface the cited kit line handles: the same files, events, inputs or outputs as the
-   source practice. A similar mechanism that exists on another surface is `partial` at most.
+   source practice. A similar mechanism that exists on another surface is `partial` at most. A practice
+   whose kit status a refused command leaves open gets no row: list it under Unread, with that command.
 5. Set the action and the grade by the verdict rules. A pack or repository marked out of scope makes
    the row n/a.
 [onboarding] When the row's mechanism contradicts a kit rule that would load in the same sessions, start its Reason with `conflict: ` and cite that rule as kit evidence. The kit rules that load in a team's sessions are the kit's skills and the instruction-file templates Core's kit-setup seeds, never the kit repository's own AGENTS.md or CLAUDE.md.
@@ -249,7 +251,7 @@ Claims. Some may be false; refute every claim the files do not support.
 
 Output: <run>/claims.md, one table with the header
 `| No. | Claim | Verdict | Command | What the cited lines say |`, each verdict confirmed, partly or
-refuted. Nothing else.
+refuted, or left empty where the harness refused the command that settles the claim. Nothing else.
 
 Do:
 1. Your checkpoint first (worker rule 1).
@@ -269,8 +271,8 @@ Do:
 [onboarding] 3. A claim on a `conflict: ` row is confirmed only when the cited kit rule is one that loads in a team's sessions (a kit skill, or an instruction-file template Core's kit-setup seeds) and says the opposite of the row's mechanism.
 4. Write the command you ran in the Command cell, and what the lines say in a few words.
 
-Return: the path and at most 10 lines: confirmed, partly and refuted counts, and the refuted claims'
-numbers.
+Return: the path and at most 10 lines: confirmed, partly and refuted counts, and the numbers of the
+refuted claims and of those left with no verdict.
 
 <the worker rules>
 ```
@@ -321,7 +323,7 @@ Do:
    order the suggestions; write plan.md with the owner page first, as plan-format.md orders it. A
    `met:` cell in its Lessons table names, as a `have` row's kit evidence does, the surface the cited
    kit line covers in a `covers:` clause: the coordinator checks each one before plan-critic.
-[onboarding] Write section 11, the onboarding view, as plan-format.md says, and lead the owner page with the team's steps, the upstream proposals marked as never posted. Every local item of map.md is a row of the view, or is listed in Method and limits by its Path as not judged, with why. A row whose first citation is the line of a binding whose name is redacted or shared comes from map.md's `<folder>/bindings.md:<line> (<name>)` item for that line.
+[onboarding] Write section 11, the onboarding view, as plan-format.md says, and lead the owner page with the team's steps, the upstream proposals marked as never posted. Every local item of map.md is a row of the view, or is listed in Method and limits by its Path as not judged, with why. A row whose first citation is the line of a binding whose name is redacted or shared comes from map.md's `<folder>/bindings.md:<line> (<name>, <file>)` item for that line.
 [delta] The plan covers this catalogue's planning rows; its Method and limits names the old plan or report, where the suggestions of the rows not judged again still live.
 6. Run the checker with the plan until it exits 0. A planning row it names as in no suggestion goes into
    one, or its action changes with the reason written in its row; a `plan citation` problem, a path

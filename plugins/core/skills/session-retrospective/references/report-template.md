@@ -95,7 +95,7 @@ post-date occurrence count, and the escalation verdict when the trap recurs desp
 {from stats.skillsUsed / skillsBlocked}
 
 ### Skills Never Used
-{Exist but not invoked in the period}
+{Exist but not invoked in the period; for one whose `SKILL.md` was read as a file, the sessions that read it (`skillFiles` in `knowledgeUse.homeReads`): followed by hand, reviewed or edited}
 
 ### Missing Skills (Repeated Manual Work)
 {Tasks done manually ≥2× that could be a skill}
@@ -205,7 +205,9 @@ its tool calls to the sum, so the reads and the tool calls cover the same sessio
 count is a floor, and a rule's count can miss a shape or take one in (see `knowledgeUse` in
 extractor-output-schema.md). The rule counts need v9: a window built
 before version 9 has none, so write "not measured" for them there, never 0; a window whose rule
-actions are not configured or not counted writes that reason instead of the counts.}
+actions are not configured or not counted writes that reason instead of the counts. Since v15 a session
+started above the project of the run counts only that project's READMEs, skill and rule files as inside:
+do not compare its home reads with those of a window built by an earlier version.}
 
 ## Recommendations
 

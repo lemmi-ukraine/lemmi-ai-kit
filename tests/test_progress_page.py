@@ -18,7 +18,8 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -1415,20 +1416,85 @@ def test_the_page_says_what_it_was_built_from(
     assert "uncommitted" not in board(capsys, project, "--ref", "HEAD").out
 
 
+@contextmanager
+def not_readable(*folders: Path, mode: int = 0) -> Generator[None]:
+    """Nobody may read `folders` until the end, when each has its rights back and can be removed."""
+    try:
+        for folder in folders:
+            folder.chmod(mode)
+        yield
+    finally:
+        for folder in folders:
+            folder.chmod(0o755)
+
+
+def assert_folders_named(run: Run, files: str, bad: str, *folders: str) -> None:
+    """Each of `folders`, and no other, is named with its fix on the page and on the error output, and
+    each place that says how many files are in folders below `tasks/` says that `files` is not all."""
+    assert run.code == 1, run.err
+    for lines in (unreadable(run.out), problems(run)):
+        for line, folder in zip(lines, folders, strict=True):
+            assert f"`tasks/{folder}`: `the folder could not be read (" in line, line
+            assert "PermissionError" in line and "to fix, " in line, line
+    count = f"In folders below `tasks/`, so not read: {files}. "
+    count += f"This count is incomplete: {bad} not readable"
+    assert f"{count}." in run.out.splitlines(), run.out
+    assert run.err.splitlines()[-1] == count, run.err
+
+
 @NOT_FOR_ROOT
-def test_a_folder_below_tasks_that_is_not_readable_stops_the_page(
+@pytest.mark.parametrize("mode", [0o000, 0o444, 0o333])
+def test_a_folder_below_tasks_that_is_not_readable_is_named_and_the_count_says_so(
+    root: Path, capsys: pytest.CaptureFixture[str], mode: int
+) -> None:
+    """How many files are in there is not known, and a smaller number without a word would be a wrong
+    one. The total is whole, since no task is in such a folder. Nobody can say that the folder is as
+    the commit has it."""
+    files = {"tasks/api/one.md": "one\n", "tasks/web/two.md": "two\n"}
+    project = team(root, {**GOOD, **files})
+    whole = board(capsys, project)
+    assert (whole.code, not_read_below(whole.out)) == (0, [2]), whole.err
+    with not_readable(project / "tasks" / "api", mode=mode):
+        run = board(capsys, project)
+        checked = board(capsys, project, "--check")
+        of_the_commit = board(capsys, project, "--ref", "HEAD")
+    assert_folders_named(run, "1 file", "1 folder", "api")
+    assert (counts(run), total(run.out)) == ((3, 0, 0), Total(3, False))
+    assert "plus uncommitted changes" in run.out
+    assert checked == Run(1, "", run.err)
+    assert board(capsys, project) == of_the_commit == whole
+
+
+@NOT_FOR_ROOT
+def test_a_folder_below_tasks_that_git_ignores_need_not_be_readable(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """How many files are in there is not known, and a smaller number would be a wrong one."""
-    project = team(root, {**GOOD, "tasks/api/one.md": "one\n"})
-    folder = project / "tasks" / "api"
-    folder.chmod(0)
-    try:
+    """Nobody else has it, so the page is the same with and without it. The controls: one that git
+    ignores and that holds a tracked file all the same, and two new ones that git does not ignore."""
+    ignored = {".gitignore": "tasks/.obsidian/\ntasks/drafts/\n"}
+    project = team(root, {**GOOD, **ignored, "tasks/api/one.md": "one\n"})
+    clean = board(capsys, project)
+    assert (clean.code, not_read_below(clean.out)) == (0, [1]), clean.err
+    tasks = project / "tasks"
+    write_text(tasks / ".obsidian" / "mine.md", "mine\n")
+    write_text(tasks / "drafts" / "inner" / "idea.md", "mine\n")
+    closed = (tasks / ".obsidian", tasks / "drafts" / "inner")
+    with not_readable(*closed):
+        assert board(capsys, project) == clean
+    git(project, "add", "-f", "tasks/drafts/inner/idea.md")
+    git(project, "commit", "-q", "-m", "kept all the same")
+    with not_readable(*closed):
         run = board(capsys, project)
-    finally:
-        folder.chmod(0o755)
-    assert (run.code, run.out) == (2, "")
-    assert "`tasks/api` could not be read" in run.err and "to fix, " in run.err
+    assert_folders_named(run, "1 file", "1 folder", "drafts/inner")
+    git(project, "rm", "-q", "-r", "tasks/drafts")
+    git(project, "commit", "-q", "-m", "gone")
+    new = (tasks / "new", tasks / "newer")
+    for folder in new:
+        folder.mkdir()
+    with not_readable(tasks / ".obsidian", *new):
+        run = board(capsys, project)
+    assert_folders_named(run, "1 file", "2 folders", "new", "newer")
+    assert "plus uncommitted changes" in run.out
 
 
 def test_the_count_of_files_below_tasks_is_one_of_the_commit_or_says_so(

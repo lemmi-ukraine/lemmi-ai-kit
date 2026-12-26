@@ -47,6 +47,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Protocol, cast
 
+from flow_support import searchable_folder
+
 INLINE_CODE_RE = re.compile(r"`([^`]*)`")
 
 PYTHON, CSHARP, GO, TYPESCRIPT, JAVASCRIPT = (
@@ -449,16 +451,17 @@ def find_uv() -> str | None:
     `shutil.which("uv")` searches the current folder first on Windows (always before Python 3.12,
     and from 3.12 unless NoDefaultCurrentDirectoryInExePath is set), and an empty or relative PATH
     entry everywhere; the scripts run from the analysed repository's root, so a `uv.cmd` that
-    repository holds would be started with the helper's arguments. Each absolute folder is
+    repository holds would be started with the helper's arguments. Each folder
+    `searchable_folder` accepts, absolute and on Windows with a drive or a UNC share, is
     searched alone, with the PATHEXT endings on Windows."""
     endings = [""]
     if os.name == "nt":
         pathext = os.environ.get("PATHEXT") or DEFAULT_PATHEXT
         endings = [ending for ending in pathext.split(os.pathsep) if ending]
     for entry in os.environ.get("PATH", "").split(os.pathsep):
-        folder = entry.strip().strip('"')
-        if not folder or not os.path.isabs(folder):
+        if not searchable_folder(entry, os.name == "nt"):
             continue
+        folder = entry.strip().strip('"')
         for ending in endings:
             candidate = os.path.join(folder, f"uv{ending}")
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):

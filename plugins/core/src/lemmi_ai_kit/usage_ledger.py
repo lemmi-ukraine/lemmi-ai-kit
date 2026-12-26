@@ -9,7 +9,8 @@ The rules this module owns, each a returned value and never a print or an exit:
 - **Never tracked.** Before any write, `git check-ignore -q` must say both the ledger and its
   lock file are ignored (two calls), or no `.git` may sit in the folder or above it. Git saying
   it would track either path, any other git answer, and no `git` at all write nothing:
-  cannot-measure is never a pass.
+  cannot-measure is never a pass. The repository around the folder answers, whatever one a hook's
+  `GIT_DIR` names (`checks.git_environment`); a refusal then says that the variable is not used.
 - **Append-only.** A record is never changed or removed. The writer opens the file for append
   only, so a torn file is never truncated. A newer measured `session` record for one (session,
   slug) supersedes the older one for every reader; a `measured: false` record never does.
@@ -63,8 +64,10 @@ from lemmi_ai_kit.checks import (
     LEARNING_TITLE_RE,
     entity_values,
     fields_of,
+    git_environment,
     newline_lines,
     parse_blocks,
+    unused_git_dir,
 )
 from lemmi_ai_kit.manifest import KINDS, Registry
 from lemmi_ai_kit.programs import find_program
@@ -136,6 +139,7 @@ def _run_git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [find_program("git"), *args],
         cwd=folder,
+        env=git_environment(),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -171,7 +175,7 @@ def _trackable(folder: Path, relative: str) -> IgnoreCheck:
             f"overwrites other managed files you edited: run it with only --dry-run first to "
             f"list them), or add the line '{IGNORE_LINE}' to {folder / '.gitignore'}"
         )
-    return IgnoreCheck(IgnoreVerdict.TRACKABLE, detail)
+    return IgnoreCheck(IgnoreVerdict.TRACKABLE, f"{detail}{unused_git_dir()}")
 
 
 def _check_ignore_path(folder: Path, relative: str) -> IgnoreCheck:
@@ -196,7 +200,9 @@ def _check_ignore_path(folder: Path, relative: str) -> IgnoreCheck:
     said = " ".join(done.stderr.split())[:_GIT_STDERR_SHOWN]
     return IgnoreCheck(
         IgnoreVerdict.UNKNOWN,
-        f"git exited {done.returncode}" + (f": {said}" if said else ""),
+        f"git exited {done.returncode}"
+        + (f": {said}" if said else "")
+        + unused_git_dir(),
     )
 
 
@@ -740,9 +746,16 @@ def parse_ledger(data: bytes) -> LedgerRead:
     )
 
 
-# Why `read_ledger` and `read_ledger_lines` open nothing in the ledger's place: the words of the
-# `OSError` they raise.
+# Why a reader opens nothing in a file's place: the words of the `OSError` it raises.
 _NOT_A_REGULAR_FILE = "not a regular file"
+
+
+def require_regular_file(path: Path) -> None:
+    """Raise an `OSError` unless a regular file, or a link to one, is at `path`, so that a reader
+    never opens a FIFO, which waits for a writer for ever, or a device. The words for a folder, a
+    FIFO or a device are "not a regular file" and name no path; for a missing file, the system's."""
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
 
 
 def read_ledger(folder: Path) -> LedgerRead:
@@ -754,8 +767,7 @@ def read_ledger(folder: Path) -> LedgerRead:
     raises an `OSError` whose words are "not a regular file", and names no path."""
     path = ledger_path(folder)
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
+        require_regular_file(path)
         data = path.read_bytes()
     except FileNotFoundError:
         return LedgerRead((), (), 0, 0, exists=False)
@@ -833,8 +845,7 @@ def read_ledger_lines(folder: Path) -> LedgerLines:
     for a writer for ever: it raises an `OSError` whose words are "not a regular file"."""
     path = ledger_path(folder)
     try:
-        if not stat.S_ISREG(os.stat(path).st_mode):
-            raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
+        require_regular_file(path)
         data = path.read_bytes()
     except FileNotFoundError:
         return LedgerLines((), (), 0, 0, exists=False)
@@ -901,8 +912,13 @@ else:
 
     def _open_lock(path: Path) -> int:
         """Open (creating) the lock file. `flock` locks a read-only descriptor, so a lock file
-        nobody may write still serves."""
-        return os.open(path, os.O_CREAT | os.O_RDONLY, 0o666)
+        nobody may write still serves. `O_NONBLOCK`: a FIFO in its place opens at once, instead of
+        waiting for a writer, and is refused as anything but a regular file is."""
+        fd = os.open(path, os.O_CREAT | os.O_RDONLY | os.O_NONBLOCK, 0o666)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            raise OSError(errno.EINVAL, _NOT_A_REGULAR_FILE)
+        return fd
 
     def _try_lock(fd: int) -> bool:
         try:

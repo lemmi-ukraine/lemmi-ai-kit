@@ -3321,6 +3321,43 @@ def test_more_credential_shapes_are_found_by_content(tmp_path: Path) -> None:
     assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
 
 
+def test_an_ssh2_or_putty_private_key_is_found_by_its_first_line(
+    tmp_path: Path,
+) -> None:
+    """The encrypted SSH2 line is in OpenSSH's ssh-keygen.c, PuTTY's in its manual (appendix C)."""
+    harness = tmp_path / "h"
+    notes = harness / "skills/notes"
+    first_lines = {
+        "ssh2": "---- BEGIN SSH2 " + "PRIVATE KEY ----",
+        "ssh2-encrypted": "---- BEGIN SSH2 ENCRYPTED " + "PRIVATE KEY ----",
+        **{
+            f"putty-{version}": "PuTTY-User-Key-" + f"File-{version}: ssh-ed25519"
+            for version in (1, 2, 3)
+        },
+    }
+    for number, (name, line) in enumerate(first_lines.items(), 980):
+        _put(notes / f"{name}.md", f"# Sign in\n\n{line}\n{_plant(number)}\n")
+    # A control: a public key and a text about key files are copied.
+    words = """# Sign in
+
+---- BEGIN SSH2 PUBLIC KEY ----
+A PuTTY-User-Key-File, or PuTTY-User-Key-File-<version>: <algorithm>, is a private key file.
+"""
+    _put(notes / "plain.md", words)
+
+    run = _acquire("harness", harness, tmp_path / "t")
+
+    _ok(run)
+    assert _leaks(run) == []
+    skipped = run.skipped()
+    for name in first_lines:
+        assert (
+            skipped.get(f"h/skills/notes/{name}.md") == "holds a private key (line 3)"
+        ), name
+    assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
+    assert (run.copy / "skills/notes/plain.md").read_text(encoding="utf-8") == words
+
+
 def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_prefix(
     tmp_path: Path,
 ) -> None:

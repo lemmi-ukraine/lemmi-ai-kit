@@ -200,11 +200,11 @@ The artifact goes in the task's spec folder, `.specs/{task-name}/`, never with t
 the folder name.
 
 - **Levels 1 to 3** write `checklist.md` from `.ai/templates/checklist.md`. It belongs to its task
-  and is deleted with it.
+  and is kept or deleted with it.
 - **Level 4** writes `test-cases.md` from `.ai/templates/test-cases.md`, each case to the written-case
   standard. Cases worth keeping live in the team's test management system: give them as copy-ready
   text, and a person enters or updates them there. That copy is the durable one; the spec folder's
-  copy is deleted with the task.
+  copy is kept or deleted with the task.
 - **A folder that already holds the spec-driven entry's documents** gets no second case set. Add
   the ticket's conditions and cases to its `test-cases.md`, or to the inline cases of its Medium
   `test-plan.md`, citing the ticket, then rerun that document's reconciliation and present it at

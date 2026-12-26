@@ -2654,6 +2654,14 @@ def test_a_github_url_is_pinned_at_the_same_lengths(
         ),
         (
             f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1",
+            checks.CitationForm.PINNED_URL,
+        ),
+        (
+            "https://github.com/o/r/blob/main/docs/a.md?plain=1",
+            checks.CitationForm.MOVING_REF,
+        ),
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1&w=1",
             checks.CitationForm.OTHER_LINE_URL,
         ),
     ],
@@ -2662,7 +2670,9 @@ def test_a_url_that_marks_columns_cites_its_lines(
     base: str, form: checks.CitationForm, fragment: str, lines: tuple[int, int]
 ) -> None:
     """GitHub writes a selection inside a line as `#L3C5-L4C2`. Read as no citation, the link was
-    neither checked nor counted. The last fragment, with no column, is the control."""
+    neither checked nor counted. The last fragment, with no column, is the control. In a link to
+    lines of a Markdown file GitHub puts `?plain=1` before the `#`, and with it a pinned link was
+    left to the reader, as one with any other query still is."""
     (citation,) = checks.scan_citations(_HOLDING.format(base + fragment))
 
     assert (citation.text, citation.form) == (base + fragment, form)
@@ -4104,6 +4114,29 @@ def test_a_name_only_mentioned_outside_the_skills_section_is_not_a_listing(
     )
 
     assert any("registration drift" in f.message for f in findings)
+
+
+def test_an_item_in_a_code_block_lists_no_skill(tmp_path: Path) -> None:
+    """A closed block under `## Skills` shows an example: a skill on disk that only the example
+    names is not listed, and the finding says where the name stands; a name in it that exists
+    nowhere is no ghost. The items around the block are read as before."""
+    skills = tmp_path / ".claude" / "skills"
+    for name in ("own-skill", "shown", "unlisted"):
+        _skill(skills, name)
+    claude_md = _write(
+        tmp_path / "CLAUDE.md",
+        "# P\n\n## Skills\n\nOne line for each:\n\n```markdown\n- shown\n- made-up\n```\n\n"
+        "- own-skill\n- long-gone\n",
+    )
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    found = {f.skill: f.message for f in findings if f.severity != "INFO"}
+    assert list(found) == ["shown", "unlisted", "long-gone"]
+    assert ["code block" in message for message in found.values()] == [
+        True,
+        False,
+        False,
+    ]
 
 
 def test_no_claude_md_is_a_note_not_a_major(tmp_path: Path) -> None:
