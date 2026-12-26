@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -63,6 +64,9 @@ _REDIRECTING = frozenset(
 _ORIGIN_BRANCHES = "refs/remotes/origin/"
 _ORIGIN_HEAD = f"{_ORIGIN_BRANCHES}HEAD"
 _FETCHED = "FETCH_HEAD"  # git's file about the last fetch
+# A branch's name that a message can show: an agent may put it into a command, where no letter or
+# digit of any script and none of these signs means more than itself. No part begins with `-`.
+_SHOWN_NAME_RE = re.compile(r"(?!-)[\w.+@-]+(?:/(?!-)[\w.+@-]+)*")
 
 
 class _GitFailed(Exception):
@@ -228,9 +232,41 @@ def default_branch(repository: Path) -> DefaultBranch:
     return DefaultBranch(BranchState.KNOWN, named.removeprefix(_ORIGIN_BRANCHES))
 
 
-def branch_not_known(repository: Path) -> str:
-    """What to print for `BranchState.NOT_KNOWN`, with the way out."""
-    return f"the default branch of origin is not known; {way_to_the_branch(repository)}"
+def branch_not_known(repository: Path, shown: Path | None = None) -> str:
+    """What to print for `BranchState.NOT_KNOWN`, with the way out. When `origin/HEAD` names a branch
+    that the repository has no remote-tracking copy of, the text says so, and which one when its name
+    can be shown. A local branch of that name may still be here. `shown` is the repository's folder as
+    the text names it, when a run prints another path than the one that git is started in: the run of
+    the lookup, whose output is ASCII. A name with any other letter is not shown there, because
+    question marks in its place tell nobody which branch it is."""
+    name = _gone_branch(repository)
+    gone = ""
+    if name:
+        printable = shown is None or name.isascii()
+        named = (
+            f"the branch {name}"
+            if printable and _SHOWN_NAME_RE.fullmatch(name)
+            else "a branch"
+        )
+        gone = (
+            f": origin/HEAD names {named}, and no remote-tracking copy of it is here, as after "
+            "the host renamed or deleted it"
+        )
+    way = way_to_the_branch(repository if shown is None else shown)
+    return f"the default branch of origin is not known{gone}; {way}"
+
+
+def _gone_branch(repository: Path) -> str:
+    """The branch of `origin` that its HEAD names here, asked only once it is known that the repository
+    has no copy of it; empty when that ref is absent or names no branch of `origin`."""
+    folder = Path(os.path.realpath(repository))
+    try:
+        named = os.fsdecode(_git(folder, "symbolic-ref", "-q", _ORIGIN_HEAD))
+    except _GitFailed:
+        return ""
+    if not named.startswith(_ORIGIN_BRANCHES):
+        return ""
+    return named.removeprefix(_ORIGIN_BRANCHES).strip("\n")
 
 
 def way_to_the_branch(repository: Path) -> str:

@@ -1,5 +1,7 @@
 """Scaffold behavior: placement, idempotency, force/reseed semantics, rendering."""
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -10,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit import cli, scaffold, workspace
+from lemmi_ai_kit import __version__, cli, scaffold, workspace
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
@@ -732,6 +734,140 @@ def test_scaffold_diff_writes_utf8_bytes_under_a_cp1252_console(tmp_path: Path) 
     assert report != done.stdout, done.stdout
     after_first = report.split(b"\n", 1)[1]
     assert after_first.isascii() and b"AGENTS.md" in after_first, report
+
+
+@pytest.mark.parametrize(
+    ("under", "options", "code", "first"),
+    [
+        ("", (), 0, "lemmi-ai-kit {version} scaffold -> {target}"),
+        (
+            "",
+            ("--dry-run",),
+            0,
+            "[dry-run] lemmi-ai-kit {version} scaffold -> {target}",
+        ),
+        ("missing", (), 2, "error: target is not a directory: {target}"),
+        (".ai", (), 2, "error: target is a .ai folder or inside one: {target}; give"),
+    ],
+    ids=["written", "dry run", "no folder", "in .ai"],
+)
+def test_scaffold_prints_a_path_whole_that_a_cp1252_console_cannot_write(
+    tmp_path: Path, under: str, options: tuple[str, ...], code: int, first: str
+) -> None:
+    """Windows gives a piped stdout the encoding cp1252, which has no Cyrillic letter. A folder
+    named with some ends no run with a traceback, and its path arrives letter for letter."""
+    project = tmp_path.resolve() / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    (project / ".ai").mkdir(parents=True)
+    target = project / under
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(target), *options],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (code, b""), done.stdout + done.stderr
+    printed = done.stdout.decode("utf-8").splitlines()[0]
+    assert printed.startswith(first.format(version=__version__, target=target))
+
+
+@pytest.mark.parametrize("locale", ["C", "C.UTF-8"])
+def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
+    tmp_path: Path, locale: str
+) -> None:
+    """The byte ff reaches a program as a lone surrogate, and it comes out as the byte it is. The
+    folder is missing, because macOS makes none of such a name."""
+    target = f"{tmp_path.resolve()}{os.sep}orders-\udcff"
+    env = {**os.environ, "LC_ALL": locale, "PYTHONDONTWRITEBYTECODE": "1"}
+    for name in ("PYTHONIOENCODING", "PYTHONUTF8"):
+        env.pop(name, None)
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", target],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
+    said = f"error: target is not a directory: {target}\n"
+    assert done.stdout == said.encode(errors="surrogateescape")
+
+
+@pytest.mark.parametrize(
+    ("command", "under"),
+    [(("scaffold",), ""), (("audit-skills", "--project"), "missing")],
+    ids=["a file that cannot be read", "a folder that is not there"],
+)
+def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
+    tmp_path: Path, command: tuple[str, ...], under: str
+) -> None:
+    """The errors that several commands leave to one place, exit 2: with a traceback the exit code is
+    1, which means findings."""
+    project = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    (project / "AGENTS.md").mkdir(parents=True)
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", *command, str(project / under)],
+        capture_output=True,
+        cwd=tmp_path,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
+    (line,) = done.stdout.decode("utf-8").splitlines()
+    assert line.startswith("error: ") and project.name in line, line
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="there is no POSIX shell to close it"
+)
+@pytest.mark.parametrize("name", ["\u041f\u0440\u043e\u0454\u043a\u0442", "orders"])
+@pytest.mark.parametrize(
+    ("command", "code"),
+    [(("audit-skills", "--project"), 2), (("scaffold",), 2), (("scaffold", "."), 0)],
+    ids=["an error of one place", "an error of its own", "no error"],
+)
+def test_a_closed_standard_output_changes_no_exit_code(
+    tmp_path: Path, command: tuple[str, ...], code: int, name: str
+) -> None:
+    """Python then has no `sys.stdout` at all, and nobody reads the line, whatever its letters."""
+    project = tmp_path / name
+    project.mkdir()
+    given = command if code == 0 else (*command, str(project / "missing"))
+    closed = ["sh", "-c", 'exec "$0" "$@" >&-', sys.executable]
+
+    done = subprocess.run(
+        [*closed, "-B", "-m", "lemmi_ai_kit", *given],
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        cwd=project,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        check=False,
+        timeout=120,
+    )
+
+    assert (done.returncode, done.stderr) == (code, b"")
+
+
+def test_an_error_that_names_a_path_reaches_a_standard_output_of_text_alone(
+    tmp_path: Path,
+) -> None:
+    """A caller in the same process can put a stream there that takes text and has no bytes below."""
+    missing = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        assert main(["audit-skills", "--project", str(missing)]) == 2
+    assert said.getvalue().startswith("error: ") and missing.name in said.getvalue()
 
 
 # --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------

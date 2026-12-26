@@ -234,7 +234,8 @@ back; and a `CLAUDE.md` the write created comes back as its title line and its `
 block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, the places for
-its tasks and docs once it has a map among them (`team_setup.offers`), names the
+its tasks and docs once it has a map among them (`team_setup.offers`), and two texts of the kit that
+no write of this command brings (`_kit_texts`), names the
 git repositories one folder too deep to be services and counts worktrees. With a draft of team rules it also measures the
 team block as a write would compose it with the whole draft at the end of `.ai/team-rules.md`; over
 the limit, exit 2. Every run that finds a usable tracked location prints the release lines `team-project status` prints, a stopped one too, report-only.
@@ -305,6 +306,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
+from lemmi_ai_kit.manifest import load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -6046,6 +6048,8 @@ def run(
     if nested:
         lines += _section("nested repositories", nested)
     added = _release_adds(prepared, composed, kit_line)
+    if not write and kit is not None:
+        added += _kit_texts(prepared)
     offered = team_setup.Offers()
     if not write and kit is not None and prepared.found.block is not None:
         offered = team_setup.offers(prepared.tracked, root, kit)
@@ -6279,6 +6283,69 @@ def _release_adds(
             "kit's release and the team's packs"
         )
     return lines
+
+
+def _kit_texts(prepared: _Prepared) -> list[str]:
+    """What the dry run says of two texts that kit-setup shows the lead and no write of this command
+    brings: the kit's draft of team rules, named while the team's rules file is missing or empty, and
+    its skills index in the team project's own `CLAUDE.md`. Which rules of the draft a file with rules
+    lacks is not said, because only a reader can tell. A file that cannot be read is named with the
+    reason and stops nothing."""
+    root = prepared.workspace
+    lines: list[str] = []
+    try:
+        path = prepared.tracked / TEAM_RULES_FILE
+        if not any(line.strip() for line in team_rules(root, prepared.tracked)):
+            held = "empty" if workspace.present(path) else "none yet"
+            lines.append(
+                f"{shown(path, root)}: {held}; kit-setup's team setup shows the kit's draft of rules "
+                "for tasks and docs"
+            )
+    except CouldNotMeasure as problem:
+        lines.append(problem.render(root))
+    claude = prepared.tracked / CLAUDE_FILE
+    try:
+        said = _skills_index_said(root, claude, prepared.tracked)
+    except CouldNotMeasure as problem:
+        said = f"the skills index was not compared: {problem.what}"
+    if said:
+        lines.append(f"{shown(claude, root)}: {said}")
+    return lines
+
+
+def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
+    """How the `CLAUDE.md` at `path` differs from the skills index of the installed kit; empty when it
+    holds that index, in the marked block or, as the scaffold seeds it, without markers, and when there
+    is no such file, which the scaffold names, or it is one file with `AGENTS.md`, where kit-setup
+    offers no index. A link to another file is read, through the guard, as a file of its own is. The
+    text between the markers is compared and not the version in the first, as a refresh does it;
+    whether another text is an older one is not known, so it is not said."""
+    if _same_folder(str(path), tracked / RULES_FILE):
+        return ""
+    data = _current(root, path)
+    if data is None:
+        return ""
+    try:
+        text = data.removeprefix(BYTE_ORDER_MARK).decode("utf-8")
+    except UnicodeDecodeError:
+        raise CouldNotMeasure(path, None, "it is not UTF-8 text") from None
+    document = parse_document(path, text)
+    index = scaffold.skills_section(scaffold.render_claude_md(load_manifest()))
+    blocks = workspace.blocks_in(document, scaffold.SKILLS_INDEX)
+    if any("\n".join(line.text for line in block.body) == index for block in blocks):
+        return ""
+    if blocks:
+        return (
+            f"its {scaffold.SKILLS_INDEX} block has another text than the installed kit's; "
+            "kit-setup's refresh shows the difference"
+        )
+    whole = "\n".join(("", *(line.text for line in document.lines), ""))
+    if f"\n{index}\n" in whole:
+        return ""
+    return (
+        f"no {scaffold.SKILLS_INDEX} block, and not the skills index of the installed kit; "
+        "kit-setup offers the block in its Step 3"
+    )
 
 
 def _draft_lines(

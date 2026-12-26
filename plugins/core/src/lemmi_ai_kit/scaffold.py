@@ -378,11 +378,12 @@ def render_claude_md(manifest: Manifest) -> str:
 # the copy that printed it, as the AGENTS.md footer does, inside the marker's note: after a
 # space, so `workspace.MARKER_RE` still reads the id as `skills-index`. The text between the
 # markers carries no version, so a refresh that compares it sees no change between builds.
+SKILLS_INDEX = "skills-index"
 SKILLS_INDEX_BEGIN = (
-    f"<!-- lemmi-ai-kit:begin skills-index (version {__version__}, "
+    f"<!-- lemmi-ai-kit:begin {SKILLS_INDEX} (version {__version__}, "
     "generated from the kit's catalog; kit-setup refresh updates this block) -->"
 )
-SKILLS_INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
+SKILLS_INDEX_END = f"<!-- lemmi-ai-kit:end {SKILLS_INDEX} -->"
 _SKILLS_HEADING = "## Skills"
 
 

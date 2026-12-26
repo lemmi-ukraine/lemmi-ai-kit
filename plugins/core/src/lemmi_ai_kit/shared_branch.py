@@ -144,7 +144,7 @@ def read(top: Path, shown: Path) -> Branch | NotKnown | None:
             return None
         here = _standing(top)
         if default.state is BranchState.NOT_KNOWN:
-            return NotKnown(branch_not_known(shown), here)
+            return NotKnown(branch_not_known(top, shown), here)
         name = f"origin/{default.name}"
         try:
             entries = _tree_entries(top, f"refs/remotes/{name}")

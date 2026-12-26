@@ -31,7 +31,13 @@ from typing import cast
 import pytest
 from test_team_project import NO_MAINTENANCE, NO_NETWORK, Run, git
 
-from lemmi_ai_kit import accepted_findings, provenance, service_index, workspace
+from lemmi_ai_kit import (
+    accepted_findings,
+    git_objects,
+    provenance,
+    service_index,
+    workspace,
+)
 from lemmi_ai_kit.cli import main
 
 MAP_FILE = Path(".ai", "team-map.md")
@@ -221,8 +227,17 @@ def map_from_a_colleague(
 
 # --- what a run starts and changes -------------------------------------------------------------
 
+ORIGIN_HEAD = "refs/remotes/origin/HEAD"
 READING_GIT = frozenset(
-    ("rev-parse", "for-each-ref", "ls-tree", "cat-file", "remote", "merge-base")
+    (
+        "rev-parse",
+        "for-each-ref",
+        "ls-tree",
+        "cat-file",
+        "remote",
+        "merge-base",
+        "symbolic-ref",
+    )
 )
 # What the runner overrules in a repository's settings, before the command.
 OVERRULED = (
@@ -230,7 +245,11 @@ OVERRULED = (
     "advice.graftFileDeprecated=false",
     "help.autocorrect=0",
 )
-READING_REMOTE = (("-v",), ("get-url", "origin"))
+# Of a command that can also write, the only forms that a run may start.
+READING_FORMS = {
+    "remote": (("-v",), ("get-url", "origin")),
+    "symbolic-ref": (("-q", ORIGIN_HEAD),),
+}
 
 
 @dataclass(frozen=True)
@@ -276,10 +295,37 @@ def not_reading(starts: Iterable[Start]) -> list[Start]:
         or start.words[1] != "--no-optional-locks"
         or command_of(start)[0] not in READING_GIT
         or (
-            command_of(start)[0] == "remote"
-            and command_of(start)[1:] not in READING_REMOTE
+            command_of(start)[0] in READING_FORMS
+            and command_of(start)[1:] not in READING_FORMS[command_of(start)[0]]
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("words", "named"),
+    [
+        (("-q", ORIGIN_HEAD), False),
+        ((ORIGIN_HEAD, "refs/remotes/origin/x"), True),
+        (("-d", ORIGIN_HEAD), True),
+        (("HEAD",), True),
+    ],
+    ids=["the form a run starts", "a write", "a removal", "another reading form"],
+)
+def test_the_guard_on_gits_commands_takes_one_form_of_symbolic_ref(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    words: tuple[str, ...],
+    named: bool,
+) -> None:
+    """The kit's own runner starts each form, in a repository where each one succeeds."""
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "symbolic-ref", ORIGIN_HEAD, "refs/remotes/origin/main")
+    starts = starts_recorded(monkeypatch)
+    git_objects._git(  # pyright: ignore[reportPrivateUsage]
+        tmp_path, "symbolic-ref", *words
+    )
+    assert [command_of(start) for start in starts] == [("symbolic-ref", *words)]
+    assert not_reading(starts) == (starts if named else [])
 
 
 def entries(folder: Path) -> dict[str, tuple[int, int, int, str]]:
@@ -338,9 +384,16 @@ def clone_state(name: str = "billing") -> str:
     )
 
 
-def no_default(name: str = "billing") -> str:
+def no_default(name: str = "billing", gone: str = "") -> str:
+    """`gone`: what the line calls the branch that `origin/HEAD` names and the clone has no copy
+    of."""
+    named = gone and (
+        f": origin/HEAD names {gone}, and no remote-tracking copy of it is here, as after the host "
+        "renamed or deleted it"
+    )
     return (
-        f"the default branch of origin is not known; in the folder {name} run {REPAIR}"
+        f"the default branch of origin is not known{named}; in the folder {name} run "
+        f"{REPAIR}"
     )
 
 
@@ -555,9 +608,46 @@ def test_no_other_branch_stands_in_for_a_default_one_that_is_not_known(
     git(billing.clone, "update-ref", "--no-deref", "-d", "refs/remotes/origin/main")
     head = git(billing.clone, "symbolic-ref", "refs/remotes/origin/HEAD")
     assert head == "refs/remotes/origin/main\n"
-    assert said(capsys, billing.ws) == l2(no_default())
+    assert said(capsys, billing.ws) == l2(no_default(gone="the branch main"))
     billing.feature(API)
-    assert said(capsys, billing.ws) == l6(API_EDITED, no_default())
+    assert said(capsys, billing.ws) == l6(
+        API_EDITED, no_default(gone="the branch main")
+    )
+
+
+def test_the_gone_branch_is_the_services_own_wherever_the_lookup_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The line prints the service's folder by its name alone. A repository of that name where the
+    lookup is started, whose own `origin/HEAD` names another gone branch, is never read for it."""
+    billing = service(tmp_path, capsys)
+    git(billing.clone, "update-ref", "--no-deref", "-d", "refs/remotes/origin/main")
+    other = tmp_path / "elsewhere" / "billing"
+    other.mkdir(parents=True)
+    git(other, "init", "-q")
+    git(other, "remote", "add", "origin", billing.host.as_uri())
+    git(other, "symbolic-ref", ORIGIN_HEAD, "refs/remotes/origin/another")
+    monkeypatch.chdir(other.parent)
+    assert said(capsys, billing.ws) == l2(no_default(gone="the branch main"))
+
+
+@pytest.mark.parametrize(
+    ("name", "gone"),
+    [
+        ("\u0433\u0456\u043b\u043a\u0430", "a branch"),
+        ("release/\u0433\u0456\u043b\u043a\u0430", "a branch"),
+        ("release/v1.2", "the branch release/v1.2"),
+    ],
+    ids=["another script", "partly another script", "ASCII"],
+)
+def test_a_gone_branch_whose_name_the_lookup_cannot_print_is_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, gone: str
+) -> None:
+    """The lookup prints ASCII only, and question marks in place of a name tell nobody which
+    branch it is."""
+    billing = service(tmp_path, capsys)
+    git(billing.clone, "symbolic-ref", ORIGIN_HEAD, f"refs/remotes/origin/{name}")
+    assert said(capsys, billing.ws) == l2(no_default(gone=gone))
 
 
 def test_a_submodule_cannot_be_compared(

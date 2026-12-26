@@ -2649,13 +2649,17 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
 
 
 def _print_as_typed(line: str) -> None:
-    """A line that may hold the name of a docs home: UTF-8 bytes when it is not ASCII, whatever the
-    console's encoding."""
-    if line.isascii():
+    """A line that may hold a path, as the project's, or the name of a docs home: UTF-8 bytes when it is
+    not ASCII, whatever the console's encoding. `print` would end in an error on a letter that the
+    encoding lacks, as cp1252, which Windows gives a pipe, lacks Cyrillic. A byte of a path that is
+    not UTF-8, which Python holds as a lone surrogate, goes out as it is. `print` also gets every
+    line when there is no stream of bytes: `sys.stdout` is None once it was closed at the start, and
+    `print` then writes nothing."""
+    if line.isascii() or not hasattr(sys.stdout, "buffer"):
         print(line)
         return
     sys.stdout.flush()
-    sys.stdout.buffer.write(f"{line}\n".encode())
+    sys.stdout.buffer.write(f"{line}\n".encode(errors="surrogateescape"))
     sys.stdout.buffer.flush()
 
 
@@ -2806,7 +2810,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     # refused there as well, rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
-        print(f"error: target is not a directory: {target}")
+        _print_as_typed(f"error: target is not a directory: {target}")
         return 2
     # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
     # another name shows only in the first, a link that leads into a `.ai` only in the second.
@@ -2823,7 +2827,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     )
     if typed_inside or leads_inside:
         shown = typed if typed_inside else f"{typed}, which leads to {target}"
-        print(
+        _print_as_typed(
             f"error: target is a {_KIT_FOLDER} folder or inside one: {shown}; give the "
             f"project root, the folder that holds {_KIT_FOLDER}/"
         )
@@ -2869,7 +2873,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         return 2
 
     prefix = "[dry-run] " if dry_run else ""
-    print(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
+    _print_as_typed(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
     print(
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
         f"overwritten: {report.count('overwritten')}  unchanged: {report.count('unchanged')}"
@@ -3814,7 +3818,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
-        print(f"error: {exc}")
+        _print_as_typed(f"error: {exc}")
         return 2
     except Exception as exc:
         # Anything else is a defect in the kit, not a finding: could not measure, exit 2.
