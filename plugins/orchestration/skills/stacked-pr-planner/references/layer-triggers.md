@@ -45,8 +45,8 @@ Non-empty output means the condition now holds. An empty result still exits 0: r
 A kickoff that pins the target by hash shows that the target moved, not what moved. At every
 dispatch round, list what the target changed in each layer's paths, and read its change to the file
 that holds the project's branch and testing rules (a replaced rule can invalidate a layer the delta
-never touches). In a fork's clone `origin` is the fork, whose copy of the target is often old: on this
-page, read the target from the remote of the parent repository (`git remote -v`), fetched first.
+never touches). Fetch first; in a fork's clone, read the target on this page from the repository the pull
+requests go to, as [layer mechanics](layer-mechanics.md) reads the trunk.
 
 ```bash
 git diff --name-only -z --no-renames <base>...<layer> | xargs -0 -r git --literal-pathspecs diff --name-status <pin> origin/<target> --

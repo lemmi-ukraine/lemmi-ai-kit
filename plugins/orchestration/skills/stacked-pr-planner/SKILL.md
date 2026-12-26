@@ -370,7 +370,8 @@ later review pass. **A status cell is a claim with a date, not a memory.**
 - **"Did this land?" — ask content, not ancestry.** Under squash-merge the original SHAs are not
   ancestors while the content is in `dev`. Three successive passes wrote "nothing is merged" from
   `git merge-base --is-ancestor` when all twelve PRs had merged. Use `git grep -l <symbol> origin/dev`;
-  in a fork's clone, where `origin` is the fork, read `dev` from the remote of the parent repository.
+  in a fork's clone, read `dev` from the repository the pull requests go to, as
+  [layer mechanics](references/layer-mechanics.md) reads the trunk.
 - **Pin layers by OID, not by ancestry** — `parallel-session-safety` §10 has the six-line precondition
   block; use it verbatim rather than retyping it. Ancestry alone passes on a chain someone else
   rewrote.
