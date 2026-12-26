@@ -404,7 +404,8 @@ flowchart TB
     a -- "large: you answer any blocking questions" --> c["requirements"]
     c -- "you approve" --> d["design"]
     d -- "you approve" --> e["tasks and verification plan, in parallel"]
-    e -- "you approve each" --> f
+    e -- "you approve each" --> r["one read of all the documents together"]
+    r -- "you answer any scope change, or design change outside a class you delegated" --> f
     f -- "scope change, or design change outside a class you delegated: you agree" --> f
     f --> g["post-task-review"]
 ```
@@ -509,7 +510,9 @@ flowchart TB
     f --> g["Safe to close line from git"]
 ```
 
-It runs through without stopping for your approval. You read the report's step inventory first,
+It runs through without stopping for your approval, with one exception: when a second or later round of
+fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
+on your word. You read the report's step inventory first,
 and its last line is printed by a script that reads git, pasted as printed.
 
 </details>
