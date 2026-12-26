@@ -5356,7 +5356,7 @@ def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
             for line in block.body
             if line.number not in inside
             and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
-            and (line.fenced or not SPEC_LOCATION_RE.fullmatch(text))
+            and not SPEC_LOCATION_RE.fullmatch(text)
         ),
         None,
     )
