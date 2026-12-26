@@ -30,6 +30,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
+from reader_timing import measure_doubling, report_doubling
 from test_lint_learnings_store import (
     commit_all,
     s10_project,
@@ -696,6 +697,20 @@ def test_the_buffer_reader_reads_headings_of_many_spaces_in_linear_time(
     assert copy_took > bound, (
         f"{copy_took:.1f} s: two headings of {width:,} spaces no longer tell a quadratic "
         f"reader from `_buffer_titles` ({took:.3f} s)"
+    )
+
+    # The call that reads the buffer, without the lint of the note, which would dilute the ratio.
+    # Its read is far under one step of the Windows processor clock: expect nan there.
+    def prepare(size: int) -> Callable[[], object]:
+        sized = tmp_path / f"w{size}"
+        sized.mkdir()
+        _project(sized, buffer=_hostile_buffer(size), changelog=None)
+        return lambda: checks.read_lessons_ledgers(sized)
+
+    report_doubling(
+        "checks.read_lessons_ledgers on headings of many spaces",
+        measure_doubling(prepare, width),
+        bound,
     )
 
 

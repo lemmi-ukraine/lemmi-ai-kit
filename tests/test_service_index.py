@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 import pytest
+from reader_timing import measure_doubling, report_doubling
 from test_shared_branch import not_reading, starts_recorded
 from test_spec_check import (
     FOUR_LANGUAGE,
@@ -4303,13 +4304,9 @@ def test_a_requirement_is_read_at_the_first_line_from_the_last_answer_that_spell
     assert [(item.name, item.line) for item in index.dependencies] == expected
 
 
-def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> None:
-    """declared-event-library-sources#TC-06: a requirement written with a TOML escape is
-    spelled in no line of the file, and the search for it ran to the end of the table before
-    the search for the next began, so a table of N of them cost N squared. The time is the
-    reader's alone: the files are written before it starts. The last requirement is plain, and
-    is found at its own line after every lookup before it found nothing."""
-    count = 20_000
+def _escaped_table(ws: Path, count: int) -> Callable[[], service_index.RepositoryIndex]:
+    """A repository whose pyproject table holds `count` requirements written with a TOML
+    escape and one plain one after them, and the read of it."""
     escaped = [f'  "\\u0062ar-{number}>=1",' for number in range(count)]
     pyproject = text_of(
         "[project]",
@@ -4320,13 +4317,23 @@ def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> N
         "]",
     )
     assert '"bar-0>=1"' not in pyproject  # the plant is spelled with the escape
-    ws = tmp_path / "ws"
     write(ws / "repo" / "pyproject.toml", pyproject)
     git_init(ws / "repo")
-    start = time.perf_counter()
-    index = service_index.index_repository(
+    return lambda: service_index.index_repository(
         ws, workspace.Repository("repo", ws / "repo")
     )
+
+
+def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> None:
+    """declared-event-library-sources#TC-06: a requirement written with a TOML escape is
+    spelled in no line of the file, and the search for it ran to the end of the table before
+    the search for the next began, so a table of N of them cost N squared. The time is the
+    reader's alone: the files are written before it starts. The last requirement is plain, and
+    is found at its own line after every lookup before it found nothing."""
+    count = 20_000
+    read = _escaped_table(tmp_path / "ws", count)
+    start = time.perf_counter()
+    index = read()
     elapsed = time.perf_counter() - start
     # The bound is wide on purpose: the search this replaced took minutes on this table, so
     # 5 s still tells the two apart by a wide margin, and a slow or busy machine does not
@@ -4338,6 +4345,14 @@ def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> N
     ]
     assert [item.line for item in index.dependencies] == [*([None] * count), 4 + count]
     assert index.not_read == () and index.unread == ()
+
+    report_doubling(
+        "service_index.index_repository on escaped requirements",
+        measure_doubling(
+            lambda size: _escaped_table(tmp_path / f"ws{size}", size), count
+        ),
+        5.0,
+    )
 
 
 @pytest.mark.parametrize(
