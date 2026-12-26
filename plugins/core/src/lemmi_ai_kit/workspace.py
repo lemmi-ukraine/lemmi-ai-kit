@@ -77,15 +77,15 @@ from pathlib import Path
 from typing import TypeAlias, cast
 
 from lemmi_ai_kit.checks import find_project_root, marks_a_project
+from lemmi_ai_kit.git_objects import (
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
+)
 
 # `_is_row` is the line test `read_table` applies, so a block in `AGENTS.md` is a table exactly
 # when the table reader would read one there; `spec_tables.py` keeps the predicate private.
 # `_cells` is its cell splitter, which rule 2 of the kit project uses to read a map's service
 # names before the reader's refusals apply.
-from lemmi_ai_kit.git_objects import (
-    _git,  # pyright: ignore[reportPrivateUsage]
-    _GitFailed,  # pyright: ignore[reportPrivateUsage]
-)
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     DELIMITER_ROW_RE,
