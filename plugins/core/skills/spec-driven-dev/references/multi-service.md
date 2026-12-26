@@ -663,7 +663,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     other character (tildes around backticks);
   - a path the run reads through a link that loops or leads out of the workspace (a child of
     the workspace that is a link is not read: it is named on the scan line);
-  - a folder directly inside the workspace that the run may not look into, a repository or not.
+  - a folder directly inside the workspace that the run may not look into, a repository or not;
+  - the services, when the run is given the specs repository and they lie in the folder above it: the line
+    names that folder, and no `row-without-folder` is reported. Give that folder as `--workspace`.
 
   A run that finds nothing also exits 2 when it read nothing: no service repository in the workspace or, with
   `--spec`, no row in the design's Services table. Its first line names the empty input. A run with findings prints

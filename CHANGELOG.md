@@ -233,7 +233,8 @@ blocks.
   that repository now say that the services sit in the folder above and that this is the folder to give. The lookup
   still prints its rows; `spec-check` exits 2, in place of 1 with one finding for each service. `team-map --service` for
   a service with no row prints a second line when the map on the team project's shared branch, as last fetched, holds a
-  change that your copy lacks, or when the two cannot be compared.
+  change that your copy lacks, or when the two cannot be compared. A map that somebody shared with conflict marks in it is
+  called unreadable there, with no command for your own whole copy.
 - **Why:** every service was called missing although all were cloned, and "no row" was read as "not in the team's map"
   when the row stood there already.
 - **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `spec_check.py`, `team_view.py`, `cli.py`, their tests,
