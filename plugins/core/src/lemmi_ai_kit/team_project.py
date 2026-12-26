@@ -3022,9 +3022,10 @@ def project_branch(project: Path) -> str:
 
 
 def _team_projects_beside(repository: Path) -> list[Path]:
-    """The main checkout of each team project whose services lie in the folder around `repository`, as
-    the map of that folder itself or of a repository directly inside it says. One whose map does not
-    read is left out."""
+    """The checkout to ask of each team project whose services lie in the folder around `repository`,
+    as the map of that folder itself or of a repository directly inside it says: the main checkout, or
+    the one that holds the map where the main one stands on a commit without it. One whose map does
+    not read is left out."""
     around = repository.parent
     found: list[Path] = []
     for holder in (around, *_repositories_in(around, [])):
@@ -3033,7 +3034,7 @@ def _team_projects_beside(repository: Path) -> list[Path]:
             if block is not None:
                 folder, checkout = _place_of_services(block)
                 if workspace.same_path(folder, around):
-                    found.append(checkout)
+                    found.append(checkout if own_team_map(checkout) else holder)
     return found
 
 
