@@ -435,6 +435,12 @@ the host's session history, transcripts, caches, credential stores or installed 
 
   A scope whose `listed.txt` holds no agent-config file once the exclusions are applied stops the
   run: say what was searched.
+- **Count distinct files before you list items or set areas.** A user-level skills folder can hold
+  copies synced from a web app and repeated across bucket folders (467 files there, 13 of them
+  distinct), and a project's `.ai/` a hundred stale `SKILL.md` copies, which the skills row matches
+  at any depth. Once the snapshot pin above is taken,
+  `cut -c1-64 "<run>/harness-files.sha256" | sort -u | wc -l` counts the distinct digests. List one
+  item per distinct skill or file, none for a stale copy, and say in each count what it leaves out.
 - **Left out, and listed in `scope.md` with the reason:** everything in a host's home folder beside
   its user-level paths (`ls -A` shows it: history, transcripts, caches, credentials, installed
   plugins), by name of the folder; every installed plugin folder (each is a source of its own); and,

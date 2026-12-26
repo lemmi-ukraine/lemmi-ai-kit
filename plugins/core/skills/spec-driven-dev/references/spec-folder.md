@@ -18,7 +18,7 @@ elsewhere is listed under What Stays Outside, with the reason.
 | A table a document presents that is too large for it, or that is kept as a CSV or a spreadsheet; measurements and baselines go in `research/` whatever their format | `tables/`, linked from the document it explains | the same |
 | The record of the test runs that prove a task: the command and summary line of the red run before its change and of the green run after it | `tasks.md`, under that task, beside its Status; a full output kept as proof in `research/`, linked from that record | a Done in `tasks.md` is a claim, and the recorded command is what a resumed session runs again to check it |
 | A review of the spec: a saved plan-critic report, a cold read, a reviewer's notes, a scenario probe's result, and the findings, verdicts and editors' records of a review that a workflow wrote under the session's temporary scratchpad, copied here before the stage ends | `reviews/` | the documents stay apart from the comments made on them, and a reboot or a cleanup can clear a scratchpad, which would leave the stage with no review evidence |
-| Research and evidence: notes, sources, measurements, a baseline captured before a change, and the source manifest of a research run made for the spec | `research/` | a later reader can tell evidence from decision, and evidence is kept until the claim it supports is closed: a baseline cannot be taken again once the change has landed, so initiative-cleanup relocates one still needed before it deletes a shipped spec |
+| Research and evidence: notes, sources, measurements, a baseline captured before a change, and the source manifest of a research run made for the spec | `research/`; a rerun's output goes beside the file that a document cites, under its own dated name, never over it | a later reader can tell evidence from decision, and evidence is kept until the claim it supports is closed: a baseline cannot be taken again once the change has landed, so initiative-cleanup relocates one still needed before it deletes a shipped spec |
 | A brief handed to a worker for one of the spec's tasks | `briefs/` | initiative-cleanup counts briefs there |
 | Scratch work that can be made again and that no other file cites: a one-off script, probe or query, and its output | `scratch/` | it can be deleted without losing anything; one that another file cites or a later check re-runs, or that could not be made again, is evidence and goes in `research/`, unless it is raw data, which stays outside (below) |
 
@@ -61,6 +61,11 @@ of a machine-read line rerun the instrument that reads it; derive a relation's e
 and check connectivity instead of assuming a chain. A script that writes a spec table from
 hard-coded texts puts approved edits back: update such a generator in the same change as the text it
 emits, or run it on a copy and diff before writing.
+
+**Each backup round gets a new folder,** named by `date +%H%M%S` and made with `mkdir` without `-p`, so
+that a reused name fails; or copy with `cp -n`, which overwrites nothing. Put one backup command on a
+line, and name the folder in the checkpoint: a second round's command line still held a copy to the
+first folder, and 3 of its 5 files were overwritten with edited ones while nothing failed.
 
 ## What Stays Outside
 

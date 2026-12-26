@@ -292,9 +292,9 @@ escapes; drop the backslash when running.
 
 | Trigger | Check | Fires when |
 |---|---|---|
-| Risk **classes** mixed on one layer | `git diff --name-only <base>...<layer>` piped through the four class counters below | more than one count is non-zero, or a non-zero count belongs to a class this layer was not assigned |
-| A migration appeared where it does not belong | `git diff --name-only <base>...<layer> \| grep -Ei 'alembic\|migrations'` | non-empty on a layer whose class is not `MIGRATION` |
-| Production code landed on a docs/tooling layer | `git diff --name-only <base>...<layer> \| grep '^<code dir>/'` | non-empty on a `DOCS` or `TOOLING` layer |
+| Risk **classes** mixed on one layer | `git diff --name-only --no-renames <base>...<layer>` piped through the four class counters below | more than one count is non-zero, or a non-zero count belongs to a class this layer was not assigned |
+| A migration appeared where it does not belong | `git diff --name-only --no-renames <base>...<layer> \| grep -Ei 'alembic\|migrations'` | non-empty on a layer whose class is not `MIGRATION` |
+| Production code landed on a docs/tooling layer | `git diff --name-only --no-renames <base>...<layer> \| grep '^<code dir>/'` | non-empty on a `DOCS` or `TOOLING` layer |
 | Branch older than ~2 days | `expr $(date +%s) - $(git log --format=%at <base>..<layer> \| tail -1)` | result > 172800 (the layer's **oldest** commit, by AUTHOR date) |
 | Plan and live stack disagree | `gh stack view --json` vs the **L-rows** of this table | order or branch names differ |
 | A layer stopped being reviewable alone | reviewer asks for a re-split | any such request — it is a legitimate reviewer action |
@@ -308,12 +308,15 @@ lookbehind/lookahead dies where `LANG` is unset ("-P supports only unibyte and U
 
 ```bash
 # An example layout: replace these paths from the project's AGENTS.md.
-echo "MIGRATION $(git diff --name-only <base>...<layer> | grep -cE '^src/db/migrations/')"
-echo "BACKEND   $(git diff --name-only <base>...<layer> | grep -E '^src/' | grep -vcE '^src/db/migrations/')"
-echo "DOCS      $(git diff --name-only <base>...<layer> | grep -cE '^(docs|tasks|\.specs|\.ai)/')"
-echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\.cursor|scripts|tests)/')"
+echo "MIGRATION $(git diff --name-only --no-renames <base>...<layer> | grep -cE '^src/db/migrations/')"
+echo "BACKEND   $(git diff --name-only --no-renames <base>...<layer> | grep -E '^src/' | grep -vcE '^src/db/migrations/')"
+echo "DOCS      $(git diff --name-only --no-renames <base>...<layer> | grep -cE '^(docs|tasks|\.specs|\.ai)/')"
+echo "TOOLING   $(git diff --name-only --no-renames <base>...<layer> | grep -cE '^(\.claude|\.cursor|scripts|tests)/')"
 # exactly one of these four may be non-zero, and it must be the class the layer was assigned
 ```
+
+> **`--no-renames` on every one of them.** Without it a moved file shows under its new name alone: a
+> trigger printed nothing for two moved files, and the merge stopped on a rename/delete conflict.
 
 > **Three-dot for `git diff`, two-dot for `git log` — they mean opposite things here.** `git diff
 > A..B` compares *endpoints*, so everything trunk gained since the fork reads as a change on your

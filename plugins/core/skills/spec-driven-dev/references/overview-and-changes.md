@@ -87,6 +87,16 @@ while a dated event stays true.
 - **One writer.** Only the session that holds the spec writes `overview.md` and gives out D-, Q-
   and CH- ids. A lane, a phase worker or a sub-agent reports its change in its hand-back instead,
   because two writers would give out the same number.
+- **The builders land while the spec's documents are being updated** (three units wrote change lists
+  during one pass, and four fixes landed in the 20 minutes of another): count their build reports again
+  at the close (`wc -l`), and put what landed late into the next pass's rows. A pass that leaves
+  something open says so in its report; the next pass starts from that, then takes the list in its
+  brief. A builder's list of the cases a change touches is only a start: search `test-cases.md` for the
+  changed line's own name before the pass closes. A script that counts ids reads a range
+  (`TC-80 to TC-83`) and a three-digit id, tells `S01` from `S-01`, and is fired at a planted one first.
+- **A changed contract reaches the shared fixtures before the rows,** or one new required input turns
+  every case on them red for an unnamed reason. A case whose Source cell gains a requirement id gets
+  its matrix row in the test plan in the same pass.
 
 ### Size
 
@@ -135,6 +145,12 @@ text. After writing a row, grep each document its Updated cell names for the row
 swaps an approved rule for a record to be kept (a table, a file, a count) names who writes it and
 where, and the same step puts it into every brief that copies the old text: grep the briefs for the
 record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
+
+**Search before you log a `detail`.** Search the approved documents for each number, name and answer
+the change alters. A hit makes the row at least `design`, even when you did not edit that sentence:
+correct each criterion that holds the old answer (one still expected "4 of 4 dropped" after the rule
+had changed), and run any reader trial of the old text again. In the same commit correct each pass
+value that measures the text itself (its line count, `numstat`, a hunk header).
 
 ### The marker line and the Agreed cell
 
@@ -204,7 +220,9 @@ Each of these left an approved spec saying something false while every checker p
   (`git diff <old-base>..<new-base> -- AGENTS.md CONTRIBUTING.md <maintainers' guide>`) and test each
   added rule against every task's landing, not only against the files the spec names; rerun the
   Documentation Impact searches and compare their hits, and sweep the files the base move changed
-  for the claims the change alters (a count, a timing, a scope).
+  for the claims the change alters (a count, a timing, a scope). Whether a file the plan edits moved is
+  asked of its blob ids (`git rev-parse <base>:<path>` on both bases), never of its line count: two files
+  had changed by 16 lines added and 16 removed.
 - **A re-baseline's "added since approval"** is checked at the approval commit
   (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
   changed is not a test that was added.
@@ -215,6 +233,20 @@ Each of these left an approved spec saying something false while every checker p
   passes that worked from the list missed three changed passages that only the diff showed.
 - **Name a version or schema step as "the next after the base's", never a number,** and at build
   start search every origin ref for the next number with a control hit on the current one.
+- **Keep the exact text of a planned edit in the plan only,** fenced with `~~~` so that a code fence
+  inside it cannot cut it short, and have the apply script read it there. Put every later edit of
+  that text, a rewrap included, back into the plan, or a restack that applies the plan again drops
+  the fixes. To prove it, apply the plan to an export of the base and `cmp` the result with the tip,
+  once the check has caught a removed block and a changed word. That proof reads the plan with the same
+  parser, so a block cut short is cut again and passes: compare each applied block with the plan's own
+  read another way (its line count), not with the script's "applied". After you edit such a script, run
+  every mode it has on the tree that mode is for, and anchor on the text each mode will meet. When a
+  sibling layer's draft lags its shipped document, tell its owner, naming both: a review fix that never
+  went back into the draft broke the script that inserts it, and a restack from the draft drops the fix.
+- **When a plan gives each new line whole, a reviewer needs no apply script.** Compare the patch with the
+  plan both ways: each added line of the diff stands in a fenced new-text block, and each line of those
+  blocks is an added line, so an extra line shows too. Read the blocks of the new-text section only: an
+  indented code block in a later section crashed one such check.
 
 ### Retiring an id
 

@@ -28,10 +28,8 @@ claim, `<kit citation> covers <surface>`, which the claim check reads. A mechani
 a similar name, or does the job on another surface (another file, folder, block, output or host),
 makes the row `partial` at most, with Reason naming the surface it leaves out. In a scored rescan of
 a repository, 5 of 12 missed findings were `have`, `better` or `met` rows whose cited mechanism was
-real and handled another surface: a digest of the team map's files for the text the kit seeds, the
-team map's block parser for the instruction files' blocks, a dry run that printed counts for one
-that names every file, self-ignoring folders that left one generated folder out, and the seeding
-of one instruction file while a skill still creates per-host copies.
+real and handled another surface: other files, other blocks, a coarser output, all folders but one,
+or one host's file.
 
 Work in flight counts as the target. A mechanism that an unmerged branch or an open pull request
 builds in code is `have` or `partial`, cited as `branch:<name>` or `pr:<number>`, never `absent`;
@@ -170,9 +168,9 @@ Where the target plays the same role, that surface is the counterpart, whatever 
 the target's own CI against the source's CI, its tags and manifests against the source's release
 process, the text it seeds into projects across its releases against the files the source writes
 into a user's project. "What it ships" decides where a suggestion lands, never which source
-practices are judged: a reject that says the target does not ship the thing ("not a registry
-upload", "CI for an adopter's stack") while the role table names a counterpart is no reason. In the
-rescan above, three missed findings were judged on another axis than the role the target plays.
+practices are judged: a reject that says the target does not ship the thing while the role table
+names a counterpart is no reason. In the rescan above, three missed findings were judged on another
+axis than the role the target plays.
 Run alone with no role table, write it into `target-index.md` first, as
 [target-index.md](target-index.md) shows.
 
@@ -216,6 +214,10 @@ Forces and When not to use, and the kit evidence.
   verdicts each, and their reader asked why so few. A row with strong evidence and a good fit is
   `adopt` or `adapt` without a measured problem; one with weak evidence is `measure`. No measured
   problem in the target is never, on its own, a reason to reject or defer.
+- **Do not ask a reader who knows a bug whether a document "would have prevented it".** Told to assume
+  the document was kept current, readers said yes for 20 lessons, and a re-read without that
+  assumption kept about 6. Ask whether a document written before the bug, by the process that writes
+  such documents, would have held the fact.
 - **Cost alone never makes a reject.** Cost sets the plan's tier and order (`extension-plan`); a
   costly practice worth having is tier 2 or 3, not a reject.
 - **A reject is a claim too.** Its Reason names one reason of the list below, in its words, with the

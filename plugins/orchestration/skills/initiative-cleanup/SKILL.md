@@ -203,7 +203,8 @@ git ls-files --others --ignored --exclude-standard -- <target>  # 3. the IGNORED
 suppresses gitignored paths, so everything under a gitignored scratch root appears in *neither* of
 the first two lists while sitting on disk: a partition built from those two reports complete coverage
 over a set it cannot see, and that hidden set is exactly the one with **no history and no recovery
-path** (§4c — corpora have been lost this way twice). Verify exhaustiveness, do not assume it:
+path** (§4c — corpora have been lost this way twice). **List inside the target's repository and read each
+exit code:** an outer one ignoring it names only its folder, or exits 128 with no list for a target two or more levels inside, so its files read as unclaimed. Verify exhaustiveness, do not assume it:
 
 ```bash
 diff <(find <target> -type f | sed 's|^\./||' | sort) \
@@ -219,7 +220,7 @@ their own commits. `git rm` **refuses** on untracked paths, and a plain delete o
 
 | Partition | Action | Recovery |
 |---|---|---|
-| Tracked | `git rm` | `git log --diff-filter=D --name-only` |
+| Tracked | `git rm` | `git log --diff-filter=D --name-only --no-renames` |
 | **Untracked** | **Preserve FIRST**, then remove | see below — the copy is not enough |
 
 Copy to a dated backup directory (`<backup-root>/<date>-<initiative>/`), then remove, and say so in

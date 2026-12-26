@@ -45,7 +45,7 @@ For every symbol the diff adds, removes, renames or changes the signature of, en
 dependents and **write the list down**:
 
 ```bash
-git diff --name-only HEAD                                   # the changed files
+git diff --name-only --no-renames HEAD                      # the changed files
 git ls-files --others --exclude-standard -- <source-roots>  # new files not yet added
 git grep -n --untracked "<symbol>" -- <source-roots>        # every reader, per changed symbol
 ```
@@ -197,7 +197,7 @@ the three commands above are the minimum.
    pass's own correction** (2026-08-19). So: re-run the review over the diff the fixes produced, not
    over the original artifact, and **re-derive every figure a fix touched** rather than carrying the
    pre-fix number forward. A correction carries more authority than the claim it replaces, which is
-   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md).
+   what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md). Text that others act on (a rule, a step, a printed message) is read with the cases of [references/rule-text-review.md](references/rule-text-review.md) before it ships.
 6. **Run Linting and Diagnostics** — `read_lints` on all modified files, and each check command of AGENTS.md § Commands once, after the last fix, on the tree the review reads. A check command is one the section labels as a check (`Test command:`) and that only reads and reports; one that starts containers or reaches a network or a paid service also needs the section's word that this is safe unattended. Decide each by the [Step 6 checklist](references/review-checklist.md#step-6-linting), and list the rest as not run, with the reason. A close runs none only when it changed no tracked file and added no new one, outside `.ai/`, `.specs/` and `tasks/` (`git ls-files --others --exclude-standard`). Inside a batch the gates run at steps 4 and 7 of [effort-weights.md](references/effort-weights.md) § 1, not per patch.
    **Before quoting any gate result, check you are reading the question you actually asked** —
    [references/reading-gate-output.md](references/reading-gate-output.md) carries five measured cases

@@ -370,6 +370,13 @@ case for each shape below.
    catalogue's optional header field `Source window` reads `<old release> (<old pin>) -> <new
    release> (<new pin>), <N> releases`, each release by its name as step 2 gives it (`1.4.0`, not
    its tag `v1.4.0`); `scope.md` lists the N releases with name, every tag on it, date and commit.
+
+   **A newer release cut from another branch.** A version tag that step 2's `--no-merged` command
+   printed and that is newer than the window's newest release is outside the window. Say so in the
+   phase-1 reply and list that branch's commits up to the tag: step 4 names such releases only when
+   the default branch holds too few, so otherwise the report looks complete without the newest one.
+   Cite what stands only on that branch by its commit (`commit:<hex>`), never by a line, because the
+   plan check reads each line at the pin.
 4. **Too few, off the branch, or no version.** The window never uses a commit the default branch
    does not reach. The three cases do not overlap; which one holds follows from `tagged.txt`:
    - **At least one release, but fewer than N+1 (M of them)**: the one scope question lists every

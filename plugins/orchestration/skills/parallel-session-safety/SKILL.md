@@ -116,7 +116,7 @@ guaranteeing a merge conflict, and the duplicate half had to be reverted.
 - **Before editing any shared skill, rule, or always-loaded doc, ask whether the fix already exists
   elsewhere:** `git log --all -m -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
   the commit on any branch, merged or not; an empty answer can still be a blind spot ([12o](references/shared-index-protocol.md)).
-- `git branch -a --contains <sha>` then tells you whether it is reachable from where you stand.
+- `git branch -a --contains "<sha>^{commit}"` then tells you whether it is reachable from where you stand.
 - If a peer branch already covers a site, **hand that file back** — revert your own lines, not the
   file ([12j](references/shared-index-protocol.md)), rather than competing. Keep only the sites the
   other branch did not touch, and say which those are.

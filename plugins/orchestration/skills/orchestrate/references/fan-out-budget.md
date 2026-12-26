@@ -12,9 +12,11 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a run.
 1. The brief opens with `Decision: <what this informs>`; a workflow script carries the same line as a
    comment at its top (`// Decision: ...`). A wave does not start without it, because a fan-out with no
    decision to inform has no point at which to stop.
-2. Start one pilot agent. Widen only for a gap the pilot names, to one wave of at most 4 agents, and have
-   one agent write the result up: a run is at most 6 agents, the writer counted even when it runs later as
-   a Workflow run of its own. A second wave needs the operator's word even when the total stays within 6.
+2. Start one pilot agent. Before you widen, run the commands behind the pilot's figures and premises
+   again, because every later brief inherits them. Widen only for a gap the pilot names, to one wave of at
+   most 4 agents, and have one agent write the result up: a run is at most 6 agents, the writer counted
+   even when it runs later as a Workflow run of its own. A second wave needs the operator's word even
+   when the total stays within 6.
    Size the run in tokens as well ([limit-recovery.md](limit-recovery.md)). When more than 6 agents are
    needed, ask the operator first, giving that token estimate and the decision.
 3. Choose the model by the job, for native sub-agents (§ 4 of `SKILL.md` and the `scout-review` skill
@@ -36,7 +38,8 @@ and a writer. Standard runs 6 (a pilot, 3 area readers, a claim checker, a write
 starts only on the operator's word, with its token estimate shown. Two agents may join a run beyond its depth's
 count, each named in its depth table: the rerun, on the stronger model, of a claim checker that confirmed its
 planted false claim, and plan-critic's fresh reader (a plan review's cost, section 3). Each is asked of the operator
-first, with its token estimate, when it takes the run past 6.
+first, with its token estimate, when it takes the run past 6; the fresh reader once, in the run's first reply, and
+on a no the session reads the plan again itself.
 
 ## 2. Review agents and the close of a batch
 
@@ -86,6 +89,12 @@ Starting values, each measured once or twice; log the next run's figure beside y
   Probe a bucket with an Explore agent and an explicit model (about 25K tokens, against about 78K
   for a general-purpose agent in a Workflow), and split two workers across two buckets when both
   answer.
+- An estimate written as count times rate: before it ships, read the rule that fills the list, work
+  the estimate out for the smallest and the largest input the rule allows, and give it a lower bound
+  where a part of the list does not grow with the count. "One claim a row", taken from one long run,
+  gave a 20-row area half of what it needs: its quick claims list also takes one source citation a
+  row, the counts and a planted claim, about 46 claims in all, so the budget got a lower bound (at
+  least 0.11M tokens).
 
 ## 4. One coordinator for a whole initiative (measured in three initiatives)
 

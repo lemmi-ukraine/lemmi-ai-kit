@@ -856,7 +856,8 @@ def tokens_for(title: str, body: str) -> list[str]:
         if tok.lower() in STOP:
             continue
         out.append(tok)
-    return sorted(set(out), key=len, reverse=True)[:6]
+    # Ties in length go by name: a set's own order changes from run to run, and the cut at six would too.
+    return sorted(set(out), key=lambda tok: (-len(tok), tok))[:6]
 
 
 def surface_glob(value: str) -> str:
