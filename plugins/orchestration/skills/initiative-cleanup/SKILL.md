@@ -52,7 +52,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cl
 All are read-only. **A non-zero exit is a stop, not a warning** — if `evidence` says DOC-ONLY,
 the spec is not implemented, whatever its header claims. Each gate exists because it caught a real
 error on 2026-08-09, in a run that had this whole document in context; per-gate evidence and
-**Step 4a-ter** (no probe: does work still owed READ it?): [references/self-review-gate.md](references/self-review-gate.md). **Start each in the project root:** what keeps a file counts in every repository around it and around the target, up to the outermost, and the answer lists the folders it read. What lets a file go (code, a settled record) counts only in the project.
+**Step 4a-ter** (no probe: does work still owed READ it?): [references/self-review-gate.md](references/self-review-gate.md). **Start each in the project root:** what keeps a file counts in every repository around it and around the target, up to the outermost, and the answer lists what it read and what it did not. What lets a file go (code, a settled record) counts only in the project.
 
 **`coverage --root <one initiative>` must be run with `--per-file`.** Without it the gate counts
 *directories*, and measured 2026-08-19 a plan containing the single string
@@ -410,7 +410,7 @@ for name in <every deletion candidate>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop; exit 2 as for refs
 done
 for brief in <every scaffolding file proposed for archive>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays; exit 2 as for refs
 done
 for sym in <every 4a symbol>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # exit 1 = DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT

@@ -1302,6 +1302,63 @@ def test_a_record_that_cites_a_neighbour_is_no_home(
     assert result.returncode == (0 if spent else 1), _both(result)
 
 
+_SAME_NAME = {
+    "one project": (".", ".specs/auth/topology.md", "briefs/T1.md"),
+    "one project, from its root": ("t", "roadmap.md", "b/.specs/billing/briefs/T1.md"),
+    "a service of a monorepo": (
+        "services/a",
+        "services/b/.specs/auth/topology.md",
+        "briefs/T1.md",
+    ),
+    "a service of a monorepo, by its path": (
+        "services/a",
+        "services/b/roadmap.md",
+        ".specs/billing/briefs/T1.md",
+    ),
+    "a project without git in a home folder": (
+        "work/shop",
+        "other/.specs/billing/topology.md",
+        "briefs/T1.md",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _SAME_NAME)
+def test_a_record_of_another_brief_of_that_name_settles_nothing(
+    consumer: Consumer, case: str
+) -> None:
+    """Each folder names its briefs alike, and a record writes the path from its own folder."""
+    folder, record, name = _SAME_NAME[case]
+    repo = consumer.repo
+    _write(repo, ".claude/audit.py", _script_text(consumer))
+    _write(repo, f"{folder}/.specs/billing/briefs/T1.md", "the brief\n")
+    _write(repo, record, f"`{name}` is settled.\n")
+    _commit(repo, "a project")
+    inside = Consumer(repo / ".claude/audit.py", repo / folder)
+    call = ("extraction", "--target", ".specs/billing/briefs/T1.md")
+
+    other = _audit(inside, *call)
+    full = (repo.resolve() / folder / ".specs/billing/briefs/T1.md").as_posix()
+    own = [
+        (f"{folder}/.specs/billing/topology.md", "briefs/T1.md"),
+        (f"{folder}/.specs/billing/briefs/roadmap.md", "T1.md"),
+        (f"{folder}/.specs/mail/topology.md", "billing/briefs/T1.md"),
+        (f"{folder}/docs/roadmap.md", ".specs/billing/briefs/T1.md"),
+        (".specs/plan/roadmap.md", Path(folder, call[2]).as_posix()),
+        ("docs/roadmap.md", full),
+    ]
+    spent = []
+    for place, written in own:
+        _write(repo, place, f"`{written}` is settled.\n")
+        spent.append(_audit(inside, *call))
+        (repo / place).unlink()
+
+    assert other.returncode == 1 and "NOT SPENT" in other.stdout, _both(other)
+    assert [one.returncode for one in spent] == [0] * len(own), "".join(
+        _both(one) for one in spent
+    )
+
+
 def test_an_open_line_about_a_neighbour_still_keeps_the_file(
     consumer: Consumer,
 ) -> None:
@@ -1354,10 +1411,11 @@ def test_a_plugin_whose_folder_is_under_git_reads_the_project(
     after = _audit(consumer, *_GATES[gate])
 
     assert before.returncode == after.returncode == right, _both(before) + _both(after)
-    around = f"{' ' * len(_SEARCHED)}{tmp_path.resolve().as_posix()}\n"
-    assert after.stdout.replace(around, "") == before.stdout, _both(before) + _both(
-        after
-    )
+    place = tmp_path.resolve().as_posix()
+    around = f"{' ' * len(_SEARCHED)}{place}\n"
+    aside = f"  not searched: {place}/plugin cache (it only holds this script)\n"
+    same = after.stdout.replace(around, "").replace(aside, "")
+    assert same == before.stdout, _both(before) + _both(after)
 
 
 @pytest.mark.parametrize("gate", _GATES)
@@ -1459,7 +1517,8 @@ def test_a_copy_in_the_project_reads_all_of_it(consumer: Consumer, start: str) -
     repo = _billing(consumer)
     _write(repo, "tools/audit.py", consumer.script.read_text(encoding="utf-8"))
     folder = repo / "docs"
-    folder.mkdir()
+    _write(folder, "kept.md", "x\n")
+    _commit(repo, "a folder that git knows")
     if start.endswith(".git"):
         (folder / ".git").mkdir()
 
@@ -1680,6 +1739,50 @@ def test_refs_takes_a_folders_name_for_a_path_only_before_a_slash(
     assert found.returncode == 1 and "references : 1" in found.stdout, _both(found)
 
 
+@pytest.mark.parametrize(
+    ("target", "reader", "line", "exits"),
+    [
+        ("services/a/tasks/fix.md", "services/a/README.md", "see tasks/fix.md", 1),
+        ("services/a/tasks/fix.md", "services/a/README.md", "[x](./tasks/fix.md)", 1),
+        ("services/a/tasks/fix.md", "services/a/docs/b.md", "_../tasks/fix.md_", 1),
+        ("services/a/tasks/fix.md", "services/run.sh", "cat a/tasks/fix.md", 1),
+        ("services/a/.specs/billing", "services/run.sh", "ls a/.specs/billing/x", 1),
+        ("services/a/tasks/fix.md", "services/b/README.md", "see tasks/fix.md", 0),
+        ("services/a/tasks/fix.md", "services/a/x.md", "../b/tasks/fix.md", 0),
+        ("services/a/tasks/fix.md", "services/a/x.md", "old/tasks/fix.md", 0),
+        ("services/a/tasks/fix.md", "services/a/x.md", "tasks/fix.md.bak", 0),
+        ("services/a/tasks/fix.md", "services/a/x.md", "subtasks/fix.md", 0),
+    ],
+)
+def test_refs_counts_the_path_from_each_folder_that_holds_the_reader(
+    consumer: Consumer, target: str, reader: str, line: str, exits: int
+) -> None:
+    """A service of a monorepo writes the path from its own folder, and that means its own file."""
+    _write(consumer.repo, f"{target}/x" if "billing" in target else target, "x\n")
+    _write(consumer.repo, reader, f"{line}\n")
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == exits, _both(result)
+    assert _listed(result.stdout) == ({reader} if exits else set()), _both(result)
+
+
+@pytest.mark.parametrize("gate", [*_SWEEPS, "extraction"])
+def test_an_answer_names_the_target_in_full(consumer: Consumer, gate: str) -> None:
+    """A copy of the script in a monorepo reads a path from the top, where one of that name may lie."""
+    repo = consumer.repo
+    target = ".specs/billing/briefs/T1.md"
+    _write(repo, ".claude/audit.py", _script_text(consumer))
+    for folder in (repo, repo / "services/a"):
+        _write(folder, target, "x\n")
+    _commit(repo, "a monorepo")
+
+    inside = Consumer(repo / ".claude/audit.py", repo / "services/a")
+    result = _audit(inside, gate, "--target", target)
+
+    assert _rows_of(result.stdout, "target") == [(repo.resolve() / target).as_posix()]
+
+
 def test_refs_reads_a_long_file_to_its_end(consumer: Consumer) -> None:
     """Only its first 8,000 bytes say whether it is binary."""
     _write(consumer.repo, ".specs/billing/design.md", "x\n")
@@ -1712,7 +1815,9 @@ def test_the_plugins_repository_says_nothing_of_a_project_without_git(
 
     right = {"census": 2, "evidence": 2, "refs": 0, "fundep": 0}.get(gate, 1)
     assert result.returncode == right, _both(result)
-    assert plugins.resolve().as_posix() not in result.stdout, _both(result)
+    place = plugins.resolve().as_posix()
+    said = result.stdout.replace(f"{place} (it only holds this script)", "")
+    assert place not in said, _both(result)
 
 
 def test_what_allows_a_delete_counts_only_in_the_project(consumer: Consumer) -> None:
@@ -1791,12 +1896,146 @@ def test_a_large_folder_around_the_project_is_no_pass(
         stopped
     )
     assert "PASS" not in stopped.stdout and "SPENT" not in stopped.stdout
-    assert [shlex.split(way)[0] for way in ways] == [
-        service.resolve().as_posix(),
-        consumer.repo.resolve().as_posix(),
-    ], _both(stopped)
+    here, outer = (one.resolve().as_posix() for one in (service, consumer.repo))
+    assert [shlex.split(way)[0] for way in ways] == [outer, here], _both(stopped)
+    assert f"a reader elsewhere in {outer} is then not seen" in stopped.stdout
+    assert _passed_over(stopped.stdout).keys() == {outer}, _both(stopped)
+    assert _passed_over(late[0].stdout).keys() == set(), _both(late[0])
+    assert _passed_over(late[1].stdout).keys() == {outer}, _both(late[1])
     assert [r.returncode for r in found] == [0, 0], _both(found[0]) + _both(found[1])
-    assert [r.returncode for r in late] == [0, 1], _both(late[0]) + _both(late[1])
+    assert [r.returncode for r in late] == [1, 0], _both(late[0]) + _both(late[1])
+
+
+def _passed_over(stdout: str) -> dict[str, str]:
+    """What an answer says that it did not read, each with its reason."""
+    block = re.search(r"^  not searched: (.*(?:\n {16}.*)*)", stdout, re.M)
+    rows: dict[str, str] = {}
+    for line in block[1].splitlines() if block else []:
+        place, reason = line.strip().removesuffix(")").rsplit(" (", 1)
+        rows[place] = reason
+    return rows
+
+
+@pytest.mark.parametrize("sweep", [*_SWEEPS, "extraction"])
+def test_a_search_that_was_cut_says_so_when_it_found_something(
+    consumer: Consumer, sweep: str
+) -> None:
+    """What it found may be nothing, and the call that leaves it out would lead past the real reader."""
+    service, _ = _nested(consumer, "a service of a workspace")
+    outer = consumer.repo
+    _write(outer, "run.sh", "cat .specs/billing/design.md\n")
+    _write(outer, "roadmap.md", ".specs/billing/design.md is still open\n")
+    for number in range(9):
+        _write(outer, f"photos/{number}.txt", "x\n")
+    _write(outer, "photos/more/run.sh", "cat services/a/.specs/billing/design.md\n")
+    target = ".specs/billing" + "/design.md" * (sweep == "extraction")
+    inside = Consumer(consumer.script, service)
+
+    cut = _audit(inside, sweep, "--target", target, start=("-c", _FEW))
+    whole = _audit(inside, sweep, "--target", target)
+
+    place = outer.resolve().as_posix()
+    assert (cut.returncode, whole.returncode) == (1, 1), _both(cut) + _both(whole)
+    assert "NOT ALL WAS READ" in cut.stdout and "NOT ALL" not in whole.stdout
+    assert re.findall(r"--within (.*?)(?: reads|$)", cut.stdout, re.M) == [
+        shlex.quote(place)
+    ], _both(cut)
+    assert _passed_over(cut.stdout).keys() == {place}, _both(cut)
+    assert place not in _rows_of(cut.stdout, "searched in"), _both(cut)
+    assert _passed_over(whole.stdout) == {}, _both(whole)
+
+
+def test_a_brief_that_has_not_run_still_says_that_the_search_was_cut(
+    consumer: Consumer,
+) -> None:
+    service, _ = _nested(consumer, "a service of a workspace")
+    _write(service, ".specs/billing/run.md", "DO NOT RUN THIS YET\n")
+    for number in range(9):
+        _write(consumer.repo, f"photos/{number}.txt", "x\n")
+    call = ("extraction", "--target", ".specs/billing/run.md")
+
+    result = _audit(Consumer(consumer.script, service), *call, start=("-c", _FEW))
+
+    assert result.returncode == 1 and "OWN TEXT" in result.stdout, _both(result)
+    assert "NOT ALL WAS READ" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_search_cut_in_a_workspace_did_not_reach_the_folder_around_it(
+    consumer: Consumer, sweep: str
+) -> None:
+    """The call that reads the workspace whole would leave out a reader further out without a word."""
+    outer, workspace = consumer.repo, consumer.repo / "ws"
+    service = workspace / "api"
+    _write(service, ".specs/billing/design.md", "x\n")
+    for number in range(9):
+        _write(workspace, f"photos/{number}.txt", "x\n")
+    _write(outer, "run.sh", "cat ws/api/.specs/billing/design.md\n")
+    for folder in (service, workspace):
+        _git(folder, "init", "-q")
+    inside = Consumer(consumer.script, service)
+
+    cut = _audit(inside, sweep, "--target", ".specs/billing", start=("-c", _FEW))
+    way = re.search(r"--within ('[^']+'|\S+) reads them all", cut.stdout)
+    assert cut.returncode == 2 and way is not None, _both(cut)
+    limit = shlex.split(way[1])[0]
+    whole = _audit(inside, sweep, "--target", ".specs/billing", "--within", limit)
+
+    outside = outer.resolve().as_posix()
+    assert _passed_over(cut.stdout) == {
+        workspace.resolve().as_posix(): "only a part of it: too many files",
+        outside: "not reached",
+    }, _both(cut)
+    assert f"a reader elsewhere in {outside} is then not seen" in cut.stdout
+    assert whole.returncode == 1 and "/run.sh:1: " in whole.stdout, _both(whole)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_large_repository_of_the_target_is_read_after_the_project(
+    consumer: Consumer, tmp_path: Path, sweep: str
+) -> None:
+    """Only the files around the project have a limit, so its own are read whatever lies elsewhere."""
+    beside = tmp_path / "libs" / "a" / "b"
+    _write(beside, ".specs/billing/design.md", "x\n")
+    for number in range(9):
+        _write(beside, f"photos/{number}.txt", "x\n")
+    _git(beside, "init", "-q")
+    target = Path(os.path.relpath(beside / ".specs/billing", consumer.repo)).as_posix()
+    _write(consumer.repo, "run.sh", f"cat {target}/design.md\n")
+
+    cut = _audit(consumer, sweep, "--target", target, start=("-c", _FEW))
+
+    assert cut.returncode == 1 and "run.sh:1: " in cut.stdout, _both(cut)
+    assert _passed_over(cut.stdout).keys() == {beside.resolve().as_posix()}
+
+
+def _rows_of(stdout: str, label: str) -> list[str]:
+    block = re.search(rf"^  {label:<12}: (.*(?:\n {{16}}.*)*)", stdout, re.M)
+    return [line.strip() for line in block[1].splitlines()] if block else []
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_the_call_that_leaves_hits_out_stands_after_each_file_that_holds_one(
+    consumer: Consumer, sweep: str
+) -> None:
+    """A real reader stood behind "+12 more", and the printed call passed it."""
+    service, _ = _nested(consumer, "a service of a workspace")
+    for number in range(40):
+        _write(consumer.repo, f"b/{number}.sh", "cat .specs/billing/design.md\n" * 2)
+    reader = "cd services/a && cat .specs/billing/design.md\n"
+    _write(consumer.repo, "zoo/run.sh", reader)
+    inside = Consumer(consumer.script, service)
+
+    result = _audit(inside, sweep, "--target", ".specs/billing")
+    before, call, _ = result.stdout.partition("\n  --within ")
+    _write(service, "run.sh", "cat .specs/billing/design.md\n")
+    own = _audit(inside, sweep, "--target", ".specs/billing")
+
+    assert result.returncode == 1 and call, _both(result)
+    outer = consumer.repo.resolve().as_posix()
+    named = [f"b/{number}.sh" for number in range(40)] + ["zoo/run.sh"]
+    assert [one for one in named if f" {outer}/{one}" not in before] == []
+    assert own.returncode == 1 and "--within" not in own.stdout, _both(own)
 
 
 @pytest.mark.parametrize("within", ["src", "nowhere", "../elsewhere"])
@@ -1838,6 +2077,150 @@ def test_a_hit_that_lies_around_the_project_shows_how_to_leave_it_out(
     limited = _audit(inside, "refs", "--target", ".specs/billing", "--within", limit)
 
     assert limited.returncode == 0, _both(limited)
+    outer = consumer.repo.resolve().as_posix()
+    assert _passed_over(limited.stdout) == {outer: "--within leaves it out"}
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize("form", ["from the repository around", "in full"])
+def test_a_hit_that_can_only_mean_this_target_shows_no_way_to_leave_it_out(
+    consumer: Consumer, sweep: str, form: str
+) -> None:
+    service, _ = _nested(consumer, "a service of a workspace")
+    path = "services/a/.specs/billing/design.md"
+    if form == "in full":
+        path = (consumer.repo.resolve() / path).as_posix()
+    _write(consumer.repo, "a.sh", "cat .specs/billing/design.md\n")
+    inside = Consumer(consumer.script, service)
+
+    unsure = _audit(inside, sweep, "--target", ".specs/billing")
+    _write(consumer.repo, "b.sh", f"cat '{path}'\n")
+    sure = _audit(inside, sweep, "--target", ".specs/billing")
+
+    assert (unsure.returncode, sure.returncode) == (1, 1), _both(unsure) + _both(sure)
+    assert "\n  --within " in unsure.stdout, _both(unsure)
+    assert "/b.sh:1: " in sure.stdout and "--within" not in sure.stdout, _both(sure)
+
+
+@pytest.mark.parametrize("gate", [*_SWEEPS, "extraction", "evidence"])
+def test_a_repository_that_only_holds_the_script_is_named_and_not_searched(
+    consumer: Consumer, tmp_path: Path, gate: str
+) -> None:
+    """With `~/.claude` under git its transcripts name every target. One that lies around the project,
+    or in it, is searched as any other."""
+    aside = tmp_path / "script aside"
+    _write(aside, "run.sh", "cat .specs/billing/spec.md\n")
+    _write(aside, "tools/audit.py", _script_text(consumer))
+    _git(aside, "init", "-q")
+    _project(consumer)
+    _write(consumer.repo, "vendor/audit.py", _script_text(consumer))
+    _git(consumer.repo / "vendor", "init", "-q")
+
+    apart, inside, none = (
+        _audit(Consumer(script, consumer.repo), *_GATES[gate])
+        for script in (
+            aside / "tools/audit.py",
+            consumer.repo / "vendor/audit.py",
+            consumer.script,
+        )
+    )
+
+    place = aside.resolve().as_posix()
+    assert _passed_over(apart.stdout) == {place: "it only holds this script"}
+    assert "script aside/run.sh" not in apart.stdout, _both(apart)
+    assert _passed_over(inside.stdout) == _passed_over(none.stdout) == {}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_names_a_link_that_it_does_not_follow(
+    consumer: Consumer, tmp_path: Path, sweep: str
+) -> None:
+    repo = consumer.repo
+    _write(repo, "tasks/fix.md", "x\n")
+    _write(tmp_path, "store/run.sh", "cat tasks/fix.md\n")
+    (repo / ".specs").symlink_to(tmp_path / "store", target_is_directory=True)
+    (repo / "same").symlink_to(repo / "tasks", target_is_directory=True)
+    (repo / "gone").symlink_to(tmp_path / "nowhere")
+
+    result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+
+    assert _passed_over(result.stdout) == {".specs": "a link to a folder elsewhere"}
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="needs a file that cannot be opened",
+)
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_names_what_it_cannot_open(consumer: Consumer, sweep: str) -> None:
+    repo = consumer.repo
+    _write(repo, "tasks/fix.md", "x\n")
+    for number in range(7):
+        _write(repo, f"shut/{number}.sh", "cat tasks/fix.md\n")
+        (repo / f"shut/{number}.sh").chmod(0)
+    _write(repo, "dark/run.sh", "cat tasks/fix.md\n")
+    _write(repo, "listed/run.sh", "cat tasks/fix.md\n")
+    (repo / "dark").chmod(0)
+    (repo / "listed").chmod(0o444)
+    try:
+        result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+    finally:
+        (repo / "dark").chmod(0o755)
+        (repo / "listed").chmod(0o755)
+
+    rows = _passed_over(result.stdout)
+    assert result.returncode == 0 and len(rows) == 6, _both(result)
+    assert "... +4 more" in rows and set(rows.values()) == {"it cannot be opened"}
+
+
+@pytest.mark.parametrize("known", ["ignored", "untracked"])
+def test_a_home_folder_under_git_that_holds_the_plugin_allows_nothing(
+    consumer: Consumer, known: str
+) -> None:
+    """The project below it has no git, and its repository holds the plugin alone: the plugin's code
+    and records said that the project's work is done, and a gate read the home's folder of that name."""
+    home, project = consumer.repo, consumer.repo / "work" / "shop"
+    _write(home, ".claude/tools/audit.py", _script_text(consumer))
+    _write(home, ".claude/rates.py", "RATES = {}\n")
+    _write(home, ".claude/roadmap.md", "Settled in .specs/billing/run.md.\n")
+    if known == "ignored":
+        _write(home, ".gitignore", "*\n!/.gitignore\n!/.claude/\n!/.claude/**\n")
+    _git(home, "add", "-A")
+    _commit(home, "the plugin")
+    _write(home, ".specs/billing/notes.md", "x\n")
+    _write(project, ".specs/billing/run.md", "RATES\n")
+    _write(project, ".specs/billing/odd.zzz", "of no kind\n")
+    inside = Consumer(home / ".claude/tools/audit.py", project)
+
+    code = _audit(inside, "evidence", "--symbol", "RATES")
+    record = _audit(inside, "extraction", "--target", ".specs/billing/run.md")
+    kinds = _audit(inside, "kinds", "--root", ".specs/billing")
+    census = _audit(inside, "census", "--root", ".specs/billing")
+    _write(home, "notes.md", "see .specs/billing/run.md\n")
+    reader = _audit(inside, "refs", "--target", ".specs/billing")
+
+    assert code.returncode == 1 and "ABSENT" in code.stdout, _both(code)
+    assert record.returncode == 1 and "NOT SPENT" in record.stdout, _both(record)
+    assert kinds.returncode == 1 and "odd.zzz" in kinds.stdout, _both(kinds)
+    assert "odd.zzz" in census.stdout and "notes.md" not in census.stdout
+    assert reader.returncode == 1 and "/notes.md:1: " in reader.stdout, _both(reader)
+    assert f"\n  --within {shlex.quote(project.resolve().as_posix())}" in reader.stdout
+
+
+def test_a_project_that_ignores_its_specs_still_holds_them(consumer: Consumer) -> None:
+    """Started in there by a copy in the project, its code and records count as from the top."""
+    repo = consumer.repo
+    _write(repo, ".gitignore", "/.specs/\n")
+    _write(repo, "tools/audit.py", _script_text(consumer))
+    _write(repo, "src/rates.py", "RATES = {}\n")
+    _commit(repo, "a project")
+    _write(repo, ".specs/billing/spec.md", "RATES\n")
+
+    inside = Consumer(repo / "tools/audit.py", repo / ".specs")
+    result = _audit(inside, "evidence", "--symbol", "RATES")
+
+    assert result.returncode == 0 and "IMPLEMENTED" in result.stdout, _both(result)
 
 
 def test_a_sweep_knows_a_file_that_a_side_branch_added_and_took_away(
@@ -2058,6 +2441,7 @@ def test_census_names_the_call_that_works_where_the_script_lies(
     inside = consumer.repo / "tools" / "audit.py"
     inside.parent.mkdir()
     shutil.copy(consumer.script, inside)
+    _git(consumer.repo, "add", "tools")
 
     for script, start in (
         (consumer.script, consumer.repo),
