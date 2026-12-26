@@ -145,7 +145,10 @@ git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
   do step 9 later.
 - The first prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
   edit, and a later pull stops on it. Name it, and ask one thing only, whether to go on without it. When the member wants to share
-  that edit too, it is a change of its own.
+  that edit too: lines that the skill in use may change go into the file in the worktree by hand, as above, and the table of step 6 names
+  them; any other edit is the member's own commit, on a branch of their own. Only when the edit is itself what the member asked to share,
+  such as a doc they changed in the checkout, the request is the answer: take its lines in by hand, and say that a later pull still stops
+  on the copy in the checkout.
 - The third prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
   `unknown revision` means that there is no such local branch; go on.
 
