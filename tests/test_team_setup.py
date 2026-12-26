@@ -50,6 +50,9 @@ SERVICES = ("api", "web")
 FOLDERS = ("flows", "journeys", "reference", "decisions")
 PAGE = "CONTRIBUTING.md"
 OWN_PAGE = "# How we work\n\nAsk in the team's channel first.\n"
+NOT_A_WINDOWS_NAME = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows forbids `*` and `?` in a name"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -1124,7 +1127,8 @@ def test_a_rule_of_this_machine_alone_is_undone_for_the_team(
     rules = team.project / ".git" / "info" / "exclude"
     if where.startswith("global"):
         rules = team.project / "my-ignore"
-        named_as = rules.name if where.endswith("relative") else rules
+        # With `/` on every system: in git's settings a `\` between quotes begins an escape.
+        named_as = rules.name if where.endswith("relative") else rules.as_posix()
         with git_config.open("a", encoding="utf-8") as config:
             config.write(f'[core]\n\texcludesFile = "{named_as}"\n')
     write(rules, f"{rule}\n")
@@ -1285,8 +1289,8 @@ def test_no_line_holds_a_sign_for_a_letter_that_is_not_printed(
 @pytest.mark.parametrize(
     ("home", "beside", "line"),
     [
-        ("docs*", "docs-private", "!/docs\\*/"),
-        ("docs?", "docsX", "!/docs\\?/"),
+        pytest.param("docs*", "docs-private", "!/docs\\*/", marks=NOT_A_WINDOWS_NAME),
+        pytest.param("docs?", "docsX", "!/docs\\?/", marks=NOT_A_WINDOWS_NAME),
         ("docs [a-z]", "docs b", "!/docs \\[a-z]/"),
     ],
 )
@@ -1312,9 +1316,10 @@ def test_the_questions_to_git_start_no_program_that_the_repository_names(
     write(team.project / ".gitignore", f"{PARENT_IGNORE}flows/\n")
     # git hands the setting to a shell, so the path must hold no space.
     mark, program = root.parent / "started", root.parent / "watch.sh"
-    write(program, f"#!/bin/sh\ntouch '{mark}'\n")
+    # With `/` on every system, because a shell reads a `\` as an escape.
+    write(program, f"#!/bin/sh\ntouch '{mark.as_posix()}'\n")
     program.chmod(0o755)
-    git(team.project, "config", "core.fsmonitor", str(program))
+    git(team.project, "config", "core.fsmonitor", program.as_posix())
     kit = team_project.read_team_kit(team.project)
     lines = team_setup.offers(team.project, team.services, kit).lines
     assert any("!/docs/flows/" in line for line in lines) and not mark.exists()

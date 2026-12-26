@@ -1,14 +1,14 @@
 ---
 name: team-progress
 description: >
-  Keep the status of a team's work by asking: add, start, block, unblock, finish, drop or reopen a
+  Keep a team's task status by asking: add, track, start, block, unblock, finish, drop or reopen a
   task, link its pull request, show or refresh the progress page, compare tasks with their pull
   requests. Each change is one pull request, opened only after a yes. Needs a team project, a
   repository with a team map.
 when_to_use: >
-  "start the refund task", "block it, we wait for the client", "what is in progress", "refresh the
-  progress page", "which merged tasks are not marked done". Not for a spec's own plan (board) or an
-  issue tracker.
+  "start the refund task", "block it, we wait for the client", "track the file
+  tasks/BUG-late-refund.md", "what is in progress", "refresh the progress page", "which merged tasks
+  are not marked done". Not for a spec's plan or an issue tracker.
 argument-hint: "[what to do, and with which task]"
 metadata:
   type: task
@@ -37,7 +37,7 @@ never edited by hand.
    that ended with 0 and a list that was not cut.
 4. **The member's checkout is left as it is,** whatever branch it is on. Each change is made in a
    worktree of its own. The one exception is a copy that the member lets you move (sharing-a-change.md,
-   step 9).
+   step 9). A service is only read: no fetch there, and no file written.
 5. **Only the header changes.** Every other line of a task file keeps its bytes.
 6. **Never** push with force, skip a hook or a signature, merge a pull request, delete a file of the
    member, or try a refused outward step a second time without being asked.
@@ -47,7 +47,7 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 ## The commands
 
 Replace each `<word>` in a command by its value, inside the quotes that stand there, never by
-`$PWD` or a variable. `<team>` is the absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
+`$PWD` or a variable: the member reads the command before the yes, and zsh takes `$name:r` for a sign of its own. `<team>` is the absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
 `uv run`, work from any folder, and say what each path is. Where the host does not set
 `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this skill's own.
 
@@ -180,7 +180,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 The states file is `<team>/.ai/tmp/changes/states.json`. Read the addresses it lists, and no other, in place of the
-two in this loop (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
+two in this loop, run on GitHub 2026-12-25 (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
 
 ```bash
 mkdir -p "<team>/.ai/tmp/changes" || exit 1

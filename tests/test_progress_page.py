@@ -1108,6 +1108,9 @@ def test_letters_outside_ascii_stay_and_control_characters_go(
     assert cells == {**titles, **cleaned}
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows allows no file of this name"
+)
 def test_a_hostile_file_name_is_code_on_the_page_and_in_the_messages(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
