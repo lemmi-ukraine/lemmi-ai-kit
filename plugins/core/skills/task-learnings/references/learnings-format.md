@@ -19,8 +19,9 @@ drains empty it; no session writes to it any more.
   once, at its first entry, then writes only to the path it prints:
   - `--task <slug>` gives `.ai/learnings/<slug>.md` when that file is absent and the tip of no ref
     holds it (it is then created empty and exclusively), or when it is here and holds no change a
-    commit does not hold; otherwise the first free part file `<slug>--2.md` to `<slug>--9.md`,
-    created empty and exclusively, so two sessions never get one new file. An untracked or ignored
+    commit does not hold; otherwise the first part file `<slug>--2.md` to `<slug>--9.md` of which
+    the same is true, so sessions of one task that each commit their lessons share one part file. A
+    new file is created exclusively, so two sessions never get the same one. An untracked or ignored
     file holds such a change, and a file git cannot answer for is taken as held. A ref is a branch
     (the current one too), a remote-tracking branch as last fetched, a tag, or any other ref, such
     as one under `refs/backups` or the stash. A new file under a name that another branch holds

@@ -44,9 +44,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, or is absent here while the tip of a branch or
-  another ref holds it, the first free part file `<slug>--2.md` to `<slug>--9.md`. Its only write
-  is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/`
-  and `.ai/learnings/` when they are absent. The store is the
+  another ref holds it, the first part file `<slug>--2.md` to `<slug>--9.md` for which neither is
+  true. Its only write is the one file it prints, created empty and exclusively when it is new,
+  with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
   kit project's (`workspace.kit_project`), for a service the team map lists its team project's;
   when that is not `--project`, the path is printed absolute, with a `kit project:` note on
   stderr. Exit 0 printed, 1 the part files 2 to 9 all taken, 2 a usage error, a folder it cannot
@@ -373,8 +373,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "write only to that path. It picks <slug>.md when that file is absent and no ref "
             "holds it, or when it is there and holds no change a commit does not hold (an "
             "untracked or ignored file holds one, and a file git cannot answer for is taken as "
-            "held); otherwise the first free part file <slug>--2.md to <slug>--9.md, where a part "
-            "a ref holds is taken too. A ref holds a file when its tip does: every branch (the "
+            "held); otherwise the first part file <slug>--2.md to <slug>--9.md of which the same "
+            "is true, so the sessions of one task that each commit their lessons share one part "
+            "file. A ref holds a file when its tip does: every branch (the "
             "current one too), remote-tracking branch as last fetched and tag of the store's "
             "repository, or any other ref, such as one under refs/backups or the stash, an old "
             "one too, because a new file of that name would stop the merge of that branch. A "
@@ -2174,10 +2175,13 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     """The store file `learnings-file` picks for `stem`, as (path, why none, exit code).
 
     The default file when it is absent and no ref holds it, created here exclusively, or when it
-    is there and not held; else the first part file 2 to 9 that no ref holds and this call
-    creates, exclusively. A create that loses a race moves on to the next file, so two callers
-    never get one file. With none free, the reason names what was found at the default path
-    (`_held`) or that a ref holds it (`_names_on_refs`).
+    is there and not held; else the first part file 2 to 9 of which the same is true. What a ref
+    holds counts only for a file that is not here: one that is here and not held is tracked, so
+    git merges and switches it as any other, whatever another ref holds under its name. Passing
+    over such a part would cost the task one name a session, until none is left. A create that
+    loses a race moves on to the next file, so two callers never get one new file. With none free,
+    the reason names what was found at the default path (`_held`) or that a ref holds it
+    (`_names_on_refs`).
     """
     folder_name = checks.LEARNINGS_STORE_DIR
     folder = root.joinpath(*folder_name.split("/"))
@@ -2207,13 +2211,19 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             )
         for part in checks.LEARNINGS_PARTS:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
-            if name not in on_refs and _create_exclusively(folder / name):
-                return f"{folder_name}/{name}", "", 0
+            relative, path = f"{folder_name}/{name}", folder / name
+            if path.exists() or path.is_symlink():
+                free = _held(root, relative, path) is None
+            else:
+                free = name not in on_refs and _create_exclusively(path)
+            if free:
+                return relative, "", 0
     except OSError as error:
         return None, f"{folder_name}/ cannot be written ({type(error).__name__})", 2
     return (
         None,
-        f"part files 2 to 9 of '{stem}' are all taken (each is here, or the tip of a branch or "
+        f"part files 2 to 9 of '{stem}' are all taken (each is here with lines no commit holds, "
+        "is no regular file, could not be checked, or is not here but the tip of a branch or "
         f"another ref holds it), and {default} {held}; no file was written. Report the lesson "
         "in the hand-off",
         1,

@@ -3,9 +3,10 @@
 A session calls `learnings-file --task <slug>` (or `--topic <topic>` with no task) once, at its first
 lesson, and writes only to the path it prints. It picks `.ai/learnings/<slug>.md` when that file is
 absent and the tip of no ref holds it, creating it exclusively, or when it holds no uncommitted
-change (an untracked file is one, and a file git cannot answer for is held); otherwise it creates
-the first free part file `<slug>--2.md` to `<slug>--9.md`, exclusively, a part a ref holds being
-taken too, and with all eight taken it creates no file and exits 1. A folder it cannot read or
+change (an untracked file is one, and a file git cannot answer for is held); otherwise it gives the
+first part file `<slug>--2.md` to `<slug>--9.md` that is there with no uncommitted change, or is
+absent on every ref too and is created exclusively, and with all eight taken it creates no file and
+exits 1. A folder it cannot read or
 create exits 2, as a usage error does, before anything is written.
 
 WHAT KEEPS IT HONEST. These drive the real command in real temporary folders, real git repositories
@@ -197,10 +198,12 @@ def test_the_ninth_part_file_is_the_last_and_with_none_free_nothing_is_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """TC-120, rows 6 and 7: with parts 2 to 8 taken it creates `--9`; with 2 to 9 taken it
-    creates and changes nothing, names the slug and the taken parts, and exits 1."""
-    taken = {_part(number): f"part {number}\n" for number in range(2, 9)}
-    root = _repo(tmp_path, {_DEFAULT: _COMMITTED, **taken})
+    creates and changes nothing, names the slug and the taken parts, and exits 1. A part is taken
+    when it holds a change no commit holds, committed before or not."""
+    root = _repo(tmp_path, {_DEFAULT: _COMMITTED, _part(2): "part 2\n"})
     _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    _append(root, _part(2), "a peer's line\n")
+    write_files(root, {_part(number): f"part {number}\n" for number in range(3, 9)})
     before = _files(root)
 
     code, out = _pick(capsys, root, "--task", _SLUG)
@@ -245,12 +248,12 @@ def test_with_every_part_file_taken_the_refusal_says_what_was_checked(
     found at the default path, as it decided on it: a change no commit holds, something there
     that is no regular file, or a git that could not answer. Must not say "holds a change no
     commit holds" of a folder, a link that names nothing or an unanswered git."""
-    parts = {_part(number): f"part {number}\n" for number in range(2, 10)}
     if default == "git cannot answer":
         root = _not_a_checkout(tmp_path / "project", tmp_path, monkeypatch)
-        write_files(root, {_DEFAULT: _COMMITTED, **parts})
+        write_files(root, {_DEFAULT: _COMMITTED})
     else:
-        root = _repo(tmp_path / "project", {_DEFAULT: _COMMITTED, **parts})
+        root = _repo(tmp_path / "project", {_DEFAULT: _COMMITTED})
+    write_files(root, {_part(n): f"part {n}\n" for n in range(2, 10)})
     path = root.joinpath(*_DEFAULT.split("/"))
     if default == "an uncommitted change":
         _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
@@ -404,6 +407,70 @@ def test_a_part_a_ref_holds_is_taken_too_while_the_default_file_is_here(
 
     assert (code, out, err) == (0, f"{_part(3)}\n", "")
     assert _files(root) == {**before, _part(3): b""}
+
+
+def test_each_later_session_gets_the_one_part_file_that_is_here_and_committed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The task's file stands on another branch only, and ten sessions here write a lesson and
+    commit it, one after the other. All get the one part file, as all would get the default file,
+    so the names never run out, and the other branch still merges."""
+    root = _repo(tmp_path, {})
+    _on_a_branch(root, "task", _DEFAULT)
+    before = set(_files(root))
+    titles = [f"Session {number}" for number in range(1, 11)]
+
+    for number, title in enumerate(titles):
+        code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+        assert (code, out, err) == (0, f"{_part(2)}\n", ""), title
+        _append(root, _part(2), ("" if number else "## Notes\n\n") + _lesson(title))
+        _run_git(root, "add", "--", _part(2))
+        _run_git(root, "commit", "-q", "-m", title)
+
+    assert set(_files(root)) == {*before, _part(2)}
+    held = _files(root)[_part(2)].decode("utf-8")
+    assert [title for title in titles if f"] {title}\n" in held] == titles
+    _run_git(root, "merge", "-q", "--no-edit", "task")
+
+
+def test_a_clean_part_file_is_given_past_the_names_that_are_taken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default file is only on a branch and so is part 2, part 3 holds a peer's uncommitted
+    line, part 4 is here and committed: part 4 is given as it is, and nothing is created."""
+    root = _repo(tmp_path, {_part(3): _COMMITTED, _part(4): _COMMITTED})
+    _on_a_branch(root, "task", _DEFAULT, _part(2))
+    _append(root, _part(3), _lesson("A peer's uncommitted lesson"))
+    before = _files(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(4)}\n", "")
+    assert _files(root) == before
+
+
+def test_a_clean_part_file_that_another_branch_holds_with_other_lines_is_given(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What another ref holds matters only for a file that is not here: git knows this one, so once
+    the session's lines are committed, a switch to that branch and back works and keeps them."""
+    root = _repo(tmp_path, {_DEFAULT: _COMMITTED, _part(2): _COMMITTED})
+    home = _run_git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    _run_git(root, "checkout", "-q", "-b", "other")
+    write_files(root, {_part(2): _ON_THE_BRANCH})
+    _run_git(root, "commit", "-q", "-m", "other lines", "--", _part(2))
+    _run_git(root, "checkout", "-q", home)
+    _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(2)}\n", "")
+    _append(root, _part(2), _lesson("Mine"))
+    _run_git(root, "commit", "-q", "-m", "my lesson", "--", _DEFAULT, _part(2))
+    _run_git(root, "checkout", "-q", "other")
+    assert _files(root)[_part(2)] == _ON_THE_BRANCH.encode("utf-8")
+    _run_git(root, "checkout", "-q", home)
+    assert _files(root)[_part(2)] == (_COMMITTED + _lesson("Mine")).encode("utf-8")
 
 
 def test_a_file_of_that_name_in_another_folder_of_a_ref_takes_nothing(
