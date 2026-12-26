@@ -197,12 +197,13 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
     """
     path = os.path.join(project_dir, *CONFIG_PARTS)
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
+        raw = _kp_bytes(path, None)  # no wait for a writer when it is a named pipe
     except (FileNotFoundError, NotADirectoryError):
         return False, []
     except OSError as error:
         return False, [f"it cannot be read ({type(error).__name__})"]
+    if raw is None:
+        return False, ["it cannot be read (not a regular file)"]
     try:
         data = json.loads(raw.decode("utf-8-sig"))
     except UnicodeDecodeError:
@@ -232,9 +233,12 @@ def load_switch(project_dir: str) -> tuple[bool, list[str]]:
 def _decode(path: str) -> str:
     """A file as the lint's `read_text` reads it: a byte order mark dropped, bytes that are not
     UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each become a newline.
-    Raises `OSError` when it cannot be read."""
-    with open(path, "rb") as handle:
-        text = handle.read().decode("utf-8-sig", errors="replace")
+    Raises `OSError` when it cannot be read, and for anything but a regular file: a named pipe is
+    not waited on, and a link to the null device is no empty file."""
+    data = _kp_bytes(path, None)
+    if data is None:
+        raise OSError(f"not a regular file: {path}")
+    text = data.decode("utf-8-sig", errors="replace")
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

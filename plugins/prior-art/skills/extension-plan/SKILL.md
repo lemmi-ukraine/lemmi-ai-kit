@@ -137,7 +137,8 @@ exit 2 means it could not measure, which is never a pass.
    the target index's work in flight (a blind analysis proposed what an unmerged branch held) and each `partial`
    row's `covers:` clause, the gap that is the reason to build. "Problem in the target" is a measured problem with
    its citation, or "no measured evidence" and what the value rests on. Source mechanism carries each row's grade
-   and, in a release window, the releases whose Rows cell in `delta.md` holds one of the block's row ids.
+   and, in a release window, the releases whose Rows cell in `delta.md` holds one of the block's row ids, and
+   `release not credited: <ids>` for the block's rows on its `Not credited` line.
 6. **Tier and order** (plan-format.md, "Tiers, cost, urgency and order"). A suggestion with a `measure` row is
    tier M and goes in Measure first with the falsifier and closing record copied from that row's Reason
    (`falsifier: ...; closes with: ...`), never written fresh (plan-format.md, "Measure first").

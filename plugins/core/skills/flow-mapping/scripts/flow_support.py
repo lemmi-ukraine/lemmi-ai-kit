@@ -1,5 +1,8 @@
 """Isolated, disposable project for the flow tools' exact certification probes."""
 
+from __future__ import annotations
+
+import argparse
 import errno
 import ntpath
 import os
@@ -9,6 +12,22 @@ import subprocess
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+
+
+class Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --project-root would decide, unseen, which project is answered for."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it

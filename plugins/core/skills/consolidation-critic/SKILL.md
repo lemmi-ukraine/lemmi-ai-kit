@@ -43,6 +43,9 @@ already written into always-loaded rules. Both were invisible until checked.
 
 ## Inputs
 
+**First run the credential search of C2, before you open a promoted file or its diff:** either read
+prints a real value whole.
+
 | Input | Why it is needed |
 |---|---|
 | The pre-drain snapshot: a directory, the store (the legacy buffer and the files of `.ai/learnings/`) exported from the restore-point commit with `git archive`; in a project with only the legacy buffer, a scratch file written from the buffer at that commit | C1 cannot run without it |
@@ -129,6 +132,52 @@ Watch for these specifically:
   from memory. If the claim is about the harness or a provider, test it in two calls.
 - **Remedies**, not just diagnoses. A correct problem statement with an incomplete fix is worse
   than none: it stops the next reader from looking further.
+
+**Credentials.** Search the lines that the batch adds for a credential, and do it before you read the
+diff, because that read prints a real value whole. Run this from the repository root, with C1's base
+ref in place of `HEAD`. In place of `<promoted files>` name each file that the batch changed or made,
+quoted, and never a folder: anything wider prints the secrets of other work, such as an edited
+settings file or an untracked `.env.local`. Fire it first at a planted line: write
+`demo --token "$DEMO_TOKEN"` into a new file, name that file too, see the line printed, then delete
+the file.
+
+```bash
+( set -- <promoted files>
+  : "${1:?no promoted file is named, so nothing was searched}"
+  word='A-Za-z0-9_+/.@!#%^&*~?-'
+  literal() { git --literal-pathspecs -c core.quotePath=false "$@"; }
+  added() { literal diff -U0 --no-color --no-ext-diff --no-textconv "$@"; }
+  { added HEAD -- "$@"
+    for file; do literal ls-files --error-unmatch -- "$file" >/dev/null 2>&1 ||
+      added --no-index -- /dev/null "$file"; done; } |
+  LC_ALL=C awk '/^diff /{head=1} /^@@ /{head=0; n=$3+0; next} head{if (/^\+\+\+ /) print; next}
+    /^\+/{print "+" n ":" substr($0, 2)} /^[+ ]|^$/{n++}' |
+  LC_ALL=C grep -i -E '^\+\+\+ |^\+[0-9]+:.*(token|key|pass|secret|credential|bearer|://[^/ ]+@|[a-z0-9_]{32})' |
+  LC_ALL=C sed -E -e '/^\+\+\+ /b' -e "s|([^$word])[$word]*[0-9][$word]*|\1***|g" )
+```
+
+It prints a `+++` line for each file it read and, below it, `+<line number>:<text>` for each added
+line to judge, with `***` in place of each word that holds a digit, as most issued keys do. No file
+was forgotten when each target of the plan has its `+++` line, and so has each promoted file beyond
+the plan (`git status --short -uall`, or `git diff --name-only <base>` for committed promotions,
+lists names only; without `-uall` a new folder is one line). A file without one was not read: git
+takes it for binary, or it adds nothing. `LC_ALL=C` keeps in a line that is not UTF-8.
+
+Judge each line: the search matches plain words, so most hits are harmless. When the words around a
+`***` do not settle a hit, do not open the file to see it: give the person its file and line, and let
+them look. A real value is named by file and line only, never quoted, here or in the report. Tell the
+person to take it out of the file and of the lesson it came from, and to rotate it (have a new one
+issued and the old one refused). Two limits: a blank or a sign such as `$`, `,`, `;` or `(` cuts a
+value into words, and a word with no digit is printed as it stands; and a line that holds none of
+the search's words and shapes, such as `-u "$WHO:$PW"`, is missed.
+
+Judge a command that takes a credential by what the process list (`ps`) shows while it runs, not by
+how the line looks: one promoted step moved a token from a configuration file into an argument, and
+its first repair, `--token "$VAR"`, still put the value itself in the list.
+`printf '%s' "$VAR" | program` does not, because the shell's own `printf` is no program with
+arguments; with the value typed in place of `"$VAR"` it does when a session runs it, since the whole
+line is an argument of the session's shell. The fix is that the program reads the value itself, from
+a file, standard input or its environment.
 
 > **Caught:** "`container_name` … (and siblings)" — it appears exactly once. "Prescribed in
 > `feedback/README.md` (5 places)" — one line, different meaning. "Can never reach `FAILED`" — it
@@ -289,7 +338,7 @@ trains readers to ignore it.
 
 | Severity | Definition | Action |
 |---|---|---|
-| **Blocker** | Deleted knowledge (C1), or a false claim already shipped into a rule (C2) | Fix before the consolidation may be reported complete |
+| **Blocker** | Deleted knowledge (C1), a false claim already shipped into a rule (C2), or a credential in a promoted line: its value, or a step that puts the value where `ps` shows it (C2) | Fix before the consolidation may be reported complete |
 | **Major** | Wrong altitude, ≥3-way duplication, self-contradiction, overstated confidence, a fidelity defect (a promoted paragraph that says more or less than its source entry), prose where a seam belongs | Resolve by revising; if it needs a decision only the user can make, surface it as `[UNRESOLVED]` |
 | **Minor** | Wording, formatting, a redundant clause | Fix silently |
 
@@ -303,6 +352,8 @@ found it* — not a different one. A fix asserted without re-running its own che
 
 **Landing audit:** N entries scanned · M candidate losses · K adjudicated as real → recovered
 **Claim verification:** N claims checked · M false → corrected
+**Credential search:** planted line printed: yes/no · N lines read · M real → `<file>:<line>` of each, never its value,
+or `not run: <reason>`; a planted line that did not print is `not run`, never `0 real`
 **Always-loaded delta:** one `<file> +N chars` per measured file · total +N chars (~T tokens), was +N₀ before this review
 **Fidelity read:** N promoted entries · M changed claims → corrected · planted claim rejected: yes/no,
 or `partial: N of M promoted entries read beside their source text`, or `not run: <reason>` (planted claim: not run)

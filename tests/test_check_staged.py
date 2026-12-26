@@ -25,7 +25,9 @@ with the global and system configuration pointed at an empty file (the system fi
 Windows install sets `core.autocrlf`, which would rewrite the fixtures), and with a
 ceiling above the repository, so a temporary folder that sits inside another checkout
 cannot be mistaken for a repository of its own. Files are written as bytes, so the
-fixture's line endings are the same on every platform.
+fixture's line endings are the same on every platform. `UV_PROJECT_ENVIRONMENT` points at this
+suite's own environment, whatever the outer process names; the case about a clone that has
+none removes it.
 """
 
 import os
@@ -102,6 +104,9 @@ def _isolated_env(folder: Path) -> dict[str, str]:
         GIT_CONFIG_SYSTEM=str(empty),
         GIT_CEILING_DIRECTORIES=str(folder),
         PYTHONDONTWRITEBYTECODE="1",
+        # An inherited value is dropped, and this suite's own environment named, as in
+        # test_check_pushed: the hook of a checkout with no `.venv` needs one.
+        UV_PROJECT_ENVIRONMENT=sys.prefix,
     )
     return env
 
@@ -526,6 +531,14 @@ def test_a_missing_ruff_is_exit_two_not_a_pass(tmp_path: Path) -> None:
     assert _OPT_OUT in outcome.output, outcome.output
 
 
+def test_the_hook_is_given_this_suites_environment_not_an_inherited_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other cases run the hook of this checkout, which may have no `.venv` of its own."""
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(tmp_path / "elsewhere"))
+    assert _isolated_env(tmp_path)["UV_PROJECT_ENVIRONMENT"] == sys.prefix
+
+
 def test_a_clone_without_an_environment_is_refused_without_creating_one(
     tmp_path: Path,
 ) -> None:
@@ -540,7 +553,9 @@ def test_a_clone_without_an_environment_is_refused_without_creating_one(
     shutil.copy2(_WRAPPER, kit / ".githooks" / _WRAPPER.name)
     shutil.copy2(_CHECKER, kit / "tests" / _CHECKER.name)
     shutil.copyfile(_PYPROJECT, kit / "pyproject.toml")
-    repo = _make_repo(tmp_path, hooks=False)
+    made = _make_repo(tmp_path, hooks=False)
+    bare_env = {k: v for k, v in made.env.items() if k != "UV_PROJECT_ENVIRONMENT"}
+    repo = _Repo(made.path, bare_env)
     _enable_hook(repo, kit / ".githooks")
     _write(repo, "scripts/good.py", _FORMATTED)
     _stage(repo, "scripts/good.py")

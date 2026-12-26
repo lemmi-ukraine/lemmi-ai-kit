@@ -1,5 +1,7 @@
 """Exercise installed flow tools against independent consumer projects."""
 
+import __future__
+
 import hashlib
 import os
 import re
@@ -1029,3 +1031,109 @@ def test_the_skill_says_what_the_registers_flag_counts_and_how_the_quantifiers_c
     assert _QUANTIFIERS_SENTENCE in section_b
     section_f = h2_section(skill, "F. Validate and close")
     assert _QUANTIFIERS_VALIDATION_SENTENCE in section_f
+
+
+# Every option of the flow tools that takes one value, with a value its parser accepts.
+_ONE_VALUE_OPTIONS = {
+    "find_absent_cross_flow_seams": {
+        "--root": ["docs"],
+        "--registers": ["docs"],
+        "--project-root": ["."],
+    },
+    "generate_flow_projections": {
+        "--section": ["all"],
+        "--project-root": ["."],
+        "--code-root": ["src"],
+        "--languages": ["python"],
+    },
+    "ts_symbols": {"--root": ["src"], "--languages": ["typescript"]},
+    "validate_flow_map": {
+        "--project-root": ["."],
+        "--code-root": ["src"],
+        "--check": ["sections"],
+        "--languages": ["python"],
+    },
+    "validate_register": {
+        "--flows-root": ["docs"],
+        "--project-root": ["."],
+        "--code-root": ["src"],
+        "--check": ["symbols"],
+        "--join": ["docs", "tasks"],
+        "--languages": ["python"],
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("tool", "option", "value"),
+    [
+        pytest.param(tool, option, value, id=f"{tool}{option}")
+        for tool, options in _ONE_VALUE_OPTIONS.items()
+        for option, value in options.items()
+    ],
+)
+def test_a_flow_tool_refuses_an_option_given_twice(
+    installation: tuple[Path, Path], tool: str, option: str, value: list[str]
+) -> None:
+    """argparse would keep the last value silently, so a second --project-root would
+    decide, unseen, which project is answered for."""
+    installed, project = installation
+    script = installed / f"scripts/{tool}.py"
+    done = run(script, project, option, *value, option, *value)
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert f"{option} is given twice" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("tool", "defaults", "target"),
+    [
+        (
+            "validate_flow_map",
+            ["--project-root", "{project}"],
+            ["scripts/fixtures/flow_map/conformant.md"],
+        ),
+        (
+            "validate_register",
+            ["--project-root", "{project}", "--flows-root", "docs/flows"],
+            ["scripts/fixtures/register/BUG-register-flow-example.md"],
+        ),
+        (
+            "generate_flow_projections",
+            ["--project-root", "{project}", "--section", "all"],
+            ["scripts/fixtures/flow_projection/conformant.md"],
+        ),
+        (
+            "find_absent_cross_flow_seams",
+            ["--project-root", "{project}"],
+            ["--root", "scripts/fixtures/flow_map/seam_probe", "--list-residue"],
+        ),
+    ],
+    ids=["flow-map", "register", "projections", "seams"],
+)
+def test_a_flow_tool_run_without_its_defaulted_options_answers_as_with_them(
+    installation: tuple[Path, Path],
+    tool: str,
+    defaults: list[str],
+    target: list[str],
+) -> None:
+    installed, project = installation
+    script = installed / f"scripts/{tool}.py"
+    named = [str(project) if value == "{project}" else value for value in defaults]
+    with_them = run(script, project, *named, *target)
+    without = run(script, project, *target)
+    # 2 is "could not measure": both runs must have judged the input.
+    assert with_them.returncode in (0, 1), with_them.stdout + with_them.stderr
+    assert (without.returncode, without.stdout) == (
+        with_them.returncode,
+        with_them.stdout,
+    ), without.stderr
+
+
+def test_the_shared_flow_module_evaluates_no_annotation_at_import(
+    installation: tuple[Path, Path],
+) -> None:
+    """Both validators import it. An evaluated `str | None` is a TypeError before Python 3.10:
+    a traceback with exit 1, the exit code that means findings."""
+    shared = installation[0] / "scripts/flow_support.py"
+    code = compile(shared.read_bytes(), str(shared), "exec", dont_inherit=True)
+    assert code.co_flags & __future__.annotations.compiler_flag
