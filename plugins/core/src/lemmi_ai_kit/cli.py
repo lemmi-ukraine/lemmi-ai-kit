@@ -728,7 +728,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "Reads the workspace's team map and child repositories and, with --spec, the "
             "spec's design.md, tasks.md and briefs; each --flows document adds its "
             "contract: hops. Only declared ids are compared. Without --spec it also judges "
-            "each service's freshness since the last service-index --write. Read-only unless "
+            "each service's freshness since the last service-index --write, in your clone and "
+            "on the shared branch (the default branch of the service's remote origin, as last "
+            "fetched, read through git): changed since read is a finding, and a difference in "
+            "only one of the two is a note and no finding. Read-only unless "
             "--write-baseline, which writes nothing and exits 2 when a service's freshness "
             "could not be measured. Exit 0 clean, 1 findings, 2 could not measure or no "
             "verdict, and 2 too when a service's freshness could not be measured and no "
@@ -848,10 +851,13 @@ def _build_parser() -> argparse.ArgumentParser:
             "folder, then in each child repository, its .ai/team-map.md and then its "
             "AGENTS.md. Prints the table's header, its delimiter row and every row, or with "
             "--service that service's row, then the file it read; then, for each printed "
-            "service in the order of its first row, a line freshness <service>: unchanged, "
-            "changed since read with the files, or unknown with the reason, and last a "
-            "sentence on what freshness cannot see. Read-only: it opens the search's files "
-            "and the printed services' read files only. Exit 0 printed, whatever the "
+            "service in the order of its first row, a line freshness <service>: with its state: "
+            "unchanged; only your clone differs, only the shared branch differs or changed "
+            "since read, each with the files; or unknown with the reason. The shared branch is "
+            "the default branch of the service's remote origin, as last fetched. Last comes a "
+            "sentence on what freshness cannot see. Read-only: it opens the search's files and "
+            "the printed services' read files, reads the shared branch through git and fetches "
+            "nothing. Exit 0 printed, whatever the "
             "freshness, 1 no such service, 2 could not measure; exit 1 and 2 print one line "
             "and no freshness. Every path is absolute."
         ),
@@ -3426,7 +3432,9 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     each verdict is `unknown` with what could not be measured; any other failure is raised to
     `main`, which exits 2 on it. It writes nothing; it opens
     the search's files, each through the workspace guard, and the read files of the printed
-    services that the provenance block holds a digest for, as `verdicts` opens them."""
+    services that the provenance block holds a digest for, as `verdicts` opens them, and it reads
+    the shared branch of a printed service that has one through git (`shared_branch.read`), which
+    fetches nothing."""
     if not given.is_absolute():
         return [
             f"could not measure: --workspace {given.as_posix()} is a relative path; every "

@@ -47,41 +47,36 @@ it from there.
 last `service-index` with `--write`: by content for each file whose content can change a value,
 and for a `package.json` and the service's root `AGENTS.md` and `README.md` only by the parts the
 kit reads from them; by presence for a file the kit counts by its name, a `tsconfig.json` only
-where a `package.json` sits beside it. Below the `read from` line comes one
-`freshness <service>:` line per printed service, in the order of its first row and once however many
-rows name it, then one sentence on what freshness cannot see. Each line gives one of three verdicts:
+where a `package.json` sits beside it. The kit looks at two copies of the service. *Your clone* is
+the files on your disk, with the branch and the edits they hold now. The *shared branch* is the
+branch that the remote named `origin` calls its default, such as `origin/main`, as this machine last
+fetched it; the kit reads it through git, fetches nothing and changes nothing. Below the `read from`
+line comes one `freshness <service>:` line per printed service, in the order of its first row and
+once however many rows name it, then one sentence on what freshness cannot see. Each line says which
+copy differs from the map; a line that names no shared branch speaks of your clone alone, as for a
+service folder of a monorepo or a service with no remote named `origin`. kit-setup's [workspace
+mode](../../kit-setup/references/workspace-mode.md#5-write-the-map-file-and-the-pointer) shows the
+lines whole. What to do at each:
 
-- `unchanged`: the service's source files are the ones the last write listed, and each file whose
-  content can change a value (an OpenAPI document, a `.proto` file, a `package.json`, the root
-  `AGENTS.md`, `README.md` or `Makefile`) still has the digest that write recorded, which for a
-  `package.json` and the root `AGENTS.md` and `README.md` is a digest of the parts the kit reads; a
-  file counted by its name, such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or
-  a GraphQL schema, is compared by its presence only. As the sentence says, an edit of those three
-  files outside the parts the kit reads, and a change anywhere else in the service, its code
-  included, also read as unchanged.
-- `changed since read`, then each changed file with `(edited)`, `(appeared)` or `(gone)`, and after
-  `could not read:` each file or folder that the last write could not read or that cannot be listed
-  or read now. It means that a file the kit read to fill the row has changed, not that a value has.
-  Every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more
-  than its line endings (a CRLF reads as LF) reads `changed since read` until a
-  `service-index` run with `--write --accept "<service>"`, and so does an edit of the command on the
-  first `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the
-  root `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses
-  as a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
-  the root one, its `scripts.test`; so does a root `README.md` left with a code block that never
-  closes or with bytes that are not UTF-8 text, while a root `AGENTS.md` left so gives no verdict:
-  the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to
-  a Routes table or a changed `scripts.test` string reads so though no value changes. A Routes
-  section runs to the next heading of its level or above, so a line added at its end, even the
-  blank line above a new heading placed directly below it, reads so too. A prose-only edit of the
-  service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
-  and its Routes sections, reads `unchanged`, and so does a dependency's new version in a
-  `package.json`. Read the named files before you rely on that row;
-  the dry run of `service-index` lists the service under
-  `held, your clone differs from the last write's`, with each value that accepting it would change,
-  or `no value differs`. A write without `--accept "<service>"` keeps the row as it is. When a value
-  differs, tell the person and offer the update (kit-setup's [workspace
-  mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)).
+- `unchanged, also on origin/main (last fetched: <day>)`: both copies match the map. Their source
+  files are the ones the last write listed, and each file whose content can change a value (an
+  OpenAPI document, a `.proto` file, a `package.json`, the root `AGENTS.md`, `README.md` or
+  `Makefile`) still has the digest that write recorded, which for a `package.json` and the root
+  `AGENTS.md` and `README.md` is a digest of the parts the kit reads; a file counted by its name,
+  such as `pyproject.toml`, a `.csproj`, `go.mod`, an AsyncAPI document or a GraphQL schema, is
+  compared by its presence only. As the sentence says, an edit of those three files outside the
+  parts the kit reads, and a change anywhere else in the service, its code included, also read as
+  unchanged. Rely on the row as of the printed day.
+- `unchanged in your clone; shared branch not known`, then why: only your clone was compared, and it
+  matches the map. Rely on the row only as far as your clone is up to date.
+- `only your clone differs`, then its files: the shared branch matches the map; your clone holds an
+  edit, another branch or an older commit. Rely on the row as of the printed day, and write nothing.
+- `only the shared branch differs`, then that branch's files: they differ from the map, and your
+  clone's do not. Before you rely on the row, fetch and look again (below).
+- `changed since read`, then the files. With the shared branch named after them (`on origin/main`),
+  both copies differ and the files are that branch's: before you rely on the row, fetch and look
+  again (below). Without it, or with `shared branch not known`, the files are your clone's: read
+  them there before you rely on the row.
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
@@ -93,6 +88,72 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   another case); the block has no entry for the service; the last write could not read one of the
   service's files or folders; a folder of the service cannot be listed now; a file the kit read
   cannot be read now; or the service has no source file to compare.
+
+Each file comes with `(edited)`, `(appeared)` or `(gone)`, and after `could not read:` comes each
+file or folder that the last write could not read or that cannot be listed or read now. The day
+reads `day not known` where git has no record of a fetch, as in a new clone. When the day is old or
+`day not known` and the plan rests on that row, ask the person to fetch first, with both commands of
+"Fetch and look again" below: after the team has moved or renamed its default branch on the host, the
+fetch alone leaves the old branch in the line, `unchanged, also on` it included, until
+`git remote set-head origin --auto` has run. When the reason after `shared branch not known` names git
+commands, they make the branch known: ask before you run them too.
+
+A file that differs is one the kit read to fill the row; a value need not have changed. Every edit
+of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more than its line
+endings (a CRLF reads as LF) is a difference, and so is an edit of the command on the first
+`Test command:` line that gives one, or of a section whose heading holds `Routes`, in the root
+`AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses as a
+JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in the
+root one, its `scripts.test`; so is a root `README.md` left with a code block that never closes or
+with bytes that are not UTF-8 text, while a root `AGENTS.md` left so in your clone gives no verdict:
+the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to a
+Routes table or a changed `scripts.test` string is a difference though no value changes. A Routes
+section runs to the next heading of its level or above, so a line added at its end, even the blank
+line above a new heading placed directly below it, is one too. A prose-only edit of the service's
+root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one and its
+Routes sections, is none, and neither is a dependency's new version in a `package.json`.
+
+An edit in your own clone reads `only your clone differs` and needs no write. Once it is on the
+shared branch and fetched, a clone without it reads `only the shared branch differs`, and a clone
+with it reads `changed since read`, until the map is written from a clone that stands on that
+branch. Where the line names no shared branch, or says it is not known, the edit reads
+`changed since read` at once.
+
+**Fetch and look again.** At `only the shared branch differs`, and at `changed since read` with a
+branch named, a colleague may have updated the row already, and your copy of the team project may lack
+that. So the line first says to pull the team project, and then prints two commands for the service's
+folder: `git fetch origin`, then `git remote set-head origin --auto`. Name all three and ask the person;
+run them only on a yes, because they use the network and write in the team project and in the service's
+`.git` folder. Then run the lookup again. When it now says that the shared branch matches the map, rely
+on the row. When the line stays, read the named files on that branch, not on the disk: in the service's
+folder, `git show 'origin/main:<file>'`, with the branch the line names and the file without the
+service's name in front; a name printed with a `?` is not the real one, which
+`git -c core.quotePath=false ls-tree -r --name-only origin/main` prints. Then tell the
+person and offer the update (kit-setup's [workspace
+mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
+clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
+date, with no edit and no ignored source file.
+
+- At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
+  ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
+  person's yes; the line then reads `changed since read`, and your clone stands on the branch. When
+  it stands on another branch, pull nothing, since that would merge the named branch into the
+  person's own: ask whether to switch to the named branch first, or leave the write to a clone that
+  stands on it. A file marked `(gone)` that your clone still holds after the pull is one git ignores
+  there: the write must come from a clone without it.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
+  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
+  because that records your own files as the team's map.
+- In a fork, or in a team that works on another branch than the one the line names, a difference can
+  stay though the row is right, and `matches the map` says nothing about the team's branch: read the
+  files on the team's own branch, and write nothing because of the line.
+
+The dry run of `service-index` judges your clone alone. At `changed since read`, and at
+`only your clone differs`, it lists the service under
+`held, your clone differs from the last write's`, with each value that accepting it would change, or
+`no value differs`; at `only the shared branch differs` it holds nothing. A write without
+`--accept "<service>"` keeps the row as it is. When the line names no shared branch, or says it is
+not known, and a value differs, tell the person and offer the update as well.
 
 Decide from the table and from where the task's files to modify lie:
 
@@ -559,21 +620,26 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **With `--flows`**, which needs `--spec`, it also reads the `contract:` ids of the named flow
   documents and reports one the contract table does not define (`unknown-contract`).
 - **Without `--spec`** it runs the workspace scan only: the team map against the repositories
-  directly inside the workspace, and each service's freshness, judged as the lookup judges it. A
-  service that reads `changed since read` is a Major `changed-since-read` finding at the service's
-  first row of the map file, naming the service and its files. The accepted-findings file keys it
-  by the service alone: an accepted one also accepts the service's later findings, whatever files
-  they name, until `--write-baseline` writes the file again, and prints as `stale:` while the
-  service reads `unchanged` or `unknown`. A row that names no service repository directly inside
+  directly inside the workspace, and each service's freshness, judged as the lookup judges it. Only
+  `changed since read` is a finding there: a Major `changed-since-read` at the service's first row
+  of the map file, naming the service and its files. The accepted-findings file keys it by the
+  service alone: an accepted one also accepts the service's later findings, whatever files they
+  name, until `--write-baseline` writes the file again, and prints as `stale:` while the service
+  reads anything else. A service that reads `only your clone differs` or
+  `only the shared branch differs` gets a note, no finding: it changes no exit code and enters no
+  accepted-findings file. A row that names no service repository directly inside
   the workspace is reported once, as `row-without-folder`, and left out of the freshness unless a
   reason holds for the whole map. A run with `--spec` judges no freshness.
 - **Output:** one line per finding, `<file>:<line>: <SEVERITY> <kind>: <subject>`, where the
   severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Without
   `--spec`, the line that says a service's freshness could not be measured stands above the
-  findings. Then comes the scan-surface line, which starts `--- spec-check:` and counts the findings
-  and what the run read; when the scan judged any service's freshness, the line also counts the
-  verdicts after the repositories, and the sentence on what freshness cannot see follows it. Under
-  them, a run that read a spec names the participants that matched no service
+  findings, and the notes stand below them, each `<file>:<line>: note: <service>:` and then the
+  service's freshness. Then comes the scan-surface line, which starts `--- spec-check:` and counts
+  the findings and what the run read; when the scan judged any service's freshness, the line also
+  counts the services in each state after the repositories, `only your clone differs` and
+  `only the shared branch differs` only when a service reads so, and names each service whose shared
+  branch is not known, which changes no exit code; the sentence on what freshness cannot see follows
+  the line. Under them, a run that read a spec names the participants that matched no service
   (`non-service participants: customer`), and a run without `--spec` whose scan completed says
   `spec: not given, workspace scan only`, also when it could not measure a service's freshness. A
   run that could not measure for another reason, or that gave no verdict, prints neither of these

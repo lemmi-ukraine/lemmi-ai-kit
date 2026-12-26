@@ -299,6 +299,7 @@ from lemmi_ai_kit import (
     checks,
     provenance,
     scaffold,
+    shared_branch,
     team_project,
     team_setup,
     workspace,
@@ -317,6 +318,7 @@ from lemmi_ai_kit.spec_tables import (
     Section,
     SourceLine,
     TeamMapRow,
+    document_of,
     parse_document,
     read_document,
     read_team_map_table,
@@ -669,8 +671,13 @@ def _walk(root: Path, inner: Collection[Path] = ()) -> _Walk:
     return walked
 
 
+def _skipped(name: str) -> bool:
+    """Whether no walk enters a folder of this name, on the disk or on a branch."""
+    return name.startswith(".") or name in SKIPPED_FOLDERS
+
+
 def _entered(folder: Path, walked: _Walk, inner: Collection[Path] = ()) -> bool:
-    if folder.name.startswith(".") or folder.name in SKIPPED_FOLDERS:
+    if _skipped(folder.name):
         return False
     if folder in inner:
         return False
@@ -817,14 +824,20 @@ def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
         raise CouldNotMeasure(path, None, OUTSIDE)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, NOT_REGULAR)
-    if _parts_kind(root, path) is not None:
-        return parts_digest(_file_parts(root, path, opened))
     try:
         data = opened.read_bytes()
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
+    return digest_bytes(root, path, data)
+
+
+def digest_bytes(root: Path, path: Path, data: bytes) -> str:
+    """The digest of `digest_file`, from the bytes `data` of the read file at `path`: the one digest
+    rule for a file on the disk and for the same file as git holds it on a branch."""
+    if _parts_kind(root, path) is not None:
+        return parts_digest(_file_parts(root, path, data))
     return stamp_digest(data)
 
 
@@ -840,22 +853,18 @@ def _parts_kind(root: Path, path: Path) -> str | None:
     return None
 
 
-def _file_parts(root: Path, path: Path, opened: Path) -> dict[str, object]:
+def _file_parts(root: Path, path: Path, data: bytes) -> dict[str, object]:
     """The parts the value readers take of the `package.json` or root Markdown file at `path`,
-    read from `opened`, the path the workspace guard returned, with the readers' own functions:
-    `read_document`, as Markdown for the two Markdown files only, then `_json_object`,
-    `_declares_typescript` and `_test_script` for a `package.json`, the last for the root one
-    only, and `_labelled` and `_routes_part` for a Markdown file. A content fault (bytes that are
-    not UTF-8 text or hold a byte `read_document` refuses, a code block that never closes, a
-    `package.json` that is no JSON object) gives the fixed marker: `parsed` or `readable` false,
-    no test and no routes. A file whose bytes cannot be read is could not measure, as
-    `read_document` says it: its error then names no line, where a content fault names one."""
+    read from its bytes `data` with the readers' own functions: `document_of`, as Markdown for the
+    two Markdown files only, then `_json_object`, `_declares_typescript` and `_test_script` for a
+    `package.json`, the last for the root one only, and `_labelled` and `_routes_part` for a
+    Markdown file. A content fault (bytes that are not UTF-8 text or hold a byte `document_of`
+    refuses, a code block that never closes, a `package.json` that is no JSON object) gives the
+    fixed marker: `parsed` or `readable` false, no test and no routes."""
     markdown = _parts_kind(root, path) == MARKDOWN_PARTS
     try:
-        document: Document | None = read_document(path, opened, markdown=markdown)
-    except CouldNotMeasure as problem:
-        if problem.line is None:
-            raise
+        document: Document | None = document_of(path, data, markdown=markdown)
+    except CouldNotMeasure:
         document = None
     if markdown:
         label = None if document is None else _labelled(document)
@@ -1810,7 +1819,10 @@ def _tracked_files(root: Path) -> frozenset[str]:
     """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
     project only. Could not measure when git cannot say."""
     try:
-        listed = _git(root, "ls-files", "-z")
+        # Each setting may lead git to a program that the repository names: the first before it reads
+        # the index, the second in place of a transport it does not have (`_git_environment`).
+        settings = ("-c", "core.fsmonitor=false", "-c", "help.autocorrect=0")
+        listed = _git(root, *settings, "ls-files", "-z")
     except _Stop as stop:
         raise CouldNotMeasure(
             root, None, f"the files git tracks could not be listed: {stop}"
@@ -2048,12 +2060,12 @@ def verdicts(
     block: workspace.MarkedBlock,
     services: Sequence[str],
     scan: workspace.WorkspaceScan | None = None,
-) -> dict[str, provenance.Verdict]:
+) -> dict[str, provenance.Judged]:
     """The freshness of each of `services`, keyed in the order given and once each, judged from
-    the provenance block of the file that holds the team map's `block` and from the files on
-    disk now. `scan` is the workspace's scan when the caller already holds one; else the
-    workspace is scanned with `block`'s tracked location, so the specs repository is never a
-    service.
+    the provenance block of the file that holds the team map's `block`, from the files on disk now
+    and from the service's shared branch as this machine last fetched it. `scan` is the
+    workspace's scan when the caller already holds one; else the workspace is scanned with
+    `block`'s tracked location, so the specs repository is never a service.
 
     What holds for the whole map is decided first, the same for every service: `block` stands in
     `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
@@ -2065,13 +2077,21 @@ def verdicts(
     is walked as a write walks it, with the same source rule, and the facts go to
     `provenance.compare`.
 
+    The shared branch (`shared_branch.read`) is asked, and its files go through the same rules to
+    the same `provenance.compare`, for a service that has a repository of its own with a remote
+    named `origin`, and whose clone gave a verdict other than `unknown`: also when the clone
+    agrees with the map, since only the branch can then say that the map is behind. A monorepo is
+    not asked: its map and its services are one commit, so an old clone's map is as old as its
+    files.
+
     Besides the map file, the only files opened are the stamped files the stamp holds a digest
     for that the walk lists and that no `unread` record covers, each through the workspace guard
     and only when it is a regular file (`digest_file`). That guard bounds the workspace, not the
     service's folder: a stamped path that is a link to a file elsewhere in the workspace is
     followed as far as the workspace boundary, as the write follows it, and one that leaves the
     workspace is never opened. A file the stamp holds no digest for, a file it does not list,
-    and a path read from the block are never opened. Nothing is printed, written or run.
+    and a path read from the block are never opened. Nothing is printed or written, and git is the
+    only program that runs, with the read-only commands of `git_objects` that fetch nothing.
 
     Only the failures that give a reason for `unknown` are caught: a refusal of the block at a
     line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
@@ -2083,7 +2103,7 @@ def verdicts(
         if scan is None:
             scan = service_scan(workspace_folder, block.tracked_location)
         folders = {repository.name: repository for repository in scan.repositories}
-    judged: dict[str, provenance.Verdict] = {}
+    judged: dict[str, provenance.Judged] = {}
     for service in dict.fromkeys(services):
         repository, entry = folders.get(service), entries.get(service)
         if whole_map is not None:
@@ -2094,8 +2114,108 @@ def verdicts(
             facts = provenance.Facts(folder_found=True)
         else:
             facts = _facts(workspace_folder, repository, entry)
-        judged[service] = provenance.compare(service, facts)
+        verdict = provenance.compare(service, facts)
+        shared = None
+        if (
+            repository is not None
+            and repository.top is None
+            and entry is not None
+            and verdict.state is not provenance.State.UNKNOWN
+        ):
+            shared = _shared(repository, entry)
+        judged[service] = provenance.Judged(verdict, shared)
     return judged
+
+
+def _shared(
+    repository: workspace.Repository, entry: provenance.Entry
+) -> provenance.Shared | None:
+    """What the shared branch says of the service `repository`: the map's entry for it compared, by
+    the rules of `compare`, with the files that branch holds (`_branch_facts`), or why nothing can
+    be said. None when it has no shared branch."""
+    branch = shared_branch.read(repository.path, Path(repository.name))
+    if branch is None:
+        return None
+    if isinstance(branch, shared_branch.NotKnown):
+        return provenance.Shared(here=branch.here, reason=branch.reason)
+    reason = ""
+    try:
+        facts = _branch_facts(branch, repository.path, entry)
+        verdict = provenance.compare(repository.name, facts)
+        if verdict.reason is provenance.Reason.NOTHING_TO_COMPARE:
+            # The map records no file and the branch holds none: they say the same.
+            verdict = provenance.Verdict(repository.name, provenance.State.UNCHANGED)
+    except shared_branch.NotWhole as problem:
+        verdict, reason = None, str(problem)
+    return provenance.Shared(branch.name, branch.here, branch.fetched, verdict, reason)
+
+
+def _branch_facts(
+    branch: shared_branch.Branch, root: Path, entry: provenance.Entry
+) -> provenance.Facts:
+    """`_facts` of the files the branch holds: the same walk rule, source rule and digests, over
+    git's list of its files, nothing read from the disk. A submodule, and a link that cannot be
+    followed for certain, count as folders that cannot be listed; a file whose checkout may hold
+    other bytes than git does counts as one that cannot be read, also where git's bytes are the
+    stamp's, since a fresh clone would then hold others."""
+    walked: dict[str, Path] = {}
+    unlisted: set[str] = set()
+    for name, held in branch.files.items():
+        parts = name.split("/")
+        submodule = held.mode == shared_branch.SUBMODULE
+        if any(_skipped(folder) for folder in (parts if submodule else parts[:-1])):
+            continue
+        if submodule:
+            unlisted.add(_stamp_path(root, root / name))
+        else:
+            walked[name] = root / name
+    targets = branch.targets(
+        name for name, path in walked.items() if is_source(root, path)
+    )
+    # The names of source files only: the one name `_counted` looks for is a source's, and a link
+    # to a folder, which `targets` leaves out, is no file of that name. Whether a link that cannot
+    # be followed is one is not known, so neither is whether the file beside it counts.
+    maybe = {(str(walked[name].parent), walked[name].name) for name in targets}
+    sure = {
+        (str(walked[name].parent), walked[name].name)
+        for name, target in targets.items()
+        if target is not None
+    }
+    # Each source file the branch lists, by its escaped path: its path, and the file git reads for
+    # it, which is another one for a link.
+    listed: dict[str, tuple[Path, str]] = {}
+    for name, target in targets.items():
+        if not _counted(walked[name], maybe):
+            continue
+        escaped = _stamp_path(root, walked[name])
+        if target is None or not _counted(walked[name], sure):
+            unlisted.add(escaped)
+        else:
+            listed[escaped] = walked[name], target
+    stamped = {
+        escaped: listed[escaped]
+        for escaped, file in entry.files.items()
+        if escaped in listed
+        and file.digest is not None
+        and not _waits(escaped, entry.unread)
+    }
+    rewritten = branch.rewritten(target for _, target in stamped.values())
+    content = branch.content(
+        target for _, target in stamped.values() if target not in rewritten
+    )
+    digests = {
+        escaped: digest_bytes(root, path, content[target])
+        if target in content
+        else None
+        for escaped, (path, target) in stamped.items()
+    }
+    return provenance.Facts(
+        folder_found=True,
+        entry=entry,
+        listed=frozenset(listed),
+        unlisted=frozenset(unlisted),
+        digests=digests,
+    )
 
 
 def _whole_map(
@@ -4816,7 +4936,8 @@ def _cell_safe(value: str) -> bool:
 
 
 def _git_environment() -> dict[str, str]:
-    """The environment without the variables that point git at another repository."""
+    """The environment without the variables that point git at another repository, and in which git
+    fetches no missing object: `ls-files` would, for a folder of a sparse index."""
     redirecting = {
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -4825,7 +4946,10 @@ def _git_environment() -> dict[str, str]:
         "GIT_OBJECT_DIRECTORY",
         "GIT_CEILING_DIRECTORIES",
     }
-    return {key: value for key, value in os.environ.items() if key not in redirecting}
+    kept = {key: value for key, value in os.environ.items() if key not in redirecting}
+    # A git older than 2.45 ignores the first. The second then allows only a transport that git does
+    # not have; an empty list would allow one with an empty name, which a setting can define.
+    return kept | {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"}
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:

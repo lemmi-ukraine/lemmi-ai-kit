@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Protocol, cast
 
 import pytest
+from test_shared_branch import not_reading, starts_recorded
 
 from lemmi_ai_kit import (
     accepted_findings,
@@ -6163,7 +6164,7 @@ def test_a_run_that_names_a_spec_asks_for_no_verdict(
         block: workspace.MarkedBlock,
         services: Sequence[str],
         scan: workspace.WorkspaceScan | None = None,
-    ) -> dict[str, provenance.Verdict]:
+    ) -> dict[str, provenance.Judged]:
         asked.append(services)
         return real(workspace_folder, block, services, scan)
 
@@ -6746,34 +6747,21 @@ def test_an_error_the_verdict_does_not_expect_ends_the_scan_as_could_not_measure
     assert "RuntimeError" in run.err and "unchanged" not in run.out
 
 
-def test_the_scan_runs_no_subprocess(
+def test_the_scan_starts_git_alone_and_only_to_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """team-map-provenance#TC-140 (2) (team-map-provenance#NFR-03): W2 with orders changed, a
-    call-through recorder on `subprocess.run` and `subprocess.Popen`. The scan makes no call;
-    the control, `service-index --write`, makes at least one, so the recorder is not blind."""
+    """team-map-provenance#TC-140 (2) (team-map-provenance#NFR-03, as
+    freshness-shared-branch#NFR-02 changed it): W2 with orders changed. The scan starts git, and
+    only with the commands that read a repository (`not_reading`); the control,
+    `service-index --write`, starts git with others, so the check is not blind."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     bumped(ws)
-    calls: list[str] = []
-    real_run = cast("Callable[..., object]", subprocess.run)
-    real_popen = cast("Callable[..., object]", subprocess.Popen)
-
-    def recorded_run(*args: object, **kwargs: object) -> object:
-        calls.append("run")
-        return real_run(*args, **kwargs)
-
-    def recorded_popen(*args: object, **kwargs: object) -> object:
-        calls.append("Popen")
-        return real_popen(*args, **kwargs)
-
-    # Replaces code, to prove a guard bites: each call is recorded and still made.
-    monkeypatch.setattr(subprocess, "run", recorded_run)
-    monkeypatch.setattr(subprocess, "Popen", recorded_popen)
+    starts = starts_recorded(monkeypatch)
     assert scan_of(capsys, ws).code == 1
-    assert calls == []
+    assert starts and not_reading(starts) == []
     assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
     capsys.readouterr()
-    assert calls, "the recorder saw no call of the write"
+    assert not_reading(starts)
 
 
 def test_a_finding_names_every_changed_file_sorted_and_none_cut(
