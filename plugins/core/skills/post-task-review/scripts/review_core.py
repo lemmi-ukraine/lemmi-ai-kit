@@ -21,28 +21,32 @@ USAGE (from anywhere inside the repository)
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
     --plan FILE      the plan's file list, one path per line, absolute or relative to the
                      repository's root: a trailing `/` covers a directory, `#` starts a comment.
-                     A line is read for each path in backticks that is there, one it only mentions too,
-                     and for the first one also when it is not. Without backticks it is read for the path
-                     it starts with after a bullet, a number (`1.`) or a checkbox (`[x]`), and for the
-                     list that goes on from it (`a.py, b.py and c.py`). In a table row, each cell is read so. The text around a path
-                     is ignored, and so is a list without spaces (`a.py,b.py`, `{a,b}.py`), a path with a
-                     mark at it (`a.py(new)`, `@a.py`), a pattern in another letter case (`*.MD`) and,
-                     without backticks, a path further on in a sentence, in bold of its own or behind
-                     an arrow, a `&` or a `/`.
+                     A line is read for each path in backticks that is there, one it only mentions
+                     too, and for the first one also when it is not. Without backticks it is read
+                     for the path it starts with after a bullet, a number (`1.`) or a checkbox
+                     (`[x]`), and for the list that goes on from it (`a.py, b.py and c.py`). In a
+                     table row, each cell is read so. The text around a path is ignored, and so is a
+                     list without spaces (`a.py,b.py`, `{a,b}.py`), a path with a mark at it
+                     (`a.py(new)`, `@a.py`, `a.py::test_x`, `a.py#L3`), a pattern in another letter
+                     case (`*.MD`) and, without backticks, a path further on in a sentence, in bold
+                     of its own or behind an arrow, a `&` or a `/`.
                      A name that nothing on disk or in git has is a path when its first folder is
                      there, when it ends like `.py` or in a `/`, when it is one such as Makefile, or
                      when it is typed `./NAME`. A folder in a list, in a table or in backticks behind the
                      first is written `src/`. A line with no path covers nothing, and one output line
                      counts those lines and shows the first ones.
-                     A line is about its first path and the list that goes on from it. One that it names
-                     further on (modify `src/a.py`, not `src/b.py`) is reviewed too, but it is no sign
-                     that the plan's work was done. Neither is a file that the plan forbids: behind a
-                     label that begins its line, `Files NOT to modify` or `Do not touch:`, and in the list
-                     below it, up to a blank line or the next label; in the section of such a heading
-                     (`##`, or one `#` with the word `files`); in the column of such a cell in a table's
-                     first row; right behind `do not touch` or `never edit`. Not so what stands behind
-                     `anything but` or `outside`. One output line names each forbidden file that changed.
-                     A plan that covers no other change exits 2.
+                     A line is about its first path and the list that goes on from it. One that it
+                     names further on (modify `src/a.py`, not `src/b.py`) is reviewed too, but it is
+                     no sign that the plan's work was done. A remark behind a path of the list is
+                     not read: in `src/a.py`, `src/b.py` (read only), a change of `src/b.py` alone
+                     counts as the plan's work. A file that the plan forbids is no such sign either:
+                     behind a label that begins its line, `Files NOT to modify` or `Do not touch:`,
+                     and in the list below it, up to a blank line or the next label; in the section
+                     of such a heading (`##`, or one `#` with the word `files`); in the column of
+                     such a cell in a table's first row; right behind `do not touch` or `never
+                     edit`. Not so what stands behind `anything but` or `outside`. One output line
+                     names each forbidden file that changed. A plan that covers no other change
+                     exits 2.
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
