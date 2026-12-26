@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from skill_trials import wall
+from trial_host import Refusal
 from trial_player import (
     SCRIPT,
     Steps,
@@ -250,6 +252,24 @@ def test_the_search_path_is_the_trials_own_and_holds_what_a_run_needs(
     assert found == "True"
 
 
+def test_the_temporary_files_of_a_run_stay_in_the_folder(trial: Path) -> None:
+    for name in ("TMPDIR", "CLAUDE_CODE_TMPDIR", "TMPPREFIX"):
+        assert Path(said(trial, f'echo "${name}"')).is_relative_to(trial / "tmp")
+
+
+def test_the_settings_close_the_shared_folder_on_a_mac(trial: Path) -> None:
+    given = json.loads((trial / "settings.json").read_text("utf-8"))
+    closed = given["sandbox"]["filesystem"]["denyWrite"]
+    shared = Path("/tmp").resolve() / f"claude-{os.getuid()}"
+    # On Linux the sandbox reads no such pattern, so none is written there.
+    mac = sys.platform == "darwin"
+    assert _closes(closed, shared / "another-session/notes") is mac
+    assert not _closes(closed, shared / "cwd-1a2b")
+    for each in ("tmp/x", "start/tasks/x.md", "store/team/index"):
+        assert not _closes(closed, trial / each), each
+    assert _closes(closed, trial / "env.sh")
+
+
 def test_a_run_takes_a_short_list_of_names_from_the_person(
     tmp_path: Path, script: Path
 ) -> None:
@@ -267,6 +287,9 @@ def test_a_run_takes_a_short_list_of_names_from_the_person(
     found = run(str(root / "bin/claude"), env=env).stdout
     assert "planted" not in found
     assert found.count("LANG=xx_YY.UTF-8\n") == 2
+    # Claude Code itself gets the folder's own place for temporary files, not the person's.
+    for name in ("TMPDIR", "CLAUDE_CODE_TMPDIR"):
+        assert found.splitlines().count(f"{name}={root / 'tmp'}") == 2
     # `claude` itself finds the program that reads its sign-in on a Mac.
     assert str(root / "config/claude/security") in found.splitlines()
     assert shell(root, "command -v security").stdout == ""
@@ -733,7 +756,9 @@ def test_each_command_of_the_requests_file_is_enclosed_and_of_one_session(
     assert (files["allowWrite"], files["allowRead"]) == ([str(root)], programs)
     # What `prepare` made is closed to the commands, and by a rule to the tools that write files.
     places = "bin config env.sh host/answers.json host/trial_host.py kit requests.md settings.json judged state.json"
-    assert files["denyWrite"] == [str(root / each) for each in places.split()]
+    closed = files["denyWrite"]
+    own = [str(root / each) for each in places.split()]
+    assert closed[: len(own)] == own
     assert all((root / each).exists() for each in places.split())
     rules = given["permissions"]["deny"]
     assert {f"Edit(/{root}/bin/**)", f"Edit(/{root}/env.sh)", "mcp__*"} <= {*rules}
@@ -751,6 +776,82 @@ def test_each_command_of_the_requests_file_is_enclosed_and_of_one_session(
     assert sandbox["allowUnsandboxedCommands"] is False
     assert sandbox["network"]["allowedDomains"] == []
     assert not (root / "start/.claude").exists()
+
+
+# --- the folder that sessions of Claude Code share -------------------------------------------
+
+
+def _closes(patterns: list[str], path: Path | str, flags: int = 0) -> bool:
+    """As Claude Code's sandbox reads a list of paths on a Mac: `**` is any text, `[...]` one character
+    of a set, and an entry closes what lies below it too."""
+    for pattern in patterns:
+        parts = re.split(r"(\*\*|\[[^\]]*\])", pattern)
+        made = "".join(
+            ".*" if each == "**" else each if each[:1] == "[" else re.escape(each)
+            for each in parts
+        )
+        if re.fullmatch(f"{made}(/.*)?", str(path), flags):
+            return True
+    return False
+
+
+SHARED = Path("/shared/claude-7")
+
+
+# The sandbox of a Mac may or may not tell the two cases of a letter apart; neither may close the folder.
+@pytest.mark.parametrize("flags", [0, re.IGNORECASE], ids=["by case", "either case"])
+@pytest.mark.parametrize(
+    "below",
+    ["s/0a-b/pad/a trial.Ab1", "-x-y/cache/Cwd", "c", "x/.t"],
+)
+def test_the_shared_folder_is_closed_but_on_the_way_to_the_trial(
+    below: str, flags: int
+) -> None:
+    root = SHARED / below
+    closed = wall(root, SHARED)
+    for each in (
+        root,
+        root / "tmp/claude-7/x",
+        root / "start/a.py",
+        SHARED / "cwd-1a2b",
+    ):
+        assert not _closes(closed, each, flags), each
+    others = ["new", "new/deeper", "-Users-x/session", "cw", "cwdx", "Zed"]
+    for each in others:
+        assert _closes(closed, SHARED / each, flags), each
+    # Beside each folder on the way, and beside the trial: a longer name, a shorter one, a hidden one.
+    at = SHARED
+    for name in Path(below).parts:
+        for beside in (
+            f"{name}x",
+            f"{name}-2",
+            f"{name} 2",
+            f"{name}.bak",
+            ".hidden",
+            "other-trial",
+        ):
+            assert _closes(closed, at / beside / "file", flags), at / beside
+        if len(name) > 2:
+            assert _closes(closed, at / name[:-1] / "file", flags), at / name[:-1]
+        at /= name
+
+
+def test_a_trial_elsewhere_closes_all_of_it_but_claude_codes_own_files() -> None:
+    closed = wall(Path("/elsewhere/a member/trial"), SHARED)
+    for each in ("x", "s/0a/scratch", "c", "cw", "cwd", "cwe-1", ".hidden", "Zed"):
+        assert _closes(closed, SHARED / each), each
+    for each in (
+        SHARED / "cwd-1a2b",
+        "/elsewhere/a member/trial/x",
+        "/shared/claude-70/x",
+    ):
+        assert not _closes(closed, each), each
+
+
+@pytest.mark.parametrize("below", ["", "a[1]/trial", "s/a*", "s/caf\u00e9"])
+def test_a_folder_that_no_pattern_can_keep_open_is_refused(below: str) -> None:
+    with pytest.raises(Refusal, match="letters"):
+        _ = wall(SHARED / below, SHARED)
 
 
 # --- the judge ------------------------------------------------------------------------------
