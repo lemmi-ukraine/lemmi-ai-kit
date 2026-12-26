@@ -40,9 +40,12 @@ point for an upload that has not happened.
 Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
-            assertion: every file on disk must be claimed by exactly one partition. Only the
-            repository of the working folder is asked. A root that belongs to another one, or is
-            a worktree or a submodule, fails, whatever it holds: look there before you remove it.
+            assertion: every file on disk must be claimed by exactly one partition. One
+            repository is asked: the one that holds this script, or, when none does, that of the
+            working folder. A root that belongs to another one, or is a worktree or a submodule,
+            fails, whatever it holds: look there before you remove it. A file in a folder named
+            backups, node_modules or __pycache__, or in .ai/tmp, is left out without a word:
+            look into such a folder yourself before you remove what holds it.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
@@ -282,8 +285,11 @@ def git(folder: Path, *args: str) -> list[str]:
         [find_program("git"), "-C", str(folder), *args], capture_output=True
     )
     if proc.returncode != 0:
-        message = " ".join(proc.stderr.decode("utf-8", "replace").split())[:200]
-        raise OSError(f"git {args[0]} in {folder}: {message}")
+        # A long text is cut at its front: git says why it stopped, and what to do, at the end.
+        message = " ".join(proc.stderr.decode("utf-8", "replace").split())[-1000:]
+        raise OSError(
+            f"git {args[0]} in {folder}: exit {proc.returncode}: {message or 'no message'}"
+        )
     return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
@@ -380,9 +386,10 @@ def _holds_repository(folder: Path) -> bool:
 
 
 def _files_on_disk(root: Path, base: Path) -> set[str]:
-    """The files under `base` outside the archives, named from `root`. Raises OSError for a folder
-    that cannot be read or entered, and for a damaged repository around `base` or below it, and
-    ValueError for a `base` whose path does not start with `root`."""
+    """The files under `base` outside the archives, named from `root`. Raises OSError for a damaged
+    repository around `base`, for one below it and for a folder that cannot be read, unless these
+    lie in an archive, and for any folder that can be listed and not entered. Raises ValueError for
+    a `base` whose path does not start with `root`."""
 
     def archived(folder: Path) -> bool:
         shown = f"/{folder.relative_to(root).as_posix()}/"
@@ -428,7 +435,7 @@ def cmd_census(root: Path, target: str) -> int:
         if top != asked:
             print(
                 f"FAIL  {target} belongs to {top}, a repository, worktree or submodule of its own.\n"
-                "      Nothing is counted: the census asks only the repository of the working folder.\n"
+                f"      Nothing is counted: this run asks only the repository {asked}.\n"
                 "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
                 "      stashes, and commits that are not pushed or that no branch or tag holds."
             )

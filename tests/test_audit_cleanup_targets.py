@@ -117,10 +117,13 @@ def consumer(tmp_path: Path) -> Consumer:
 
 
 def _audit(
-    consumer: Consumer, *args: str, env: dict[str, str] | None = None
+    consumer: Consumer,
+    *args: str,
+    env: dict[str, str] | None = None,
+    start: tuple[str, ...] = (),
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-B", str(consumer.script), *args],
+        [sys.executable, "-B", *start, str(consumer.script), *args],
         cwd=consumer.repo,
         env={**os.environ, **(env or {})},
         capture_output=True,
@@ -712,7 +715,7 @@ def test_census_fails_a_folder_of_another_repository(
 ) -> None:
     """A form of this gate asked such a folder's own repository, where its files count as tracked, and
     passed a worktree whose commit no branch or tag holds: git drops the commit once the worktree is
-    gone. The repository of the working folder is the one asked, and it can bring none of it back."""
+    gone. One repository is asked, here that of the working folder, and the message names both."""
     target, holder = _other(consumer, tmp_path, case)
 
     result = _audit(consumer, "census", "--root", target)
@@ -723,6 +726,7 @@ def test_census_fails_a_folder_of_another_repository(
     line = next(iter(result.stdout.splitlines()), "")
     assert line.startswith(f"FAIL  {target} belongs to "), out
     assert f"/{holder}, a repository, worktree or submodule of its own" in line, out
+    assert f"asks only the repository {consumer.repo.as_posix()}." in out, out
     assert "commits that are not pushed or that no branch or tag holds" in out, out
 
 
@@ -820,10 +824,18 @@ def test_census_does_not_judge_a_target_whose_listing_failed(
 @pytest.mark.parametrize(
     "listing", ["ls-files -z -- ", "--exclude-standard -- ", "--ignored -- "]
 )
+@pytest.mark.parametrize(
+    ("end", "why"),
+    [
+        ("echo 'fatal: stopped' >&2; exit 128", "exit 128: fatal: stopped"),
+        ("kill -9 $$", "exit -9: no message"),
+    ],
+)
 def test_census_does_not_judge_by_a_listing_that_stopped(
-    consumer: Consumer, tmp_path: Path, listing: str
+    consumer: Consumer, tmp_path: Path, listing: str, end: str, why: str
 ) -> None:
-    """Each of the three listings counts: git may print names and then fail."""
+    """Each of the three listings counts: git may print names and then fail, or be ended by a signal,
+    which is a negative exit code and leaves no text."""
     _write(consumer.repo, ".specs/draft.md", "untracked\n")
     real = shutil.which("git")
     stand_in = tmp_path / "bin" / "git"
@@ -832,7 +844,7 @@ def test_census_does_not_judge_by_a_listing_that_stopped(
         "bin/git",
         f"""#!/bin/sh
 '{real}' "$@" || exit
-case "$*" in *"{listing}"*) echo "fatal: stopped" >&2; exit 128 ;; esac
+case "$*" in *"{listing}"*) {end} ;; esac
 """,
     )
     stand_in.chmod(0o755)
@@ -840,7 +852,18 @@ case "$*" in *"{listing}"*) echo "fatal: stopped" >&2; exit 128 ;; esac
 
     result = _audit(consumer, "census", "--root", ".specs", env=env)
 
-    _assert_not_measured(result, "fatal: stopped")
+    _assert_not_measured(result, why)
+
+
+def test_census_prints_the_remedy_git_names(consumer: Consumer) -> None:
+    """git names it at the end of its text, which was cut before it. The first setting is git's own
+    way to act out a repository of another user."""
+    env = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+    result = _audit(consumer, "census", "--root", ".", env=env)
+
+    _assert_not_measured(result, "git config --global --add safe.directory")
+    assert len(result.stdout.splitlines()) == 1, _both(result)
 
 
 @pytest.mark.parametrize(
@@ -928,10 +951,19 @@ def test_census_passes_over_a_folder_it_cannot_read_only_in_an_archive(
         assert "(1 entries, 1 files on disk)" in result.stdout, _both(result)
 
 
+# From Python 3.14 on, Path.is_file() is os.path.isfile(), which says False where it raised before.
+# On an older Python the script's own look at each entry is shown to be needed only with that answer.
+_NEW_IS_FILE = (
+    "import os, pathlib, runpy, sys; del sys.argv[0]; pathlib.Path.is_file = os.path.isfile; "
+    "runpy.run_path(sys.argv[0], run_name='__main__')"
+)
+
+
 @_modes_hold
+@pytest.mark.parametrize("start", [(), ("-c", _NEW_IS_FILE)], ids=["", "3.14"])
 @pytest.mark.parametrize("name", ["locked", "backups"])
 def test_census_stops_at_a_folder_it_can_list_and_not_enter(
-    consumer: Consumer, name: str
+    consumer: Consumer, name: str, start: tuple[str, ...]
 ) -> None:
     """The old script ended in a traceback here, an exit of 1, in an archive too; from Python 3.14 on
     it passed, with no file counted."""
@@ -939,7 +971,7 @@ def test_census_stops_at_a_folder_it_can_list_and_not_enter(
     locked = consumer.repo / ".specs" / name
     locked.chmod(0o444)
     try:
-        result = _audit(consumer, "census", "--root", ".specs")
+        result = _audit(consumer, "census", "--root", ".specs", start=start)
     finally:
         locked.chmod(0o755)
 
