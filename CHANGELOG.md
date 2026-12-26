@@ -37,6 +37,42 @@ blocks.
 
 ## 2026-12-26
 
+### INFRA-ADDED: `lint overview` names the table rows of a spec overview that a page cuts off
+- **What:** `lint overview FILE` reads every table of a spec's `overview.md` and names each row with more or fewer cells than its header, with the line and both counts. It writes nothing, is report-only (exit 0 with findings) and is never part of `lint all`. Its last line is `OVERVIEW OK`, `OVERVIEW BROKEN`, or `OVERVIEW NOT CHECKED` with exit 2 for a file it cannot read or one that holds no table. The `spec-driven-dev` page on overviews gives this command in place of its rule to count the cells by hand, and the rule covers approvals as well as answers.
+- **Why:** text typed after a row's empty last cell doubles the pipe, and a page drops every cell past the last column, so a recorded approval or answer is not seen. In 114 overviews of the kit's own work (562 tables, 4,569 rows, older copies included) the check named 38 such rows. Each one hid real text, and a second Markdown reader agreed on every row. Most date from before the hand-count rule, and nothing had pointed them out since.
+- **Limits:** a quote, a numbered line or a deeply indented line that holds a pipe and stands right under a row is counted as a row. A one-column table with a bare `---` under its header, and a table inside a quote, are not read.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_tables.py`, `cli.py` there, `plugins/core/skills/spec-driven-dev/references/overview-and-changes.md`, `docs/working-on-the-kit.md`, `tests/test_lint_overview.py` (new)
+- **Affected workflows:** `spec-driven-dev`, when an approval or an answer is recorded in an overview
+- **Adopter action:** none; to find rows hidden earlier, run `lint overview` once on each open spec's `overview.md`
+
+### INFRA-MODIFIED: two maintainer pages, one testing rule and two slow-reader tests say what happens
+- **What:** `CONTRIBUTING.md` and `docs/working-on-the-kit.md` say that a skill's profile is its pack's own name and that `pack_for_profile()` needs no edit. `AGENTS.md` no longer says that the `test-conventions` skill loads by itself in this repository. The escaped-requirements test and the learnings-buffer test print the ratio of their time at 2n to their time at n, and warn from 3.
+- **Why:** the two pages described a mapping of six profiles that the function no longer needs. The skill loaded in none of 150 threads that edited the kit's Python (2026-12-15 retrospective). A reader with a small quadratic part passes a wide time bound: planted ones read 3.9 and 4.0 while the bounds passed.
+- **Files:** `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `tests/test_service_index.py`, `tests/test_handoff_ledger.py`
+- **Affected workflows:** maintaining the kit only
+- **Adopter action:** none
+
+### SKILL-MODIFIED: the set-up pages quote branch names, stop at a push address that differs, and leave the Python rules out of a project without Python
+- **What:**
+  - every git command of `kit-setup`'s publish, share and workspace pages, and of the team guide, puts a branch name in double quotes. A name that holds a double quote, a `$` or a backtick stops the run, and the lead is asked for another name;
+  - publish, step 2 prints each address a push goes to and the address `origin` is fetched from, without user part and query, and goes on only when they name one repository;
+  - the workspace page says when a service folder's rules load in a session started at a monorepo's top: in Claude Code once the session reads, writes or edits a file in that folder, in Codex only in a session started at or below it;
+  - `kit-setup` takes the `Python rules` section out of the `AGENTS.md` it fills when the user confirmed languages without Python. A team project keeps it, and so does a file whose section was changed;
+  - the README, the adoption guide and the FAQ say that the command a refresh prints shows what a new write would change. It writes nothing by itself.
+- **Why:** `a;id` is a valid branch name, and the printed push of such a branch ran `id`. `preflight` compares with the address `origin` is fetched from, so with another push address an older commit that nobody had read could reach another repository; a planted key did in a trial. The page said that a service's rules load only in a session started in its folder, which is wrong for Claude Code. A Go project carried 1,179 bytes of Python rules into every session until someone deleted them by hand.
+- **Limits:** the message that `service-index` prints for a merge conflict in the team map still shows its `git checkout` line without quotes.
+- **Files:** `plugins/core/skills/kit-setup/SKILL.md`, its `references/team-project.md` and `references/workspace-mode.md`, `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-as-a-team.md`, `tests/test_scaffold.py`, `tests/test_team_project_page.py`
+- **Affected workflows:** `kit-setup`, its workspace mode, and publishing, sharing and joining a team project
+- **Adopter action:** none; in a project without Python that an earlier release set up, delete the `### Python rules (Python projects)` section of `AGENTS.md` if you do not want it
+
+### INFRA-MODIFIED: the pages say that in Codex a person names the skill
+- **What:** the README, the adoption guide and the FAQ say that a skill loads by itself in Claude Code. A new part of the README's Codex install, "In Codex, name the skill you want", says what to do in Codex: ask for a skill by its full name, write the Python pack's two skills once into the project's `AGENTS.md`, or bring the descriptions back with the setting that Codex's own page names. The team guide says it for the two team skills, and the part on a company's own plugin asks for a skill name that tells what the skill is for. The line on the convention skills in the `AGENTS.md` that the kit writes into a new project names Claude Code too.
+- **Why:** since Codex CLI 0.176.0 (10 December 2026) the list of skills that Codex gives its model holds by default only names and locations, no descriptions. The pages still promised for both programs that a skill loads when its topic comes up. A Codex user who trusted that got no Python conventions and no word about it.
+- **Limits:** read in Codex's documentation and source at release 0.180.0, not run. The short description of the Python pack in the plugin lists still says "conventions your agent loads".
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-as-a-team.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`
+- **Affected workflows:** every skill in Codex, the Python pack's two convention skills first
+- **Adopter action:** in Codex, name the skill you want, and write the README's sentence for the Python pack into your `AGENTS.md` once; in Claude Code none
+
 ### INFRA-MODIFIED: the scaffold keeps a `CLAUDE.md` that `AGENTS.md` links to, and lists the files under a broken link
 - **What:**
   - where `AGENTS.md` is a link to `CLAUDE.md`, `scaffold` no longer writes the kit's `@AGENTS.md` into that file, with `--reseed` or on a plain run where the `CLAUDE.md` is not there yet. The file is listed as skipped, with the reason;
