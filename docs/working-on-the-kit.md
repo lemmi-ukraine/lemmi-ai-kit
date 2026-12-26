@@ -52,9 +52,8 @@ A skill directory with no row, or a row with no
 directory, makes `load_manifest()` raise and takes a large part of the suite down
 at once rather than pointing at the thing you just did.
 
-**`profile` identifies the owning pack.** The registry records a profile and
-`pack_for_profile()` resolves it to one native plugin. The current six
-profiles map one-to-one to their packs; unknown profiles fail validation.
+**`profile` is the owning pack's name.** An unknown profile fails validation, and
+`pack_for_profile()` needs no edit for a new pack: it accepts any profile that is a pack.
 Adding a pack means registering its profile as well as its name, as described in
 [Authoring a pack](authoring-a-pack.md#2-register-it--the-edits-new-pack-does-not-make).
 
