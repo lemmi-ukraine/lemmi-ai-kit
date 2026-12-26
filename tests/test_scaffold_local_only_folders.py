@@ -35,7 +35,13 @@ _SKILL_MD = (
 
 # Written out by hand on purpose: the expectation must not be read back from the code
 # under test, or a folder dropped from the code would drop out of the test with it.
-_LOCAL_ONLY = (".ai/tmp", ".ai/handoffs", ".ai/retrospectives", ".ai/usage")
+_LOCAL_ONLY = (
+    ".ai/tmp",
+    ".ai/handoffs",
+    ".ai/retrospectives",
+    ".ai/usage",
+    ".ai/consolidation-gates",
+)
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 

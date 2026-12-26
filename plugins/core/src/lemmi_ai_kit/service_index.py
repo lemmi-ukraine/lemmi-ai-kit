@@ -4296,6 +4296,7 @@ FRONT_MATTER_RE = re.compile(r"---[ \t]*")
 # An opening line of front matter that ends in a carriage return alone, which opens none.
 CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
 MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # The line that makes a heading of the text above it, an unfinished `<!--` right below that text
 # included, which then opens no comment.
 UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
@@ -4307,13 +4308,15 @@ INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
     """`Team kit: <release>, packs <list>`, then `, other plugins <list>` when the file names
-    some, from the team kit file's values once both passed their checks; None otherwise, and no
-    value that failed is ever copied."""
+    some, from the team kit file's values once both passed their checks; None otherwise. No value
+    that failed is ever copied: the line says that there is one."""
     if kit.release is None or kit.packs is None:
         return None
     line = f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
     if kit.others:
         line += f", other plugins {', '.join(kit.others)}"
+    if kit.packs_problem:
+        line += ", and a value that is no pack name"
     return line
 
 
@@ -4641,7 +4644,8 @@ def _may_be_a_link(data: bytes, tracked: Path) -> bool:
 
 def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     """Whether the workspace folder's `CLAUDE.md` at `path`, whose bytes are `data`, imports the
-    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold; not when it
+    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold, or the one beside
+    it when `tracked` is that folder; not when it
     cannot be read as text. In doubt the answer is no: that costs one more import line, which
     Claude Code loads once, and a wrong yes costs the team's rules.
 
@@ -4658,13 +4662,15 @@ def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     document = _claude_document(path, data)
     if document is None or CR_FRONT_MATTER_RE.match(data):
         return False
-    if _may_be_a_link(data, tracked):
+    beside = workspace.same_path(path.parent, tracked)
+    if not beside and _may_be_a_link(data, tracked):
         return False
     lines = [line.text for line in document.lines]
-    alone = LONE_SIGN_RE.search(tracked.name) is not None
-    prefix = re.escape(_needed_prefix(tracked)) or r"(?:\./)?"
+    alone = not beside and LONE_SIGN_RE.search(tracked.name) is not None
+    prefix = ("" if beside else re.escape(_needed_prefix(tracked))) or r"(?:\./)?"
+    name = "" if beside else f"{re.escape(_import_name(tracked))}/"
     imported = re.compile(
-        rf"(?<![^ \t])(?<!\\ )@{prefix}{re.escape(_import_name(tracked))}/"
+        rf"(?<![^ \t])(?<!\\ )@{prefix}{name}"
         rf"{re.escape(RULES_FILE)}(?![^ \t])"
     )
     for run in _text_runs(lines, data.startswith(BYTE_ORDER_MARK)):
@@ -4866,6 +4872,16 @@ def _no_import_reason(folder: Path, tracked: Path) -> str:
     return "" if workspace.is_file(tracked / RULES_FILE) else NO_RULES_FILE
 
 
+def _says_something(block: workspace.MarkedBlock) -> bool:
+    """Whether the team block `block` tells a session anything: a line that is neither blank nor a
+    heading is left once its comments are out."""
+    text = COMMENT_RE.sub("", "\n".join(line.text for line in block.body))
+    return any(
+        line.strip() and not MARKDOWN_HEADING_RE.match(line)
+        for line in text.splitlines()
+    )
+
+
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
@@ -4908,6 +4924,11 @@ def parent_claude(
                 refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
                 present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
+    elif before is not None and workspace.is_file(tracked / RULES_FILE):
+        # That `CLAUDE.md` is committed and the import the team's to add, so no write adds it.
+        rules = team_project.RulesImport(
+            f"@{RULES_FILE}", _imports_rules(path, before, tracked)
+        )
     diff = _file_diff(shown(path, workspace_folder), before, after)
     document = None if before is None else _claude_document(path, before)
     return team_project.ParentClaude(
@@ -4917,7 +4938,9 @@ def parent_claude(
         tuple(diff),
         absent=before is None,
         block_there=document is not None
-        and bool(workspace.blocks_in(document, scaffold.TEAM_BLOCK)),
+        and any(
+            map(_says_something, workspace.blocks_in(document, scaffold.TEAM_BLOCK))
+        ),
         block_current=before == alone,
         rules_import=rules,
     )

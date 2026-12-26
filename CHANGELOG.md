@@ -228,6 +228,30 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `team-project status` names what it passed over, and git ignores the record of an approved lessons clean-up
+- **What:** `team-project status` now names a second team map, or a broken one, that stops sessions in the services,
+  and a team block with no text in it; both count as left. It also names, not counted as left, a committed `CLAUDE.md`
+  that does not import the `AGENTS.md` beside it, a service whose sessions use its own `.ai/` folder for lessons and
+  usage and not the team project's, and a folder name that it cannot print. In `.ai/team-kit.toml` a pack may be
+  written by its plugin name, such as `lemmi-ai-kit-python`, and a value that is no name no longer hides the others.
+  The set-up gives `.ai/consolidation-gates/` an ignore file, and `team-project preflight` refuses a file there.
+- **Why:** the check said `ready` in each of these cases, while sessions in the services stopped, loaded none of the
+  team's rules, or kept their lessons where no teammate sees them. A plain `git add .ai` also took in the record of a
+  clean-up; that is on record twice.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py`, `scaffold.py` and `cli.py`,
+  `tests/test_team_project.py`, `tests/test_scaffold_local_only_folders.py`, `tests/trial_scenarios.py`, kit-setup's
+  `SKILL.md` and `references/team-project.md`, learning-consolidator's `references/consolidation-actions.md`,
+  `README.md`, `docs/faq.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`,
+  Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project and its later checks, the check before a push, kit-setup,
+  `learning-consolidator`
+- **Adopter action:** run kit-setup again for the new ignore file. When the `packs` of `.ai/team-kit.toml` hold a plugin
+  name such as `lemmi-ai-kit-python`, or a `name@marketplace` beside other packs, the team block in `CLAUDE.md` now gets
+  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine, and its lead
+  runs `service-index --write` once and commits, so that the `AGENTS.md` there names the same packs. Where the
+  team files lie around the services, the check names the block `with another text than the installed kit writes`, still
+  `ready`, until the lead runs `service-index --write` and commits it
+
 ### INFRA-MODIFIED: Given the specs repository, the map lookup and the spec check name the folder above; a lookup that finds no row says when your copy of the map is behind
 - **What:** where the map stands in a specs repository and the services lie beside it, `team-map` and `spec-check` given
   that repository now say that the services sit in the folder above and that this is the folder to give. The lookup

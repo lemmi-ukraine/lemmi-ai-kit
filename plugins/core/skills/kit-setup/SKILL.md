@@ -97,8 +97,8 @@ their yes. A diff is never cut: when it is long, save the output to a file under
 (where the scaffold has not run yet, the system's temporary folder: there is no `.ai/tmp/`
 and no ignore file there) and give the user its path with the list of files.
 
-The `.ai/` scaffolding includes four local-only folders, `.ai/tmp/`,
-`.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/` (the usage ledger's), each
+The `.ai/` scaffolding includes five local-only folders, `.ai/tmp/`, `.ai/handoffs/`,
+`.ai/retrospectives/`, `.ai/consolidation-gates/` and `.ai/usage/` (the usage ledger's), each
 with one self-ignoring `.gitignore` (`*`, then `!.gitignore`): git ignores every
 note in them but not that file, unless the project's own ignore rules already cover
 the folder (harmless: the notes stay ignored). The script edits no other ignore

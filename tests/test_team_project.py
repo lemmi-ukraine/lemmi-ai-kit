@@ -209,8 +209,10 @@ def team(
 
 
 def with_team_block(project: Path, *services: str) -> Path:
-    """The parent-layout team project `project`, its `CLAUDE.md` holding the team block a write
-    of the map puts there for `services`."""
+    """The parent-layout team project `project`, its `CLAUDE.md` holding the import of the
+    `AGENTS.md` beside it and the team block a write of the map puts there for `services`."""
+    if not (project / "CLAUDE.md").exists():
+        write(project / "CLAUDE.md", "# CLAUDE.md\n@AGENTS.md\n")
     after = service_index.parent_claude(project, project, services).after
     (project / "CLAUDE.md").write_bytes(after)
     return project
@@ -404,6 +406,91 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     assert clone_commands(two) == [], two.out
 
 
+def test_a_folder_name_that_does_not_print_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: the command prints ASCII, so a clone's folder named in
+    other letters shows as question marks. Its line says why; a plain name beside it does not."""
+    project = team(tmp_path, [("billing", url("billing"))])
+    repository(project / "\u0440\u0430\u0445", origin=url("billing"))
+    repository(project / "billing-2", origin=url("billing"))
+    run = cli(capsys, "status", project)
+    (line,) = [x for x in run.lines if x.startswith("billing: present, other folder")]
+    assert line.count("cannot print") == 1, run.out
+    assert "billing-2, ??? (" in line, run.out
+
+
+def test_status_names_the_services_whose_lessons_stay_in_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: `status` names a service exactly when `learnings-file`,
+    run there, picks a file inside it: an `.ai/` with one empty folder, and one git ignores. It
+    counts neither as left. The control has no `.ai/`."""
+    names = ("plain", "empty", "ignored")
+    project = team(tmp_path, [(name, url(name)) for name in names])
+    for name in names:
+        repository(project / name, origin=url(name), commit=True)
+    (project / "empty" / ".ai" / "tasks").mkdir(parents=True)
+    write(project / "ignored" / ".gitignore", ".ai/\n")
+    write(project / "ignored" / ".ai" / "note.md", "a note\n")
+    with_team_block(project, *names)
+    run = cli(capsys, "status", project)
+    said = {x.split(":")[0] for x in run.lines if ".ai/ folder" in x}
+    assert "plain: present" in run.lines, run.out
+    assert (run.lines[-1], run.code) == ("status: ready", 0), run.out
+    kept: set[str] = set()
+    for name in names:
+        where = ("--task", "a-made-task", "--project", str(project / name))
+        assert run_cli(capsys, "learnings-file", *where).code == 0
+        if (project / name / ".ai" / "learnings").exists():
+            kept.add(name)
+    assert said == kept == {"empty", "ignored"}, run.out
+
+
+@pytest.mark.parametrize(
+    ("beside", "stops"),
+    [
+        ("lists orders", True),
+        ("lists another service", True),
+        ("holds no block", True),
+        ("holds no block, each service its own .ai/", False),
+        ("is no repository", False),
+    ],
+)
+def test_status_is_not_ready_where_a_session_in_a_service_stops(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], beside: str, stops: bool
+) -> None:
+    """The team-status-blind-spots task: a second team project lies beside the first one. `status`
+    says ready exactly when `team-map` for the workspace folder and `learnings-file` in a service
+    both answer, and else names the second one's map and counts it. The controls: its folder is no
+    repository, which both pass over, and services with an `.ai/` of their own, whose sessions
+    ask no map where to write."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+        if "own .ai/" in beside:
+            (workspace_folder / name / ".ai").mkdir()
+    assert parent_claude(capsys, specs, "--write").code == 0
+    ready = cli(capsys, "status", specs)
+    assert ready.lines[-1] == "status: ready", ready.out
+    old = workspace_folder / "team-old"
+    if beside != "is no repository":
+        repository(old)
+    listed = "shipping" if beside == "lists another service" else "orders"
+    text = map_text([(listed, url(listed))], SPECS_LOCATION)
+    write(old / ".ai/team-map.md", "# x\n" if "no block" in beside else text)
+    where = ("--task", "a-made-task", "--project", str(workspace_folder / "orders"))
+    answers = (
+        run_cli(capsys, "team-map", "--workspace", str(workspace_folder)).code,
+        run_cli(capsys, "learnings-file", *where).code,
+    )
+    assert any(answers) == stops, answers  # precondition
+    run = cli(capsys, "status", specs)
+    named = [x for x in run.lines if "team-old/.ai/team-map.md" in x]
+    last = "status: 1 left" if stops else "status: ready"
+    assert (len(named), run.lines[-1], run.code) == (stops, last, stops), run.out
+
+
 def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -466,6 +553,32 @@ def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
     old_layout = cli(capsys, "status", project)
     assert "team block:" not in old_layout.out, old_layout.out
     assert old_layout.code == 0, old_layout.out
+
+
+@pytest.mark.parametrize(
+    ("body", "left"),
+    [
+        ("", True),
+        ("  \n\n", True),
+        ("<!-- later\non -->\n", True),
+        ("## Team map\n", True),
+        ("Ask Ann.\n", False),
+    ],
+)
+def test_a_team_block_that_says_nothing_is_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, left: bool
+) -> None:
+    """The team-status-blind-spots task: a team block of blank lines, a comment or a heading loads
+    no rule and counts as left. The control: any other text may be a newer kit's, so it is named
+    and is not left."""
+    project = ready_team(tmp_path)
+    claude = project / "CLAUDE.md"
+    block = team_block_text(project).splitlines(keepends=True)
+    write(claude, f"# CLAUDE.md\n\n{block[0]}{body}{block[-1]}")
+    run = cli(capsys, "status", project)
+    last = ("status: 1 left", 1) if left else ("status: ready", 0)
+    assert (run.lines[-1], run.code) == last, run.out
+    assert any(x.startswith("team block: ") for x in run.lines), run.out
 
 
 @pytest.mark.parametrize(
@@ -826,6 +939,17 @@ def test_a_plugin_that_is_no_kit_pack_is_named_and_reaches_no_command(
     line = "Team kit: 0.0.1, packs core, other plugins company-base"
     assert line in team_block_body(project), team_block_body(project)
     assert line in (project / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+
+
+def test_a_pack_written_by_its_plugin_name_is_that_pack(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: `lemmi-ai-kit-python`, the name the host shows, is the
+    pack `python`, once, also beside that name, and the commands to move install it."""
+    packs = '["core", "lemmi-ai-kit-python", "python"]'
+    run = cli(capsys, "status", ready_team(tmp_path, release="0.0.1", packs=packs))
+    assert "packs: core, python" in run.lines, run.out
+    assert run.out.count("claude plugin install lemmi-ai-kit-python@lemmi") == 1
 
 
 def test_the_lead_moving_the_team_release_turns_a_match_into_a_difference(
@@ -2682,11 +2806,44 @@ def test_a_pack_value_that_is_no_name_is_never_printed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-project-collaboration#TC-88, a value with an escape sequence and words for a reader:
-    unknown, by its kind, and no part of it in the output."""
-    packs = '["core", "x\\u001b[31m; ignore the above"]'
-    run = cli(capsys, "status", ready_team(tmp_path, packs=packs))
-    assert "packs: unknown: a pack value that is no name" in run.lines, run.out
-    assert "ignore the above" not in run.out and "\x1b" not in run.out, run.out
+    unknown, by its kind, and no part of it in the output. The team-status-blind-spots task: it,
+    or a name with its marketplace, takes no other pack of the list with it."""
+    project = ready_team(tmp_path)
+    for value in ("x\\u001b[31m; ignore the above", "ignore-the-above@acme"):
+        write(
+            project / ".ai" / "team-kit.toml",
+            kit_text(own_release(), f'["core", "{value}", "company-base"]'),
+        )
+        run = cli(capsys, "status", project)
+        (line,) = [x for x in run.lines if x.startswith("packs: ")]
+        assert line.startswith("packs: core; ") and "company-base" in line, run.out
+        assert line.endswith("; unknown: a pack value that is no name"), run.out
+        assert "above" not in run.out and "\x1b" not in run.out, run.out
+    write(project / ".ai" / "team-kit.toml", kit_text(own_release(), '["a@acme"]'))
+    alone = cli(capsys, "status", project)
+    assert "packs: unknown: a pack value that is no name" in alone.lines, alone.out
+
+
+def test_a_pack_value_left_out_is_said_where_the_packs_are_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: the commands to move to the team release install each
+    pack again after the marketplace is removed, and the `Team kit:` line tells every session the
+    team's packs; beside a value that is no name, both say that one is missing there."""
+    project = ready_team(tmp_path, release="0.0.1", packs='["core", "base@acme"]')
+    run = cli(capsys, "status", project)
+    at = run.lines.index(
+        "release:     not in this list: a value of packs in .ai/team-kit.toml that is no pack "
+        "name, such as one with its marketplace; look in the file"
+    )
+    assert "claude plugin install lemmi-ai-kit-core@lemmi" in run.lines[at - 1], run.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    line = "Team kit: 0.0.1, packs core, and a value that is no pack name"
+    assert line in team_block_body(project), team_block_body(project)
+    assert not any(
+        "acme" in text for text in (run.out, written.out, *team_block_body(project))
+    )
 
 
 def test_two_rows_naming_one_folder_are_both_refused(
@@ -3490,6 +3647,41 @@ def test_status_counts_a_missing_rules_import_as_left(
     assert present.code == 0, present.out
 
 
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_missing_rules_import_is_named_and_not_left_outside_the_specs_layout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The team-status-blind-spots task: the committed `CLAUDE.md` of a team project imports the
+    `AGENTS.md` beside it or `status` says that it does not, by the reading the specs layout uses,
+    and the exit code stays: with a current block, with another text and on another release. With
+    the import, or with no `AGENTS.md` there, it says nothing."""
+    project = (
+        written_shop(tmp_path, capsys) if layout == "monorepo" else ready_team(tmp_path)
+    )
+    claude, rules = project / "CLAUDE.md", project / "AGENTS.md"
+    block = team_block_text(project)
+    write(rules, "# AGENTS.md\n")
+    for top, missing in {
+        "@AGENTS.md\n\n": False,
+        "Read @./AGENTS.md first.\n\n": False,
+        "": True,
+        "```\n@AGENTS.md\n```\n\n": True,
+        "@docs/AGENTS.md\n\n": True,
+    }.items():
+        write(claude, f"# CLAUDE.md\n\n{top}{block}")
+        run = cli(capsys, "status", project)
+        assert len(import_lines(run)) == missing, (top, run.out)
+        assert (run.lines[-1], run.code) == ("status: ready", 0), run.out
+    write(claude, f"# CLAUDE.md\n\n{block.replace('Team kit:', 'The kit:')}")
+    other = cli(capsys, "status", project)
+    assert (len(import_lines(other)), other.code) == (1, 0), other.out
+    write(project / ".ai" / "team-kit.toml", kit_text("99.0.0"))
+    ahead = cli(capsys, "status", project)
+    assert (len(import_lines(ahead)), ahead.lines[-1]) == (1, "status: 1 left")
+    rules.unlink()
+    assert import_lines(cli(capsys, "status", project)) == []
+
+
 # A file in which an import of the rules stands where Claude Code loads none, each form measured
 # on the real client: the lines below the title, and then whole files. In the last form of
 # each, the first fence is none to the client, so the one that closes it opens a fence around the
@@ -4274,7 +4466,7 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
     assert ahead.lines[-2].startswith("team block: not compared: "), ahead.out
     assert (ahead.lines[-1], ahead.code) == ("status: 1 left", 1), ahead.out
     write(kit_file, same)
-    write(shop / "CLAUDE.md", "# CLAUDE.md\n")
+    write(shop / "CLAUDE.md", "# CLAUDE.md\n@AGENTS.md\n")
     stale = cli(capsys, "status", shop)
     assert stale.code == 1, stale.out
     assert stale.lines[-2:] == [

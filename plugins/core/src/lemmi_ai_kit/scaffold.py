@@ -223,7 +223,8 @@ _ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
 # suffix, so the project can compare the two and merge or replace.
 KIT_NEW_SUFFIX = ".kit-new"
 
-# The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
+# The local-only folders the skills call gitignored, `consolidation-gates`, whose record of an
+# approved clean-up is never committed, and `usage`, whose ledger records nothing
 # in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
 # note in the folder but not the rule, and the rule travels with the folder. Where the
@@ -232,7 +233,13 @@ KIT_NEW_SUFFIX = ".kit-new"
 # `assets/ai/`: a star in a payload folder would also ignore every other file put there
 # in the kit's own tree. No other ignore file is ever written; the project's root
 # `.gitignore` is not touched.
-_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives", "usage")
+_LOCAL_ONLY_FOLDERS: tuple[str, ...] = (
+    "tmp",
+    "handoffs",
+    "retrospectives",
+    "usage",
+    "consolidation-gates",
+)
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 _CLAUDE_PLACEHOLDERS: dict[str, Literal["user", "auto", "internal"]] = {

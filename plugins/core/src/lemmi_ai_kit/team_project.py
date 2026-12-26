@@ -22,11 +22,12 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
-  another build or another release may have written it. A map in `AGENTS.md`, the old layout, has
-  no such block: the parent layout then prints no line, while a monorepo, and the specs layout until
-  `parent-claude --write` writes one, print that it is not current. A `CLAUDE.md` that is a link
-  never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
-  whether that `CLAUDE.md`
+  another build or another release may have written it; one with no text counts as none. There too
+  a file that does not import the `AGENTS.md` beside it is named, not left. A map in `AGENTS.md`,
+  the old layout, has no such block: the parent layout then prints no line, while a monorepo, and
+  the specs layout until `parent-claude --write` writes one, print that it is not current. A
+  `CLAUDE.md` that is a link never holds it, and is named with its fix. In the specs layout a
+  second line, `rules import:`, says whether that `CLAUDE.md`
   imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
   loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
   included); a file that is absent or a link gets the team block's line alone. In a monorepo
@@ -36,6 +37,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   lists the rows that name none of the project's own folders (`_without_own`). Where a repository
   sits directly inside and git tracks no list of service folders, a first line, `not read:`, names
   each declaration left unread and the list to commit.
+  A present service whose sessions use its own `.ai/` for lessons and usage is named so, not left. A
+  `team maps:` line, which counts as left, names what stops a session in a service, a second team
+  map beside the services most often (`_maps_line`).
   Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
@@ -206,7 +210,13 @@ _PLAIN = (
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
 # The same names as `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
-LOCAL_ONLY_FOLDERS = ("tmp", "handoffs", "retrospectives", "usage")
+LOCAL_ONLY_FOLDERS = (
+    "tmp",
+    "handoffs",
+    "retrospectives",
+    "usage",
+    "consolidation-gates",
+)
 
 # Where the kit is published, and the marketplace name its packs install from.
 KIT_REPOSITORY = "lemmi-ukraine/lemmi-ai-kit"
@@ -221,6 +231,8 @@ _PACK_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _PLUGIN_NAMES: dict[str, str] = {
     pack: plugin for pack, plugin in PACK_PLUGIN_NAMES.items()
 }
+# A team may write a pack by its own name or by its plugin's, the one the host shows.
+_PACK_OF = {plugin: pack for pack, plugin in _PLUGIN_NAMES.items()}
 
 # The three forms a clone URL may take. A host starts and ends with a letter or a digit, a user
 # starts with neither `-` nor `.`, and an scp-like path does not start with `-`, so ssh can read
@@ -317,7 +329,8 @@ class Release(Enum):
 class TeamKit:
     """The team kit file as read. `problem` says why the file itself gave no values: missing or
     malformed (`measured` True), or there and unreadable (`measured` False). Each value is None,
-    with its own problem, when it fails its check, and is never used then. `others` holds the
+    with its own problem, when it fails its check, and is never used then; `packs_problem` beside
+    packs says that the list holds a value left out of them. `others` holds the
     names in `packs` that have a pack name's form and are no pack of this kit, such as a plugin
     of the team's own: they are printed, and never go into a command."""
 
@@ -371,10 +384,10 @@ class Service:
 
 @dataclass(frozen=True)
 class RulesImport:
-    """The import of the specs repository's `AGENTS.md` in the workspace folder's `CLAUDE.md`:
-    the `line` a write puts there, and whether the file has an import that loads that file
-    already. `refusal` says why a write adds no line though none does, with the way out, and is
-    empty otherwise."""
+    """The import of the team project's `AGENTS.md` in the workspace folder's `CLAUDE.md`:
+    the `line` a write puts there in the specs layout, and whether the file has an import that loads
+    that file already. `refusal` says why a write adds no line though none does, with the way out,
+    and is empty otherwise."""
 
     line: str
     present: bool
@@ -388,10 +401,10 @@ class ParentClaude:
     it already is that file byte for byte, its bytes then, and the diff from what it holds now.
     `link` marks a file that is a link, which neither is ever written through: it is not
     current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
-    `block_there` is whether it holds a team block at all, whatever its text, and `block_current`
-    whether that is the current one, the import aside; `rules_import`
-    is None where there is no import to judge: the file is a link, or the layout is not the specs
-    layout."""
+    `block_there` is whether it holds a team block that says anything, whatever its text, and
+    `block_current` whether that is the current one, the import aside; `rules_import`
+    is None where there is no import to judge: the file is a link, or outside the specs layout it
+    is absent or no `AGENTS.md` lies beside it."""
 
     path: Path
     current: bool
@@ -713,19 +726,24 @@ def _checked_release(value: object) -> tuple[str | None, str]:
 def _checked_packs(
     value: object,
 ) -> tuple[tuple[str, ...] | None, tuple[str, ...], str]:
-    """The kit's packs in the list `value`, the other names in it, and why there are none. One
-    value that is no name refuses the whole list: what it was meant to be is not known."""
+    """The kit's packs in the list `value`, the other names in it, and why there are none, or why
+    the list may lack one: a value that is no name, as `name@marketplace` is none, is left out."""
     if value is None:
         return None, (), f"no packs in {TEAM_KIT_FILE}"
     if not isinstance(value, list):
         return None, (), "packs not a list"
     names: list[str] = []
     others: list[str] = []
+    problem = ""
     for item in cast("list[object]", value):
         if not isinstance(item, str) or not _PACK_NAME_RE.fullmatch(item):
-            return None, (), "a pack value that is no name"
-        (names if item in PACKS else others).append(item)
-    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), ""
+            problem = "a pack value that is no name"
+            continue
+        pack = _PACK_OF.get(item, item)
+        (names if pack in PACKS else others).append(pack)
+    if problem and not names and not others:
+        return None, (), problem
+    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), problem
 
 
 def printed(text: str, instead: str = "?") -> str:
@@ -885,16 +903,16 @@ def _compared(kit: TeamKit, installed: str) -> tuple[Release, str]:
     return Release.DIFFERS, f"release: differs: installed {own}, team {kit.release}"
 
 
-def _move_lines(
-    release: str, packs: tuple[str, ...] | None, others: tuple[str, ...]
-) -> list[str]:
+def _move_lines(kit: TeamKit, release: str) -> list[str]:
     """The host's own commands to move to the team release; `release` has passed its check.
     Claude Code's are the steps of the adoption guide's "Stay on a numbered release"; Codex's
     pin, `--ref`, is from its documentation and was never run. `others`, the names the installed
     kit has no pack for, get no command: one can be a pack of the team's newer release, so the
     line that names them says where to look. With such names alone no command is printed, since
-    its placeholder would invite one of them."""
-    plugins = [_PLUGIN_NAMES[pack] for pack in packs or ()]
+    its placeholder would invite one of them. A value left out as no name is said too: the steps
+    remove the marketplace first, so a pack missing from the list would stay away unseen."""
+    others = kit.others
+    plugins = [_PLUGIN_NAMES[pack] for pack in kit.packs or ()]
     if not plugins and not others:
         plugins = ["<plugin of each pack>"]
     reinstall = [
@@ -907,6 +925,11 @@ def _move_lines(
             f"release:     {lead}: {', '.join(others)}: a pack of the kit's release "
             f"{release}, or a plugin of the team's own; look in that release first, then in the "
             "team's rules"
+        )
+    if kit.packs is not None and kit.packs_problem:
+        reinstall.append(
+            f"release:     not in this list: a value of packs in {TEAM_KIT_FILE} that is no pack "
+            "name, such as one with its marketplace; look in the file"
         )
     return [
         'release: to move on Claude Code (the adoption guide\'s "Stay on a numbered release"):',
@@ -931,6 +954,8 @@ def _packs_line(kit: TeamKit) -> str:
         line += (
             f"; other plugins, no packs of the installed kit: {', '.join(kit.others)}"
         )
+    if kit.packs_problem:
+        line += f"; unknown: {kit.packs_problem}"
     return line
 
 
@@ -945,7 +970,7 @@ def release_check(team_project: Path, installed: str = __version__) -> ReleaseCh
     state, line = _compared(kit, installed)
     lines = [line]
     if state is Release.DIFFERS and kit.release is not None:
-        lines += _move_lines(kit.release, kit.packs, kit.others)
+        lines += _move_lines(kit, kit.release)
     if not kit.problem:
         lines.append(_packs_line(kit))
     return ReleaseCheck(state, tuple(lines))
@@ -1094,6 +1119,12 @@ def judge_service(
     return Service(name, ServiceState.MISSING, command=f"git clone -- {url} {name}")
 
 
+def _named(entry: str) -> str:
+    """`entry`, a folder's name, for a line: the command prints ASCII and a `?` for each other
+    character, so a name with one says so."""
+    return entry if entry.isascii() else f"{entry} (a name this command cannot print)"
+
+
 def _held_elsewhere(
     folder: Path, entries: Sequence[str], named: Collection[str], url: str
 ) -> list[str]:
@@ -1143,12 +1174,34 @@ def judge_services(
                 service = Service(
                     row.service,
                     ServiceState.OTHER_FOLDER,
-                    f"{', '.join(held)}: a clone of its address; rename "
+                    f"{', '.join(map(_named, held))}: a clone of its address; rename "
                     f"{'it' if len(held) == 1 else 'one of them'} to {row.service}, the name "
                     "the kit finds the service by",
                 )
         judged.append(service)
     return judged
+
+
+def _with_own_folder(folder: Path, service: Service) -> Service:
+    """`service` of the services folder `folder`, its line saying so when the place for a
+    session's lessons and usage is an `.ai/` folder of its own, by the rule those writes follow. A
+    service without one is its own place too while no team map counts beside it, as when the main
+    checkout of a linked worktree has none: the line on the team block names that cause."""
+    path = folder / service.name
+    try:
+        if (
+            service.state is not ServiceState.PRESENT
+            or not checks.marks_a_project(path / workspace.KIT_FOLDER)
+            or workspace.resolve_kit_project(path).path != path.resolve()
+        ):
+            return service
+    except CouldNotMeasure:
+        return service  # The writes stop there, so nothing is kept.
+    return replace(
+        service,
+        detail="sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)",
+    )
 
 
 def _service_line(service: Service) -> str:
@@ -1171,9 +1224,9 @@ class TeamBlock(Enum):
 @dataclass(frozen=True)
 class TeamBlockCheck:
     """`status`'s lines on the `CLAUDE.md` that holds the team block: the block's own, and
-    in the specs layout the rules import's. `import_line` is None when the block's line already
-    reports the file (absent, a link, or one that could not be measured) and in a monorepo;
-    `import_missing` counts as left."""
+    the rules import's, outside the specs layout only where it is missing. `import_line` is None
+    when the block's line already reports the file (absent, a link, or one that could not be
+    measured); `import_missing` counts as left, in the specs layout alone."""
 
     state: TeamBlock
     line: str
@@ -1198,6 +1251,12 @@ OTHER_TEXT = (
 OTHER_RELEASE = (
     "not compared: each release writes its own text, and the installed kit is not at the "
     "team's release"
+)
+
+NO_IMPORT = (
+    "rules import: missing in {path}: no import of the AGENTS.md beside it was found, so a session "
+    "may not load the team's rules; unless your team means that, the team lead adds the line "
+    "@AGENTS.md and commits the file (not counted as left)"
 )
 
 
@@ -1245,6 +1304,10 @@ def _team_block_check(
     rules = None if parent.absent else parent.rules_import
     import_line = None if rules is None else _rules_import_line(parent.path, rules)
     import_missing = rules is not None and not rules.present
+    if committed:
+        # Named and not left: a team may leave it out, and no member repairs a committed file.
+        import_line = NO_IMPORT.format(path=parent.path) if import_missing else None
+        import_missing = False
     if parent.block_current:
         return TeamBlockCheck(
             TeamBlock.CURRENT,
@@ -1255,12 +1318,13 @@ def _team_block_check(
     if committed and parent.block_there:
         if release is Release.DIFFERS:
             return TeamBlockCheck(
-                TeamBlock.NOT_COMPARED, f"team block: {OTHER_RELEASE}"
+                TeamBlock.NOT_COMPARED, f"team block: {OTHER_RELEASE}", import_line
             )
         return TeamBlockCheck(
             TeamBlock.OTHER_TEXT,
             f"team block: in {parent.path}, with another text than the installed kit writes: "
             f"{OTHER_TEXT}",
+            import_line,
         )
     return TeamBlockCheck(
         TeamBlock.NOT_CURRENT,
@@ -1397,6 +1461,7 @@ def _status_lines(
     services: Sequence[Service],
     team_block: TeamBlockCheck | None,
     services_listed: bool = True,
+    maps_line: str | None = None,
 ) -> Outcome:
     lines = [*release.lines]
     if services_listed:
@@ -1406,12 +1471,15 @@ def _status_lines(
     if commands:
         lines.append(f"clone plan, to run in {folder}:")
         lines += commands
+    if maps_line is not None:
+        lines.append(maps_line)
     if team_block is not None:
         lines.append(team_block.line)
         if team_block.import_line is not None:
             lines.append(team_block.import_line)
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
+    left += maps_line is not None
     left += team_block is not None and team_block.state is TeamBlock.NOT_CURRENT
     left += team_block is not None and team_block.import_missing
     if (
@@ -1423,6 +1491,22 @@ def _status_lines(
     if left:
         return Outcome((*lines, f"status: {left} left"), 1)
     return Outcome((*lines, "status: ready"), 0)
+
+
+def _maps_line(folder: Path, services: Sequence[Service]) -> str | None:
+    """The line on what stops, in the services folder `folder`, the map lookup or the lessons of a
+    session in a service that is there, a second team map most often, by the rules those follow."""
+    try:
+        workspace.search_team_map(folder)
+        for service in services:
+            if service.state is ServiceState.PRESENT:
+                workspace.resolve_kit_project(folder / service.name)
+    except CouldNotMeasure as problem:
+        return (
+            f"team maps: {_where(problem, folder)}; sessions in the services stop at this: keep "
+            f"one team project, in one copy, in {folder}, or repair the file named"
+        )
+    return None
 
 
 def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
@@ -1477,7 +1561,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         ):
             return _monorepo_status(release, tracked, compose)
         judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
-        services = judge_services(folder, judged)
+        services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]
     except CouldNotMeasure as problem:
         release = release_check(project)
         return Outcome(
@@ -1487,7 +1571,8 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     # With some rows its own folders, its `CLAUDE.md` is checked as a monorepo's is.
     if not same or block.in_map_file or len(judged) < len(rows):
         team_block = _team_block_check(folder, checkout, compose, release.state)
-    outcome = _status_lines(release, folder, services, team_block)
+    maps_line = _maps_line(folder, services)
+    outcome = _status_lines(release, folder, services, team_block, maps_line=maps_line)
     if unread is None:
         return outcome
     return Outcome((unread, *outcome.lines), outcome.exit_code)
