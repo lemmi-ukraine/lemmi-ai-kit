@@ -2213,6 +2213,64 @@ def test_a_doc_without_the_heading_of_the_changes_is_named(
     assert "## Changes" in listed(run)[UNREAD][name]
 
 
+# --- the templates of the skill -------------------------------------------------------------
+
+TEMPLATES = Path(__file__).parents[1] / "plugins/core/skills/team-docs/references"
+AS_OF_RE = re.compile(r"^- As of: .*$", re.MULTILINE)
+
+
+def filled(template: str, commits: Mapping[str, str]) -> str:
+    """The doc that a member makes of `template`, each open place filled. The entries of `As of` get the
+    services of `commits` in turn, with the commit and the folders of each; a place in the text gets the
+    words that stand in it."""
+    text = template.replace("<login>", "octocat").replace("<today>", "2026-11-02")
+    (as_of,) = AS_OF_RE.findall(text)
+    services = iter(commits.items())
+    entries: list[str] = []
+    for entry in as_of.split(";"):
+        service, commit_read = next(services)
+        entry = re.sub("<(other )?service>", service, entry)
+        for path in CODE:
+            entry = entry.replace("<folder>", path.rpartition("/")[0], 1)
+        entries.append(entry.replace("<commit>", commit_read))
+    return re.sub("<([^<>]+)>", r"\1", text.replace(as_of, ";".join(entries)))
+
+
+def right_verdict(template: str) -> str:
+    """The verdict on a doc made of `template` while no code has changed, by what its `As of` asks for."""
+    (as_of,) = AS_OF_RE.findall(template)
+    if "not checked" in as_of:
+        return NOT_CHECKED
+    return UNCHANGED if "<commit>" in as_of else NO_CODE
+
+
+def test_each_template_of_the_skill_reads_as_a_team_doc_once_it_is_filled(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-90. The folder is listed, so a template that is added is read too."""
+    templates = {
+        path.name: path.read_text(encoding="utf-8")
+        for path in sorted(TEMPLATES.glob("*.md"))
+    }
+    assert templates, TEMPLATES
+    team = world(root)
+    commits = {name: land(team, name, CODE, OLD)[:10] for name in ("api", "web")}
+    for file, template in templates.items():
+        name = put(team, file, filled(template, commits))
+        run = docs(capsys, "stale", team, "--doc", name)  # as the skill checks it
+        assert (run.code, run.err, counts(run)) == (0, "", (1, 0, 0)), run.out + run.err
+        found, line = verdict(run, name)
+        assert found == right_verdict(template) and "owner `octocat`" in line, run.out
+    every = (0, "", (len(templates), 0, 0))
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == every, run.out + run.err
+    run = docs(capsys, "changes", team, "--since", "2026-11-02")
+    assert (run.code, run.err, counts(run)) == every, run.out + run.err
+    changes = "\n".join(change_lines(run))
+    of_each = re.findall(r"(?m)^- 2026-11-02, `docs/(.+?)`: `octocat: .+`$", changes)
+    assert of_each == list(templates), run.out
+
+
 # --- the files of the docs home -------------------------------------------------------------
 
 
@@ -2679,7 +2737,8 @@ def test_every_command_gives_the_same_without_a_host_tool_and_without_a_network(
     root: Path,
 ) -> None:
     """team-progress-and-docs#TC-129. The search path holds git, and in the second run a `gh` that
-    leaves a mark."""
+    leaves a mark. A page that a command writes is a part of what it gives, and is taken away, so
+    that the next run writes it too."""
     team, base = one_service(root)
     land(team, "api", {"src/pay/b.py": "other\n"})
     put(team, "one.md", doc(f"api {base[:7]} src/pay; billing {base[:7]} src"))
@@ -2704,6 +2763,7 @@ def test_every_command_gives_the_same_without_a_host_tool_and_without_a_network(
         ("team-project", "preflight", *project, "--text", str(text)),
         page,
         (*page, "--check"),
+        (*page, "--write"),
         (*page, "--ref", "default"),
         ("board", "--page", *project, "--compare", str(states)),
         ("team-docs", "stale", *project),
@@ -2725,8 +2785,18 @@ def test_every_command_gives_the_same_without_a_host_tool_and_without_a_network(
     subprocess.run([tool], check=True)
     assert mark.exists()  # it does leave a mark
     mark.unlink()
+    written = team.project / "PROGRESS.md"
+
+    def given(args: tuple[str, ...], path: Path) -> tuple[int, bytes, bytes, bytes]:
+        done = in_a_process(args, path)
+        held = written.read_bytes() if written.exists() else b""
+        written.unlink(missing_ok=True)
+        return *done, held
+
     for args in commands:
-        without = in_a_process(args, plain)
-        assert without[0] == 0 and (without[1] or "--check" in args), (args, without)
-        assert in_a_process(args, with_a_tool) == without, args
+        without = given(args, plain)
+        code, out, _, held = without
+        assert code == 0 and (out or held or "--check" in args), (args, without)
+        assert bool(held) == ("--write" in args), args
+        assert given(args, with_a_tool) == without, args
     assert not mark.exists()
