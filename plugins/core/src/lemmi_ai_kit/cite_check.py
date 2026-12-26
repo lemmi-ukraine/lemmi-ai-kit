@@ -1516,7 +1516,11 @@ class _Run:
     def _in_other_case(self, path: str) -> str | None:
         """The path as the folders below the root spell it, when `path`, which the system opens,
         differs from that in letter case; `None` when it does not, or when a folder cannot say.
-        Each folder is listed once, and only as the guard returns it."""
+        Each folder is listed once, and only as the guard returns it. Two paths in the wrong case
+        get `None` too, so they pass on a disk that ignores case: an accented name in two Unicode
+        forms (decomposed on the disk, composed in the document), because the two never compare
+        equal, and a path that leaves the root and comes back (`../proj/DOCS/a.md`), because no
+        folder lists its `..`."""
         written: list[str] = []
         for part in os.path.normpath(path).split(os.sep):
             folder = "/".join(written) or "."
