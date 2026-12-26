@@ -183,7 +183,7 @@ the branch-shaped triggers; these are the session-shaped ones:
 | A new deliverable appeared | `topology.md` has no row for it | Re-run `stacked-pr-planner`, then re-derive §1's cap |
 | A wave would start below the usage floor | preflight the usage guard (a reading older than a few minutes is stale during a fan-out) | Checkpoint continuation notes; do not start the wave. If the project's AGENTS.md or its override documents say the usage window is not a gate, report the reading and its age, if one exists, and never defer, shrink or skip verification on a wave because of it; §1's derivation 3 then reads "not applied: project opt-out" |
 | A blocker went a full wave unanswered | dates in `roadmap.md` §3 | Re-state what is UNKNOWN because of it; do not silently assume |
-| Status claim needs settling | `git grep -l <symbol> origin/dev` (in a fork's clone, the parent's `dev`, as `branch-diff-review` step 1 reads it) | Content, **never** ancestry — ancestry answers a different question after a squash-merge |
+| Status claim needs settling | `git grep -l <symbol> origin/dev` (in a fork's clone, read `dev` as `branch-diff-review` step 1 does) | Content, **never** ancestry — ancestry answers a different question after a squash-merge |
 
 ### §7 Honest limits
 Three things to state plainly, because a plan that hides them gets over-trusted:

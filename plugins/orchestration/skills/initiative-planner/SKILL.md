@@ -445,8 +445,8 @@ numbering on top. A bare `grep` for "B1" surfaces every referent with nothing to
   re-read. A risk noticed once and not escalated is functionally unnoticed, and a trigger that must
   be re-read to fire has the same failure mode.
 - **Status cells are claims with dates.** "Did this land?" asks **content, not ancestry**:
-  `git grep -l <symbol> origin/dev` (in a fork's clone, the parent's `dev`, as `branch-diff-review`
-  step 1 reads it). After a squash-merge, ancestry gave **three false "nothing is merged" verdicts**.
+  `git grep -l <symbol> origin/dev` (in a fork's clone, read `dev` as `branch-diff-review` step 1
+  does). After a squash-merge, ancestry gave **three false "nothing is merged" verdicts**.
 
 Session-plan triggers worth carrying in every initiative:
 
