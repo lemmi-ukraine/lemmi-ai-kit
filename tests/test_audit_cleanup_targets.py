@@ -1347,7 +1347,7 @@ def test_a_record_of_another_brief_of_that_name_settles_nothing(
         (".specs/plan/roadmap.md", Path(folder, call[2]).as_posix()),
         ("docs/roadmap.md", full),
     ]
-    spent = []
+    spent: list[subprocess.CompletedProcess[str]] = []
     for place, written in own:
         _write(repo, place, f"`{written}` is settled.\n")
         spent.append(_audit(inside, *call))
@@ -1765,6 +1765,30 @@ def test_refs_counts_the_path_from_each_folder_that_holds_the_reader(
 
     assert result.returncode == exits, _both(result)
     assert _listed(result.stdout) == ({reader} if exits else set()), _both(result)
+
+
+@pytest.mark.parametrize(
+    ("record", "name"),
+    [
+        ("services/b/roadmap.md", ".specs/billing/briefs/T1.md"),
+        (".specs/billing/part/topology.md", "briefs/T1.md"),
+    ],
+)
+def test_a_record_settles_the_brief_that_lies_nearest_to_it(
+    consumer: Consumer, record: str, name: str
+) -> None:
+    """From the record's folder the path leads to a brief of its own, from further up to the target."""
+    target = ".specs/billing/briefs/T1.md"
+    nearest = (Path(record).parent / name).as_posix()
+    for brief in (target, nearest):
+        _write(consumer.repo, brief, "the brief\n")
+    _write(consumer.repo, record, f"`{name}` is settled.\n")
+
+    other = _audit(consumer, "extraction", "--target", target)
+    own = _audit(consumer, "extraction", "--target", nearest)
+
+    assert other.returncode == 1 and "NOT SPENT" in other.stdout, _both(other)
+    assert own.returncode == 0 and "SPENT" in own.stdout, _both(own)
 
 
 @pytest.mark.parametrize("gate", [*_SWEEPS, "extraction"])

@@ -47,9 +47,10 @@ outermost: `refs`, `fundep`, `extraction` and `evidence` look there, and print e
 names the target as it was typed, in full, or by its path from a folder that holds both: `tasks/x.md` in a
 service of a monorepo is the service's own. `refs` does not count the bare name `x.md` in another file of
 that `tasks`, since many files share one. What lets a file go, which is code or a settled record, counts
-only in the project, and a record settles only what it names by such a path or in full. From inside a
-`.specs` that is a repository of its own, the project is the one around it. A project of which git holds no
-file is no part of the repository around it.
+only in the project, and a record settles only what it names by such a path or in full; where that path
+leads to a file nearer to the record, it settles that one. From inside a `.specs` that is a repository of
+its own, the project is the one around it. A project of which git holds no file is no part of the
+repository around it.
 
 The answer lists under "not searched" what it did not read: a repository that only holds the script,
 what `--within` leaves out, a link to a folder elsewhere, and what cannot be opened.
@@ -733,6 +734,17 @@ class _Sweep:
             if one in line
         )
 
+    def is_settled(self, line: str, path: Path) -> bool:
+        """Does this line of the record `path` name the target by a path that leads to it? A path is
+        followed from the record's own folder first: a nearer file of that path is another brief."""
+        for one in self.paths_for(path):
+            if _is_path_in(line, one):
+                places = (folder / one for folder in path.parents)
+                first = next(filter(os.path.exists, places), self.target)
+                if os.path.samefile(first, self.target):
+                    return True
+        return False
+
     def weigh(self, line: str, path: Path) -> None:
         """Remember a hit that can only mean this target, since no call may leave it out."""
         self.sure |= any(_stands_whole(line, one) for one in self.paths_for(path))
@@ -1367,7 +1379,7 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
             body = path.read_text(encoding="utf-8", errors="replace")
         except OSError as error:
             return _unmeasured(target, error)
-        names, paths = sweep.names_for(path), sweep.paths_for(path)
+        names = sweep.names_for(path)
         for lineno, line in enumerate(body.splitlines(), 1):
             if not any(_cites_this_file(line, known, name) for known in names):
                 continue
@@ -1375,7 +1387,7 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
             if any(m in line.lower() for m in OPEN_STATE_MARKERS):
                 open_cites.append(row)
             # `briefs/run.md` in the record of another folder is that folder's own brief.
-            elif sweep.is_own(path) and any(_is_path_in(line, one) for one in paths):
+            elif sweep.is_own(path) and sweep.is_settled(line, path):
                 homes.append(row)
 
     print(f"EXTRACTION  {target}\n{sweep.report()}")
