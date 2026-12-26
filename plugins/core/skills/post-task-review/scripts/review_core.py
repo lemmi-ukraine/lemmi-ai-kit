@@ -19,8 +19,9 @@ USAGE (from anywhere inside the repository)
         [--assertion TOKEN ...] [--max-rows N]
 
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
-    --plan FILE      the plan's file list, one path per line: a trailing `/` covers a directory, a
-                     bullet, backticks and text after the path are ignored, `#` starts a comment.
+    --plan FILE      the plan's file list, one path per line, absolute or relative to the
+                     repository's root: a trailing `/` covers a directory, a bullet, backticks
+                     and text after the path are ignored, `#` starts a comment.
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
@@ -29,7 +30,9 @@ USAGE (from anywhere inside the repository)
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
                      file, and the way to list the readers of a name the diff adds
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
-                     it narrows where names are searched, not which are derived (a plan limits those)
+                     it narrows where names are searched, not which are derived (a plan limits those).
+                     Write `lib`, not `src/../lib`: an untracked folder this account may not open is
+                     not named when only a relative path with `..` in it leads there
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
     --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
                      printed as NOT CHECKED
@@ -61,12 +64,16 @@ task changed.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
-       paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
-       changed test file that git printed no hunk for, more names or rows than a cap allows, a
-       --roots entry under which git lists no file on disk, a --tests entry that matches no such
-       file and no changed path, or a repository inside this one that no section read (above). A
-       blank --roots or --tests entry is refused, exit 2 too.
+       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed paths
+       (unless it holds a path relative to the root and none of its paths names a tracked file: they
+       are git-ignored or not there yet), a plan whose git-ignored files could not be listed, no
+       Commands section to read, a changed test file that git printed no hunk for, more names or
+       rows than a cap allows, a --roots entry under which git lists no file on disk or that lies
+       outside the repository, a --tests entry that matches no such file and no changed path, a
+       changed file or a folder this account may not open, or a repository inside this one that no
+       section read (above). A blank --roots or --tests entry is refused, exit 2 too, and so is any
+       option given twice but --symbol and --assertion: argparse would keep the last one and drop
+       the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -80,6 +87,7 @@ import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import warnings
@@ -209,12 +217,19 @@ _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _ROW_LINES = 5
 _ROW_WIDTH = 120
 _HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
-# The section's diff is asked for code files only, matched without regard to case as the extension
-# test is, so that --text (which makes git print hunks for a file an attribute marks `-diff`) is
-# never applied to an image or an archive.
-_CODE_DIFF_PATHSPECS = tuple(
+# The code files of the whole tree, matched without regard to case as the extension test is. Section
+# 7's diff is asked for them only, so that --text (which makes git print hunks for a file an
+# attribute marks `-diff`) is never applied to an image or an archive.
+_CODE_PATHSPECS = tuple(
     f":(icase)*{extension}" for extension in sorted(_CODE_EXTENSIONS)
 )
+# Git finds no file under this one. With no pathspec at all it would read the whole tree.
+_NO_FILE = ":(exclude)*"
+# Python's parser takes about 280 MB of memory for each MB of dense code.
+_PARSE_LIMIT_MB = 2
+_LONE_RETURN = re.compile(rb"\r(?!\n)")
+# Git's own words in the C locale. The name can hold an apostrophe or a line break.
+_CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
 
 class _GitError(Exception):
@@ -263,7 +278,15 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
-def _git(root: Path | None, *args: str, ok: tuple[int, ...] = (0,)) -> bytes:
+def _git(
+    root: Path | None,
+    *args: str,
+    ok: tuple[int, ...] = (0,),
+    warned: list[bytes] | None = None,
+) -> bytes:
+    """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
+    C locale's words then: a translation can put a name in quotes of its own."""
+    env = None if warned is None else {**os.environ, "LC_ALL": "C"}
     try:
         command = [
             find_program("git"),
@@ -272,12 +295,14 @@ def _git(root: Path | None, *args: str, ok: tuple[int, ...] = (0,)) -> bytes:
             "core.quotePath=false",
             *args,
         ]
-        proc = subprocess.run(command, cwd=root, capture_output=True, check=False)
+        proc = subprocess.run(command, cwd=root, capture_output=True, check=False, env=env)
     except OSError as exc:
         raise _GitError(f"git cannot run ({exc.strerror})") from exc
     if proc.returncode not in ok:
         detail = proc.stderr.decode("utf-8", "replace").strip()
         raise _GitError(detail or f"git {args[0]} exited {proc.returncode}")
+    if warned is not None:
+        warned.append(proc.stderr)
     return proc.stdout
 
 
@@ -293,6 +318,11 @@ class _Report:
         self.failed: set[int] = set()
         self.not_checked = 0
         self.skipped = 0
+        self.locked: list[str] = []  # changed files and folders this account may not open
+
+    def hides(self, entry: str) -> bool:
+        """Whether a given path may lead to one this account may not open."""
+        return any(_leads_to(entry, path) for path in self.locked)
 
     def open(self, number: int, title: str) -> None:
         self.section = number
@@ -374,7 +404,7 @@ def _stored(file: Path) -> bytes:
 def _holds_lines(file: Path) -> bool:
     """Whether a path is a file with lines of its own. Those behind a link are another file's, which
     did not change with the link."""
-    return file.is_file() and not file.is_symlink()
+    return not file.is_symlink() and file.is_file()
 
 
 def _style(data: bytes) -> tuple[str, int, int]:
@@ -389,8 +419,21 @@ def _style(data: bytes) -> tuple[str, int, int]:
     return ("crlf" if crlf else "lf"), lf, crlf
 
 
-def _read_plan(path: Path) -> list[str]:
+def _as_listed(root: Path, given: str) -> str:
+    """A --plan or --tests entry in the form git prints paths in: with forward slashes, and an
+    absolute one under the root made relative to it."""
+    path = given.replace("\\", "/").removeprefix("./")
+    inside = _from_root(root, Path(path))
+    if inside == Path(path):
+        return path
+    return inside.as_posix() + ("/" if path.endswith("/") else "")
+
+
+def _read_plan(path: Path, root: Path) -> tuple[list[str], set[str]]:
+    """The plan's entries in the form git prints paths in, and those of them that were written that
+    way, relative to the root and inside it, rather than absolute."""
     entries: list[str] = []
+    relative: set[str] = set()
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
     for raw in path.read_text(encoding="utf-8-sig").splitlines():
@@ -399,11 +442,20 @@ def _read_plan(path: Path) -> list[str]:
             continue
         line = re.sub(r"^[-*+]\s+", "", line)
         ticked = re.search(r"`([^`]+)`", line)
-        token = ticked.group(1) if ticked else line.split()[0]
-        token = token.replace("\\", "/").removeprefix("./")
+        # The path ends at the first space, unless it is absolute and the root's own path holds one.
+        ends = [gap.start() for gap in re.finditer(r"\s|$", line)]
+        typed = [ticked.group(1)] if ticked else [line[:end] for end in ends]
+        token = typed[0].replace("\\", "/").removeprefix("./")
+        as_written = _in_work_tree(token)
+        if not as_written:
+            paths = [_as_listed(root, text) for text in typed]
+            # A cut at the root itself is no entry: the folder beside it can be named `<root> copy`.
+            paths = [at for at in paths if at != "."] or paths
+            token = next((at for at in paths if not Path(at).is_absolute()), paths[0])
         if token:
             entries.append(token)
-    return list(dict.fromkeys(entries))
+            relative.update([token] if as_written else [])
+    return list(dict.fromkeys(entries)), relative
 
 
 def _covers(entry: str, path: str) -> bool:
@@ -414,6 +466,21 @@ def _covers(entry: str, path: str) -> bool:
     if any(char in entry for char in "*?["):
         return fnmatch.fnmatchcase(path, entry)
     return False
+
+
+def _leads_to(entry: str, path: str) -> bool:
+    """Whether a given path may lead to a file or folder: one is the other, or lies in it. A pattern
+    may match something in a folder nobody could list, unless the text it starts with rules it out;
+    what a root in git's own `:(glob)` form reaches is not worked out, so it may lead anywhere."""
+    if entry == "." or _covers(entry, path) or _covers(path, entry):
+        return True
+    start = re.split(r"^:|[*?[]", entry)[0]
+    return start != entry and path.endswith("/") and path.startswith(start)
+
+
+def _within(path: str, above: list[str]) -> bool:
+    """Whether a path is one of these or lies in one, with no character read as a pattern."""
+    return f"{path}/".startswith(tuple(f"{at.rstrip('/')}/" for at in above))
 
 
 def _in_work_tree(entry: str) -> bool:
@@ -510,16 +577,28 @@ def _inside_python(data: bytes, numbers: set[int], old: bool) -> set[str]:
 def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set[str]:
     """The definitions and left-edge assignments around the lines `numbers` of one version of a file
     whose own line did not change, and in the old version each left-edge name such a line sets.
-    Outside Python they are read by indentation: git's hunk header names a class for its method."""
+    Outside Python they are read by indentation: git's hunk header names a class for its method.
+    So is a Python file its parser cannot read, or would number unlike git, whose lines these are."""
     lines = data.decode("utf-8", "replace").split("\n")
     numbers = {n for n in numbers if n <= len(lines) and lines[n - 1].strip()}
-    if path.endswith((".py", ".pyi")):
-        try:
-            return _inside_python(data, numbers, old)
-        except (SyntaxError, ValueError, RecursionError, MemoryError):
-            print(
-                f"NOTE: {path} ({'base' if old else 'changed'} version) does not parse, so it is read by indentation"
+    if path.lower().endswith((".py", ".pyi")):
+        why, left_out = "does not parse", ""
+        if len(data) > _PARSE_LIMIT_MB * 1_000_000:
+            why = f"is over {_PARSE_LIMIT_MB} MB"
+        elif _LONE_RETURN.search(data):
+            why = "holds a lone carriage return, a line end to Python and not to git"
+            left_out = (
+                "; a definition after such a return on one of git's lines can be missed, and a "
+                "change in it put down to another name or to none"
             )
+        else:
+            try:
+                return _inside_python(data, numbers, old)
+            except (SyntaxError, ValueError, RecursionError, MemoryError):
+                pass
+        print(
+            f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
+        )
     names: set[str] = set()
     around: list[tuple[int, re.Match[str]]] = []
     for number, line in enumerate(lines, start=1):
@@ -655,8 +734,9 @@ def _code_pathspecs(roots: list[str]) -> list[str]:
     """Pathspecs for a search of the code files under the roots: one glob per extension for the
     whole tree, any other root as it was given. A glob added to a file, a pattern or a folder
     named `[id]` matches nothing, so the caller keeps the code files with `_is_code` instead."""
-    globs = [f"*{extension}" for extension in sorted(_CODE_EXTENSIONS)]
-    return [spec for root in roots for spec in (globs if root == "." else [root])]
+    return [
+        spec for root in roots for spec in (_CODE_PATHSPECS if root == "." else [root])
+    ]
 
 
 def _listed(root: Path, pathspecs: list[str]) -> list[str]:
@@ -672,16 +752,40 @@ def _files(root: Path, pathspecs: list[str]) -> list[str]:
     return [path for path in _listed(root, pathspecs) if os.path.isfile(root / path)]
 
 
-def _refused(file: Path) -> bool:
-    """True for a file in a folder this account may not enter: a search passes over it, and git
-    shows it as deleted."""
+def _refused(path: Path) -> bool:
+    """True for a file this account may not open, a folder it may not enter, and whatever is in one:
+    a search passes over it, and git shows a tracked file there as deleted. A link is judged by
+    itself: git stores its text, and no search follows it."""
     try:
-        file.stat()
+        mode = path.lstat().st_mode
+        if stat.S_ISREG(mode):
+            path.open("rb").close()
+        elif stat.S_ISDIR(mode):
+            os.lstat(f"{path}/.")
     except PermissionError:
         return True
     except OSError:
         pass
     return False
+
+
+def _closed_folders(root: Path, index: list[str], warned: list[bytes]) -> list[str]:
+    """The outermost folders this account may not list or enter. Git exits 0 over them. It warned of
+    those it could not list, but not of one that it lists and may not enter, nor of a submodule, so
+    each folder of the index (`ls-files --stage`) is entered here. It warns as well of a folder the
+    plan names that is not there, which hides nothing."""
+    told = set(_CLOSED_FOLDER.findall(b"".join(warned).decode("utf-8", "replace")))
+    held: set[str] = set()
+    for entry in index:
+        path = entry.partition("\t")[2] + ("/" if entry.startswith("160000 ") else "")
+        held.update(path[: at.end()] for at in re.finditer("/", path))
+    closed: list[str] = []
+    for folder in sorted(told | held):
+        at = root / folder
+        shut = _refused(at) or (folder in told and os.path.isdir(at))
+        if shut and not _within(folder, closed):
+            closed.append(folder)
+    return closed
 
 
 def _scope(root: Path, pathspecs: list[str], *, code_only: bool = False) -> int:
@@ -949,7 +1053,7 @@ def _test_changes(
     rule: list[str] | None = (
         None
         if args.tests is None
-        else [entry.replace("\\", "/").removeprefix("./") for entry in args.tests]
+        else [_as_listed(root, entry) for entry in args.tests]
     )
     tokens: list[str] = args.assertion
     print(
@@ -962,7 +1066,11 @@ def _test_changes(
         given: list[str] = args.tests or []
         known = [*_files(root, []), *every, *(outside or [])]
         for raw, entry in zip(given, rule, strict=True):
-            if not _other_repository(root, raw) and not _in_any(entry, known):
+            if (
+                not _other_repository(root, raw)
+                and not _in_any(entry, known)
+                and not report.hides(entry)
+            ):
                 report.fail(
                     f"test scope: no file git lists and no changed path matches --tests {raw} "
                     "(missing, empty, git-ignored, a link to a folder, or not written as in "
@@ -1009,7 +1117,8 @@ def _test_changes(
         idle = [
             entry
             for entry in planned
-            if not any(_covers(entry, path) for path in changed)
+            if not _in_any(entry, changed)
+            and not report.hides(entry)
             and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
@@ -1033,7 +1142,7 @@ def _test_changes(
             "--dst-prefix=b/",
             args.base,
             "--",
-            *_CODE_DIFF_PATHSPECS,
+            *_CODE_PATHSPECS,
         ).decode("utf-8", "replace")
         hunks = _read_hunks(diff)
     except _GitError as exc:
@@ -1139,20 +1248,40 @@ def _entry(value: str) -> str:
     return value
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the last value
+    silently, so `--roots src --roots lib` would search `lib` alone."""
+
+    given = False
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if self.given:
+            every = ", with every path after it" if self.nargs else ""
+            parser.error(f"argument {option_string}: given twice; pass it once{every}")
+        self.given = True
+        setattr(namespace, self.dest, values)
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Print the post-task review's mechanical checks."
     )
-    parser.add_argument("--base", default="HEAD")
-    parser.add_argument("--plan")
+    parser.add_argument("--base", default="HEAD", action=_Once)
+    parser.add_argument("--plan", action=_Once)
     parser.add_argument("--symbol", action="append", default=[])
-    parser.add_argument("--roots", nargs="+", default=["."], type=_entry)
-    parser.add_argument("--matrix")
-    parser.add_argument("--max-symbols", type=int, default=30)
-    parser.add_argument("--max-files", type=int, default=15)
-    parser.add_argument("--tests", nargs="+", type=_entry)
+    parser.add_argument("--roots", nargs="+", default=["."], type=_entry, action=_Once)
+    parser.add_argument("--matrix", action=_Once)
+    parser.add_argument("--max-symbols", type=int, default=30, action=_Once)
+    parser.add_argument("--max-files", type=int, default=15, action=_Once)
+    parser.add_argument("--tests", nargs="+", type=_entry, action=_Once)
     parser.add_argument("--assertion", action="append", default=[], type=_token)
-    parser.add_argument("--max-rows", type=int, default=40)
+    parser.add_argument("--max-rows", type=int, default=40, action=_Once)
     return parser.parse_args(argv)
 
 
@@ -1160,6 +1289,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
     report = _Report()
+    warned: list[bytes] = []
     try:
         root = Path(_git(None, "rev-parse", "--show-toplevel").decode("utf-8").strip())
     except _GitError as exc:
@@ -1177,10 +1307,9 @@ def main(argv: list[str] | None = None) -> int:
         numstat = _split_nul(
             _git(root, "diff", "--no-renames", "--numstat", "-z", args.base, "--")
         )
-        untracked = _split_nul(
-            _git(root, "ls-files", "-z", "--others", "--exclude-standard")
-        )
-        tracked_total = len(_split_nul(_git(root, "ls-files", "-z")))
+        others = ("ls-files", "-z", "--others", "--exclude-standard")
+        untracked = _split_nul(_git(root, *others, warned=warned))
+        index = _split_nul(_git(root, "ls-files", "-z", "--stage"))
     except _GitError as exc:
         report.fail(
             f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>"
@@ -1190,12 +1319,13 @@ def main(argv: list[str] | None = None) -> int:
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     entries: list[str] | None = None
+    relative: set[str] = set()
     unreadable: OSError | None = None
     plan_name = ""
     if args.plan is not None:
         plan_name = Path(args.plan).name
         try:
-            entries = _read_plan(Path(args.plan))
+            entries, relative = _read_plan(Path(args.plan), root)
         except OSError as exc:
             unreadable = exc
         except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
@@ -1205,6 +1335,7 @@ def main(argv: list[str] | None = None) -> int:
     outside: list[str] | None = None
     ignored: list[str] = []
     local: list[str] = []
+    written: list[list[str]] = []
     beyond: list[str] = []
     unlisted: _GitError | None = None
     if entries is not None:
@@ -1217,7 +1348,15 @@ def main(argv: list[str] | None = None) -> int:
         untracked = [path for path in untracked if _in_plan(entries, path)]
         local = [entry for entry in entries if _in_work_tree(entry)]
         beyond = [entry for entry in entries if entry not in local]
-        if local:  # with no pathspec, the same call lists every ignored file in the tree
+        # Git is asked for the entries written relative apart from those written absolute, because
+        # one such as `:!docs` takes away from what every other entry of its call finds. With no
+        # pathspec at all, a call would list every file in the tree.
+        both = (
+            [entry for entry in local if entry in relative],
+            [entry for entry in local if entry not in relative],
+        )
+        written = [group for group in both if group]
+        for group in written:
             try:
                 listed = _git(
                     root,
@@ -1227,28 +1366,41 @@ def main(argv: list[str] | None = None) -> int:
                     "--ignored",
                     "--exclude-standard",
                     "--",
-                    *local,
+                    *group,
+                    warned=warned,
                 )
-                ignored = sorted(
-                    path for path in _split_nul(listed) if _in_plan(entries, path)
-                )
+                found = {path for path in _split_nul(listed) if _in_plan(entries, path)}
+                ignored = sorted(found | set(ignored))
             except _GitError as exc:
                 unlisted = exc
         untracked = sorted(set(untracked) | set(ignored))
     changed = sorted({path for _, path in tracked} | set(untracked))
     deleted = {path for letter, path in tracked if letter == "D"}
+    # Git shows a tracked file in a folder this account may not enter as deleted, a guess.
+    locked = {path for path in changed if _refused(root / path)}
     # A submodule or a clone that git lists as one path: a folder, which no section can read.
     whole = {
         path
         for path in changed
-        if path not in deleted
-        and (root / path).is_dir()
+        if path not in deleted | locked
         and not (root / path).is_symlink()
+        and (root / path).is_dir()
     }
-    tracked = [(letter, path) for letter, path in tracked if path not in whole]
-    untracked = [path for path in untracked if path not in whole]
-    ignored = [path for path in ignored if path not in whole]
-    changed = [path for path in changed if path not in whole]
+    unopened = whole | locked
+    tracked = [(letter, path) for letter, path in tracked if path not in unopened]
+    untracked = [path for path in untracked if path not in unopened]
+    ignored = [path for path in ignored if path not in unopened]
+    changed = [path for path in changed if path not in unopened]
+    # A closed folder can hide a change and a reader alike, so it counts where either is looked for.
+    planned = ["."] if entries is None else local
+    looked = [*planned, *(_from_root(root, Path(at)).as_posix() for at in args.roots)]
+    closed = [
+        folder
+        for folder in _closed_folders(root, index, warned)
+        if any(_leads_to(at, folder) for at in looked)
+    ]
+    report.locked = sorted([*closed, *(p for p in locked if not _within(p, closed))])
+    unknown = any(report.hides(at) for at in planned)  # the task's own work may be in there
     changed_set = set(changed)
     present = [path for path in changed if path not in deleted]
 
@@ -1260,7 +1412,7 @@ def main(argv: list[str] | None = None) -> int:
     if outside is None:
         print(
             f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
-            f"of {tracked_total} tracked and {len(untracked)} untracked files"
+            f"of {len(index)} tracked and {len(untracked)} untracked files"
         )
     else:
         print(
@@ -1280,6 +1432,12 @@ def main(argv: list[str] | None = None) -> int:
             f"section here reads: {', '.join(sorted(homes))}; run this script there, and here on "
             "this repository's own paths"
         )
+    if report.locked:
+        more = ", ..." if report.locked[12:] else ""
+        report.fail(
+            f"changed files: this account may not open {len(report.locked)} path(s), so no section "
+            f"here reads them or finds a reader in them: {', '.join(report.locked[:12])}{more}"
+        )
     unread: list[str] = []
     if args.plan is None:
         try:
@@ -1298,8 +1456,9 @@ def main(argv: list[str] | None = None) -> int:
             report.fail(f"changed files: nothing differs here; not read: {told}")
     if not changed and not whole:
         scope = "nothing differs" if outside is None else "nothing the plan covers differs"
+        seen = " in what this account may open" if unknown else ""
         print(
-            f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>; "
+            f"NOTE: {scope} from {args.base}{seen}; if the work is already committed, pass --base <ref>; "
             f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
 
@@ -1344,7 +1503,8 @@ def main(argv: list[str] | None = None) -> int:
         idle = [
             entry
             for entry in entries
-            if not any(_covers(entry, path) for path in changed)
+            if not _in_any(entry, changed)
+            and not report.hides(entry)
             and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
@@ -1363,20 +1523,30 @@ def main(argv: list[str] | None = None) -> int:
         # review. A git-ignored file under a plan entry is listed whether or not it changed,
         # so it never stands in for that work; a plan that names only ignored files (a
         # planning task) names no tracked file that could have changed, and is read as it is.
+        # So is a relative path to a file that is not there yet. An absolute path is read as it is
+        # only beside a relative one: alone, a mistyped path would pass for the plan's work.
         diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
-        if not diffable and not whole:
+        if not diffable and not whole and not unknown:
             try:
-                named = (
-                    _split_nul(_git(root, "ls-files", "-z", "--", *local)) if local else []
-                )
+                named = [
+                    path
+                    for group in written
+                    for path in _split_nul(_git(root, "ls-files", "-z", "--", *group))
+                ]
             except _GitError as exc:
                 report.fail(f"plan: the tracked files it names could not be listed ({exc})")
             else:
-                if named or not local:
+                if named or not relative:
+                    form = (
+                        " (first correct a mistyped one; only if the file is git-ignored or not there "
+                        f"yet, write the path relative to the repository's root, as `{local[0]}`)"
+                        if local and not named
+                        else ""
+                    )
                     report.fail(
                         f"plan {plan_name} covers none of the changed paths ({len(outside)} "
                         "changed path(s) outside it), so none of the plan's work was "
-                        "reviewed; check the plan's paths, or pass --base <ref> if the work "
+                        f"reviewed; check the plan's paths{form}, or pass --base <ref> if the work "
                         "is already committed, or if it is in a commit this working tree does "
                         f"not hold {_ELSEWHERE}"
                     )
@@ -1399,18 +1569,36 @@ def main(argv: list[str] | None = None) -> int:
     # Every name given with --symbol is searched first, one the diff also derives included, so
     # the derived names never push a name the session asked for past --max-symbols.
     names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
-    code_specs = _code_pathspecs(args.roots)
-    scope_all = _scope(root, args.roots)
-    scope_code = _scope(root, code_specs, code_only=True)
+    roots: list[str] = []
     for folder in args.roots:
-        if folder == "." or _other_repository(root, folder):
+        at = _from_root(root, Path(folder)).as_posix()
+        try:
+            held = (
+                folder == "."
+                or _other_repository(root, folder)
+                or report.hides(at)
+                or _scope(root, [folder])
+            )
+        except _GitError as exc:
+            report.fail(
+                f"dependents: git cannot list --roots {folder} ({exc}), so nothing there was searched"
+            )
             continue
-        if _scope(root, [folder]) == 0:
+        roots.append(folder)
+        if not held:
             report.fail(
                 f"dependents: git lists no file on disk under --roots {folder} (missing, empty, "
                 "git-ignored or a link), so nothing there was searched"
             )
-    refused = [path for path in _listed(root, args.roots) if _refused(root / path)]
+    roots = roots or [_NO_FILE]
+    code_specs = _code_pathspecs(roots)
+    scope_all = _scope(root, roots)
+    scope_code = _scope(root, code_specs, code_only=True)
+    refused = [
+        path
+        for path in _listed(root, roots)
+        if not _within(path, report.locked) and _refused(root / path)
+    ]
     if refused:
         report.fail(
             f"dependents: {len(refused)} file(s) git lists may not be read by this account "
@@ -1435,7 +1623,7 @@ def main(argv: list[str] | None = None) -> int:
             hits = _search(
                 root,
                 name,
-                args.roots if everywhere else code_specs,
+                roots if everywhere else code_specs,
                 whole_word=not everywhere,
             )
         except _GitError as exc:
@@ -1470,7 +1658,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     listing = ("ls-files", "-zoi", "--exclude-standard")
     # `.git`, which git never lists: a root deep in another repository alone makes git fail.
-    roots = [*args.roots, ".git"] if homes else args.roots
+    roots = [*roots, ".git"] if homes else roots
     hidden: list[str] = []
     unsearched = "an unknown number of"
     try:
@@ -1489,7 +1677,9 @@ def main(argv: list[str] | None = None) -> int:
         f"line; skipped by the same rule: {len(beside - labels.keys()) - len(named)}; no reader outside the changed "
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
-        "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
+        "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), among others a function whose decorator alone changed, "
+        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name stands in brackets or beside a starred name or an attribute, "
+        "a name that starts with a letter outside ASCII, or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
@@ -1549,11 +1739,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     report.open(5, "Lint and format scope")
-    commands = _commands(root)
+    commands = None
+    missing = "no AGENTS.md or CLAUDE.md with a Commands section at the repository root"
+    try:
+        commands = _commands(root)
+    except OSError as exc:
+        missing = f"{Path(str(exc.filename)).name} unreadable ({exc.strerror})"
     if commands is None:
-        report.fail(
-            "lint scope (no AGENTS.md or CLAUDE.md with a Commands section at the repository root)"
-        )
+        report.fail(f"lint scope ({missing})")
     else:
         source, lines = commands
         text = "\n".join(lines)

@@ -12,6 +12,7 @@ positive and not a case every instrument passes.
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -564,6 +565,42 @@ def test_a_reader_is_found_when_git_is_set_to_colour_everything(tmp_path: Path) 
     assert listed == ["  UNKNOWN\tsrc/user.py\t2 hit(s)"]
 
 
+def test_a_reader_in_a_file_with_an_upper_case_extension_is_listed(
+    tmp_path: Path,
+) -> None:
+    """With the default roots as with the folder named, where git was asked for no glob."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "OLD.PY", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "upper case")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    for roots in ([], ["--roots", "src"]):
+        listed = [x for x in _section(_run(repo, *roots), 3) if "  UNKNOWN\t" in x]
+        assert [x.split("\t")[1] for x in listed] == ["src/OLD.PY", "src/user.py"]
+
+
+@pytest.mark.parametrize("outside", ["../elsewhere", "ABSOLUTE"])
+def test_a_root_outside_the_repository_is_not_checked_and_named(
+    tmp_path: Path, outside: str
+) -> None:
+    """Git refuses it. Alone it leaves nothing to search, which is not the whole tree; beside a
+    folder of the repository that folder is still searched."""
+    repo = _unread_folders(tmp_path)
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    outside = outside.replace("ABSOLUTE", str(tmp_path / "moved"))
+    for roots, hits in (
+        ([outside], "0 hits in 0 files; 0"),
+        (["docs", outside], "1 hits in 1 files; 1"),
+    ):
+        run = _run(repo, "--roots", *roots, "--symbol", "alpha")
+        assert run.result.returncode == 2, (roots, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 3), (roots, told)
+        assert f" --roots {outside} (" in told[0], (roots, told)
+        found = f"alpha (signature changed): {hits} outside the changed set"
+        assert found in _section(run, 3), (roots, run.lines)
+
+
 @pytest.mark.parametrize("folder", [*_UNREAD, "."])
 def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
     tmp_path: Path, folder: str
@@ -602,14 +639,17 @@ def test_a_tests_entry_that_matches_a_file_or_a_deleted_one_fails_nothing(
     assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
 
 
-@pytest.mark.skipif(
+_needs_a_closed_path = pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0,
     reason="needs a folder this account may not enter",
 )
+
+
+@_needs_a_closed_path
 def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
-    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and each
-    search that would have opened the file says that it did not. Git reports the file as deleted, so
-    `--tests` matches it."""
+    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and one
+    line names the folder, wherever the roots lead. Git reports the file as deleted, which nobody can
+    know. A plan and roots that both lead elsewhere are the control."""
     repo = _base_repo(tmp_path / "repo")
     _write(repo / "closed" / "test_it.py", "alpha(1)\n")
     _git(repo, "add", "-A")
@@ -619,16 +659,429 @@ def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
         plain = _run(repo)
         searched = _run(repo, "--roots", "closed")
         counted = _run(repo, "--tests", "closed")
-        elsewhere = _run(repo, "--roots", "src")
+        narrowed = _run(repo, "--roots", "src")
+        plan = str(_plan_file(tmp_path, "docs/"))
+        _write(repo / "docs" / "more.md", "more\n")
+        elsewhere = _run(repo, "--plan", plan, "--roots", "src")
     finally:
         (repo / "closed").chmod(0o755)
-    refused = "1 file(s) git lists may not be read by this account (the first: closed/test_it.py)"
-    for run, lines in ((plain, 1), (counted, 1), (searched, 2)):
+    for run in (plain, searched, counted, narrowed):
         assert run.result.returncode == 2, (run.lines, run.result.stderr)
         assert "6 of 7 sections ran" in run.lines[-1], run.lines[-1]
         told = _not_checked(run)
-        assert len(told) == lines and refused in told[-1], run.lines
+        assert len(told) == 1 and told[0].endswith(": closed/"), run.lines
+        assert "D\tclosed/test_it.py" not in run.lines, run.lines
     assert (elsewhere.result.returncode, _not_checked(elsewhere)) == (0, [])
+
+
+@_needs_a_closed_path
+def test_twelve_closed_folders_are_named_and_all_are_counted(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    folders = [f"shut{n:02d}" for n in range(14)]
+    for folder in folders:
+        _write(repo / folder / "x.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "folders")
+    named = ", ".join(f"{folder}/" for folder in folders[:12])
+    for count, rest in ((12, ""), (13, ", ..."), (14, ", ...")):
+        for folder in folders[:count]:
+            (repo / folder).chmod(0)
+        try:
+            run = _run(repo)
+        finally:
+            for folder in folders:
+                (repo / folder).chmod(0o755)
+        told = _not_checked(run)
+        assert (run.result.returncode, len(told)) == (2, 1), run.lines
+        assert f" may not open {count} path(s), " in told[0], told
+        assert told[0].endswith(f" in them: {named}{rest}"), told
+
+
+@_needs_a_closed_path
+def test_an_absolute_root_in_a_closed_folder_is_told_as_the_relative_one(
+    tmp_path: Path,
+) -> None:
+    """The closed folder is named, once, and the root is not called missing or empty."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "deep" / "x.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    plan = str(_plan_file(tmp_path, "src/app.py"))
+    (repo / "closed").chmod(0)
+    try:
+        runs = [
+            _run(repo, "--plan", plan, "--roots", "src", root)
+            for root in ("closed/deep", f"{top}/closed/deep")
+        ]
+    finally:
+        (repo / "closed").chmod(0o755)
+    for run in runs:
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0].endswith(": closed/"), run.lines
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize("base", ["HEAD", "HEAD~1"])
+@pytest.mark.parametrize(
+    "entries", [["closed/"], ["closed/new.py", "closed/old.py"], ["closed/old.py"]]
+)
+@pytest.mark.parametrize("mode", [0, 0o400])
+def test_a_plan_that_names_a_closed_folder_with_a_tracked_file_is_not_checked(
+    tmp_path: Path, base: str, entries: list[str], mode: int
+) -> None:
+    """With the roots elsewhere the search never meets the folder. Neither the tracked file nor the
+    new one beside it is told as a fact. Git shows the tracked file as deleted from HEAD, and not at
+    all from the base that did not have it yet."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "old.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    _do_task(repo)
+    _write(repo / "closed" / "new.py", "alpha(2)\n")
+    plan = str(_plan_file(tmp_path, "src/app.py", *entries))
+    (repo / "closed").chmod(mode)
+    try:
+        run = _run(repo, "--base", base, "--plan", plan, "--roots", "src")
+    finally:
+        (repo / "closed").chmod(0o755)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    told = _not_checked(run)
+    assert len(told) == 1 and told[0].endswith(": closed/"), run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    assert "in plan, not changed (0): none" in _section(run, 2), run.lines
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize(
+    ("entry", "leads"),
+    [
+        ("tests/shut/test_a.py", True),
+        ("tests/*/test_a.py", True),
+        ("tests/sh*", True),
+        ("*.md", True),
+        (":(glob)tests/**/*.py", True),
+        ("docs/*", False),
+        ("tests/open/*.py", False),
+    ],
+)
+def test_a_pattern_leads_to_a_closed_folder_unless_its_first_text_rules_it_out(
+    tmp_path: Path, entry: str, leads: bool
+) -> None:
+    """In the plan and as a root alike. Whether it matches a file there is not known, so neither
+    comparison lists it as not changed; one that cannot match there still is listed. The folder in
+    the closed one is not named beside it."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "tests" / "shut" / "test_a.py", "assert alpha(1)\n")
+    _write(repo / "tests" / "shut" / "deep" / "test_c.py", "assert alpha(1)\n")
+    _write(repo / "tests" / "open" / "test_b.py", "assert alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "tests")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    given = str(_plan_file(tmp_path, "src/app.py", entry))
+    other = tmp_path / "other.txt"
+    other.write_text("src/app.py\n", encoding="utf-8")
+    (repo / "tests" / "shut").chmod(0)
+    try:
+        planned = _run(repo, "--plan", given, "--roots", "src")
+        searched = _run(repo, "--plan", str(other), "--roots", entry)
+    finally:
+        (repo / "tests" / "shut").chmod(0o755)
+    for run in (planned, searched):
+        told = _not_checked(run)
+        assert run.result.returncode == (2 if leads else 0), (run.lines, told)
+        assert [x.rsplit(": ", 1)[1] for x in told] == ["tests/shut/"] * leads, told
+    idle = "(0): none" if leads else f"(1): {entry}"
+    assert f"in plan, not changed {idle}" in _section(planned, 2), planned.lines
+    if entry.startswith("tests/"):
+        line = f"planned test paths not changed {idle}"
+        assert line in _section(planned, 7), planned.lines
+
+
+@pytest.mark.parametrize("entry", ["src/gone/new.py", "src/gone/", "src/app.py/new.py"])
+def test_a_planned_path_in_a_folder_that_is_not_there_is_not_called_closed(
+    tmp_path: Path, entry: str
+) -> None:
+    """Git could not open that folder either, and says so in the words it has for a closed one."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    if sys.platform != "win32":  # not known of the git there
+        given = [
+            "git",
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            entry,
+        ]
+        env = {**os.environ, "LC_ALL": "C"}
+        said = subprocess.run(given, cwd=repo, env=env, capture_output=True, check=True)
+        assert b"could not open directory" in said.stderr, "control: git warns of it"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, entry)))
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+    assert f"in plan, not changed (1): {entry}" in _section(run, 2), run.lines
+
+
+@_needs_a_closed_path
+def test_nothing_differs_is_said_only_of_what_the_account_may_open(
+    tmp_path: Path,
+) -> None:
+    """The note on `--base` stays, and claims nothing about the closed folder. A plan that names only
+    that folder is told of it once, not that its paths may be wrong. The open tree is the control. A
+    second closed folder, whose name the first one's name starts, is named as well."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "docsets" / "more.md", "more\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "docsets")
+    plan = str(_plan_file(tmp_path, "docs/guide.md"))
+    before = _run(repo)
+    assert any(
+        x.startswith("NOTE: nothing differs from HEAD; if") for x in before.lines
+    )
+    for folder in ("docs", "docsets"):
+        (repo / folder).chmod(0)
+    try:
+        whole = _run(repo)
+        planned = _run(repo, "--plan", plan)
+    finally:
+        for folder in ("docs", "docsets"):
+            (repo / folder).chmod(0o755)
+    seen = "differs from HEAD in what this account may open; if the work is already"
+    for run in (whole, planned):
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0].endswith(": docs/, docsets/"), run.lines
+        notes = [x for x in run.lines if x.startswith("NOTE: nothing ")]
+        assert len(notes) == 1 and seen in notes[0], notes
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize("mode", [0, 0o400])
+def test_a_closed_submodule_is_not_checked_and_named(tmp_path: Path, mode: int) -> None:
+    """Git reports no change there and warns of nothing. The open one, which git shows as changed, is
+    one control, and a plan and roots that lead elsewhere are the other."""
+    root = _base_repo(tmp_path / "workspace")
+    lib = _base_repo(tmp_path / "lib")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(lib), "sub")
+    _git(root, "commit", "-q", "-m", "submodule")
+    _write(root / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    _write(root / "sub" / "src" / "app.py", "x = 1\n")
+    both = str(_plan_file(tmp_path, "src/app.py", "sub/src/app.py"))
+    inner, other = tmp_path / "inner.txt", tmp_path / "other.txt"
+    inner.write_text("sub/\n", encoding="utf-8")
+    other.write_text("src/app.py\n", encoding="utf-8")
+    opened = _run(root)
+    assert _told(opened) == ["NOT CHECKED sub/"], opened.lines
+    (root / "sub").chmod(mode)
+    try:
+        runs = [
+            _run(root),
+            _run(root, "--plan", both, "--roots", "src"),
+            _run(root, "--plan", str(inner)),
+            _run(root, "--plan", str(other), "--roots", "sub/src"),
+        ]
+        elsewhere = _run(root, "--plan", str(other), "--roots", "src")
+    finally:
+        (root / "sub").chmod(0o755)
+    for run in runs:
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0].endswith(": sub/"), run.lines
+        assert told[0] in _section(run, 1) and "may not open" in told[0], told
+        assert not any(x.startswith("in plan, not changed (1)") for x in run.lines)
+    assert (elsewhere.result.returncode, _not_checked(elsewhere)) == (0, [])
+
+
+@_needs_a_closed_path
+def test_a_planned_file_in_a_closed_git_ignored_folder_is_not_checked_and_named(
+    tmp_path: Path,
+) -> None:
+    """Git warns of it in the listing of ignored files alone. The open folder is one control, and a
+    plan that does not lead there is the other."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".git" / "info" / "exclude", "private/\n")
+    _write(repo / "private" / "note.py", "alpha(1)\n")
+    _do_task(repo)
+    plan = str(_plan_file(tmp_path, "src/app.py", "private/note.py"))
+    other = tmp_path / "other.txt"
+    other.write_text("src/app.py\n", encoding="utf-8")
+    opened = _run(repo, "--plan", plan)
+    assert "!\tprivate/note.py\tignored (not diffed)" in _section(opened, 1)
+    assert opened.result.returncode == 0, opened.lines
+    (repo / "private").chmod(0)
+    try:
+        run = _run(repo, "--plan", plan)
+        elsewhere = _run(repo, "--plan", str(other))
+    finally:
+        (repo / "private").chmod(0o755)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    told = _not_checked(run)
+    assert len(told) == 1 and told[0].endswith(": private/"), run.lines
+    assert "in plan, not changed (0): none" in _section(run, 2), run.lines
+    assert (elsewhere.result.returncode, _not_checked(elsewhere)) == (0, [])
+
+
+@_needs_a_closed_path
+def test_a_closed_folder_is_named_when_git_speaks_another_language(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Several of git's translations put the folder's name in quotes of their own. A git without
+    translations is common, so one on PATH words the warning in Ukrainian, but for a caller
+    that asks for the C locale, as the real one does. Its own answer is the control."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "shut" / "new.py", "alpha(1)\n")
+    real = shutil.which("git")
+    assert real is not None
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    program = folder / "git"
+    program.write_text(
+        f"""#!/bin/sh
+[ "$LC_ALL" = C ] && exec '{real}' "$@"
+LC_ALL=C '{real}' "$@" 2> '{folder}/said'
+code=$?
+sed -e "s/could not open directory '/не вдалося відкрити директорію «/" -e "s,/': ,/»: ," '{folder}/said' >&2
+exit $code
+""",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    (repo / "shut").chmod(0)
+    try:
+        said = subprocess.run(
+            ["git", "ls-files", "--others"], cwd=repo, capture_output=True, check=True
+        ).stderr.decode("utf-8")
+        run = _run(repo)
+    finally:
+        (repo / "shut").chmod(0o755)
+    assert "директорію «shut/»: " in said and "'" not in said, said
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    told = _not_checked(run)
+    assert len(told) == 1 and told[0].endswith(": shut/"), run.lines
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize("name", ["AGENTS.md", "CLAUDE.md"])
+def test_a_commands_file_this_account_may_not_open_is_not_checked_and_ends_no_run(
+    tmp_path: Path, name: str
+) -> None:
+    """Untracked, as git ends the run by itself over a changed tracked one."""
+    repo = _base_repo(tmp_path / "repo")
+    _git(repo, "rm", "-q", "--cached", "AGENTS.md")
+    _git(repo, "commit", "-q", "-m", "untracked")
+    (repo / "AGENTS.md").rename(repo / name)
+    (repo / name).chmod(0)
+    try:
+        run = _run(repo)
+    finally:
+        (repo / name).chmod(0o644)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    assert "5 of 7 sections ran" in run.lines[-1], run.lines[-1]
+    changed, lint = _not_checked(run)
+    assert changed.endswith(f": {name}") and changed in _section(run, 1), changed
+    assert f" ({name} unreadable (" in lint and lint in _section(run, 5), lint
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize(
+    ("closed", "mode", "named"),
+    [
+        # Git lists the file, which nothing can open.
+        ("it's shut", 0o400, "it's shut/new.py"),
+        ("it's shut/new.py", 0, "it's shut/new.py"),
+        # Git lists nothing in the folder, and says so on stderr alone.
+        ("it's shut", 0, "it's shut/"),
+        ("it's shut", 0o100, "it's shut/"),
+    ],
+)
+def test_an_untracked_file_this_account_may_not_open_is_not_checked_and_named(
+    tmp_path: Path, closed: str, mode: int, named: str
+) -> None:
+    """In one line, whether the plan or the roots lead to it, and not as a file that did not change.
+    A pattern that cannot match the one file git lists still is told as not changed. A plan and roots
+    that lead elsewhere are the control. The folder's name holds an apostrophe, the character git's
+    message puts around it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "it's shut" / "new.py", "alpha(1)\n")
+    pattern = "it's shut/*.md"
+    planned = _plan_file(tmp_path, "src/app.py", "`it's shut/new.py`", f"`{pattern}`")
+    other = tmp_path / "other.txt"
+    other.write_text("src/app.py\n", encoding="utf-8")
+    (repo / closed).chmod(mode)
+    try:
+        runs = [
+            _run(repo),
+            _run(repo, "--roots", "it's shut"),
+            _run(repo, "--plan", str(planned), "--roots", "src"),
+        ]
+        searched = _run(repo, "--plan", str(other), "--roots", str(repo))
+        control = _run(repo, "--plan", str(other), "--roots", "src")
+    finally:
+        (repo / closed).chmod(0o755)
+    for run in runs:
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 1), run.lines
+        assert told[0].endswith(f": {named}"), told
+    idle = "(0): none" if named.endswith("/") else f"(1): {pattern}"
+    assert f"in plan, not changed {idle}" in _section(runs[-1], 2), runs[-1].lines
+    assert len(_not_checked(searched)) == 1, "a reader there is missed under this root"
+    assert named in _not_checked(searched)[0], searched.lines
+    assert (control.result.returncode, _not_checked(control)) == (0, [])
+
+
+@_needs_a_closed_path
+def test_a_changed_link_into_a_closed_folder_is_read_as_its_text(
+    tmp_path: Path,
+) -> None:
+    """Following it ends in a PermissionError. The one line is about the folder itself."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "test_it.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    (repo / "into.py").symlink_to("closed/test_it.py")
+    (repo / "folder").symlink_to("closed")
+    (repo / "closed").chmod(0)
+    try:
+        run = _run(repo)
+    finally:
+        (repo / "closed").chmod(0o755)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    for name in ("into.py", "folder"):
+        assert f"+1 -0\t{name}" in _section(run, 2), run.lines
+    told = _not_checked(run)
+    assert len(told) == 1 and told[0].endswith(": closed/"), told
+
+
+@pytest.mark.parametrize(
+    ("option", "values"),
+    [
+        ("--base", ["HEAD", "HEAD"]),
+        ("--plan", ["a.txt", "b.txt"]),
+        ("--roots", ["src", "docs"]),
+        ("--matrix", ["a.md", "b.md"]),
+        ("--max-symbols", ["30", "5"]),  # the first is the default, and is still given
+        ("--max-files", ["1", "2"]),
+        ("--tests", ["src/", "docs/"]),
+        ("--max-rows", ["1", "2"]),
+    ],
+)
+def test_an_option_given_twice_is_refused_before_anything_is_read(
+    tasked: _Run, option: str, values: list[str]
+) -> None:
+    """The first value would be dropped without a word. The two options that add up are the control."""
+    run = _run(tasked.repo, *(part for value in values for part in (option, value)))
+    assert (run.result.returncode, run.lines) == (2, []), run.lines
+    assert f"error: argument {option}: given twice" in run.result.stderr
+    both = ["--symbol", "alpha", "--symbol", "Call"]
+    both += ["--assertion", "check(", "--assertion", "verify("]
+    lines = _section(_run(tasked.repo, *both), 3)
+    assert any(x.startswith("Call (given): 1 hits") for x in lines), lines
 
 
 @pytest.mark.parametrize("option", ["--roots", "--tests"])
@@ -899,6 +1352,165 @@ def test_a_plan_in_a_common_shape_still_covers_the_tasks_own_file(
     plan.write_bytes(plan_bytes)
     run = _run(repo, "--plan", str(plan))
     assert "src/app.py" in _listed(run), (shape, run.result.stdout)
+
+
+@pytest.mark.parametrize("entry", ["src/app.py", "src/", "src/*.py"])
+@pytest.mark.parametrize("through", ["root", "link"])
+def test_an_absolute_plan_path_is_read_as_the_relative_one(
+    tmp_path: Path, entry: str, through: str
+) -> None:
+    """The whole output is the same, also when the path is typed through a link to the root, and
+    with no backticks where the root's own path has a space."""
+    repo = _base_repo(tmp_path / "my own repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip())
+    if through == "link":
+        if sys.platform == "win32":
+            pytest.skip("making a link needs a right the user may lack")
+        top = tmp_path / "a link"
+        top.symlink_to(repo)
+    relative = _run(repo, "--plan", str(_plan_file(tmp_path, entry, "docs/")))
+    assert "src/app.py" in _listed(relative), "control: the entry covers the change"
+    plan = _plan_file(
+        tmp_path, f"- {top.as_posix()}/{entry} (the module)", f"{top.as_posix()}/docs/"
+    )
+    assert _run(repo, "--plan", str(plan)).lines == relative.lines
+
+
+def _covers_none(run: _Run) -> bool:
+    return any(
+        line.startswith("NOT CHECKED: plan") and "covers none of the changed" in line
+        for line in run.lines
+    )
+
+
+@pytest.mark.parametrize(
+    ("entry", "relative_exit"),
+    [
+        ("src/gone.py", 0),
+        ("nodir/", 0),
+        ("nodir/*.py", 0),
+        ("SRC/GONE.PY", 0),
+        ("ignored.txt", 0),
+        ("src/user.py", 2),
+        pytest.param("linked/gone.py", 0, marks=_needs_links),
+    ],
+)
+@pytest.mark.parametrize("through", ["root", pytest.param("link", marks=_needs_links)])
+def test_a_plan_of_absolute_paths_alone_that_covers_no_change_is_not_checked(
+    tmp_path: Path, entry: str, relative_exit: int, through: str
+) -> None:
+    """A mistyped or renamed path passed with nothing of the plan reviewed. The relative form is the
+    control: a missing or git-ignored path typed so is a plan for what is not there yet."""
+    repo = _base_repo(tmp_path / "my own repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip())
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    if through == "link":
+        top = tmp_path / "a link"
+        top.symlink_to(repo)
+    relative = _run(repo, "--plan", str(_plan_file(tmp_path, entry)))
+    assert relative.result.returncode == relative_exit, relative.lines
+    typed = f"- {top.as_posix()}/{entry} (the module)"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, typed)))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    hint = f"(first correct a mistyped one; only if the file is git-ignored or not there yet, write the path relative to the repository's root, as `{entry}`)"
+    assert (hint in _not_checked(run)[0]) == (relative_exit == 0), run.lines
+    assert _listed(run) == _listed(relative), run.lines
+
+
+@pytest.mark.parametrize(
+    ("beside", "exit_code"),
+    [
+        ("src/app.py", 0),
+        ("ROOT/src/app.py", 0),
+        ("src/user.py", 2),
+        ("ROOT/src/user.py", 2),
+        ("ROOT/docs/gone.md", 2),
+        ("ROOT/", 2),
+        ("ROOT copy/src/app.py", 2),
+        ("../src/app.py", 2),
+        ("# src/gone.py", 2),
+        (":!docs", 2),
+        (":!src", 2),
+        ("src/gone.py", 0),
+        ("nodir/gone.py", 0),
+        ("ignored.txt", 0),
+    ],
+)
+def test_a_missing_absolute_plan_path_beside_another_entry_is_listed(
+    tmp_path: Path, beside: str, exit_code: int
+) -> None:
+    """The entry beside it decides, in either order: a covered change, or a relative path that names
+    no tracked file, is read as it is alone. Git reads `:!docs` as "all but docs", and takes that
+    folder away from what every other path of the same call finds."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    entries = [f"{top}/src/gone.py", beside.replace("ROOT", top)]
+    for lines in (entries, entries[::-1]):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+        found = (run.result.returncode, _covers_none(run))
+        assert found == (exit_code, exit_code == 2), run.lines
+        idle = [x for x in _section(run, 2) if x.startswith("in plan, not changed ")]
+        assert len(idle) == 1 and "src/gone.py" in idle[0], run.lines
+
+
+def test_absolute_and_relative_plan_paths_are_looked_up_alike(tmp_path: Path) -> None:
+    """Git is asked for the two kinds in two calls. A tracked file that an absolute path names and
+    the task left unchanged is told as for a relative one, and git-ignored files are listed of both."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / ".git" / "info" / "exclude", "scratch/\n")
+    _write(repo / "scratch" / "plan.md", _DELIVERABLE)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    unchanged = _plan_file(tmp_path, "src/gone.py", f"{top}/src/user.py")
+    run = _run(repo, "--plan", str(unchanged))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    for entries in (("ignored.txt", "scratch/"), ("scratch/", "ignored.txt")):
+        relative, absolute = entries
+        plan = _plan_file(tmp_path, relative, f"{top}/{absolute}")
+        both = _run(repo, "--plan", str(plan))
+        assert both.result.returncode == 0, both.lines
+        assert _listed(both) == {"ignored.txt", "scratch/plan.md"}, both.lines
+
+
+@pytest.mark.parametrize("entry", [".", ". (the whole repository)", "- . all of it"])
+def test_a_plan_entry_that_is_the_root_itself_ends_at_the_space(
+    tmp_path: Path, entry: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, entry)))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    assert "in plan, not changed (1): ." in _section(run, 2), run.lines
+
+
+def test_an_absolute_plan_path_in_a_folder_named_after_the_root_is_outside(
+    tmp_path: Path,
+) -> None:
+    """`<root> copy/...`, as a file manager names a copy: cut at the space it is the root itself."""
+    repo = _base_repo(tmp_path / "w")
+    _write(tmp_path / "w copy" / "src" / "user.py", "alpha(1)\n")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    entry = f"{top} copy/src/user.py"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, entry, "src/app.py")))
+    assert _listed(run) == {"src/app.py"}, run.lines
+    note = f"NOTE: plan entry outside the work tree, not looked up in it: {entry}"
+    assert note in _section(run, 1), run.lines
+    assert f"in plan, not changed (1): {entry}" in _section(run, 2), run.lines
+
+
+def test_an_absolute_tests_entry_is_read_as_the_relative_one(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    relative = _run(repo, "--tests", "src/", "docs/*.md")
+    assert any("census: 1 of 1 " in x for x in relative.lines), relative.lines
+    absolute = _run(repo, "--tests", f"{top}/src/", f"{top}/docs/*.md")
+    assert absolute.lines == relative.lines
 
 
 def test_a_plan_entry_with_brackets_covers_its_literal_path(tmp_path: Path) -> None:
@@ -1251,6 +1863,139 @@ def test_other_languages_and_unparsed_python_are_read_by_indentation(
         f"NOTE: src/shout.py ({version} version) does not parse, so it is read by indentation"
         for version in ("base", "changed")
     ], "the reader is named only for a Python file that did not parse"
+
+
+def _read_by_indentation(run: _Run) -> list[str]:
+    return [x for x in _section(run, 3) if "so it is read by indentation" in x]
+
+
+def _body_edit(repo: Path, name: str, head: bytes) -> _Run:
+    """A run over a module whose one change is in the body of `far`, below `head`."""
+    module = _base_repo(repo) / "src" / name
+    body = b"\n\n\n@wrap(1)\ndef far():\n    return 1\n"
+    module.write_bytes(head + body)
+    _write(repo / "lib" / "reader.py", "far()\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "module")
+    module.write_bytes(head + body.replace(b"return 1", b"return 2"))
+    return _run(repo)
+
+
+def test_a_change_below_a_lone_carriage_return_is_named_with_a_note(
+    tmp_path: Path,
+) -> None:
+    """Python ends a line there and git does not, so the two number the lines below it differently.
+    The same file with git's line ends is the control, and so is one whose every line has both."""
+    lone = _body_edit(tmp_path / "lone", "mod.py", b"# one" + b"\r# more" * 5)
+    assert f"far{_LABEL}2 hits in 2 files; 1 outside the changed set" in _section(
+        lone, 3
+    ), lone.lines
+    notes = _read_by_indentation(lone)
+    assert len(notes) == 2, "one for each version"
+    assert all("src/mod.py" in x and "carriage return" in x for x in notes), notes
+    for name, head in (("lf", b"# one\n# two"), ("crlf", b"# one\r\n# two\r\n")):
+        control = _body_edit(tmp_path / name, "mod.py", head)
+        assert any(x.startswith(f"far{_LABEL}") for x in _section(control, 3)), name
+        assert _read_by_indentation(control) == [], name
+
+
+@pytest.mark.parametrize(
+    ("old", "expected"),
+    [
+        # The whole file is one line to git, which starts with `one`.
+        (b"def one():\r    return 1\r\rdef two(a):\r    return 1\r", ["one"]),
+        # One stray return, after a comment: git's line starts with no definition.
+        (b"def one():\n    return 1\n\n\n# c\rdef two(a):\n    return 1\n", []),
+    ],
+)
+def test_a_definition_after_a_lone_carriage_return_is_told_to_be_left_out(
+    tmp_path: Path, old: bytes, expected: list[str]
+) -> None:
+    """The change is in `two`. `expected` is what the note tells: another name, or none."""
+    repo = _base_repo(tmp_path / "repo")
+    (repo / "src" / "mac.py").write_bytes(old)
+    _write(repo / "lib" / "reader.py", "one()\ntwo(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "module")
+    (repo / "src" / "mac.py").write_bytes(old.replace(b"two(a)", b"two(a, b)"))
+    lines = _section(_run(repo), 3)
+    named = [x.split(" ")[0] for x in lines if x.startswith(("one (", "two ("))]
+    assert named == expected, "then the note is out of date"
+    told = [x for x in lines if x.startswith("NOTE: src/mac.py (")]
+    assert len(told) == 2, told
+    for note in told:
+        assert "a definition after such a return" in note and "can be missed" in note
+        assert note.endswith("put down to another name or to none"), note
+
+
+def test_a_very_large_python_file_is_read_by_indentation(tmp_path: Path) -> None:
+    """Python's parser takes hundreds of bytes of memory for each byte. One comment fills the file,
+    so that the control just under the size is quick to parse."""
+    for size, count in ((2_000_001, 2), (1_900_000, 0)):
+        run = _body_edit(tmp_path / str(size), "big.py", b"#" * size)
+        assert any(x.startswith(f"far{_LABEL}") for x in _section(run, 3)), size
+        notes = _read_by_indentation(run)
+        assert len(notes) == count, (size, notes)
+        assert all("src/big.py" in x and " MB, " in x for x in notes), notes
+
+
+def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> None:
+    """Each change here is one the parser names, as it does in the same file under the size."""
+    body = (
+        b"\n\n@wrap(1)\ndef far():\n    return 1\n\n\n"
+        b"def near():\n    a = 1\n# at the left edge\n    return 1\n\n\nTOTAL = 1\n"
+        b"TOTAL += [\n    1,\n]\n(LEFT, RIGHT) = (\n    1,\n    2,\n)\n"
+        b"HEAD, *REST = 1, 2\nholder.size = SIZE = 1\n"
+    ) + "ÜBER = 1\n".encode()
+    edits = (
+        *(b"@wrap(1)", b"edge\n    return 1", b"    1,\n]", b"    1,\n    2"),
+        *(b"*REST = 1", b"SIZE = 1", b"BER = 1"),
+    )
+    names = {"far", "near", "TOTAL", "LEFT", "RIGHT", "HEAD", "REST", "SIZE", "ÜBER"}
+    for size, expected in ((2_000_001, set[str]()), (1_900_000, names)):
+        repo = _base_repo(tmp_path / str(size))
+        head, new = b"#" * size, body
+        (repo / "src" / "big.py").write_bytes(head + body)
+        _write(repo / "lib" / "reader.py", "".join(f"{name}\n" for name in names))
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", "module")
+        for edit in edits:
+            assert new.count(edit) == 1, edit
+            new = new.replace(edit, edit.replace(b"1", b"3"))
+        (repo / "src" / "big.py").write_bytes(head + new)
+        lines = _section(_run(repo), 3)
+        found = {x.split(" ")[0] for x in lines if _LABEL in x}
+        assert found == expected, (size, lines)
+        limit = next(x for x in lines if x.startswith("LIMIT of the also changed"))
+        told = limit.split(
+            "read by indentation (any but Python, and Python with a NOTE "
+        )
+        assert len(told) == 2, limit
+        for kind in (
+            "among others",
+            "decorator alone changed",
+            "`+=`",
+            "in brackets",
+            "beside a starred name or an attribute",
+            "outside ASCII",
+            "left-edge line",
+        ):
+            assert kind in told[1], (kind, limit)
+
+
+def test_a_python_file_with_an_upper_case_extension_is_read_as_python(
+    tmp_path: Path,
+) -> None:
+    """A changed decorator is seen by the parser alone, not by indentation."""
+    repo = _base_repo(tmp_path / "repo")
+    for value in (1, 2):
+        _write(repo / "src" / "OLD.PY", f"@wrap({value})\ndef far():\n    return 1\n")
+        _write(repo / "lib" / "reader.py", "far()\n")
+        if value == 1:
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "upper case")
+    lines = _section(_run(repo), 3)
+    assert any(x.startswith(f"far{_LABEL}") for x in lines), lines
 
 
 def test_a_changed_body_lists_readers_under_a_name_that_another_file_adds(

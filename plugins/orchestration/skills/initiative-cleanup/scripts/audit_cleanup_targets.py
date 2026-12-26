@@ -40,7 +40,12 @@ point for an upload that has not happened.
 Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
-            assertion: every file on disk must be claimed by exactly one partition.
+            assertion: every file on disk must be claimed by exactly one partition. One
+            repository is asked: the one that holds this script, or, when none does, that of the
+            working folder. A root that belongs to another one, or is a worktree or a submodule,
+            fails, whatever it holds: look there before you remove it. A file in a folder named
+            backups, node_modules or __pycache__, or in .ai/tmp, is left out without a word:
+            look into such a folder yourself before you remove what holds it.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
@@ -59,12 +64,16 @@ Subcommands
             partial audit cannot present itself as a complete one.
 
 Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not run
-(a ref that does not resolve, a `git grep` that failed): never read a 2 as ABSENT or as a pass.
+(a ref that does not resolve, a `git grep` that failed, a census whose listing failed): never
+read a 2 as ABSENT, as untracked or as a pass. The census also stops with 2 while GIT_DIR,
+GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is refused
+when it is given twice; only --code-suffix may repeat.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import ntpath
 import os
@@ -206,6 +215,10 @@ OPEN_STATE_MARKERS = (
 
 MANIFEST_NAME = "cleanup-kinds.txt"
 
+# Settings that make git answer for the repository or index they name, not for the folder's own; a
+# git hook exports some of them. To leave them out would pass a folder that fails with them.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
 
 def repo_root() -> Path:
     """Walk up from this file to the checkout root, else the working directory.
@@ -260,22 +273,30 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
-def git(root: Path, *args: str) -> list[str]:
-    """Run a git command that takes `-z` and return the names it prints. Without `-z` git puts a
-    name that holds a quote, a tab or a line break in quotes, and it is no name on the disk. Never
-    raises on a non-zero exit -- an empty result and a failed command are distinguished by the
-    caller when it matters, and most callers here treat both as 'no rows'."""
+def git(folder: Path, *args: str) -> list[str]:
+    """Run a git command in `folder` and return the names it prints with `-z`. Without `-z` git puts
+    a name that holds a quote, a tab or a line break in quotes, and it is no name on the disk.
+    Raises OSError on any exit but 0, since a failed listing read as 'no rows' calls a tracked file
+    untracked, and while one of PINNED is set."""
+    for name in PINNED:
+        if name in os.environ:
+            raise OSError(f"{name} is set, so git answers for what it names: unset it")
     proc = subprocess.run(
-        [find_program("git"), "-C", str(root), *args],
-        capture_output=True,
+        [find_program("git"), "-C", str(folder), *args], capture_output=True
     )
+    if proc.returncode != 0:
+        # A long text is cut at its front: git says why it stopped, and what to do, at the end.
+        message = " ".join(proc.stderr.decode("utf-8", "replace").split())[-1000:]
+        raise OSError(
+            f"git {args[0]} in {folder}: exit {proc.returncode}: {message or 'no message'}"
+        )
     return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
 def _resolves_to_commit(root: Path, ref: str) -> bool:
-    """Does `ref` name a commit? `git()` swallows failures, so `git grep` against a ref git
-    cannot resolve would print nothing and read as ABSENT -- the one verdict that must never
-    come from a command that did not run. A leading dash is refused as an option, not a ref."""
+    """Does `ref` name a commit? `git grep` against a ref git cannot resolve prints nothing, which
+    would read as ABSENT -- the one verdict that must never come from a command that did not
+    run. A leading dash is refused as an option, not a ref."""
     if not ref or ref.startswith("-"):
         return False
     proc = subprocess.run(
@@ -302,9 +323,9 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
     The symbol is a fixed string. `-F` keeps a dot, a star or a bracket from being pattern
     syntax (a dotted symbol matched a different word, and a bracketed one made git fail), and
     `-e` keeps a symbol that begins with dashes from being read as an option. `git grep` exits 0
-    on a hit and 1 on none; any other status means it did not search. `git()` would turn that
-    into an empty list and `cmd_evidence` into ABSENT, the one verdict that must never come
-    from a command that did not run, so the reason is returned instead.
+    on a hit and 1 on none; any other status means it did not search. `cmd_evidence` would read an
+    empty list as ABSENT, the one verdict that must never come from a command that did not run,
+    so the reason is returned instead.
     """
     proc = subprocess.run(
         [
@@ -344,23 +365,57 @@ def _read_text_unless_binary(path: Path) -> str | None:
 
 
 def _partition(root: Path, target: str) -> tuple[set[str], set[str], set[str]]:
-    tracked = set(git(root, "ls-files", "-z", "--", target))
-    untracked = set(
-        git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", target)
+    """The (tracked, untracked, ignored) files under `target`, named from `root`."""
+    others = ("ls-files", "-z", "--others", "--exclude-standard")
+    return (
+        set(git(root, "ls-files", "-z", "--", target)),
+        set(git(root, *others, "--", target)),
+        set(git(root, *others, "--ignored", "--", target)),
     )
-    ignored = set(
-        git(
-            root,
-            "ls-files",
-            "-z",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--",
-            target,
-        )
-    )
-    return tracked, untracked, ignored
+
+
+def _holds_repository(folder: Path) -> bool:
+    """Is `folder` the top of a repository? Raises OSError for a `.git` that git does not take for
+    one: git passes over it and answers for the next repository up, which calls every file of the
+    damaged one untracked. An empty `.git` folder holds no history, so it is no repository."""
+    entry = folder / ".git"
+    if not os.path.lexists(entry) or (entry.is_dir() and not any(entry.iterdir())):
+        return False
+    git(folder, "rev-parse", "--resolve-git-dir", ".git")
+    return True
+
+
+def _files_on_disk(root: Path, base: Path) -> set[str]:
+    """The files under `base` outside the archives, named from `root`. Raises OSError for a damaged
+    repository around `base`, for one below it and for a folder that cannot be read, unless these
+    lie in an archive, and for any folder that can be listed and not entered. Raises ValueError for
+    a `base` whose path does not start with `root`."""
+
+    def archived(folder: Path) -> bool:
+        shown = f"/{folder.relative_to(root).as_posix()}/"
+        return any(marker in shown for marker in ARCHIVE_MARKERS)
+
+    def refuse(error: OSError) -> None:
+        if not archived(Path(error.filename)):
+            raise error
+
+    for around in (base.resolve(), *base.resolve().parents):
+        if _holds_repository(around):
+            break
+    # git and rglob() pass over a folder they cannot read, and from Python 3.14 on is_file() says
+    # False for a file in a folder that cannot be entered: this walk looks for both.
+    for folder, below, names in os.walk(base, onerror=refuse):
+        here = Path(folder)
+        for name in (*below, *names):
+            with contextlib.suppress(FileNotFoundError):  # gone since it was listed
+                (here / name).lstat()
+        if not archived(here):
+            _holds_repository(here)
+    return {
+        path.relative_to(root).as_posix()
+        for path in base.rglob("*")
+        if path.is_file() and not archived(path.parent)
+    }
 
 
 def cmd_census(root: Path, target: str) -> int:
@@ -368,21 +423,29 @@ def cmd_census(root: Path, target: str) -> int:
     replaces: `git ls-files --error-unmatch <dir>` exits 0 if ANY file under it is
     indexed, so a mixed directory passes while an untracked file inside it is
     recoverable by nothing."""
-    tracked, untracked, ignored = _partition(root, target)
-    claimed = tracked | untracked | ignored
-
     base = root / target
-    if not base.exists():
-        print(f"FAIL  target does not exist: {target}")
-        return 1
-
-    on_disk = {
-        p.relative_to(root).as_posix()
-        for p in base.rglob("*")
-        if p.is_file()
-        and not any(m in f"/{p.relative_to(root).as_posix()}" for m in ARCHIVE_MARKERS)
-    }
-    unclaimed = on_disk - claimed
+    try:
+        if not base.exists():
+            print(f"FAIL  target does not exist: {target}")
+            return 1
+        top, asked = (
+            git(at, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
+            for at in (base, root)
+        )
+        if top != asked:
+            print(
+                f"FAIL  {target} belongs to {top}, a repository, worktree or submodule of its own.\n"
+                f"      Nothing is counted: this run asks only the repository {asked}.\n"
+                "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
+                "      stashes, and commits that are not pushed or that no branch or tag holds."
+            )
+            return 1
+        tracked, untracked, ignored = _partition(root, target)
+        on_disk = _files_on_disk(root, base)
+    except (OSError, ValueError) as error:
+        print(f"FAIL  could not measure {target}: {error}")
+        return 2
+    unclaimed = on_disk - tracked - untracked - ignored
 
     dirs: dict[str, dict[str, int]] = {}
     for path in sorted(on_disk):
@@ -391,9 +454,7 @@ def cmd_census(root: Path, target: str) -> int:
         # directory) collapsed every file under it into a single row: measured 2026-08-19,
         # `census --root .specs/<initiative>` printed ONE line for 156
         # files and called it a complete per-file inventory.
-        rest = path[len(target) :].lstrip("/") if path.startswith(target) else path
-        head = rest.split("/", 1)[0]
-        key = f"{target}/{head}" if rest else path
+        key = f"{target}/{(root / path).relative_to(base).parts[0]}"
         row = dirs.setdefault(key, {"tracked": 0, "untracked": 0, "ignored": 0})
         if path in tracked:
             row["tracked"] += 1
@@ -430,6 +491,10 @@ def cmd_census(root: Path, target: str) -> int:
         )
         for path in sorted(unclaimed)[:20]:
             print(f"        {path}")
+        print(
+            "      git claims no file behind a link or in another repository. A .git file in this list\n"
+            "      marks a worktree or a submodule: look there for what only it holds."
+        )
         return 1
 
     print()
@@ -996,6 +1061,26 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
     return 0
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the last value
+    silently, so a second --root would decide, unseen, what is judged. Some options here have a
+    default, so the action remembers that it ran and does not read that from the value."""
+
+    given = False
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if self.given:
+            parser.error(f"{option_string} is given twice")
+        self.given = True
+        setattr(namespace, self.dest, values)
+
+
 def main() -> int:
     # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
     # console's character set cannot show must not stop the run.
@@ -1010,19 +1095,21 @@ def main() -> int:
     p_census = sub.add_parser(
         "census", help="per-file partition + exhaustiveness assertion"
     )
-    p_census.add_argument("--root", default=".specs")
+    p_census.add_argument("--root", action=_Once, default=".specs")
 
     p_ev = sub.add_parser(
         "evidence", help="classify a symbol as CODE / DOC-ONLY / ABSENT"
     )
     p_ev.add_argument(
         "--symbol",
+        action=_Once,
         required=True,
         help="text to find, searched as a fixed string: no pattern syntax, no escaping",
     )
-    p_ev.add_argument("--spec-root", default=".specs")
+    p_ev.add_argument("--spec-root", action=_Once, default=".specs")
     p_ev.add_argument(
         "--ref",
+        action=_Once,
         default="HEAD",
         help="commit-ish to search (default HEAD); pass the ref the roadmap step verified",
     )
@@ -1036,13 +1123,13 @@ def main() -> int:
     )
 
     p_refs = sub.add_parser("refs", help="working-tree inbound-reference sweep")
-    p_refs.add_argument("--target", required=True)
+    p_refs.add_argument("--target", action=_Once, required=True)
 
     p_cov = sub.add_parser(
         "coverage", help="assert the plan dispositions the whole population"
     )
-    p_cov.add_argument("--root", default=".specs")
-    p_cov.add_argument("--plan", required=True)
+    p_cov.add_argument("--root", action=_Once, default=".specs")
+    p_cov.add_argument("--plan", action=_Once, required=True)
     p_cov.add_argument(
         "--per-file",
         action="store_true",
@@ -1052,8 +1139,8 @@ def main() -> int:
     p_kinds = sub.add_parser(
         "kinds", help="per-file artifact-KIND classification + completeness assertion"
     )
-    p_kinds.add_argument("--root", required=True)
-    p_kinds.add_argument("--manifest", default=None)
+    p_kinds.add_argument("--root", action=_Once, required=True)
+    p_kinds.add_argument("--manifest", action=_Once, default=None)
     p_kinds.add_argument(
         "--list",
         dest="listing",
@@ -1065,9 +1152,10 @@ def main() -> int:
         "extraction",
         help="is a scaffolding file SPENT (its reasoning has another home)?",
     )
-    p_extr.add_argument("--target", required=True)
+    p_extr.add_argument("--target", action=_Once, required=True)
     p_extr.add_argument(
         "--records",
+        action=_Once,
         nargs="*",
         default=None,
         help="decision-record filename globs (default: topology/roadmap/execution-plan/...)",
@@ -1077,7 +1165,7 @@ def main() -> int:
         "fundep",
         help="is this path read by an executable (load-bearing, not a citation)?",
     )
-    p_fd.add_argument("--target", required=True)
+    p_fd.add_argument("--target", action=_Once, required=True)
 
     args = parser.parse_args()
     root = repo_root()

@@ -78,7 +78,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -155,6 +155,7 @@ optional:
 | `deny_relative_cd` | Also refuse a relative target for `cd`, `pushd` and `chdir`. `cd .` stays allowed. | `false` |
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
+| `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
 
 Each option names the spelling it governs, so a project that wants no relative moves sets both
@@ -182,6 +183,32 @@ the command (later statements are judged on their own). A file the hook cannot u
 call and never passes in silence: the call is allowed and one warning message per call says what is
 wrong with the file. The module docstring of `hooks/gate_shell_prefix.py` lists every shape the hook
 deliberately does not cover.
+
+`deny_misread_shell` is about commands that run and give a wrong answer. Each refusal names the
+spelling to use instead:
+
+- in zsh, a letter after `$name:` that zsh takes for a modifier, bare or in double quotes. With
+  `ref=abc123`, `"$ref:tests/x"` becomes `abc123ests/x`, and the error looks like a missing file.
+  Write `"${ref}:tests/x"`;
+- in every shell, `$?` read straight after a pipeline whose last command only passes text on (`tail`,
+  `head`, `cat`, `cut`, `sed`, `tr`, `sort`, `uniq`, `tee`, `wc`). It is the result of that last
+  command, so a failed command before the pipe reads as 0. Write `<command> > <file> 2>&1; rc=$?`, or
+  begin with `set -o pipefail;`. After `head` or `sed 1q` a 141 then means only that the pipe was closed
+  early, and the form with the file gives the true result. A pipeline of only such commands and ones
+  that print, such as `echo x | tee f`, passes;
+- in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
+
+A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
+group, parentheses, a loop or an `if` before the pipe is not judged, and a command that holds a `case`
+is not judged at all. The shell is read from the `SHELL` variable of the hook's own process: if the
+Bash tool is set to another shell, the hook does not see it. A script file that the command runs is not
+read, and neither are the commands in a string given to `eval` or `bash -c`, in single or in double
+quotes.
+
+A few kinds of correct commands are refused as well; the module docstring names them. One is
+`a && b | tail || echo $?`: when `a` fails, no pipeline runs, and `$?` is the result of `a`. Write
+`set -o pipefail; a && b | tail || echo $?`, which also tells of a failed `b`, or, for the result of
+`a` only, `if a; then b | tail; else echo $?; fi`. Both pass.
 
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is
