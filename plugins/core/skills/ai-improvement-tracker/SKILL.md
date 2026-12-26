@@ -157,9 +157,13 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      If they do not, name who takes the count and by which day, or do not set it up: three
      counts left to "the next coordinator" were never taken, and a script over old transcripts
      then settled one of them.
+  9. Say who is counted and who judges: which runs, workers or folders are the cases, whether the
+     doubtful kind (a worker that only reads, a review that only writes findings) is in or out, and
+     whose judgement settles a case that needs one (3 of 11 INCONCLUSIVE verdicts in the 2026-12-15
+     synthesis turned on this).
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
-  remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.
+  remember), say so here: the refuted predictions of the 2026-08-02 synthesis shared that mechanism.
 - **Status** — always starts as `PENDING` and its value is EXACTLY one of `PENDING`,
   `CONFIRMED`, `REFUTED`, `INCONCLUSIVE`, `SUPERSEDED`. Only the `hypothesis-validator`
   skill (invoked from learning-consolidator at the end of its Phase 2 and again in its Phase 6.5,
