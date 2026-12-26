@@ -1978,6 +1978,7 @@ def report(args: argparse.Namespace) -> int:
     if measurable:  # an empty pathspec would make `git status --` scan the whole repository
         status = git(
             root,
+            "--no-optional-locks",  # a run cut short here would leave the index's lock behind
             "status",
             "--porcelain",
             "-z",

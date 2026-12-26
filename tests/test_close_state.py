@@ -3154,6 +3154,50 @@ def test_a_search_of_a_scratch_folder_that_stops_says_at_least(
     assert f"{scratch} holds at least 0.0 GB, at least " in line, line
 
 
+# --- A run cut short ------------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no pipe in a folder")
+@pytest.mark.usefixtures("isolated_git")
+def test_a_status_cut_short_leaves_no_lock(tmp_path: Path) -> None:
+    """git status held the index's lock while it looked for untracked files, and a signal in that
+    time ended git before it could remove it: every later `git add`, also another session's, then
+    stopped with "File exists" until a person deleted the file. Two named pipes stand here for
+    ignore files. git waits at each until its other end is opened, so once the first is open it is
+    inside that search, and stays there at the second."""
+    root = _repo(tmp_path)
+    pipes = [root / name / ".gitignore" for name in ("one", "two")]
+    for pipe in pipes:
+        pipe.parent.mkdir()
+        os.mkfifo(pipe)
+    closing = subprocess.Popen(
+        [sys.executable, "-B", str(_SCRIPT), "--slug", _SLUG]
+        + ["--paths", ".", "--no-fetch"],
+        cwd=root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        until = time.monotonic() + 60
+        reached = False
+        while not reached:
+            assert closing.poll() is None and time.monotonic() < until, "no search"
+            for pipe in pipes:
+                with suppress(OSError):  # nobody waits at the other end yet
+                    os.close(os.open(pipe, os.O_WRONLY | os.O_NONBLOCK))
+                    reached = True
+                    break
+            time.sleep(0.01)
+        held = (root / ".git" / "index.lock").exists()
+    finally:
+        closing.terminate()  # the signal
+        closing.wait(timeout=60)
+    added = subprocess.run(
+        ["git", "add", "task.py"], cwd=root, capture_output=True, text=True, check=False
+    )
+    assert (added.returncode, held) == (0, False), added.stderr
+
+
 # --- What the fetch starts ------------------------------------------------------------------------
 
 
