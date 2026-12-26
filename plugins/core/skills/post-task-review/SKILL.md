@@ -33,7 +33,7 @@ The review consists of 10 steps, executed in order. Step 0 establishes the blast
 cover code review and convention compliance. Steps 7–8 are documentation and learnings extensions.
 Step 9 is the close self-challenge, and it runs last. Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_core.py" --base <ref> --plan <file-list> --matrix <project-matrix>`
 first: it prints Step 0's lists, the diff stat, the test changes (Steps 1 and 2), line endings, lint scope and Step 7b's matrix lookups, each ending with what it did not check
-(exit 2 means a check could not run, never a pass). It reads nothing for you: every UNKNOWN it prints is still yours to open. A session short of context runs the review in a fresh context instead: [references/fresh-context-review.md](references/fresh-context-review.md).
+(exit 2 means a check could not run, never a pass). In the file list each path stands first on its line or in backticks; a bullet, a number, a checkbox or a table cell before it is fine, and a line that names no path covers nothing. Every path in backticks that is there is read (a folder behind the first one is written `docs/`), but only the first path of a line, with the list that goes on from it, shows that the plan's work was done. Neither does a file under `Files NOT to modify` or right behind `do not touch`: a change there is reviewed and named in a line of its own. The script reads nothing for you: every UNKNOWN it prints is still yours to open. A session short of context runs the review in a fresh context instead: [references/fresh-context-review.md](references/fresh-context-review.md).
 
 ### Step 0: Dependency & Blast Radius (produces a LIST, not an opinion)
 
@@ -200,9 +200,9 @@ the three commands above are the minimum.
    what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md). Text that others act on (a rule, a step, a printed message) is read with the cases of [references/rule-text-review.md](references/rule-text-review.md) before it ships.
 6. **Run Linting and Diagnostics** — `read_lints` on all modified files, and each check command of AGENTS.md § Commands once, after the last fix, on the tree the review reads. A check command is one the section labels as a check (`Test command:`) and that only reads and reports; one that starts containers or reaches a network or a paid service also needs the section's word that this is safe unattended. Decide each by the [Step 6 checklist](references/review-checklist.md#step-6-linting), and list the rest as not run, with the reason. A close runs none only when it changed no tracked file and added no new one, outside `.ai/`, `.specs/` and `tasks/` (`git ls-files --others --exclude-standard`). Inside a batch the gates run at steps 4 and 7 of [effort-weights.md](references/effort-weights.md) § 1, not per patch.
    **Before quoting any gate result, check you are reading the question you actually asked** —
-   [references/reading-gate-output.md](references/reading-gate-output.md) carries five measured cases
+   [references/reading-gate-output.md](references/reading-gate-output.md) carries measured cases
    where the command ran, exited as designed, printed a true statement, and answered the wrong
-   question: `--stat`'s proportional bars rescaling (nearly voided a clean 441-pass run), a torn-tree
+   question, among them `--stat`'s proportional bars rescaling (nearly voided a clean 441-pass run), a torn-tree
    check that cannot see what a test reads **off disk** (a parity test passed against another
    branch's manifest), a long gate that **started before** the file it judged existed (where a clean
    result is silent, so absence proves nothing — use the delta across runs), an `||`-chained redirect
