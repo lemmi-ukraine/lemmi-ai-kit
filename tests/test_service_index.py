@@ -6135,6 +6135,14 @@ def test_a_way_back_stopped_at_the_emptied_ai_folder_says_both_files_are_done(
     ws = first_write(tmp_path, capsys)
     agents, map_file = ws / "AGENTS.md", map_of(ws)
     folder = map_file.parent
+    if os.name != "nt":
+        # The hold refuses every new file in the team's folder, a write's temporary file too: so
+        # `AGENTS.md` links to a file in another folder, and no `CLAUDE.md` is there to write.
+        rules = ws / "rules" / "AGENTS.md"
+        rules.parent.mkdir()
+        agents.rename(rules)
+        agents.symlink_to(rules)
+        (ws / "CLAUDE.md").unlink()
     with _folder_held(folder) as held:
         if not held:
             pytest.skip(
