@@ -148,12 +148,12 @@ Assume this checkout is shared and that other sessions are writing to it right n
   may not start, finish your other work, then return the run as not run, with the reading.
 - **At a time limit, end the whole process group, not only the program you started.** A limit from
   `subprocess.run(timeout=...)` or an `alarm` before `exec` leaves its shells and tests running (once
-  132 endless shells). On macOS and Linux put `timeout -s KILL <seconds>` before the command (never
-  before a git write), or use `start_new_session=True` and `os.killpg` with SIGKILL: a child can
-  ignore the default signal. Before you return, look for leftovers, whose parent id is 1 (on a Linux
-  desktop, that of the user's `systemd`), adding the other programs you ran to the pattern:
-  `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/' | cut -c1-200`. Stop only
-  your own, by process id.
+  132 endless shells). On macOS and Linux put `timeout -s KILL <seconds>` right before the program,
+  behind any lock command, and never before a git write; or use `start_new_session=True` and
+  `os.killpg` with SIGKILL: a child can ignore the default signal. Before you return, look for
+  leftovers, whose parent id is 1 (on a Linux desktop, that of the user's `systemd`), adding the
+  other programs you ran to the pattern: `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/' | cut -c1-200`.
+  Stop only your own, by process id.
 - **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
