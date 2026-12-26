@@ -708,8 +708,8 @@ writer's. So a write never takes one member's clone state for the team's:
   if your clone stands on the branch your whole team merges into, pulled, with no commit of your own,
   and `git status --ignored` there shows neither a file named above nor a folder that holds one; else
   accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote, look at the files and accept
-  what the map is to say.
+  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
+  look at the files and accept what the map is to say.
   To accept, show the held lines, ask one yes per service that quotes every held value, and only
   then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
   no service of the map is refused with exit 2.
@@ -785,7 +785,8 @@ service the map lists:
    writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
    commit, edit or untracked file of its own. On a feature branch, or in any other clone, write nothing
    and go to step 4, because the map describes what the team shares. A monorepo is the exception: the
-   map travels on the same branch as the change, so offer it now. So is a service with no git remote.
+   map travels on the same branch as the change, so offer it now. So is a service with no git remote
+   and no Clone URL in the map.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge

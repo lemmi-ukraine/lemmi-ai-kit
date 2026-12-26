@@ -264,8 +264,8 @@ Each member writes the map from their own clones, so the map must not follow one
   clone stands on the branch your whole team merges into, pulled, with no commit of your own, and
   `git status --ignored` there shows neither a file named above nor a folder that holds one; else
   accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote, look at the files and accept
-  what the map is to say.
+  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
+  look at the files and accept what the map is to say.
   With any other clone you would put an old or a private value over the team's. To apply the values,
   write again with `--accept "<service>"`, which names a service, never a column. A changed clone
   URL never makes a service held, since the last write's record does not cover it: the cell is the

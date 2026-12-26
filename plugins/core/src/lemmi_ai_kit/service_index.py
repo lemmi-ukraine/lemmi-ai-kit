@@ -5212,6 +5212,15 @@ def _located(
     return _Located(folder, tracked, found)
 
 
+def _shared_by_address(rows: Sequence[TeamMapRow]) -> set[str]:
+    """The services whose row holds a Clone URL, so a team shares them."""
+    return {
+        row.service
+        for row in rows
+        if dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY)
+    }
+
+
 def _no_services(
     folder: Path,
     tracked: Path,
@@ -5222,9 +5231,7 @@ def _no_services(
     team map, to clone a service of it; where the tracked location is the workspace folder and
     no row holds a clone URL, so it can be a monorepo, to write its list of service folders. A
     monorepo whose lists name nothing says why, an untracked declaration among them."""
-    cloned = any(
-        dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY) for row in rows
-    )
+    cloned = bool(_shared_by_address(rows))
     said = [NO_SERVICE]
     if rows and (cloned or scan.service_folders is None):
         said.append(NONE_CLONED)
@@ -5728,7 +5735,8 @@ IN_A_MONOREPO = (
     "in your clone."
 )
 # In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
-# above would let nobody accept.
+# above would let nobody accept. Where the map holds a Clone URL the team shares the service, and
+# this clone is not the one to accept from.
 WITH_NO_REMOTE = (
     "its `.git/config` names no remote, so there is no shared branch to compare or pull: look at the "
     "files named above and accept only what the map is to say, and no file in your clone that git "
@@ -5764,7 +5772,7 @@ def _held_lines(
     team's values, and the lookup cannot tell which branch that is: it compares the remote's
     default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
     among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`), and
-    for one among `alone`, those with no remote (`WITH_NO_REMOTE`)."""
+    for one among `alone`, those with no remote and no Clone URL in the map (`WITH_NO_REMOTE`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -6077,7 +6085,7 @@ def run(
             found.name
             for found in repositories
             if found.name in holds and _names_no_remote(found.path)
-        }
+        } - _shared_by_address(prepared.rows)
         lines += _section(HELD, _held_lines(holds, root, folders, alone))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)

@@ -595,9 +595,10 @@ what it cannot see and changes nothing silently:
   the branch your whole team merges into, pulled, with no commit of your own, and
   `git status --ignored` there shows neither a file named above nor a folder that holds one; else
   accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote, look at the files and accept
-  what the map is to say. The write runs no git in a service, so this check is yours: `git fetch`,
-  then `git status --ignored`, in the service. To apply the values, write again with `--accept <service>`.
+  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
+  look at the files and accept what the map is to say. The write runs no git in a service, so this
+  check is yours: `git fetch`, then `git status --ignored`, in the service. To apply the values, write
+  again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

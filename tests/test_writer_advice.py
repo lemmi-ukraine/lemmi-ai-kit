@@ -344,7 +344,8 @@ def test_a_service_with_no_remote_is_not_told_to_pull(
     """A service that lives in this clone alone has nothing to pull, and every commit in it is the
     member's own, so the rule for a shared branch could never be met. Its line asks to look at the
     files instead, on any branch, and each page names the case. A remote of any name brings the rule
-    back."""
+    back, and so does a `.git` that is a file, where the kit reads no remotes: that is unknown, not
+    none."""
     made = service(tmp_path, capsys)
     git(made.clone, "remote", "remove", "origin")
     made.feature({OPENAPI: API.format("feature-api")})
@@ -357,12 +358,36 @@ def test_a_service_with_no_remote_is_not_told_to_pull(
     )
     for page in PAGES:
         text = " ".join((ROOT / page).read_text(encoding="utf-8").split())
-        assert "For a service with no git remote, look at the files" in text, page
+        assert (
+            "For a service with no git remote and no Clone URL in the map, look at the files"
+            in text
+        ), page
     git(made.clone, "remote", "add", "elsewhere", made.host.as_uri())
     assert "pulled" in held_lines(si(capsys, made.ws))[-1]
     git(made.clone, "remote", "remove", "elsewhere")
+    git_folder = (made.clone / ".git").rename(made.root / "moved.git")
+    put(made.clone, {".git": f"gitdir: {git_folder}\n"})
+    assert "pulled" in held_lines(si(capsys, made.ws))[-1]
     written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
     assert "feature-api" in map_of(made.ws).read_text(encoding="utf-8")
+
+
+def test_a_clone_that_lost_its_remote_is_told_the_rule_for_a_shared_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map gives the service a Clone URL, so the team shares it. A clone whose remote is gone
+    cannot pull, so the line lets it accept nothing, and does not say that there is no shared
+    branch."""
+    shared = "https://git.example.com/shop/billing.git"
+    made = service(tmp_path, capsys)
+    git(made.clone, "remote", "set-url", "origin", shared)
+    written(capsys, made.ws)
+    assert shared in map_of(made.ws).read_text(encoding="utf-8")
+    git(made.clone, "remote", "remove", "origin")
+    made.feature({OPENAPI: API.format("older-api")})
+    line = held_lines(si(capsys, made.ws))[-1]
+    assert "pulled" in line and "else accept nothing" in line, line
+    assert "no shared branch" not in line, line
 
 
 def test_a_monorepos_service_may_be_accepted_on_the_branch_that_changes_it(
