@@ -250,7 +250,7 @@ Claims. Some may be false; refute every claim the files do not support.
 
 Output: <run>/claims.md, one table with the header
 `| No. | Claim | Verdict | Command | What the cited lines say |`, each verdict confirmed, partly or
-refuted. Nothing else.
+refuted, or left empty where the harness refused the command that settles the claim. Nothing else.
 
 Do:
 1. Your checkpoint first (worker rule 1).

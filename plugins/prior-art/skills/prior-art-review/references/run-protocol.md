@@ -495,11 +495,10 @@ What goes in, and why:
 
 A list longer than one checker's share (about 45 claims) samples, evenly across the areas, only the
 source citations and the kit citations a bullet above samples already, and keeps every other claim
-whole; the sample's size and how it was drawn go into the plan's method and limits. `claims.md` comes
-back as `| No. | Claim | Verdict | Command | What the cited lines say |`, the verdict `confirmed`,
-`partly` or `refuted`. A coverage claim judged `partly` (another surface does the job without the
-mechanism) turns its row `partial`, the Reason naming that surface, when you apply the verdicts in
-phase 5 step 4.
+whole; the sample's size and how it was drawn go into the plan's method and limits. The brief gives
+the form of `claims.md`; a claim left with no verdict counts as not checked. A coverage claim judged
+`partly` (another surface does the job without the mechanism) turns its row `partial`, the Reason
+naming that surface, when you apply the verdicts in phase 5 step 4.
 
 **The `met` lessons (phase 6).** A `met:` cell in the plan's Lessons table claims coverage too, but the
 writer maps the lessons only after the claim check. Before phase 7, settle each `met:` cell's
