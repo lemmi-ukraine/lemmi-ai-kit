@@ -716,11 +716,14 @@ class _Sweep:
         return _known(self.paths, path)
 
     def is_named(self, name: str, line: str, path: Path) -> bool:
-        """Does this line of the file `path` name the target by `name`? A folder's name alone is a
-        word. It counts as a path where it was typed, or where a slash follows and none stands before."""
+        """Does this line of the file `path` name the target by `name`? A folder's name alone is a word.
+        It counts as a path where it was typed, behind `./` or `../`, or where a slash follows and none
+        stands before."""
         if name not in self.typed and "/" not in name:
-            end = r"/" if self._is_folder() else r"(?![-._]*[^\W_])"
-            return bool(re.search(rf"(?<![\w./-])(?:\./)?{re.escape(name)}{end}", line))
+            name, whole = re.escape(name), r"(?![-._]*[^\W_])"
+            end = r"/" if self._is_folder() else whole
+            paths = rf"(?<![\w./-])(?:(?:\.\.?/)+{name}{whole}|{name}{end})"
+            return bool(re.search(paths, line))
         return name in line and not self.only_itself(line, path, name)
 
     def is_cited(self, line: str, path: Path) -> bool:
@@ -1490,8 +1493,9 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
             #   * a program addresses a file by PATH, so require a separator. Without it this
             #     gate flagged its own SKILL.md prose ("a regeneration script holds 9
             #     capture paths") as a functional dependency.
-            if "/" not in line or not any(
-                _cites_this_file(line, name, base) for name in names
+            if "/" not in line or not (
+                sweep.is_cited(line, path)
+                or any(_cites_this_file(line, name, base) for name in names)
             ):
                 continue
             if sweep.only_itself(line, path, base):

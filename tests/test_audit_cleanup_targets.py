@@ -1747,6 +1747,11 @@ def test_refs_takes_a_folders_name_for_a_path_only_before_a_slash(
         ("services/a/tasks/fix.md", "services/a/docs/b.md", "_../tasks/fix.md_", 1),
         ("services/a/tasks/fix.md", "services/run.sh", "cat a/tasks/fix.md", 1),
         ("services/a/.specs/billing", "services/run.sh", "ls a/.specs/billing/x", 1),
+        (".specs/billing", ".specs/mail/spec.md", "[x](../billing/design.md)", 1),
+        (".specs/billing", ".specs/mail/spec.md", "[x](../billing), ./new", 1),
+        (".specs/billing", ".specs/mail/spec.md", "[x](../billing-v2), or billing", 0),
+        ("services/a/tasks/fix.md", "services/b/run.sh", "cat ../a/tasks/fix.md", 1),
+        ("services/a/.specs/billing", "services/b/x.sh", "ls ../a/.specs/billing/x", 1),
         ("services/a/tasks/fix.md", "services/b/README.md", "see tasks/fix.md", 0),
         ("services/a/tasks/fix.md", "services/a/x.md", "../b/tasks/fix.md", 0),
         ("services/a/tasks/fix.md", "services/a/x.md", "old/tasks/fix.md", 0),
@@ -1754,17 +1759,18 @@ def test_refs_takes_a_folders_name_for_a_path_only_before_a_slash(
         ("services/a/tasks/fix.md", "services/a/x.md", "subtasks/fix.md", 0),
     ],
 )
-def test_refs_counts_the_path_from_each_folder_that_holds_the_reader(
+def test_a_sweep_counts_the_path_from_each_folder_that_holds_the_reader(
     consumer: Consumer, target: str, reader: str, line: str, exits: int
 ) -> None:
     """A service of a monorepo writes the path from its own folder, and that means its own file."""
     _write(consumer.repo, f"{target}/x" if "billing" in target else target, "x\n")
     _write(consumer.repo, reader, f"{line}\n")
 
-    result = _audit(consumer, "refs", "--target", target)
+    for sweep in _SWEEPS if reader.endswith(".sh") else ("refs",):
+        result = _audit(consumer, sweep, "--target", target)
 
-    assert result.returncode == exits, _both(result)
-    assert _listed(result.stdout) == ({reader} if exits else set()), _both(result)
+        assert result.returncode == exits, _both(result)
+        assert _listed(result.stdout) == ({reader} if exits else set()), _both(result)
 
 
 @pytest.mark.parametrize(
