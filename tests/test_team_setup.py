@@ -949,21 +949,45 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
     assert bool(said) == bool(told), said
 
 
-def test_a_claude_md_that_is_agents_md_is_offered_no_skills_index(
-    root: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("link", [os.symlink, os.link], ids=["symbolic", "hard"])
+@pytest.mark.parametrize(("to", "told"), [("AGENTS.md", 0), ("rules.md", 1)])
+def test_only_a_claude_md_that_is_agents_md_is_offered_no_skills_index(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    link: Callable[[Path, Path], None],
+    to: str,
+    told: int,
 ) -> None:
-    """kit-setup offers none there: Codex reads the file too. The control: a file of its own."""
+    """kit-setup offers none there: Codex reads the file too. A link to another file with the same
+    text gets the line that a file of its own gets."""
     team = made(root, "monorepo")
-    write(team.project / "AGENTS.md", "# AGENTS.md\n")
-    link = team.project / "CLAUDE.md"
-    write(link, OWN_CLAUDE)
-    assert said_of(dry_run(capsys, team), team, "CLAUDE.md", "skills")
-    link.unlink()
+    for name in ("AGENTS.md", to):
+        write(team.project / name, "# Our rules\n")
     try:
-        link.symlink_to("AGENTS.md")
+        link(team.project / to, team.project / "CLAUDE.md")
     except OSError as error:
         pytest.skip(f"no link can be made here ({type(error).__name__})")
-    assert said_of(dry_run(capsys, team), team, "CLAUDE.md", "skills") == []
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert ["no skills-index block" in line for line in said] == [True] * told, run.out
+
+
+@pytest.mark.parametrize("to", ["missing.md", "../outside.md"])
+def test_a_claude_md_that_leads_to_no_file_of_the_workspace_is_not_compared(
+    root: Path, capsys: pytest.CaptureFixture[str], to: str
+) -> None:
+    team = made(root, "monorepo")
+    write(root / "outside.md", "# Not of this team\n")
+    try:
+        (team.project / "CLAUDE.md").symlink_to(Path(to))
+    except OSError as error:
+        pytest.skip(f"no link can be made here ({type(error).__name__})")
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    reasons = [line.partition(": ")[0] for line in said]
+    assert reasons == ["the skills index was not compared"], run.out
 
 
 @pytest.mark.parametrize("layout", LAYOUTS)

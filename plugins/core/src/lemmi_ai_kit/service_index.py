@@ -6040,9 +6040,10 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     """How the `CLAUDE.md` at `path` differs from the skills index of the installed kit; empty when it
     holds that index, in the marked block or, as the scaffold seeds it, without markers, and when there
     is no such file, which the scaffold names, or it is one file with `AGENTS.md`, where kit-setup
-    offers no index. The text between the markers is compared and not the version in the first, as a
-    refresh does it; whether another text is an older one is not known, so it is not said."""
-    if _link_in_the_way(path, tracked) is not None:
+    offers no index. A link to another file is read, through the guard, as a file of its own is. The
+    text between the markers is compared and not the version in the first, as a refresh does it;
+    whether another text is an older one is not known, so it is not said."""
+    if _same_folder(str(path), tracked / RULES_FILE):
         return ""
     data = _current(root, path)
     if data is None:
