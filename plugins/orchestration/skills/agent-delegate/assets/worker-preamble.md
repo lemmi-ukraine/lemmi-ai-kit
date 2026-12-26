@@ -5,17 +5,9 @@ project conventions: a host can attach the parent's project instructions to a na
 that copy can be the one the parent loaded when it started (observed once). Everything the worker
 must obey has to reach it some other way.
 
-**Point at this file by path. Do not paste its contents into the prompt instead.**
-
-That instruction is not a style preference. Across a measured corpus of 59 sub-agent transcripts,
-prompts that **restated** the rules inline were violated at **32 of 32 (100%)**; prompts that did
-not restate them were violated at **25 of 27 (93%)** — no measurable difference. The only
-transcripts with **zero** violations were the ones pointed at a rules *file* rather than given an
-inline restatement. That is a single condition in a small corpus, so treat it as the current best
-practice with a named test — re-measure the violation rate after adopting it — not as a law.
-
-The practical consequence is cheap either way: a pointer costs one line, and re-stating rules
-inline has no measured benefit to trade against it.
+**Point at this file by path. Do not paste its contents into the prompt instead:** rules restated in
+a prompt were broken no less often than rules left out (the measurement:
+[`orchestrate`](../../orchestrate/SKILL.md), brief contract item 8).
 
 ---
 
@@ -147,6 +139,19 @@ Assume this checkout is shared and that other sessions are writing to it right n
   was checked and committed in two separate calls while a peer staged in between.)
 - **A suite or gate verdict over a tree others are editing is void.** Snapshot the changed-file
   list before and after any run you will report, and discard the result if the set changed.
+- **Read the machine's free memory before each heavy run** (a full test suite, a whole-project type
+  check, a container stack, a large git operation), with the command and the two lines from your brief
+  or the project's `AGENTS.md`. At or below the stop line start none. Below the idle line, or with no
+  lines written, start one only while no other heavy run, a peer's included, is going on the machine,
+  and never run two gates (a full suite, a type check) at once; a limit on runs at once in your brief,
+  such as a lock, comes before both. If you may not start, finish your other work, then return the run
+  as not run, with the reading.
+- **At a time limit, end the whole process group, not only the program you started.** A limit from
+  `subprocess.run(timeout=...)` or an `alarm` before `exec` ends one process and leaves its shells and
+  test programs running (once 132 endless shells, once a script for 39 hours). On macOS and Linux put
+  `timeout -k 10 <seconds>` before the command, or start it with `start_new_session=True` and end its
+  group with `os.killpg`. Before you return, look for leftovers (`ps -Ao pid,ppid,etime,command`), read
+  each line, and stop only your own, by process id.
 - **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
@@ -196,10 +201,6 @@ section 4 and say the write was refused. The refusal ends the report file only, 
 Workers are killed mid-run by usage limits often enough to matter — **22% of one measured
 sub-agent corpus returned nothing at all**. A worker that dies returns exactly what a worker that
 found nothing returns, so the orchestrator cannot tell a missing gate from a passing one.
-
-In the one recorded controlled contrast, a worker told to write its report early and incrementally
-survived the same usage window that killed its sibling, and delivered. One occurrence — so this is
-a practice with a named test (re-measure the no-return rate after adopting it), not a law.
 
 **Checkpoints.** The report holds what you found; a checkpoint holds where the work stands, so a
 successor can pick it up if you are stopped before the report or the continuation prompt of section
