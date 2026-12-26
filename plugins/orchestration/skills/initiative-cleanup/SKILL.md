@@ -401,13 +401,13 @@ survived its own audit.
 ### 5.5a — Run every gate. Each must exit 0, or the plan is not ready
 
 ```bash
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # exit 2 = not measured (git or a folder gave no list), never a pass
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # a .specs that is a repository of its own, as in Step 0: (cd .specs && <command> census --root <initiative>); exit 2 = not measured (git or a folder gave no list), never a pass
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
-                   --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here
+                   --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; of two files with one name, the plan writes each path
 for name in <every deletion candidate>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite; exit 2 = no such target, read from the project root
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop; exit 2 as for refs
 done
 for brief in <every scaffolding file proposed for archive>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays

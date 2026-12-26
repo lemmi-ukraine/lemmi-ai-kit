@@ -581,7 +581,7 @@ def test_census_claims_files_whose_names_are_not_ascii(consumer: Consumer) -> No
     assert rows == {
         ".specs/план.md": ["1", "0", "0"],
         ".specs/заметка.md": ["0", "1", "0", "NO GIT HISTORY - deletion is permanent"],
-        ".specs/журнал.log": ["0", "0", "1"],
+        ".specs/журнал.log": ["0", "0", "1", "NO GIT HISTORY - deletion is permanent"],
     }, out
 
 
@@ -1010,6 +1010,492 @@ def test_an_option_given_twice_is_refused(consumer: Consumer, args: str) -> None
     assert f"{args.split()[-2]} is given twice" in result.stderr, _both(result)
 
 
+# --- the target's own name: gone, misspelt, and its neighbours -----------------------------
+
+_SWEEPS = ["refs", "fundep"]
+_READS_RATES = 'RATES = open(".specs/billing/rates.json")\n'
+_NOT_ON_DISK = "  NOTE  not on the disk: git holds it in "
+
+
+def _billing(consumer: Consumer) -> Path:
+    """The repository with a committed `.specs/billing` whose rates a program reads."""
+    _write(consumer.repo, ".specs/billing/rates.json", "{}\n")
+    _write(consumer.repo, ".specs/billing/spec.md", "the spec\n")
+    _write(consumer.repo, "src/run.py", _READS_RATES)
+    _commit(consumer.repo, "a program reads the rates")
+    return consumer.repo
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize(
+    ("target", "stand_in"),
+    [
+        (".specs/bilings", "."),
+        (".specs/billing/rate.json", "."),
+        (".specs/Billing", "."),
+        (".specs/[b]illing", "."),
+        ("billing", "."),
+        (".specs/billing", ".specs"),
+        ("README.md/billing", "."),
+    ],
+)
+def test_a_sweep_does_not_pass_a_target_that_does_not_exist(
+    consumer: Consumer, sweep: str, target: str, stand_in: str
+) -> None:
+    """Nothing reads a name that nothing has, so a typing mistake, and a shell that stands in `.specs`,
+    read as "nobody uses this": 0 references and exit 0."""
+    root = _billing(consumer) / stand_in
+
+    result = _audit(Consumer(consumer.script, root), sweep, "--target", target)
+
+    out = _both(result)
+    assert result.returncode == 2, out
+    assert result.stdout.startswith(f"FAIL  could not measure {target}: "), out
+    assert "PASS" not in out and "references" not in out, out
+    assert root.resolve().as_posix() in result.stdout, out
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize(
+    ("gone", "holder"),
+    [
+        ("removed from the disk alone", "the index"),
+        ("removed, not committed", "the history of HEAD"),
+        ("removed and committed", "the history of HEAD"),
+        ("moved", "the history of HEAD"),
+        ("staged and never committed", "the index"),
+        ("in a .specs of its own", "the history of HEAD"),
+    ],
+)
+def test_a_sweep_measures_a_target_that_is_gone_on_purpose(
+    consumer: Consumer, sweep: str, gone: str, holder: str
+) -> None:
+    """Step 4b sweeps again once the file is removed: what still names it then is a dead reference."""
+    repo = _billing(consumer)
+    held = repo
+    if gone == "removed from the disk alone":
+        shutil.rmtree(repo / ".specs" / "billing")
+    elif gone == "moved":
+        _git(repo, "mv", ".specs/billing", ".specs/kept")
+    elif gone == "staged and never committed":
+        _git(repo, "rm", "-q", "-r", "--", ".specs/billing")
+        _git(repo, "commit", "-q", "--amend", "-m", "never held it")
+        _write(repo, ".specs/billing/rates.json", "{}\n")
+        _git(repo, "add", "--", ".specs/billing")
+        shutil.rmtree(repo / ".specs" / "billing")
+        assert not _git(repo, "log", "--oneline", "--", ".specs/billing")
+    else:
+        if gone == "in a .specs of its own":
+            shutil.rmtree(repo / ".specs")
+            _commit(repo, "no specs here")
+            held = _repository(repo / ".specs")
+            _write(held, "billing/rates.json", "{}\n")
+            _commit(held, "the rates")
+            _write(repo, ".git/info/exclude", ".specs/\n")
+        _git(held, "rm", "-q", "-r", "--", "billing" if held != repo else ".specs")
+        if gone != "removed, not committed":
+            _commit(held, "retired")
+
+    first = _audit(consumer, sweep, "--target", ".specs/billing")
+    _write(repo, "src/run.py", "RATES = {}\n")
+    then = _audit(consumer, sweep, "--target", ".specs/billing/")
+
+    assert (first.returncode, then.returncode) == (1, 0), _both(first) + _both(then)
+    for result in (first, then):
+        assert f"{_NOT_ON_DISK}{holder}\n" in result.stdout, _both(result)
+    assert _listed(first.stdout) == {"src/run.py"}, _both(first)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_does_not_pass_a_removed_target_git_never_held(
+    consumer: Consumer, sweep: str
+) -> None:
+    """Without a copy in git, a folder that was removed and one that never was look alike."""
+    repo = _billing(consumer)
+    _write(repo, ".specs/draft/plan.md", "untracked\n")
+    before = _audit(consumer, sweep, "--target", ".specs/draft")
+    shutil.rmtree(repo / ".specs" / "draft")
+    after = _audit(consumer, sweep, "--target", ".specs/draft")
+
+    assert before.returncode == 0 and _NOT_ON_DISK not in before.stdout, _both(before)
+    assert after.returncode == 2, _both(after)
+    assert "git holds none" in after.stdout, _both(after)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize(
+    ("target", "neighbour"),
+    [
+        (".specs/billing", ".specs/billing-v2/run.py"),
+        (".specs/billing", ".specs/billing.py"),
+        (".specs/billing", ".specs/billing v2/run.py"),
+        (".specs/billing", ".specs/billingé/run.py"),
+        (".specs/billing/", ".specs/billing_old/deep/run.py"),
+        (".specs/billing/rates.json", ".specs/billing/rates.json.py"),
+    ],
+)
+def test_a_sweep_reads_a_neighbour_whose_name_begins_with_the_targets(
+    consumer: Consumer, sweep: str, target: str, neighbour: str
+) -> None:
+    """The neighbour was skipped as a part of the target, whose own files die with it."""
+    repo = _billing(consumer)
+    _write(repo, "src/run.py", "RATES = {}\n")
+    _write(repo, ".specs/billing/own.py", _READS_RATES)
+    if target.endswith("rates.json"):
+        (repo / ".specs/billing/own.py").unlink()
+    _write(repo, neighbour, f'ITSELF = "{neighbour}"\n{_READS_RATES}')
+
+    result = _audit(consumer, sweep, "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert re.findall(r"^ {4}(\S.*?:\d+): ", result.stdout, re.M) == [
+        f"{neighbour}:2"
+    ], _both(result)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_neighbour_that_names_only_itself_does_not_stop_a_sweep(
+    consumer: Consumer, sweep: str
+) -> None:
+    """A control, green before too: its own paths hold the target's name and are no reference to it."""
+    repo = _billing(consumer)
+    _write(repo, "src/run.py", "RATES = {}\n")
+    _write(repo, ".specs/billing-v2/run.py", 'A = open(".specs/billing-v2/a.json")\n')
+
+    result = _audit(consumer, sweep, "--target", ".specs/billing")
+
+    assert result.returncode == 0, _both(result)
+
+
+_FORMS = {
+    "./.specs/billing": ".specs/billing",
+    ".specs//billing": ".specs/billing",
+    ".specs/./billing/": ".specs/billing",
+    "src/../.specs/billing": ".specs/billing",
+    "<root>/.specs/billing": ".specs/billing",
+    "<link>/.specs/billing": ".specs/billing",
+    ".": "",
+    "": "",
+    "/": "",
+    "../outside": "",
+}
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize("form", _FORMS)
+def test_a_sweep_asks_for_the_path_from_the_root(
+    consumer: Consumer, tmp_path: Path, sweep: str, form: str
+) -> None:
+    """The sweeps compare text: `./.specs/billing` stands in no line that names `.specs/billing`."""
+    repo = _billing(consumer)
+    _write(tmp_path, "outside/a.md", "a\n")
+    if "<link>" in form:
+        if os.name == "nt":
+            pytest.skip("needs a right to link")
+        (tmp_path / "way").symlink_to(repo, target_is_directory=True)
+    target = form.replace("<root>", repo.as_posix()).replace(
+        "<link>", (tmp_path / "way").as_posix()
+    )
+
+    result = _audit(consumer, sweep, "--target", target)
+
+    assert result.returncode == 2, _both(result)
+    first = next(iter(result.stdout.splitlines()), "")
+    assert first.startswith(f"FAIL  could not measure {target}: "), _both(result)
+    if _FORMS[form]:
+        assert first.endswith(f": write it as {_FORMS[form]}"), _both(result)
+
+
+def test_a_file_is_no_other_home_of_its_own_reasoning(consumer: Consumer) -> None:
+    """The file itself is left out of the records by its name, which `./` or a slash hid."""
+    own = ".specs/a/roadmap.md"
+    _write(consumer.repo, own, f"{own} holds the plan.\n")
+
+    plain = _audit(consumer, "extraction", "--target", own)
+    others = [
+        _audit(consumer, "extraction", "--target", form)
+        for form in (f"./{own}", f"{own}/", (consumer.repo / own).as_posix())
+    ]
+
+    assert plain.returncode == 1 and "NOT SPENT" in plain.stdout, _both(plain)
+    for result in others:
+        assert result.returncode == 2, _both(result)
+        assert f"write it as {own}\n" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("line", "spent"),
+    [
+        ("Settled in `.specs/a/briefs/run.md`.", True),
+        ("Settled in briefs/run.md, see there.", True),
+        ("Settled in _the brief briefs/run.md_.", True),
+        ("Settled in `.specs/a/briefs/run.md.bak`.", False),
+        ("Settled in briefs/run.md.old/notes.", False),
+        ("Settled in `.specs/a/briefs/run.md-2`.", False),
+    ],
+)
+def test_a_record_that_cites_a_neighbour_is_no_home(
+    consumer: Consumer, line: str, spent: bool
+) -> None:
+    _write(consumer.repo, ".specs/a/briefs/run.md", "the brief\n")
+    _write(consumer.repo, ".specs/a/roadmap.md", f"{line}\n")
+
+    result = _audit(consumer, "extraction", "--target", ".specs/a/briefs/run.md")
+
+    assert result.returncode == (0 if spent else 1), _both(result)
+
+
+def test_an_open_line_about_a_neighbour_still_keeps_the_file(
+    consumer: Consumer,
+) -> None:
+    """A control: green before too. Only what frees the file is read more strictly."""
+    _write(consumer.repo, ".specs/a/briefs/run.md", "the brief\n")
+    _write(
+        consumer.repo,
+        ".specs/a/roadmap.md",
+        "Settled in briefs/run.md.\nbriefs/run.md.v2 is pending.\n",
+    )
+
+    result = _audit(consumer, "extraction", "--target", ".specs/a/briefs/run.md")
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+
+
+# --- coverage: which file a plan names ----------------------------------------------------
+
+
+def _coverage(
+    consumer: Consumer, files: list[str], plan: str, *args: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """The run over an initiative that holds `files`, and the paths it calls not named."""
+    for name in files:
+        _write(consumer.repo, f".specs/a/{name}", "x\n")
+    _write(consumer.repo, "plan.md", plan)
+    result = _audit(consumer, "coverage", "--plan", "plan.md", *args)
+    return result, re.findall(r"^ {8}(\S.*)$", result.stdout, re.M)
+
+
+_PER_FILE = ("--root", ".specs/a", "--per-file")
+
+
+@pytest.mark.parametrize(
+    ("files", "plan", "missing"),
+    [
+        (["notes.md", "old/notes.md"], "`notes.md`", ["notes.md", "old/notes.md"]),
+        (["notes.md", "old/notes.md"], "notes.md old/notes.md", ["notes.md"]),
+        (["new/notes.md", "old/notes.md"], "`old/notes.md`", ["new/notes.md"]),
+        (["old/notes.md", "a/old/notes.md"], "a/old/notes.md", ["old/notes.md"]),
+        (
+            ["b/old/notes.md", "a/old/notes.md"],
+            "old/notes.md",
+            ["a/old/notes.md", "b/old/notes.md"],
+        ),
+        (["old/notes.md", "very old/notes.md"], "very old/notes.md", ["old/notes.md"]),
+        (
+            ["old/notes.md", "x/very old/notes.md"],
+            "very old/notes.md",
+            ["old/notes.md"],
+        ),
+        (
+            ["old/notes.md", "new/notes.md"],
+            "very-old/notes.md new/notes.md",
+            ["old/notes.md"],
+        ),
+        (
+            ["old/notes.md", "new/notes.md"],
+            "x/old/notes.md new/notes.md",
+            ["old/notes.md"],
+        ),
+        (
+            ["old/notes.md", "new/notes.md"],
+            "../old/notes.md new/notes.md",
+            ["old/notes.md"],
+        ),
+        (["notes.md", "release-notes.md"], "`release-notes.md`", ["notes.md"]),
+        (["notes.md", "notes.md.bak"], "`notes.md.bak`", ["notes.md"]),
+        (["notes.md", "my notes.md"], "`my notes.md`", ["notes.md"]),
+        (["план.md", "подплан.md"], "`подплан.md`", ["план.md"]),
+        (["template.md"], "`_template.md`", ["template.md"]),
+    ],
+)
+def test_coverage_does_not_take_one_files_name_for_another(
+    consumer: Consumer, files: list[str], plan: str, missing: list[str]
+) -> None:
+    """The plan that names one of two files read as the plan for both."""
+    result, named_not = _coverage(consumer, files, plan, *_PER_FILE)
+
+    assert result.returncode == 1, _both(result)
+    assert named_not == [f".specs/a/{name}" for name in missing], _both(result)
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "| `.specs/a/notes.md` | keep |\n| `.specs/a/old/notes.md` | delete |\n",
+        "|.specs/a/notes.md|keep|\n|.specs/a/old/notes.md|delete|\n",
+        "a/notes.md and a/old/notes.md.",
+        "- ./notes.md\n- old/notes.md\n",
+        "**`./notes.md`**, *old/notes.md*",
+        "_a/notes.md_ __a/old/notes.md__",
+        "[one](.specs/a/notes.md#top), (old/notes.md:12)",
+        "HEAD:.specs/a/notes.md, https://host/x/blob/main/.specs/a/old/notes.md",
+        "/srv/project/.specs/a/notes.md '.specs/a/old/notes.md'",
+        ".specs\\a\\notes.md .specs\\a\\old\\notes.md",
+    ],
+)
+def test_coverage_reads_a_path_in_every_form_a_plan_writes(
+    consumer: Consumer, plan: str
+) -> None:
+    """A control: each form passed before, and names one of two files that share a name."""
+    result, _ = _coverage(consumer, ["notes.md", "old/notes.md"], plan, *_PER_FILE)
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "`notes.md`",
+        "| notes.md |",
+        "notes.md.",
+        "_notes.md_",
+        "elsewhere/notes.md",
+        "old/{plan.md,notes.md}",
+        "**notes.md**: keep",
+        "old\\notes.md",
+    ],
+)
+def test_coverage_takes_the_bare_name_of_the_only_file_that_has_it(
+    consumer: Consumer, plan: str
+) -> None:
+    """A control: a bare name is enough where no other file has it, as before."""
+    result, _ = _coverage(consumer, ["old/notes.md"], plan, *_PER_FILE)
+
+    assert result.returncode == 0, _both(result)
+
+
+def test_coverage_of_the_whole_project_reads_paths_from_its_root(
+    consumer: Consumer,
+) -> None:
+    for name in ("notes.md", "old/notes.md", "a/old/notes.md"):
+        _write(consumer.repo, name, "x\n")
+    missing: list[list[str]] = []
+    others = "README.md plan.md"
+    for plan in ("a/old/notes.md", "./notes.md old/notes.md", "notes.md"):
+        _write(consumer.repo, "plan.md", f"{others} {plan}\n")
+        args = ("coverage", "--root", ".", "--per-file", "--plan", "plan.md")
+        result = _audit(consumer, *args)
+        assert result.returncode == 1, _both(result)
+        missing.append(re.findall(r"^ {8}(\S.*)$", result.stdout, re.M))
+
+    assert missing == [
+        ["./notes.md", "./old/notes.md"],
+        ["./a/old/notes.md"],
+        ["./a/old/notes.md", "./notes.md", "./old/notes.md"],
+    ]
+
+
+def test_coverage_names_the_paths_to_write(consumer: Consumer) -> None:
+    files = ["notes.md", "old/notes.md", "new.md"]
+    result, _ = _coverage(consumer, files, "notes.md", *_PER_FILE)
+
+    assert "2 of them share a file name, and a bare name names neither" in result.stdout
+    paths = "".join(f"        .specs/a/{name}\n" for name in sorted(files))
+    assert paths in result.stdout, _both(result)
+    written, _ = _coverage(consumer, files, paths, *_PER_FILE)
+    assert written.returncode == 0, _both(written)
+
+
+def test_coverage_of_folders_does_not_take_one_name_for_another(
+    consumer: Consumer,
+) -> None:
+    """A plan that names `billing-v2` alone passed for `billing` too."""
+    folders = ["billing", "billing-v2", "re-billing", "billing old"]
+    files = [f"{folder}/spec.md" for folder in folders]
+    plan = "`.specs/a/billing-v2/`, re-billing/ and 'billing old'"
+    result, named_not = _coverage(consumer, files, plan, "--root", ".specs/a")
+    all_named, _ = _coverage(
+        consumer, files, f"{plan}, .specs/a/billing/.", "--root", ".specs/a"
+    )
+
+    assert result.returncode == 1 and named_not == [".specs/a/billing"], _both(result)
+    assert all_named.returncode == 0, _both(all_named)
+
+
+# --- census: what an ignored file's row says, and the way on in another repository ---------
+
+
+def test_census_names_the_call_that_works_where_the_script_lies(
+    consumer: Consumer,
+) -> None:
+    """Below the top of the other repository the call names the folder. A script that lies in the
+    project asks the project wherever it starts, so it shows no call that would not work."""
+    if os.name == "nt":
+        pytest.skip("runs the printed line in a POSIX shell")
+    own = _repository(consumer.repo / "own specs")
+    _write(own, "a b/plan.md", "tracked\n")
+    _commit(own, "a plan")
+    below = _audit(consumer, "census", "--root", "own specs/a b")
+    printed = re.search(r"^ {6}(\(cd .*\))$", below.stdout, re.M)
+    assert below.returncode == 1 and printed is not None, _both(below)
+    audit = shlex.join([sys.executable, "-B", str(consumer.script)])
+    done = subprocess.run(
+        ["/bin/sh", "-c", printed[1].replace("<command>", audit)],
+        cwd=consumer.repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+    assert done.returncode == 0 and "CENSUS  a b " in done.stdout, _both(done)
+
+    inside = consumer.repo / "tools" / "audit.py"
+    inside.parent.mkdir()
+    shutil.copy(consumer.script, inside)
+    result = _audit(Consumer(inside, consumer.repo), "census", "--root", "own specs")
+    assert result.returncode == 1 and "belongs to" in result.stdout, _both(result)
+    assert "(cd " not in result.stdout, _both(result)
+
+
+def test_census_says_that_an_ignored_file_has_no_history(consumer: Consumer) -> None:
+    """An ignored file is in no commit either, and its row had no flag. A cache stays one row, and the
+    rows and counts that ignored files alone cause are told from the others."""
+    repo = consumer.repo
+    _write(repo, ".gitignore", "*.csv\n.cache/\n")
+    for name in ("both", "cached", "kept", "mixed"):
+        _write(repo, f".specs/{name}/spec.md", "tracked\n")
+    _commit(repo, "four specs")
+    _write(repo, ".specs/only/data.csv", "1\n")
+    _write(repo, ".specs/both/data.csv", "1\n")
+    _write(repo, ".specs/mixed/draft.md", "untracked\n")
+    _write(repo, ".specs/mixed/data.csv", "1\n")
+    _write(repo, ".specs/new/draft.md", "untracked\n")
+    for number in range(30):
+        _write(repo, f".specs/.cache/{number}", "x\n")
+        _write(repo, f".specs/cached/.cache/{number}", "x\n")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    rows = [line.partition("  .specs/")[2] for line in result.stdout.splitlines()]
+    no_history = "NO GIT HISTORY - deletion is permanent"
+    ignored = "MIXED - its ignored files have no git history"
+    assert [row.split(maxsplit=4) for row in rows if row] == [
+        [".cache", "0", "0", "30", no_history],
+        ["both", "1", "0", "1", ignored],
+        ["cached", "1", "0", "30", ignored],
+        ["kept", "1", "0", "0"],
+        ["mixed", "1", "1", "1", "MIXED - dir-level checks lie here"],
+        ["new", "0", "1", "0", no_history],
+        ["only", "0", "0", "1", no_history],
+    ], out
+    assert "fully untracked entries : 3  (2 by ignored files alone)\n" in out, out
+    assert "mixed entries           : 3  (2 by ignored files alone)\n" in out, out
+
+
 # --- the skill's own text ----------------------------------------------------------------
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
@@ -1112,19 +1598,17 @@ def _evidence_commands(section: str) -> list[str]:
     return _EVIDENCE_COMMAND.findall(_logical(section))
 
 
-_CENSUS_ELSEWHERE = re.compile(
-    r"`(\(cd \.specs && <command> census --root <initiative>\))`"
-)
+_CENSUS_ELSEWHERE = re.compile(r"\(cd \S+ && <command> census --root <initiative>\)")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="runs the page's line in a POSIX shell")
+@pytest.mark.parametrize("where", ["## Step 0", "### 5.5a", "the script's own FAIL"])
 def test_the_page_measures_a_specs_repository_and_leaves_the_later_gates_in_the_root(
-    consumer: Consumer,
+    consumer: Consumer, where: str
 ) -> None:
     """A `.specs` that is a repository of its own is measured from inside. The agent's shell keeps
-    a folder it was sent to, and from there `refs` finds no reader of a file that a program reads."""
-    form = _CENSUS_ELSEWHERE.search(_fold(_skill_section("## Step 0")))
-    assert form is not None, "Step 0 shows no census call for a .specs of its own"
+    a folder it was sent to, and from there `refs` measures nothing. A person who comes to one of the
+    places alone finds the way on there."""
     page = (_SKILL / "SKILL.md").read_text(encoding="utf-8")
     assert re.search(r"(?<!\()\bcd ", page) is None, "a `cd` that stays in force"
 
@@ -1135,7 +1619,13 @@ def test_the_page_measures_a_specs_repository_and_leaves_the_later_gates_in_the_
     _write(specs, "init1/briefs/run.md", "brief\n")
     _commit(specs, "the brief")
     audit = shlex.join([sys.executable, "-B", str(consumer.script)])
-    census = form[1].replace("<command>", audit).replace("<initiative>", "init1")
+    if where.startswith("#"):
+        text = _fold(_skill_section(where))
+    else:
+        text = _audit(consumer, "census", "--root", ".specs").stdout
+    form = _CENSUS_ELSEWHERE.search(text)
+    assert form is not None, f"{where} shows no census call for a .specs of its own"
+    census = form[0].replace("<command>", audit).replace("<initiative>", "init1")
 
     done = subprocess.run(
         [
