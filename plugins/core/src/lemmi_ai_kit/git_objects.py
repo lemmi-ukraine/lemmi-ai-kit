@@ -236,11 +236,18 @@ def branch_not_known(repository: Path, shown: Path | None = None) -> str:
     """What to print for `BranchState.NOT_KNOWN`, with the way out. When `origin/HEAD` names a branch
     that the repository has no remote-tracking copy of, the text says so, and which one when its name
     can be shown. A local branch of that name may still be here. `shown` is the repository's folder as
-    the text names it, when a run prints another path than the one that git is started in."""
+    the text names it, when a run prints another path than the one that git is started in: the run of
+    the lookup, whose output is ASCII. A name with any other letter is not shown there, because
+    question marks in its place tell nobody which branch it is."""
     name = _gone_branch(repository)
     gone = ""
     if name:
-        named = f"the branch {name}" if _SHOWN_NAME_RE.fullmatch(name) else "a branch"
+        printable = shown is None or name.isascii()
+        named = (
+            f"the branch {name}"
+            if printable and _SHOWN_NAME_RE.fullmatch(name)
+            else "a branch"
+        )
         gone = (
             f": origin/HEAD names {named}, and no remote-tracking copy of it is here, as after "
             "the host renamed or deleted it"

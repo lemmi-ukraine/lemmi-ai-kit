@@ -385,10 +385,11 @@ def clone_state(name: str = "billing") -> str:
 
 
 def no_default(name: str = "billing", gone: str = "") -> str:
-    """`gone`: the branch that `origin/HEAD` names and the clone has no copy of."""
+    """`gone`: what the line calls the branch that `origin/HEAD` names and the clone has no copy
+    of."""
     named = gone and (
-        f": origin/HEAD names the branch {gone}, and no remote-tracking copy of it is here, as "
-        "after the host renamed or deleted it"
+        f": origin/HEAD names {gone}, and no remote-tracking copy of it is here, as after the host "
+        "renamed or deleted it"
     )
     return (
         f"the default branch of origin is not known{named}; in the folder {name} run "
@@ -607,9 +608,11 @@ def test_no_other_branch_stands_in_for_a_default_one_that_is_not_known(
     git(billing.clone, "update-ref", "--no-deref", "-d", "refs/remotes/origin/main")
     head = git(billing.clone, "symbolic-ref", "refs/remotes/origin/HEAD")
     assert head == "refs/remotes/origin/main\n"
-    assert said(capsys, billing.ws) == l2(no_default(gone="main"))
+    assert said(capsys, billing.ws) == l2(no_default(gone="the branch main"))
     billing.feature(API)
-    assert said(capsys, billing.ws) == l6(API_EDITED, no_default(gone="main"))
+    assert said(capsys, billing.ws) == l6(
+        API_EDITED, no_default(gone="the branch main")
+    )
 
 
 def test_the_gone_branch_is_the_services_own_wherever_the_lookup_runs(
@@ -623,10 +626,28 @@ def test_the_gone_branch_is_the_services_own_wherever_the_lookup_runs(
     other.mkdir(parents=True)
     git(other, "init", "-q")
     git(other, "remote", "add", "origin", billing.host.as_uri())
-    head = "refs/remotes/origin/HEAD"
-    git(other, "symbolic-ref", head, "refs/remotes/origin/another")
+    git(other, "symbolic-ref", ORIGIN_HEAD, "refs/remotes/origin/another")
     monkeypatch.chdir(other.parent)
-    assert said(capsys, billing.ws) == l2(no_default(gone="main"))
+    assert said(capsys, billing.ws) == l2(no_default(gone="the branch main"))
+
+
+@pytest.mark.parametrize(
+    ("name", "gone"),
+    [
+        ("\u0433\u0456\u043b\u043a\u0430", "a branch"),
+        ("release/\u0433\u0456\u043b\u043a\u0430", "a branch"),
+        ("release/v1.2", "the branch release/v1.2"),
+    ],
+    ids=["another script", "partly another script", "ASCII"],
+)
+def test_a_gone_branch_whose_name_the_lookup_cannot_print_is_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, gone: str
+) -> None:
+    """The lookup prints ASCII only, and question marks in place of a name tell nobody which
+    branch it is."""
+    billing = service(tmp_path, capsys)
+    git(billing.clone, "symbolic-ref", ORIGIN_HEAD, f"refs/remotes/origin/{name}")
+    assert said(capsys, billing.ws) == l2(no_default(gone=gone))
 
 
 def test_a_submodule_cannot_be_compared(
