@@ -67,8 +67,9 @@ skill and your working tree.
   not a vulnerability in it. Decide your own agent's permissions accordingly.
 - A skill giving advice you disagree with, or advice that is simply wrong. That
   is a bug — open a public issue.
-- Vulnerabilities in Claude Code, Codex, any model provider, or the FFF program
-  itself, which Core bundles unmodified. Report those to the vendor, for FFF to
+- Vulnerabilities in Claude Code, Codex, any model provider, or, unless a newer
+  release already fixes it, the FFF program itself, which Core bundles unmodified.
+  Report those to the vendor, for FFF to
   [its project](https://github.com/dmtrKovalenko/fff).
 - Anything requiring an attacker who already has write access to your machine or
   to this repository.
