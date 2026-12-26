@@ -1919,9 +1919,9 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["- **Files NOT to modify:** \u2014", "- **Tests:** `src/app.py`"],
         [
             "\U0001f6ab Files **NOT** to modify:",
-            "- src/user.py",
+            "src/user.py",
             "\u2705 Files to modify:",
-            "- src/app.py",
+            "src/app.py",
         ],
     ],
 )
@@ -2184,6 +2184,11 @@ def test_the_plan_lines_that_name_no_path_are_told_in_one_bounded_line(
     assert told[0].startswith("plan: 30 line(s) name no path"), told
     assert '2 "Sentence 1 ' in told[0] and "25 more" in told[0], told
     assert run.result.returncode == 0, run.lines
+    # A plan with a heading for each file: the lines that hold the paths are the ones not counted.
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "### `src/app.py`", "- add x")))
+    told = [x for x in run.lines if x.startswith("plan: 1 line(s) name no path")]
+    assert run.result.returncode == 2 and len(told) == 1, run.lines
+    assert "a line that begins with # is neither read nor counted" in told[0], told
 
 
 @pytest.mark.parametrize(

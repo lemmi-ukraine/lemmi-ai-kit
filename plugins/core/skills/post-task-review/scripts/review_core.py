@@ -25,28 +25,41 @@ USAGE (from anywhere inside the repository)
                      too, and for the first one also when it is not. Without backticks it is read
                      for the path it starts with after a bullet, a number (`1.`) or a checkbox
                      (`[x]`), and for the list that goes on from it (`a.py, b.py and c.py`). In a
-                     table row, each cell is read so. The text around a path is ignored, and so is a
-                     list without spaces (`a.py,b.py`, `{a,b}.py`), a path with a mark at it
-                     (`a.py(new)`, `@a.py`, `a.py::test_x`, `a.py#L3`), a pattern in another letter
-                     case (`*.MD`) and, without backticks, a path further on in a sentence, in bold
-                     of its own or behind an arrow, a `&` or a `/`.
+                     table row, each cell is read so. The text around a path is ignored, and so is,
+                     without backticks, a path further on in a sentence, in bold of its own or
+                     behind an arrow, a `&` or a `/`. No path is read in a line that begins with `#`.
                      A name that nothing on disk or in git has is a path when its first folder is
                      there, when it ends like `.py` or in a `/`, when it is one such as Makefile, or
                      when it is typed `./NAME`. A folder in a list, in a table or in backticks behind the
-                     first is written `src/`. A line with no path covers nothing, and one output line
-                     counts those lines and shows the first ones.
+                     first is written `src/`. What is a path by its form alone counts as a file that
+                     is not there yet, also when it means one that is: a list without spaces
+                     (`src/a.py,src/b.py`, `{a,b}.py`), a path with a mark at it (`src/a.py(new)`,
+                     `@a.py`, `src/a.py::test_x`, `src/a.py#L3`), a name without its folder (`a.py`), a
+                     pattern in another letter case (`*.PY`) or a name from the code (`Reader.load`).
+                     The file that is meant is not reviewed then, and a plan of such names alone
+                     passes: look for them under "in plan, not changed". A line with no path covers
+                     nothing, and one output line counts those lines and shows the first ones.
                      A line is about its first path and the list that goes on from it. One that it
                      names further on (modify `src/a.py`, not `src/b.py`) is reviewed too, but it is
                      no sign that the plan's work was done. A remark behind a path of the list is
                      not read: in `src/a.py`, `src/b.py` (read only), a change of `src/b.py` alone
                      counts as the plan's work. A file that the plan forbids is no such sign either:
                      behind a label that begins its line, `Files NOT to modify` or `Do not touch:`,
-                     and in the list below it, up to a blank line or the next label; in the section
-                     of such a heading (`##`, or one `#` with the word `files`); in the column of
-                     such a cell in a table's first row; right behind `do not touch` or `never
-                     edit`. Not so what stands behind `anything but` or `outside`. One output line
-                     names each forbidden file that changed. A plan that covers no other change
-                     exits 2.
+                     and in the list below it; in the section of such a heading (`##`, or one `#`
+                     with the word `files`); in the column of such a cell in a table's first row;
+                     right behind `do not touch` or `never edit`. Not so what stands behind `anything
+                     but` or `outside`. Emphasis on a word (`Files **NOT** to modify`) and a sign
+                     before the label change nothing; other wording (`Leave alone:`, `Out of scope:`)
+                     forbids nothing. One output line names each changed file that is forbidden, itself
+                     or by a folder above it, also when another line plans it. A plan that covers no
+                     other change exits 2.
+                     Such a list ends at a blank line behind its first line, and at a label that says
+                     what to change, with its colon (`Files to modify:`, `New files:`). One with bullets
+                     ends at any other label without a bullet too (`**Tests:**`, `NOTE: ...`). An item
+                     with a colon is no such label (`- Makefile: CI reads it`, `- NOTE: shared files`).
+                     A label that is an item itself holds what is indented under it; the items beside
+                     it only when nothing stands behind it or under it. `Files NOT to modify: none`
+                     opens a list as well: put a blank line before what the task does change.
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
@@ -1934,7 +1947,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(
                 f"plan: {len(other)} line(s) name no path and cover nothing: {', '.join(told)}{more} "
-                "(start the line with the path, or put the path in backticks; ./NAME is always one)"
+                "(start the line with the path, or put the path in backticks; ./NAME is always one; "
+                "a line that begins with # is neither read nor counted)"
             )
         print(
             f"changed, not in plan: {len(outside)} (not listed; run without --plan to list them)"
