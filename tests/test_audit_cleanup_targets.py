@@ -933,14 +933,13 @@ _modes_hold = pytest.mark.skipif(
 
 
 @_modes_hold
-@pytest.mark.parametrize("name", ["locked", "backups"])
-def test_census_passes_over_a_folder_it_cannot_read_only_in_an_archive(
+@pytest.mark.parametrize("name", ["locked", "backups", "node_modules"])
+def test_census_passes_over_a_folder_it_cannot_read_only_in_a_cache(
     consumer: Consumer, name: str
 ) -> None:
-    """git warns about such a folder and exits 0, and the walk over the disk said nothing. The
-    archive is a control: the old script passed it as well."""
+    """git warns about such a folder and exits 0, and the walk over the disk said nothing. The cache
+    is a control: the old script passed it as well."""
     _write(consumer.repo, ".specs/draft.md", "counted\n")
-    _write(consumer.repo, ".specs/node_modules/page.md", "in an archive: left out\n")
     _write(consumer.repo, f".specs/{name}/deep/page.md", "out of reach\n")
     locked = consumer.repo / ".specs" / name
     locked.chmod(0)
@@ -949,7 +948,7 @@ def test_census_passes_over_a_folder_it_cannot_read_only_in_an_archive(
     finally:
         locked.chmod(0o755)
 
-    if name == "locked":
+    if name != "node_modules":
         _assert_not_measured(result, "Permission denied")
     else:
         assert result.returncode == 0, _both(result)
@@ -1649,6 +1648,178 @@ def test_census_names_the_call_that_works_where_the_script_lies(
                 timeout=_TIMEOUT_SECONDS,
             )
             assert done.returncode == 0 and "CENSUS  a b " in done.stdout, _both(done)
+
+
+_NO_HISTORY = "NO GIT HISTORY - deletion is permanent"
+
+
+def _rows(
+    result: subprocess.CompletedProcess[str], target: str
+) -> dict[str, list[str]]:
+    """The entries of a census table: name -> tracked, untracked, ignored and the flag."""
+    lines = (line.partition(f"  {target}/")[2] for line in result.stdout.splitlines())
+    rows = [line.split(maxsplit=4) for line in lines if line]
+    return {row[0]: row[1:] for row in rows}
+
+
+@pytest.mark.parametrize(
+    ("case", "where"),
+    [
+        ("no file left in it", "in"),
+        ("cloned with no file", "in"),
+        ("its files tracked outside too", "in"),
+        ("bare", "in.git"),
+        ("bare, ignored", "in.git"),
+        ("a .git under another name", "in/dot-git"),
+        ("cloned with no file", "backups/in"),
+        ("cloned with no file", "node_modules/in"),
+    ],
+)
+def test_census_names_a_repository_below_the_target(
+    consumer: Consumer, tmp_path: Path, case: str, where: str
+) -> None:
+    """The repository around it misses none of its files, so nothing was left over that could fail, and
+    the commits in it may be nowhere else."""
+    source = _repository(tmp_path / "source")
+    _write(consumer.repo, ".specs/kept/spec.md", "tracked\n")
+    _write(
+        consumer.repo, ".gitignore", "node_modules/\n" + "in.git/\n" * ("ign" in case)
+    )
+    folder = consumer.repo / ".specs/kept" / where
+    if case.startswith("its files"):
+        _write(folder, "page.md", "in both\n")
+    _commit(consumer.repo, "a spec")
+    if case.startswith("its files"):
+        _git(folder, "init", "-q")
+    elif case.startswith("bare"):
+        _git(tmp_path, "clone", "-q", "--bare", str(source), str(folder))
+    elif case.startswith("a .git"):
+        shutil.copytree(source / ".git", folder)
+    else:
+        _git(tmp_path, "clone", "-q", "--no-checkout", str(source), str(folder))
+        if case.startswith("no file left"):
+            _git(folder, "checkout", "-q", "HEAD")
+            for path in (folder / ".gitignore", folder / ".specs/kept.md"):
+                path.unlink()
+
+    for target in (".specs", ".specs/kept"):
+        result = _audit(consumer, "census", "--root", target)
+
+        out = _both(result)
+        assert result.returncode == 1 and "PASS" not in out, out
+        assert "FAIL  1 repositor(ies) below the target." in result.stdout, out
+        assert f"\n        .specs/kept/{where}\n" in result.stdout, out
+        assert "commits that are not pushed or that no branch or tag holds" in out, out
+
+
+def test_census_shortens_a_long_list_of_repositories(consumer: Consumer) -> None:
+    for number in range(23):
+        folder = consumer.repo / f".specs/{number:02}"
+        folder.mkdir(parents=True)
+        if number:
+            shutil.copytree(consumer.repo / ".specs/00/.git", folder / ".git")
+        else:
+            _git(folder, "init", "-q")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    assert result.returncode == 1, _both(result)
+    assert "FAIL  23 repositor(ies) below the target." in result.stdout, _both(result)
+    assert "        .specs/19\n        ... +3 more\n" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize("missing", ["HEAD", "objects", "refs", "nothing"])
+def test_census_takes_a_folder_with_the_names_of_git_for_no_repository(
+    consumer: Consumer, missing: str
+) -> None:
+    """A control, green before too: git does not take such a folder for a repository."""
+    for name in {"HEAD", "objects/a.md", "refs/a.md"} - {missing, f"{missing}/a.md"}:
+        _write(consumer.repo, f".specs/notes/{name}", "a page\n")
+    _commit(consumer.repo, "pages")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize("folder", ["backups/foo", ".ai/tmp/n", "node_modules"])
+def test_census_counts_a_target_that_lies_in_an_archive(
+    consumer: Consumer, folder: str
+) -> None:
+    """It said "0 files on disk" and passed. A cache folder that is itself the target is flagged too."""
+    _write(consumer.repo, f"{folder}/note.md", "only here\n")
+    _write(consumer.repo, f"{folder}/deep/note.md", "only here\n")
+
+    result = _audit(consumer, "census", "--root", folder)
+
+    assert result.returncode == 0, _both(result)
+    assert "(2 entries, 2 files on disk)" in result.stdout, _both(result)
+    assert _rows(result, folder) == {
+        "note.md": ["0", "1", "0", _NO_HISTORY],
+        "deep": ["0", "1", "0", _NO_HISTORY],
+    }, _both(result)
+
+
+def test_census_counts_the_files_of_an_archive_and_flags_no_cache(
+    consumer: Consumer,
+) -> None:
+    """Files in these folders were left out without a word. An ignored file in a folder that a tool fills
+    is counted and causes no flag: else each folder whose Python script has run would read MIXED."""
+    repo = consumer.repo
+    _write(repo, ".gitignore", "node_modules/\n__pycache__/\n*.log\n")
+    for name in ("old", "ran", "noted"):
+        _write(repo, f".specs/{name}/spec.md", "tracked\n")
+    _commit(repo, "three specs")
+    _write(repo, ".specs/old/backups/draft.md", "untracked\n")
+    _write(repo, ".specs/ran/tools/__pycache__/run.pyc", "x\n")
+    _write(repo, ".specs/noted/__pycache__/run.pyc", "x\n")
+    _write(repo, ".specs/noted/run.log", "ignored\n")
+    for number in range(40):
+        _write(repo, f".specs/node_modules/lib{number}/index.js", "x\n")
+    _write(repo, ".specs/node_modules/broken/.git", "test data of a package\n")
+    _write(repo, ".specs/dist/node_modules/a.js", "x\n")
+    _git(repo, "add", "-f", "--", ".specs/dist")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    rows = _rows(result, ".specs")
+    assert rows.pop("node_modules")[:2] == ["0", "0"], out
+    assert rows == {
+        "dist": ["1", "0", "0"],
+        "noted": ["1", "0", "2", "MIXED - its ignored files have no git history"],
+        "old": ["1", "1", "0", "MIXED - dir-level checks lie here"],
+        "ran": ["1", "0", "1"],
+    }, out
+    assert "fully untracked entries : 0\n" in out and "caches alone\n" in out, out
+    assert re.search(r"^  cache files, not flagged : 4\d  ", out, re.M), out
+    assert len(result.stdout.splitlines()) < 20, out
+
+
+def test_census_by_a_path_that_goes_up_and_down_claims_no_file(
+    consumer: Consumer,
+) -> None:
+    """A control: git names the files without the way there, so it failed before too, and says so."""
+    _write(consumer.repo, ".gitignore", "__pycache__/\n")
+    _write(consumer.repo, "src/run.py", "x\n")
+    _write(consumer.repo, ".specs/a/__pycache__/run.pyc", "x\n")
+    _write(consumer.repo, ".specs/a/spec.md", "x\n")
+
+    result = _audit(consumer, "census", "--root", "src/../.specs")
+
+    assert result.returncode == 1 and not result.stderr, _both(result)
+    assert "claimed by NO partition" in result.stdout, _both(result)
+
+
+def test_a_broken_repository_in_an_archive_is_not_measured(consumer: Consumer) -> None:
+    """In `backups` it may be the only copy, and git calls each file in it untracked."""
+    inner = _repository(consumer.repo / ".specs/backups/inner")
+    (inner / ".git" / "HEAD").unlink()
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    _assert_not_measured(result, "git rev-parse in")
 
 
 def test_census_says_that_an_ignored_file_has_no_history(consumer: Consumer) -> None:

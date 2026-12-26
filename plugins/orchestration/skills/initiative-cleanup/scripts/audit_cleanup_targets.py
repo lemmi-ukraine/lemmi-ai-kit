@@ -51,10 +51,10 @@ Subcommands
             assertion: every file on disk must be claimed by exactly one partition. One
             repository is asked: that of the folder that paths are read from. A root that belongs to
             another one, or is a worktree or a submodule, fails, whatever it holds: look there before
-            you remove it. An ignored file has no
-            history either, so its entry is flagged as an untracked one is. A file in a folder named
-            backups, node_modules or __pycache__, or in .ai/tmp, is left out without a word:
-            look into such a folder yourself before you remove what holds it.
+            you remove it. A repository below the root fails too, and is named, also when it holds
+            no file or git ignores it. An ignored file has no history either, so its entry is flagged
+            as an untracked one is; one in a node_modules or __pycache__ folder is counted as a cache
+            and flags nothing. Only what lies in a .git folder is left out.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
@@ -125,6 +125,12 @@ ARCHIVE_MARKERS = (
     "/node_modules/",
     "/__pycache__/",
 )
+
+# Folders that only a tool fills, and fills again. The census counts what git ignores in them and
+# flags nothing for it: else each folder with a Python script that has run would read MIXED. No other
+# cache is listed, since it is one row of the census. `backups` and `.ai/tmp` are no caches: what
+# someone put there may exist nowhere else.
+CACHE_FOLDERS = frozenset({"node_modules", "__pycache__"})
 
 # Files whose citation of a spec makes that spec an authority (a decision record), not a
 # disposable implementation artifact. A 2026-08-09 run nearly deleted a decision
@@ -555,23 +561,43 @@ def _holds_repository(folder: Path) -> bool:
     return True
 
 
-def _files_on_disk(root: Path, base: Path) -> set[str]:
-    """The files under `base` outside the archives, named from `root`. Raises OSError for a damaged
-    repository around `base`, for one below it and for a folder that cannot be read, unless these
-    lie in an archive, and for any folder that can be listed and not entered. Raises ValueError for
-    a `base` whose path does not start with `root`."""
+def _is_bare(folder: Path, below: list[str], names: list[str]) -> bool:
+    """Is `folder`, which holds `below` and `names`, a repository without a `.git` of its own: a bare
+    one, or a `.git` folder that was given another name?"""
+    if "HEAD" not in names or not {"objects", "refs"}.issubset(below):
+        return False
+    try:
+        git(folder, "rev-parse", "--resolve-git-dir", ".")
+    except OSError:
+        return False  # its files are counted as any others
+    return True
 
-    def archived(folder: Path) -> bool:
-        shown = f"/{folder.relative_to(root).as_posix()}/"
-        return any(marker in shown for marker in ARCHIVE_MARKERS)
+
+def _is_cached(path: Path, base: Path) -> bool:
+    """Does `path` lie in a cache folder below `base`?"""
+    return not CACHE_FOLDERS.isdisjoint(path.relative_to(base).parts)
+
+
+def _files_on_disk(root: Path, base: Path) -> tuple[set[str], list[str]]:
+    """The files under `base` outside `.git`, and the repositories below it, named from `root`. Raises
+    OSError for a damaged repository around `base`, for one below it and for a folder that cannot be
+    read, unless these lie in a cache, and for any folder that can be listed and not entered. Raises
+    ValueError for a `base` whose path does not start with `root`."""
+
+    def in_git_folder(folder: Path) -> bool:
+        return ".git" in folder.relative_to(base).parts
 
     def refuse(error: OSError) -> None:
-        if not archived(Path(error.filename)):
+        folder = Path(error.filename)
+        if not in_git_folder(folder) and not _is_cached(folder, base):
             raise error
 
+    base.relative_to(root)
     for around in (base.resolve(), *base.resolve().parents):
         if _holds_repository(around):
             break
+    repositories: list[str] = []
+    broken: set[Path] = set()
     # git and rglob() pass over a folder they cannot read, and from Python 3.14 on is_file() says
     # False for a file in a folder that cannot be entered: this walk looks for both.
     for folder, below, names in os.walk(base, onerror=refuse):
@@ -579,13 +605,31 @@ def _files_on_disk(root: Path, base: Path) -> set[str]:
         for name in (*below, *names):
             with contextlib.suppress(FileNotFoundError):  # gone since it was listed
                 (here / name).lstat()
-        if not archived(here):
-            _holds_repository(here)
-    return {
+        if in_git_folder(here):
+            continue
+        try:
+            found = _holds_repository(here)
+        except OSError:
+            # A package may ship a broken `.git` among its test data, and nobody can repair that.
+            if not _is_cached(here, base):
+                raise
+            found = False
+            broken.add(here / ".git")
+        if here != base and (found or _is_bare(here, below, names)):
+            repositories.append(here.relative_to(root).as_posix())
+    files = {
         path.relative_to(root).as_posix()
         for path in base.rglob("*")
-        if path.is_file() and not archived(path.parent)
+        if path.is_file() and not in_git_folder(path.parent) and path not in broken
     }
+    return files, sorted(repositories)
+
+
+# What a repository may hold that the one around it knows nothing of.
+_LOOK_THERE = (
+    "look there for uncommitted, untracked and ignored files,\n"
+    "      stashes, and commits that are not pushed or that no branch or tag holds."
+)
 
 
 def cmd_census(root: Path, target: str) -> int:
@@ -606,8 +650,7 @@ def cmd_census(root: Path, target: str) -> int:
             print(
                 f"FAIL  {target} belongs to {top}, a repository, worktree or submodule of its own.\n"
                 f"      Nothing is counted: this run asks only the repository {asked}.\n"
-                "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
-                "      stashes, and commits that are not pushed or that no branch or tag holds."
+                f"      Before you remove it, {_LOOK_THERE}"
             )
             inside = _path_from(Path(top), str(base))
             at, counted = top, shlex.quote(inside)
@@ -620,13 +663,14 @@ def cmd_census(root: Path, target: str) -> int:
             )
             return 1
         tracked, untracked, ignored = _partition(root, target)
-        on_disk = _files_on_disk(root, base)
+        on_disk, repositories = _files_on_disk(root, base)
     except (OSError, ValueError) as error:
         print(f"FAIL  could not measure {target}: {error}")
         return 2
     unclaimed = on_disk - tracked - untracked - ignored
 
     dirs: dict[str, dict[str, int]] = {}
+    cached = {path for path in on_disk & ignored if _is_cached(root / path, base)}
     for path in sorted(on_disk):
         # Group ONE level below the target, never by absolute path depth. The previous key
         # was the first two path components, so a --root already two deep (an initiative
@@ -634,13 +678,16 @@ def cmd_census(root: Path, target: str) -> int:
         # `census --root .specs/<initiative>` printed ONE line for 156
         # files and called it a complete per-file inventory.
         key = f"{target}/{(root / path).relative_to(base).parts[0]}"
-        row = dirs.setdefault(key, {"tracked": 0, "untracked": 0, "ignored": 0})
+        row = dirs.setdefault(
+            key, {"tracked": 0, "untracked": 0, "ignored": 0, "cached": 0}
+        )
         if path in tracked:
             row["tracked"] += 1
         elif path in untracked:
             row["untracked"] += 1
         elif path in ignored:
             row["ignored"] += 1
+            row["cached"] += path in cached
 
     print(f"CENSUS  {target}   ({len(dirs)} entries, {len(on_disk)} files on disk)")
     print()
@@ -652,7 +699,7 @@ def cmd_census(root: Path, target: str) -> int:
     for name, row in sorted(dirs.items()):
         flag = ""
         ignored_alone = row["untracked"] == 0
-        if row["untracked"] + row["ignored"] > 0:
+        if row["untracked"] + row["ignored"] > row["cached"]:
             if row["tracked"] == 0:
                 flag = "NO GIT HISTORY - deletion is permanent"
                 fully_untracked.append(ignored_alone)
@@ -662,6 +709,8 @@ def cmd_census(root: Path, target: str) -> int:
             else:
                 flag = "MIXED - dir-level checks lie here"
                 mixed.append(False)
+        elif row["cached"] > 0 and row["tracked"] == 0:
+            flag = "caches alone"
         print(
             f"  {name:<52} {row['tracked']:>4} {row['untracked']:>6} {row['ignored']:>4}  {flag}"
         )
@@ -673,6 +722,22 @@ def cmd_census(root: Path, target: str) -> int:
     ):
         apart = f"  ({sum(entries)} by ignored files alone)" if any(entries) else ""
         print(f"  {label:<23} : {len(entries)}{apart}")
+    if cached:
+        print(
+            f"  {'cache files, not flagged':<23} : {len(cached)}  (git ignores them, in {' or '.join(sorted(CACHE_FOLDERS))})"
+        )
+
+    if repositories:
+        print()
+        print(
+            f"FAIL  {len(repositories)} repositor(ies) below the target. This run asks only the one around them, which\n"
+            "      knows nothing of their history:"
+        )
+        for path in repositories[:20]:
+            print(f"        {path}")
+        if len(repositories) > 20:
+            print(f"        ... +{len(repositories) - 20} more")
+        print(f"      Before you remove one or what holds it, {_LOOK_THERE}")
 
     if unclaimed:
         print()
@@ -685,6 +750,7 @@ def cmd_census(root: Path, target: str) -> int:
             "      git claims no file behind a link or in another repository. A .git file in this list\n"
             "      marks a worktree or a submodule: look there for what only it holds."
         )
+    if repositories or unclaimed:
         return 1
 
     print()

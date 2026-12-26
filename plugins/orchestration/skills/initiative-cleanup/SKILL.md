@@ -75,8 +75,8 @@ initiative's earlier coordinators list the scratch paths and worktrees each left
 you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orchestrate/references/scratch-cleanup.md) section 7.
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
-initiative's own docs happen to mention is circular. It leaves out, without a word, every file in a
-`backups`, `node_modules`, `__pycache__` or `.ai/tmp` folder: look into those yourself before you delete.
+initiative's own docs happen to mention is circular. It flags nothing for a git-ignored file in a
+`node_modules` or `__pycache__` folder. It names each repository below `.specs` and fails: look into those yourself before you delete.
 It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
