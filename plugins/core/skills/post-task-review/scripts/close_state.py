@@ -79,15 +79,16 @@ as 2 changes when `git mv` renames it and both names are given.
 dropped without a word.
 
 Git runs in a session of its own. The limit, Ctrl-C, SIGTERM, SIGHUP and SIGQUIT end it with what it
-started there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
-SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. So the
+started there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then
+with SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. So the
 script ends up to 5 seconds later while git removes many locks, or while a program lets SIGTERM pass
 or holds the output from a session of its own. A program that went to one, such as an ssh master
 connection, runs on. As after a Ctrl-C on `git fetch` itself, the one lock that git is making in
 that moment can stay. A fetch that writes more refs than git can clean up in the 5 seconds (above
 about 50,000 where it was measured, fewer on a slower disk) can leave thousands, and the next fetch
-stops at them. SIGKILL ends no git, also when it is sent to the script's whole process group: a fetch
-goes on without it.
+stops at them. SIGKILL ends no git, also when it is sent to the script's whole process group: a
+fetch goes on without it. Rarely, a signal is lost: Python drops one that comes in the instant in
+which it clears away a git that has ended. The run then goes on, and only Ctrl-C ends it sooner.
 
 THE SCRATCH NOTE
 ----------------
