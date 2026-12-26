@@ -7366,6 +7366,30 @@ def test_a_session_started_above_the_project_counts_the_reads_of_the_runs_projec
     assert _ku_seen(reads["subAgents"]) == {"readme": 2}
 
 
+def test_a_run_from_a_subfolder_measures_against_the_kit_project_above_it(
+    tmp_path, monkeypatch
+):
+    """The project of the run is its kit project, not its working directory: a run started in a
+    subfolder of `one`, which holds `.ai/`, measures a session started above `one` against `one`,
+    so a README of `one` outside that subfolder counts. The report lands in `one` too."""
+    space, one, two = _ku_workspace(tmp_path)
+    (one / ".ai").mkdir()
+    service = one / "service"
+    service.mkdir()
+    cwd = str(space)
+    rows = [
+        _ku_read("r1", service / "docs" / "README.md", cwd),
+        _ku_read("r2", one / "docs" / "README.md", cwd),
+        _ku_read("r3", two / "docs" / "README.md", cwd),
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    assert _task_run(store, service / "out", monkeypatch, "--self-check") == 0
+    agg = json.loads((one / "out" / "aggregate.json").read_text(encoding="utf-8"))
+    main = _ku(agg)["homeReads"]["main"]
+    assert main["root"] == ex.redact(str(one))
+    assert _ku_seen(main) == {"readme": 2, "outsideRoot": 1}
+
+
 def test_a_session_started_elsewhere_is_measured_against_its_own_folder(
     tmp_path, monkeypatch
 ):

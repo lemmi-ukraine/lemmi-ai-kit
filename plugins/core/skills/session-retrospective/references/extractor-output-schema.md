@@ -538,6 +538,10 @@ else the run's working directory) is the root instead when it lies below that fo
 started in a folder that holds several projects, the reads of the project the run is for count, and
 those of the others are `outsideRoot`. A session that started anywhere else keeps its own folder, as
 does every session of a run whose kit project cannot be measured. `root` says which folder it was.
+The kit project can be another folder than the one the work was in, and that folder's own reads are
+then `outsideRoot`: in the specs layout, for a run from a service and a session started in the team
+folder, it is the specs repository; for a run from a linked worktree inside the checkout that holds
+its own `.ai/`, and a session started in the checkout, it is the worktree.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root

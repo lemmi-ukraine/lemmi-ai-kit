@@ -12,7 +12,9 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_re
 
 Exit 0 = complete. Exit 1 prints one finding per line (stdout), summary to stderr. Exit 2 = bad
 invocation, or the worker check could not measure. Never present a report, or claim the
-retrospective is finished, under exit 1 or 2.
+retrospective is finished, under exit 1 or 2, with one exception: a run that nobody asked for does
+not commit, so when the only finding is that its changelog entry is not reachable from `HEAD`,
+present the report, say that the entry waits for a commit, and do not call the run complete.
 
 ## `--check sections`
 
