@@ -9,8 +9,9 @@ comparison is printed in place of the page. Four rules hold:
    and how to fix it, is in no table and no total, and the total says that it is incomplete: exit 1.
    So is a task whose spec has a `tasks.md` that `board` cannot read, but that task counts. A file
    without a header is counted as such and is no error; one whose header is not at its top is named in
-   a note. The files in folders below `tasks/` are not read, and are counted when there are any.
-   No team map, no `tasks/`, or no commit: nothing is built, exit 2.
+   a note. The files in folders below `tasks/` are not read, and are counted when there are any, on
+   disk without those that git ignores. No team map, no `tasks/`, or no commit: nothing is built,
+   exit 2.
 2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
    a file it was built from is another one in that commit, or is in none. With `--ref` it is built
    from a commit alone, whatever is on disk. The same files, commit and day give the same bytes.

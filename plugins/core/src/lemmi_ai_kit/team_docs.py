@@ -17,7 +17,7 @@ rules hold:
    not followed, and a repository inside the docs home is not entered, because no commit of the team
    project holds what is there; a note names both.
 4. **A text from a file stays text**: it is shown as code. No path of this machine is in a report, but in
-   a command to run, which needs the folder.
+   a command to run, which needs the folder, and in the name of a file to correct.
 
 Exit 0 when each doc reads, also when a service could not be checked, 1 when lines of a doc, or a file, do
 not read, 2 when nothing could be done.

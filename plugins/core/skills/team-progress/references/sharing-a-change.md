@@ -127,7 +127,7 @@ all of it was sent, so run the command of step 10 with that commit. Else show th
 First, what the member's checkout holds:
 
 ```bash
-git -C "<team>" status --porcelain --ignored -- "<file>"
+git -C "<team>" -c core.quotePath=false status --porcelain --ignored -uall -- "<file>"
 git -C "<team>" ls-tree --name-only "origin/<start>" -- "<file>"
 git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
 ```
@@ -160,7 +160,7 @@ or that the checkout's branch is older than the set-up. When something is there 
 
 | What is there | What you do |
 |---|---|
-| `<tree>` is in the list | an earlier request left it. Show `git -C "<tree>" status --porcelain --ignored -uall` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and read on below the table |
+| `<tree>` is in the list | an earlier request left it. Show `git -C "<tree>" -c core.quotePath=false status --porcelain --ignored -uall` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and read on below the table |
 | the branch `change/<name>`, and `git -C "<team>" log --oneline "change/<name>" --not --remotes=origin` prints commits | show them, make the worktree again with `git -C "<team>" worktree add "<tree>" "change/<name>"`, and read on below the table |
 | that branch, with no commit of its own | nothing can be lost: the command below, with `-B` in place of `-b` |
 
@@ -201,7 +201,7 @@ a bare `@login` sends that person a message.
 git -C "<tree>" add -f -- "<file>"
 git -C "<tree>" commit -F "<tree>.title.txt"
 git -C "<tree>" log --oneline "origin/<start>..HEAD"
-git -C "<tree>" diff --name-only --no-renames "origin/<start>...HEAD"
+git -C "<tree>" -c core.quotePath=false diff --name-only --no-renames "origin/<start>...HEAD"
 ```
 
 `-f`, because an older set-up lets git ignore `tasks/` and `docs/`. The last two lines show what a push will send: every commit of
@@ -336,7 +336,7 @@ that: the commit on the host is enough, and your answer holds the title and the 
 commit that was never pushed, and not a file that git ignores. So this is one command:
 
 ```bash
-git -C "<tree>" status --porcelain --ignored -uall > "<tree>.left" && [ ! -s "<tree>.left" ] && \
+git -C "<tree>" -c core.quotePath=false status --porcelain --ignored -uall > "<tree>.left" && [ ! -s "<tree>.left" ] && \
   git -C "<team>" worktree remove "<tree>" && \
   git -C "<team>" update-ref -d "refs/heads/change/<name>" "<commit of the table>" && \
   rm -f -- "<tree>.title.txt" "<tree>.text.md" "<tree>.pushed" "<tree>.mine" "<tree>.left"
@@ -350,19 +350,21 @@ When it stops, `<tree>.left` names files that are in no commit: show them, and l
 ask. The word alone deletes nothing.
 
 **What was pushed stays on the host.** Give the address of the pull request, or, without one, the name of the branch: the member closes or deletes
-it there. After a merge only a new request takes the change back. Then look, as the second block of step 3 does, for what is on this machine.
-Neither `<tree>` nor the branch `change/<name>`: nothing was made, or step 10 has cleaned up; say which, and stop. Only the branch:
-make the worktree again, as the table there says. Then see what it holds:
+there what this change opened, and nothing else. For a commit that it added to a pull request that was open before, say that a new commit that
+takes it back is a change of its own. After a merge only a new request takes the change back. Then look, as the second block of step 3 does,
+for what is on this machine. Neither `<tree>` nor the branch `change/<name>`: nothing was made, or step 10 has cleaned up; say which, and stop.
+Only the branch: make the worktree again, as the table there says. Then see what it holds:
 
 ```bash
 git -C "<tree>" log --oneline HEAD --not --remotes=origin
-git -C "<tree>" status --porcelain --ignored -uall
+git -C "<tree>" -c core.quotePath=false status --porcelain --ignored -uall
 git -C "<tree>" rev-parse HEAD
 find "<team>/.ai/tmp/changes" -maxdepth 1 -name "<name>.*"
 ```
 
 Show the member a list of what goes: each commit, the worktree, the branch `change/<name>`, and those of the files beside it that the
-command of step 10 names. Each file that is in no commit is moved, not deleted: to `<kept>`, here `<team>/.ai/tmp/moved/<today>/<file>`.
+command of step 10 names. Two kinds are moved, not deleted: each file that is in no commit, to `<kept>`, here `<team>/.ai/tmp/moved/<today>/<file>`,
+and `<tree>.mine`, when it is there, to `<team>/.ai/tmp/moved/<today>/<name>.mine`: after a conflict it can be the only copy of the change's lines.
 Say what an earlier request made, and that a file in the checkout stays. **Wait for a yes to this list.** Then:
 
 1. Move each file that is in no commit and in the yes. For one that the change deleted, the last command alone:
@@ -373,7 +375,15 @@ Say what an earlier request made, and that a file in the checkout stays. **Wait 
      git -C "<tree>" restore --staged --worktree -- "<file>"
    ```
 
-2. The yes covers all: the command of step 10, with the commit that the third line printed.
+   When something is at that place, it stops without a word: take `<today>-2`, then `-3`, as in step 9.
+2. The yes covers all: when `<tree>.mine` is there, move it first, with `<today>-2` where something is at its place. Then the command of step 10,
+   with the commit that the third line printed.
+
+   ```bash
+   [ ! -e "<team>/.ai/tmp/moved/<today>/<name>.mine" ] && mkdir -p "<team>/.ai/tmp/moved/<today>" && \
+     mv -n "<tree>.mine" "<team>/.ai/tmp/moved/<today>/<name>.mine" && ls -l "<team>/.ai/tmp/moved/<today>/<name>.mine"
+   ```
+
 3. The yes leaves something out: the worktree, the branch and the files beside it stay too. When the `<n>` commits in the yes are the last ones,
    `git -C "<tree>" reset --keep "HEAD~<n>"` takes them back. When they are not, or git refuses, they stay: say so.
 
