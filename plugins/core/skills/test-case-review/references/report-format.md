@@ -413,7 +413,7 @@ Level-2 headings name the sections, matched on their exact text.
 | `## Earlier findings` | When `Iteration` is 2 or more, and only then | The status of the earlier review's findings, each `not-fixed` or `partly-fixed` one carried by a finding's `Earlier`; or `- none` |
 | `## Findings` | Yes | The findings, possibly none |
 | `## Not checked` | Yes | What the review did not check; or `- none` |
-| `## Corrections` | Yes | Changes made after the person first saw the report; or `- none` |
+| `## Corrections` | Yes | The refuting read of Step 7, then changes made after the person first saw the report; or `- none` |
 | `## Recheck` | In gate mode, once a finding is approved | The re-check of sources and cases before export |
 | `## Done well` | No | What the cases do well; not parsed |
 
@@ -762,7 +762,8 @@ only. The checker adds the sources and cases that were not read in full, the req
 no baseline condition, the conditions not checked, the quotes not looked for again and, at
 export, the rows whose fresh read failed ([checker.md](checker.md), The verdict). The baseline,
 the coverage and the duplicate scan never go here: their own lines (`duplicates:` among them)
-travel with every verdict. Corrections lists each change made after the person first saw the
+travel with every verdict. Corrections opens with the `refuting read:` item that Step 7 writes
+([gate.md](gate.md), The stop) and lists each change made after the person first saw the
 report; a finding whose quote is fixed or re-anchored after the person decided it has its
 `Decision` cleared and goes back to the person.
 `## Source notes` holds `- none` alone, or items that each start with the `S-` or `RC-` id of the

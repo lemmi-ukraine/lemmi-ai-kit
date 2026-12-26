@@ -145,7 +145,7 @@ boundary.
    `environments/local.yml` only when the commands did not name it):
 
    ```bash
-   git diff --name-only <base branch>...HEAD -- <folder>
+   git diff --name-only --no-renames <base branch>...HEAD -- <folder>
    git status --porcelain --untracked-files=all -- <folder>
    ```
 

@@ -149,15 +149,22 @@ itself both rules give the same answer, and the case could not tell them apart
   commit ids.
 - **An expected exit code is checked against today's behaviour first:** run or read the base on the
   same input, and when the code matches today's for another reason, put the message in the expected
-  result and today's message among the must-nots, or the case passes on the unchanged base.
+  result and today's message among the must-nots, or the case passes on the unchanged base. Where
+  the fix leaves the code as it was, take the line that differs as the expected result: one script
+  exited 2 before its fix, with 0 of 7 sections run, and exited 2 after it, with 6 of 7.
 - **A check whose evidence is a script's saved output covers only the tree it ran on:** mark it with
   the files it reads, re-run it at the final-tree gate when a later commit touches one, and save the
   output beside the plan.
+- **A run counts as a case's evidence only when it met the case's preconditions:** before you link
+  the two, read what drove the run (scope, flags, tree, planted value) against them, never its name.
+  One run was linked as "the onboarding run" and met none of them. Write the verdict of a repeated
+  run with its commit and, for each command the case runs, whether its result differs from the
+  earlier run's; a list of changed files does not show that.
 - **A real-data trial's verdict holds for the commit it ran on.** Keep its scratch inputs and scripts
   until the frozen gate; at each later commit, a tests-only change needs no re-check, and code the
   trial read gets the run repeated on the kept inputs with a byte comparison of the output, and a
   re-timing where the trial timed it, written as a section of the trial's record that names the tip
-  (`git diff --name-only <trial commit> <tip>` decides; tests and documents only need none). Delete
+  (`git diff --name-only --no-renames <trial commit> <tip>` decides; tests and documents only need none). Delete
   the kept copies, which hold session ids and transcript text, only after the last re-check.
 - **A bar over real data takes its allowed values from the code's own constants,** never a list typed
   from memory: dry-run it on a synthetic store that holds every fixed label first. Where the bar

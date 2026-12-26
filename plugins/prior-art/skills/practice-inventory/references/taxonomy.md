@@ -83,6 +83,13 @@ describes and a hook enforces has the carrier `hook`.
 Which files each host treats as each carrier, with the pages that say so, is in
 [host-surfaces.md](host-surfaces.md).
 
+**In a source that ships instructions to others (a kit, a template, a scaffold), a root `AGENTS.md`
+or `CLAUDE.md` holds the rules of its own developers.** What its users get is the template, skill or
+file it installs for them, so the Practice cell says which of the two the row is, or the fit reads a
+developers' rule as a product feature. In a project that such a source seeded, the template's rules
+stand outside its marked blocks too (29 of one seeded file's 319 lines stood inside the markers), so
+the project's own text is what remains without the installed template, not without the blocks.
+
 ## 4. One example row per kind
 
 Synthetic rows from an invented source, at stage `inventory` (the six fit cells empty; the

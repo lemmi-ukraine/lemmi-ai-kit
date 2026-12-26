@@ -297,7 +297,10 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   (N not 0) opens it, after leading whitespace; the same words further in (a search of a test
   file, a digest's error line) are output, and an unmarked result is then data. Before the Core
   build of 2026-12-16 they counted anywhere, so the shell categories, the totals and
-  `agentsWithErrors` of an older run read higher and are not comparable with a later one.
+  `agentsWithErrors` of an older run read higher and are not comparable with a later one. A failure
+  whose status the command prints itself (`; echo "exit code: $?"`) is in no category, because the
+  harness calls that call a success: a report that needs such failures counts the commands that
+  print `$?` and says so beside the error rows.
 
 ### `subAgentErrorTaxonomy`
 Same shape and ORIGIN-tool classifier as `errorTaxonomy`, but computed over **sub-agent** transcripts
@@ -747,6 +750,10 @@ run prints how many copies it left out and how many it kept. A kept copy is as o
 copies, so in a run over a window it can bring in calls made before the window. In a fork of a fork a
 copy names one session only: when that one is missing from the run, the copy is kept although an
 older session, or a fork of an older session, counts it too.
+
+A copy keeps its source's timestamp, so when you read a fork's file yourself, date it by its first
+record without `forkedFrom`. Never follow that field back: in a fork of a fork it names the middle
+session, which copied the record too.
 
 A fork's folder also holds copies of its source's sub-agent transcripts. Their records carry no
 `forkedFrom`, but each still names the source in its `sessionId`, where a sub-agent's own record

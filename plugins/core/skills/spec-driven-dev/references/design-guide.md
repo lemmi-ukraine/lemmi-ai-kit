@@ -72,6 +72,10 @@ through a waiver read from the project's waiver store, or a no-test label read a
 a spec's text. A cell such as `automated: unit tests` names no check: say what the check would show
 failing. No later step yet reconciles a named check with the verification plan.
 
+Put every mitigation that changes shipped wording into the approved text itself, and check each risk
+row against the diff, because nothing else compares the two. One row said that a command with no
+subject yet is marked "not run"; the approved text lacked it, and only the patch review noticed.
+
 ### Common Risks (examples from a realtime AI backend; the project's own risk list replaces them)
 
 - AI provider API latency spikes or rate limits

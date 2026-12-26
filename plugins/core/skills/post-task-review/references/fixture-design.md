@@ -14,6 +14,9 @@ output.
 
 "Something unrelated" proves nothing. The negative's whole job is to sit one step away from the
 positive, so that a pattern which over-reaches gets caught.
+After any edit to a clean fixture, a rename included, run the bare pattern over it: where a filter is
+what keeps the fixture clean, the pattern must still match, or the test stays green with the filter
+removed.
 
 **Measured.** `session-retrospective`'s extractor aborted with exit 3:
 
@@ -49,6 +52,16 @@ ids included; a filter that drops typical lines only lowers counts, so no negati
 `grep -v` tail over task-id prefixes such as `BUG-` or `TECH-` hides nearly every line of a log
 whose lines all carry one, and only a positive written like those lines loses its match and shows
 it.
+
+**Plant one positive for each form the input really takes, not only the ordinary one.** For a
+credential check these are a bold label, a table row, `-u user:pass`, a URL that carries a password,
+a value glued to its flag, a `netrc` line, a percent-escaped value, and a token of letters or of
+digits only, with `max_tokens: 4096` as the case that must pass: a check that caught every
+`KEY=value` missed the first four, and a missed form prints the secret. Redact to the value's end,
+not to the pattern's. In a redaction's test, search the output for any three-character piece of the
+planted value: 17 of 20 once stayed while all whole-value tests passed. Fire every shape of the
+program's longest list of token forms at each place that prints text somebody else wrote, and when a
+filter is given a new word shape, fire its known positives again with the new leading form in front.
 
 ## 2. The probe certifies the half you pointed it at — usually the wrong half
 
@@ -93,6 +106,12 @@ positives across all 21 distinct cited paths.
 
 > **Derive any word or phrase list by grepping the corpus for what the pattern MISSES — invert the
 > match — before trusting a clean reading. Never write the list and the fixture in one pass.**
+
+**A check can share its program's omissions in the same way.** A check of a written file states what
+that file's reader needs, never "equal to what the writer composes": a status read `ready` while no
+session loaded the rules, because both left out the same line. Prove the file once with the program
+that reads it. Key a second check on what the first cannot tell apart: a merge tool's proof and its
+test both counted lines, and both passed an entry filed under the wrong date.
 
 A green probe means the fixture and the code agree. It says nothing about whether either agrees with
 the world.
@@ -146,6 +165,14 @@ reported all 27 as deleted and stopped at an empty patch, and a run with any fil
 have written a patch deleting every file it named. Pipe such output through `tr -d '\r'` (or have
 the script write its lines with `newline="\n"`), check that the list is not empty, and rehearse the
 build script on a known tree before the run that counts.
+
+A tool that prints line numbers splits at `\n`, `\r\n` and a lone `\r` only: `str.splitlines()` also
+breaks at U+2028, NEL and a form feed, so its number is not the one in the reader's editor. Call a
+line blank with `[ \t]*`, because `strip()` also removes U+00A0 and U+3000. A list that one tool
+writes line by line and another reads is split the same way in both (`newline=""` with
+`split("\n")`, or a NUL between items). Resolve a path from an untrusted tree with `strict=True`,
+catch `OSError` and `RuntimeError`, and exit 2: without `strict` a name too long does not raise
+there but in the later `is_file()`, and a loop of links raises on Python 3.11 and not on 3.13.
 
 ## 6. A compound pattern encodes two guesses at once, and fails silently while returning results
 
@@ -222,8 +249,12 @@ that works, and a count adopted unread pins a blind spot as the expected count.
 
 ## 9. A fixture must model the real confounder, not a stub of it
 
-Five separate instances, all of which produced a confidently wrong number:
+Separate instances, all but the first of which produced a confidently wrong number:
 
+- **A test that sets several arguments by hand can run a state the program never reaches.** Find
+  where the real caller gets each one, and break together those that share a source: a test broke a
+  catalogue but still passed in its names, and a mutant that skips the check when the names are
+  unknown survived.
 - **When you write the format AND the checker, the negative fixture must come from the format's own
   mandated forms.** A "diagram-only fact" check flagged `WarnSent` and `EndPending` — ordinary
   two-word `stateDiagram-v2` state names, the exact form *the template mandates for lifecycles*. A
@@ -231,7 +262,7 @@ Five separate instances, all of which produced a confidently wrong number:
 - **A fixture the shell could not actually write reads as "the checker is blind".**
   `printf 'foo \\n --flag\n'` emits the literal characters `\` and `n`, not a backslash-newline, so
   the fixture had no continued line and the checker correctly reported nothing. Verify the fixture
-  contains what you think (`cat -A`) before believing the probe.
+  contains what you think (`cat -et`; the macOS `cat` refuses `-A`) before believing the probe.
 - **A self-probe that tests an instrument's REACH passes while the instrument is wrong.** A parser
   reported six overlaps across five session pairs — every one an artifact — and would have refuted a
   purpose-built audit that found none. Reach and correctness are different questions.
@@ -295,9 +326,19 @@ shells and report every file as 100% CRLF unconditionally.
 
 **A re-run is the other trap.** A replace-once item whose old text is still inside its new text (the
 same sentence plus one more) matches again once applied, so a second run appends the addition again:
-one item of sixteen did, and only the second run showed it. Test whether the new text is present
-before testing the old text, and run every edit script twice before it lands, expecting the second
-run to report nothing to do.
+one item of sixteen did, and only the second run showed it. Before testing the old text, test
+whether the new text stands in the old block's place, between the same neighbouring lines: a script
+that searched the whole file answered `already`, exit 0, for a block that another task had changed.
+Plant that case, an altered old block with the new text elsewhere, before you trust a clean exit.
+Run every edit script twice before it lands, expecting the second run to report nothing to do. Write
+a fix round's edits as a script of their own: a reworded edit, once applied, reads as neither
+applied nor applicable.
+
+**Hand-wrapped prose has no single width.** Find the region to replace by its words, whitespace
+folded, keep the lines before the first changed word byte for byte, re-wrap only from that line on,
+then check the width of the added lines. A script that looked for the old lines by re-wrapping them at
+100 columns matched 1 of 4 regions of text wrapped by hand at 98 to 100, and wrote nothing; by words
+all 4 matched, and the next round's 3.
 
 ## 11a. Two Windows writers turn an LF file into CRLF without a sign
 
@@ -332,6 +373,9 @@ what stops the reader asking. Section 2 is the same failure seen from the code s
 - End a scan region on a token the defect cannot move. A region that ends where the rule under test
   stops holding cannot see that rule break.
 - Keep one fixture whose defect sits at the boundary of the region and whose target lies beyond it.
+- Where a check first picks lines and then judges them, let the picker match the shortest text that
+  makes a line a candidate, and keep the strictness in the judge: an unpicked line passes unjudged.
+  Plant the rewrites a maintainer would make: three reviews of one test each found one it missed.
 
 Seen once, in a project that uses the kit: a checker ended its region at the first line without a
 trailing backslash, scanned part of a continued command, and reported a hidden comment as fine; its
@@ -387,11 +431,37 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   file: the replay found a pattern that took 11 seconds on a 25 KB line, a `py` word matching
   inside `.py` file names and three new false denials of read-only PowerShell, and running about
   1,000 commands for real in sandboxes then found a dozen shapes the patterns could not see.
+- **A clean replay or random probe speaks only for the shapes its input holds.** List the shapes the
+  input can take and count each in the sample: a count of zero is untested. A merge tool resolved
+  every recorded conflict, then got 15 of 467 wrong on commit pairs nobody had merged. Feed it such
+  pairs, and build inputs from parts, so that the right answer is known without the tool. For a
+  random probe, name the state that would refute the claim and show that the generator reaches it,
+  by a run on a script made wrong on purpose that must count some: one that only damaged rows
+  reported 0, and one more kind of damage gave 7 in 4,000.
+- **Run a new refusal over the project's own valid files, and a new tool over a real project, before
+  a reader sees it.** A matcher that ignored spaces refused 88 of 400 real commits, because "reports
+  entry" holds `sentry`; a test runner passed 33 tests and two readers and failed every project
+  whose tests use `tmp_path`. For a name matcher, make up entries that are or contain ordinary
+  words, and read every hit before it may refuse. When a check starts to read a new kind of content,
+  run it on random bytes of a real file's size and on real files of that kind, and keep one case of
+  that size as a test. Build the fixture project with the common fixtures (`tmp_path`,
+  `monkeypatch`, parameters, skips, a conftest file), not as the smallest project that passes.
+- **Fire a stop rule at every case it catches, not only at the one it was written for,** and give every
+  reason wherever a text explains the stop. A rule for a folder path too long to walk also stopped at a
+  folder the session may not search, which the finding behind it had not named.
+- **After you narrow a rule to cut false alarms, plant the likeliest typo of what it guards:** one rule,
+  so narrowed, let the plural of its key pass in silence.
 - **Mutate the guard, one rule branch at a time, to test its tests.** A replay of about 75,000
   recorded commands with no false denial said nothing about whether the tests would notice a rule
   change: 293 mutants of the same hook and its launcher left 48 survivors, 9 of them on plausible
   shapes. Give each plausible survivor a row that fails without its branch, and keep a planted kill
   and a planted no-op as controls; the next round's 20 mutants all died.
+- **Give each part of a condition a mutant of its own, beside the revert of the whole change.** Drop
+  each half of an `and`, widen each value test, move each boundary by one: a revert failed all 6 new
+  tests while 2 of 4 part mutants survived them. Drop each normalising call too, with a plant that
+  only that call handles: a suffix for an anchored match, a character before and one after the value
+  for a pattern that searches anywhere, another time zone, a link for a resolved path, the other
+  case for a folded one.
 - **Read each mutant's verdict from the runner's summary line, never from its exit code alone, and
   run the controls first.** A bare `bash` started from a Python subprocess on Windows resolved to a
   WSL launcher stub, so no test ran and the stub still exited 1, which an exit-code classifier
@@ -402,11 +472,26 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   to stdout, read the two streams apart, and keep a control that must fail (a child that exits 1,
   or never prints the marker). A shell tool whose zero reads as clean is the other case: section 10
   still asserts an empty stderr there.
+  `mutant_run.py` ([fix-rounds.md](fix-rounds.md), note 2a) runs pytest only, so a probe kit over
+  prose has a runner of its own: make it print the tail of a failed control's stderr. One that printed
+  stdout only showed `controls 8 of 8 (exit 1); mutants 1` and no reason, because the failed assertion
+  (an anchor that a fix had reworded) went to stderr. Update such a kit's anchors in the same round as
+  the fix that moves its text.
 - **A test of a refusal asserts the refuser's own message, not only its exit code, and is shown red
   where the behaviour is missing before its green is trusted.** Two tests of a new script's "could
   not measure" refusals, written before the script, asserted exit 2 and empty stdout, and both
   passed on the parent commit: Python exits 2 with nothing on stdout when it cannot open the script.
   Asserting the script's own message turned them red there and green with the script.
+- **Compare code that imitates another program with that program, on random input.** Print the seed,
+  and run a weakened copy that the comparison must catch: on 200 random histories, git's own object
+  list showed that a push check had missed 5 credentials. What a page looks like when rendered is
+  judged by a second renderer, never by the checker under test. A brief for such code names the
+  program and asks for this comparison.
+  Port a second reader of one format from the first one's code, with the prose as the index, and pin
+  each point with a test: a port built from the text alone diverged on four things that only the code
+  said (the list of block starts, where a run with only a header counts, the indent of a closing
+  fence, `<!-->`). An undefined "block start" is where a port fails open, so a text that says a script
+  can be built from it alone lists every class it names.
 
 ## 17. Every behaviour a guard relies on needs a plant that only that behaviour catches
 
@@ -420,18 +505,60 @@ survivor names the plant that is missing.
   was read by the bare pattern's own `\s*`, so removing the fold under test changed no verdict.
   The plant must still differ after the code's own normalisation: one that moved a cut's end onto
   the space a final strip removes changed nothing, so plant on a character the code keeps.
+  Where the plants are cut at run time from a real line, pick that line by its shape (for a printed
+  command: one run, no option beyond its wrapper's), never the first one the check judges, and fail
+  when none is left. Assert that each plant differs from the line, is judged and fails: "is judged"
+  catches a picker that was narrowed, "differs" a replacement that stopped matching after a rewording.
+  Try each form the check accepts on that same line: two accepted forms turned the test red there (one
+  replacement no longer applied, another cut too much) and passed on a later line.
   Read a plant's bytes back after writing it: escapes typed into a tool argument have arrived changed
   (a typed `\u00a0` as the bytes C2 A0, recorded twice and not reproduced by a later probe; a typed
   double backslash as one, inside a quoted shell heredoc, 2026-11-28).
+- **For a rule over several files or records, plant the match between two that disagree with it, and
+  each bad value once with nothing good beside it.** Then fire a mutant for each wrong reading
+  (first only, last only, every one): a match that sorted last let "last only" pass. Put a record
+  without the field before the one that carries it, or a mutant that reads the first record only
+  survives.
+- **Compare a field with the set of values it may hold, never only with the one bad value you
+  know:** plant a blank and a value outside the set too, and fire a rule of the form "every row is
+  X" at a table with no rows.
 - **Plant a fixture that only that behaviour rejects, and assert the property the guard needs, not
   that "something changed".** A lead match loosened from `startswith` to `in`, a fourth table
   column and a section cutter that returned the whole text each stayed green until a mutation
   round, and a uniqueness safety net that no reachable input triggered survived its own deletion
   until a test planted a real collision.
+- **Two layers of one guard hide each other's mutant.** With a type check before a file is opened
+  and an `fstat` after it, a test that asserts only the refusal passes with either one removed.
+  Assert by message which layer refused, and mutate both at once to show the pair is tested. Before
+  you break the second layer, run the whole guard on the plant: its output must name that layer, or
+  the plant tests the first one. Where no message says which layer acted, break each alone against a
+  stand-in in which the other does not work. Give a guard that only a race reaches a race test: a driver
+  process sets an audit or profile hook (`sys.addaudithook`, `sys.setprofile`), runs the unchanged script
+  with `runpy`, changes the file at that exact moment and asserts that the hook fired. Name layers that
+  cover each other in a comment, so that nobody drops one.
+- **A tool that writes the snapshot a later "unchanged since" guard compares with writes it last,**
+  after its own checks pass. Test it with a second run that stops: the first run's snapshot must be
+  unchanged, or the guard lets a stale text overwrite someone's edit.
+  List who else can write such a baseline again (a resume, a second caller, a repair), and test three
+  states: what it lists changed, changed and changed back, and the baseline itself deleted. A list of
+  copied files written again at a resume matched the changed folder; left alone, it matched the first
+  state although a file had changed and changed back in between; each printed `changed: nothing` over
+  a wrong row. Deleting the list was the one safe answer, since a run with no list costs only a second
+  reading, and the rule for a missing list stands beside the rule for a present one: a session that
+  found none put one back, and the wrong verdict with it.
 - **Give each parametrized table a stated size that a test of its own asserts.** pytest reports an
   emptied table as one skip and the suite stays green, while a count inside the parametrized test
   runs once per row and cannot see a dropped one. Read an unexpected skip as a possibly empty
   table, and assert unique keys where rows are keyed.
+- **Fire a test that forbids a class of text in a block at the empty block first.** A line that
+  shows the block is there counts only when the code under test prints it: in one test the caller
+  printed it, so an emptied block passed.
+- **A control line that must print is a promise about every layout.** Before its silence may void a
+  result, fire it at a path of one part, with several checkouts of one repository and with no remote,
+  and say in the text what replaces the pattern there. A search for the last two parts of a checkout's
+  path found `~/work/kit` and missed `~/kit`: there the two parts are the user's name and the folder,
+  and a path written with `~` does not hold the name. A clean run on such a machine would have been
+  declared void. "The checkout" of the same text was one of 49 worktrees.
 - **A check that two lists or tables agree compares both directions and plants one positive on each
   side; a self-test whose plants all sit on one side certifies half of the claim.** A checker that
   held each NFR row of a test plan equal to the same row of its test cases compared one direction
@@ -441,13 +568,37 @@ survivor names the plant that is missing.
   reverse direction added and a plant on the other side (a case added to a row), it reported the
   same 18 on the saved pre-fix copy, where the old check had printed 0, so fire a newly added
   direction at a real earlier state as well as at a plant.
+- **A comparison or search over several kinds of thing needs an error planted in each kind, and a
+  count for each in the record.** A table check with one control skipped a whole kind of record and
+  still reported 0 differences; one cell for three searches was filled in after a single one. When a
+  fix adds a command to a text that a replay backs, make the replay read it and stop when the count
+  of commands changes.
 
-## 18. Two more shapes that read clean while blind, each needing a plant of its own
+## 18. More shapes that read clean while blind, each needing a plant of its own
 
 A probe certifies a checker against the fixtures it is given, so a checker blind to a shape its
-positive fixture lacks still reads CAN-SEE. A third such shape, a phrase the markdown wrap splits,
+positive fixture lacks still reads CAN-SEE. Another such shape, a phrase the markdown wrap splits,
 is in section 15.
 
+- **A scan given a file as its root can open nothing.** `Path.rglob` on a file yields nothing, so a
+  scan over five named files reported a clean zero. Fire the scan at a file as well as at a folder,
+  and print the files read beside the hits. Make a scan exit non-zero on a hit before you chain it
+  to a commit (`scan && commit`).
+- **A walk that follows links ends with one link back to its own folder and never with two.** Keep the
+  (device, inode) pairs of the folders visited, and plant two links back to one folder, not one: with
+  one, `os.walk(followlinks=True)` stops by itself at the system's limit (33 folders on macOS), so a
+  test with one loop passes; with two every level doubles, and it had visited 200,000 folders after 16
+  seconds. Two folders can share a pair on some file systems (Python 3.11 on ReFS), so have the walk
+  name each folder it skips for its pair.
+- **A hand-written reader passes silently where it drops input, not where it raises.** List each
+  such place (a line filtered by indent, a header pattern that misses), then raise there or plant a
+  shape that reaches it: an unpinned action passed a pin check this way. Write its docstring as the
+  list of shapes tried, the silent ones named, never "raises on any other shape".
+  A reader of somebody else's settings that looks up the names it knows and ignores the rest drops
+  input too: `decison="forbidden"` was listed as `allow`, the default and the most permissive value,
+  and of a `decision` given twice the last one counted (`ast.parse` takes a repeated keyword; only the
+  compiler refuses it). Check the names against the documented set, call an entry unread when it has
+  an unknown, a repeated, a positional or a `**` argument, and plant one of each.
 - **A manifest whose rows are patterns matches whole folders.** A row such as
   `tasks/<prefix>-<name>.md`, once it serves as a matcher in a set difference against the live
   tree, covers every file it fits, so a file nobody listed passes as listed. Compare names, not
@@ -458,6 +609,13 @@ is in section 15.
   name, and plant a parameter added on a continuation line in the positive fixture: one such
   checker passed its probe because its positive planted only definition-line changes, and then
   missed 2 of 3 real signature changes.
+- **A pattern with `.*` between a guard and the command it guards shows that both are on the line, not
+  that one gates the other.** In a form check over a printed shell line, spell out what may stand
+  between the parts, compare the count of wrapped runs with the count of all runs on the line, and
+  plant a line whose parts are all present and gate nothing.
+  `grep -q ... SKILL.md && true; env -i ...` passed, and so did a second, unwrapped run after a
+  wrapped one, because the search stopped at the first match; with the one allowed insert named (a git
+  listing that ends in `&&`) and the counts compared, both failed and all 36 real lines still passed.
 
 ## 19. A rebase, and fixes found after the commits are built
 

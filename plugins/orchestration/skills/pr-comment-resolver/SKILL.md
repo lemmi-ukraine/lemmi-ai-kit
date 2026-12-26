@@ -148,7 +148,7 @@ Fall back to `git log -L` or `git blame <base>..<top>` on the anchor.
 Then map the commit to the owning layer:
 
 ```bash
-git branch --contains <that-sha>
+git branch --contains "<that-sha>^{commit}"
 ```
 
 **This returns the owner AND every layer above it** — on this repo one such probe returned 12
@@ -211,18 +211,18 @@ A rule holds when something checks it. So:
 **Snapshot the branch list in the same breath:**
 
 ```bash
-git branch --format='%(refname:short)' | sort > .ai/tmp/branches-before.txt
+git branch --format='%(refname:short)' | sort > .ai/tmp/branches-before-<run>.txt   # <run>: a word of this run's own, the same below: sessions share .ai/tmp/
 ```
 
 **After the last fix, assert both invariants — with commands, not with intent:**
 
 ```bash
 # 1. NO NEW BRANCH. Any output here is the failure this skill exists to prevent.
-git branch --format='%(refname:short)' | sort | diff .ai/tmp/branches-before.txt - 
+git branch --format='%(refname:short)' | sort | diff .ai/tmp/branches-before-<run>.txt -
 
 # 2. FIX SET == OWNERSHIP SET. For each fix sha, the lowest layer containing it
 #    must equal the "owning layer" cell written before the edit.
-git branch --contains <fix-sha>
+git branch --contains "<fix-sha>^{commit}"
 ```
 
 **A non-empty diff on (1) is not a shortcut to justify in the report — it is the defect.** If `k`

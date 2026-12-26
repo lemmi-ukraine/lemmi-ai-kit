@@ -153,6 +153,10 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      findings gives a model's opinion, not a rate (a plan-critic run labelled its new-criterion
      findings signal or noise itself: 4 of 8). Count the findings an owner judged or a check
      confirmed, and keep the run's labels as a baseline only.
+  8. When a decision waits on a count, first ask whether past records already hold the answer.
+     If they do not, name who takes the count and by which day, or do not set it up: three
+     counts left to "the next coordinator" were never taken, and a script over old transcripts
+     then settled one of them.
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
   remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.

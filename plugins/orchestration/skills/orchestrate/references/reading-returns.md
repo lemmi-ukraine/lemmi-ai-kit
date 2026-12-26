@@ -9,6 +9,12 @@ a "last updated" time or a "nothing done yet", compare the note's file time with
 commit in the paths it owns and with the host's live-session list. A note older than the work it
 describes is stale: say so, and correct it in place with a dated line, never by rewriting it.
 
+Before you report a task open or done, derive its state from what it produced: its tip in the default
+branch, its pull request, the files it was to place, a `Superseded` line. In one plan 14 of 16 status
+cells still read "acceptance pending" after every one had been accepted. Before you call a question
+open, look in the initiative's roadmap or overview for a dated answer; a "Blocked on" line is no
+status. Rewrite a task's status cell in the same step that reads its acceptance.
+
 ## A worker's account of its method or its coverage is read from its transcript
 
 A worker's "loaded the skill" or "read every reference", and a checker's "rows read" or "no
@@ -60,6 +66,11 @@ a wave, run the collector once on a copy of a journal in which one agent's resul
 replaced by the text of a refusal or a limit, and check that it names the missing one, as you would
 fire any guard at a known positive.
 
+A read that is split between agents gets the same count. Print three numbers that must add up, the full
+list, the rows returned and the rows still to do, and build the last from the list less the ids in
+result rows, never from names a report mentions: print them before the dispatch and again when the
+readers return. 7 of 336 entries went unread while the record said all were covered.
+
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.
 
@@ -76,3 +87,14 @@ status-line and verifier-stage rules were caught by the reader before they cost 
   claims they will make (each sentence that states an output, an exit or a refusal gets a run), give
   each fix round its own reviewer, and run one cold read across all the texts that compares their
   definitions, exceptions and exit codes with each other as well as with the code.
+- Before you pick several workers' commits onto one branch, check that each unit's files at its
+  range base equal the target's blobs: "no conflict" says only that git found no clash, and ancestry
+  does not show it on a branch built from earlier picks.
+- After the picks, check with two instruments, because each misses what the other sees: blob
+  equality of every file with its unit's tip (it misses a commit dropped and added again), and
+  `git patch-id --stable` plus the subject of every picked commit (it misses the end state). One
+  integration agreed on 40 of 40 files and 39 of 39 commits.
+- Give each such check a control that must print "no": one that compares a value with itself prints
+  "yes" whatever happened. A commit that removed bad content is the positive control of the scanner
+  meant to catch it. Run a unit's script from `git show <sha>:<path>`, never from a worktree that
+  may hold uncommitted edits.

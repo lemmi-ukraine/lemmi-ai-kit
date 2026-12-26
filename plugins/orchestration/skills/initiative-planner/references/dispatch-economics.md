@@ -99,6 +99,15 @@ claude -p "Reply with exactly: CONTRACT-OK" --model sonnet --permission-mode don
   --allowedTools "Read" --output-format json < /dev/null
 ```
 
+From Claude Code 2.1.277 a resumed run's `total_cost_usd` holds the session's earlier spend too, so read
+the last run only; on an older client add the runs up ([the cost
+page](https://code.claude.com/docs/en/agent-sdk/cost-tracking.md#accumulate-costs-across-multiple-calls)).
+A run killed with its host leaves that JSON empty: take its usage from its transcripts, the main one and
+those in `subagents/`, counting each message id once (in runs that had ended well that sum equalled
+`modelUsage`). Put the prompt before `--allowedTools` and `--add-dir`, which swallow one that follows
+them, give a permission rule both spellings of macOS's temporary folder (with and without `/private`), and
+state the coordinator's decisions in the prompt, because the run cannot ask.
+
 The decision rule survives the number: **if startup context exceeds the useful work by more than
 about an order of magnitude, route that session to a reduced-context launch** (a working directory
 without `CLAUDE.md`, plus `--add-dir` for repo access and the host-rule preamble for the rules that
