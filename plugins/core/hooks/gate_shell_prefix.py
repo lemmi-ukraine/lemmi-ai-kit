@@ -230,6 +230,12 @@ REFUSED meant-last-status: `make | tee f; echo $?` where the result of `tee` is 
   command before the pipe that cannot fail but is not known here (`seq 3 | tail -1`, or `echo` after a
   redirect: `2>/dev/null echo x | tee f`). It is written like the mistake. A command that names
   `pipefail`, or reads the pipeline's own list, passes.
+REFUSED status-after-or: `a && b | tail || echo $?` is a correct way to read the result of `a`: when `a`
+  fails, no pipeline runs. The hook does not look at the `&&`, because `cd x && make | tail || echo $?`
+  is written the same way and says nothing when `make` fails. The denial's reason is not true of this
+  command, but a remedy it names is right for both: `set -o pipefail; a && b | tail || echo $?` passes
+  and prints the result of the one that failed. `if a; then b | tail; else echo $?; fi` passes too, and
+  tells of `a` only.
 REFUSED misread-rare-form: `"$(echo ${x%)} '$ref:tests')"`, where the lone `)` is taken for the end of
   the substitution, and `else(echo $?)` with no space, where the word `else` is not seen.
 REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without

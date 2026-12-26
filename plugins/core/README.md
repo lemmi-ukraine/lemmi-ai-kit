@@ -203,6 +203,11 @@ is not judged at all. The shell is read from the `SHELL` variable of the hook's 
 Bash tool is set to another shell, the hook does not see it. A script file that the command runs and a
 single-quoted string given to `eval` or `bash -c` are not read.
 
+A few kinds of correct commands are refused as well; the module docstring names them. One is
+`a && b | tail || echo $?`: when `a` fails, no pipeline runs, and `$?` is the result of `a`. Write
+`set -o pipefail; a && b | tail || echo $?`, which also tells of a failed `b`, or, for the result of
+`a` only, `if a; then b | tail; else echo $?; fi`. Both pass.
+
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is
 unmeasured. So flip the switch when no peer session is mid-task. The hooks reference says: "Direct

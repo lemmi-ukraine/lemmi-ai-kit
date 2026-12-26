@@ -2792,7 +2792,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 34, "REFUSED": 8}, counts
+    assert counts == {"ALLOWED": 34, "REFUSED": 9}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -4214,6 +4214,13 @@ _MISREAD_ROWS: list[Row] = [
         "refused:meant-last-status",
     ),
     (
+        "the exit after || of the command before &&",
+        "a && b | tail || echo $?",
+        "status",
+        "status",
+        "refused:status-after-or",
+    ),
+    (
         "a lone parenthesis in braces in quotes",
         "echo \"$(echo ${x%)} '$ref:tests')\"",
         "modifier",
@@ -4276,7 +4283,7 @@ def test_the_misread_table_states_its_surface() -> None:
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
         "allow": 129,
         "modifier": 23,
-        "status": 43,
+        "status": 44,
         "pipestatus": 3,
         "move": 1,
     }
@@ -4426,6 +4433,45 @@ def test_a_status_in_an_else_or_a_function_is_not_that_of_the_pipeline_before(
         assert _run_shell(shell, script) == "\n5\n", script
 
 
+# A correct command that the option refuses, `{0}` for the command before the `&&` and `{1}` for the
+# one before the pipe, and the two spellings of it that pass.
+_AFTER_OR = "{0} && {1} | tail -1 || echo $?"
+_AFTER_OR_THAT_PASS = (
+    f"set -o pipefail; {_AFTER_OR}",
+    "if {0}; then {1} | tail -1; else echo $?; fi",
+)
+
+
+def test_known_limit_a_correct_status_after_or_is_refused(tmp_path: Path) -> None:
+    """A limit that was accepted, not a wish: `status-after-or` of the header. The denial's reason is
+    not true of this command, but a remedy it names, `set -o pipefail;`, passes and is right."""
+    _write_config(tmp_path, json.dumps(_MISREAD_ON))
+    refused = _AFTER_OR.format("git push", "git log")
+    assert "set -o pipefail;" in _misread_denial(tmp_path, refused)
+    for shell in (_ZSH, _BASH):
+        environ = _environ(tmp_path, shell)
+        assert _family(_decide_in(tmp_path, "Bash", refused, environ)) == "status"
+        for form in _AFTER_OR_THAT_PASS:
+            command = form.format("git push", "git log")
+            assert _decide_in(tmp_path, "Bash", command, environ) == "", command
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_status_after_or_is_that_of_the_command_before_the_pipeline(
+    shell: str,
+) -> None:
+    """Why the refused command is correct, and what its two spellings print. Only the one with
+    `pipefail` also tells of a failure before the pipe."""
+    first_fails = ("(exit 5)", "echo")
+    assert _run_shell(shell, _AFTER_OR.format(*first_fails)) == "5\n"
+    for form in _AFTER_OR_THAT_PASS:
+        assert _run_shell(shell, form.format(*first_fails)) == "5\n", form
+    second_fails = ("true", "(exit 3)")
+    assert _run_shell(shell, _AFTER_OR.format(*second_fails)) == ""
+    printed = [_run_shell(shell, f.format(*second_fails)) for f in _AFTER_OR_THAT_PASS]
+    assert printed == ["3\n", ""]
+
+
 def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:
     """Each text names its remedy, and the hook lets every one of them through."""
     remedies = {
@@ -4548,15 +4594,22 @@ def test_an_unusable_file_prints_one_message_object_and_exits_zero(
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize(
+    ("config", "command", "family"),
+    [
+        pytest.param(_LAX_CONFIG, "cd /x", "move", id="a move"),
+        pytest.param(_MISREAD_ON, "make | tail; echo $?", "status", id="a misread"),
+    ],
+)
 def test_a_named_pipe_in_place_of_the_switch_file_does_not_hold_the_call(
-    tmp_path: Path,
+    config: dict[str, Any], command: str, family: str, tmp_path: Path
 ) -> None:
     """A hook that waits for the pipe's writer holds every shell call until the host kills it, 10
     seconds later. The pipe gets the warning a folder in its place gets. The control is a regular
     file, read whole whatever its size."""
-    call = _payload("Bash", "cd /x", tmp_path)
-    switch = _write_config(tmp_path, json.dumps({"enabled": True}) + " " * 100_000)
-    assert _family(_script(call, tmp_path).stdout.decode("ascii")) == "move"
+    call = _payload("Bash", command, tmp_path)
+    switch = _write_config(tmp_path, json.dumps(config) + " " * 100_000)
+    assert _family(_script(call, tmp_path).stdout.decode("ascii")) == family
     switch.unlink()
     switch.mkdir()
     folder = _script(call, tmp_path).stdout.decode("ascii")
