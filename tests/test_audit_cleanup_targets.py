@@ -1034,6 +1034,7 @@ def _billing(consumer: Consumer) -> Path:
         (".specs/billing/rate.json", "."),
         (".specs/Billing", "."),
         (".specs/[b]illing", "."),
+        (".specs/bill*", "."),
         ("billing", "."),
         (".specs/billing", ".specs"),
         ("README.md/billing", "."),
@@ -1086,8 +1087,9 @@ def test_a_sweep_measures_a_target_that_is_gone_on_purpose(
         assert not _git(repo, "log", "--oneline", "--", ".specs/billing")
     else:
         if gone == "in a .specs of its own":
-            shutil.rmtree(repo / ".specs")
-            _commit(repo, "no specs here")
+            _git(repo, "rm", "-q", "-r", "--", ".specs")
+            _git(repo, "commit", "-q", "--amend", "-m", "no specs here")
+            assert not _git(repo, "log", "--oneline", "--", ".specs")
             held = _repository(repo / ".specs")
             _write(held, "billing/rates.json", "{}\n")
             _commit(held, "the rates")
@@ -1165,6 +1167,33 @@ def test_a_neighbour_that_names_only_itself_does_not_stop_a_sweep(
     result = _audit(consumer, sweep, "--target", ".specs/billing")
 
     assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_target_that_is_one_file_may_name_itself(
+    consumer: Consumer, sweep: str
+) -> None:
+    """A control, green before too: what a file says of itself dies with it."""
+    own = ".specs/billing/run.py"
+    _write(consumer.repo, own, f'ITSELF = "{own}"\n')
+
+    result = _audit(consumer, sweep, "--target", own)
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_finds_a_name_whose_accent_is_a_character_of_its_own(
+    consumer: Consumer, sweep: str
+) -> None:
+    """A control, green before too. A disk may list `é` in one Unicode form and be asked in another."""
+    name = ".specs/e\u0301te\u0301"
+    _write(consumer.repo, f"{name}/rates.json", "{}\n")
+    _write(consumer.repo, "src/run.py", f'RATES = open("{name}/rates.json")\n')
+
+    result = _audit(consumer, sweep, "--target", name)
+
+    assert result.returncode == 1, _both(result)
 
 
 _FORMS = {
@@ -1259,6 +1288,160 @@ def test_an_open_line_about_a_neighbour_still_keeps_the_file(
     result = _audit(consumer, "extraction", "--target", ".specs/a/briefs/run.md")
 
     assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+
+
+# --- which folder a run reads ---------------------------------------------------------------
+
+_GATES = {
+    "census": ["census", "--root", ".specs"],
+    "kinds": ["kinds", "--root", ".specs/billing"],
+    "coverage": ["coverage", "--root", ".specs", "--plan", "PLAN.md"],
+    "refs": ["refs", "--target", ".specs/billing"],
+    "fundep": ["fundep", "--target", ".specs/billing"],
+    "extraction": ["extraction", "--target", ".specs/billing/spec.md"],
+    "evidence": ["evidence", "--symbol", "RATES"],
+}
+_SEARCHED = "  searched in : "
+
+
+def _project(consumer: Consumer) -> dict[str, int]:
+    """`_billing` with a plan and a record. Returns the right exit code of each gate."""
+    repo = _billing(consumer)
+    _write(repo, "PLAN.md", "`billing` goes\n")
+    _write(repo, "roadmap.md", "Settled in .specs/billing/spec.md.\n")
+    _commit(repo, "a plan and a record")
+    return {gate: int(gate in _SWEEPS) for gate in _GATES}
+
+
+@pytest.mark.parametrize("held", ["the plugin's folder", "the folder around both"])
+@pytest.mark.parametrize("gate", _GATES)
+def test_a_plugin_whose_folder_is_under_git_reads_the_project(
+    consumer: Consumer, tmp_path: Path, gate: str, held: str
+) -> None:
+    """With `~/.claude` under git the sweeps searched that, and passed a file that a program reads."""
+    right = _project(consumer)[gate]
+    before = _audit(consumer, *_GATES[gate])
+    _git(tmp_path if held.endswith("both") else tmp_path / "plugin cache", "init", "-q")
+
+    after = _audit(consumer, *_GATES[gate])
+
+    assert before.returncode == after.returncode == right, _both(before) + _both(after)
+    assert after.stdout == before.stdout, _both(before) + _both(after)
+
+
+@pytest.mark.parametrize("gate", [gate for gate in _GATES if gate != "census"])
+@pytest.mark.parametrize("found", [True, False])
+def test_a_gate_names_the_folder_it_searched(
+    consumer: Consumer, gate: str, found: bool
+) -> None:
+    _project(consumer)
+    args = _GATES[gate]
+    if not found:
+        args = [*args[:-1], "--ref=none" if gate == "evidence" else "nothing/here"]
+        args = [args[0], "--symbol", "RATES", args[-1]] if gate == "evidence" else args
+
+    result = _audit(consumer, *args)
+
+    where = consumer.repo.resolve().as_posix()
+    if found or gate not in _SWEEPS:
+        assert f"{_SEARCHED}{where}\n" in result.stdout, _both(result)
+    else:
+        assert f" in {where}, " in result.stdout, _both(result)
+    if not found:
+        assert result.returncode == 2, _both(result)
+
+
+@pytest.mark.parametrize("mode", [[], ["--per-file"]])
+def test_coverage_does_not_pass_a_folder_that_does_not_exist(
+    consumer: Consumer, mode: list[str]
+) -> None:
+    """It covers no file, and with `--per-file` that read as "every entry is dispositioned"."""
+    _project(consumer)
+
+    result = _audit(
+        consumer, "coverage", "--root", ".specs/bilings", "--plan", "PLAN.md", *mode
+    )
+
+    assert result.returncode == 2, _both(result)
+    assert "target is no folder: .specs/bilings" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize("script", ["a plugin", "a copy in the project"])
+def test_from_a_specs_repository_a_sweep_reads_the_project_around_it(
+    consumer: Consumer, script: str
+) -> None:
+    """The census is sent into such a `.specs`. No program, record or code of the project lies there, so
+    a gate that looks for them reads the project, and takes no name that begins in `.specs`."""
+    right = _project(consumer)
+    repo = consumer.repo
+    _git(repo, "rm", "-q", "-r", "--cached", "--", ".specs")
+    _write(repo, ".gitignore", ".specs/\n")
+    _write(repo, "tools/audit.py", consumer.script.read_text(encoding="utf-8"))
+    _commit(repo, "the specs have a repository of their own")
+    specs = repo / ".specs"
+    _git(specs, "init", "-q")
+    _git(specs, "add", "--", ".")
+    inside = Consumer(
+        consumer.script if script == "a plugin" else repo / "tools/audit.py", specs
+    )
+
+    census = _audit(inside, "census", "--root", "billing")
+    assert census.returncode == 0 and "CENSUS  billing " in census.stdout, _both(census)
+    for gate in ("refs", "fundep", "extraction", "evidence"):
+        result = _audit(inside, *_GATES[gate])
+        assert result.returncode == right[gate], _both(result)
+        assert f"{_SEARCHED}{repo.resolve().as_posix()}\n" in result.stdout, gate
+    for sweep in _SWEEPS:
+        result = _audit(inside, sweep, "--target", "billing")
+        assert result.returncode == 2, _both(result)
+
+
+@pytest.mark.parametrize("where", ["worktree beside", "worktree inside", "submodule"])
+def test_a_copy_in_the_project_reads_the_tree_it_is_started_in(
+    consumer: Consumer, tmp_path: Path, where: str
+) -> None:
+    """There the working folder's own files are asked about, and the project's say nothing of them."""
+    repo = _billing(consumer)
+    _write(repo, "tools/audit.py", consumer.script.read_text(encoding="utf-8"))
+    tree = tmp_path / "tree" if where.endswith("beside") else repo / "tree"
+    if where == "submodule":
+        source = _repository(tmp_path / "source")
+        allowed = ("-c", "protocol.file.allow=always")
+        _git(repo, *allowed, "submodule", "--quiet", "add", str(source), "tree")
+    else:
+        _git(repo, "worktree", "add", "-q", "--detach", str(tree))
+    _write(tree, ".specs/here/a.json", "{}\n")
+    _write(tree, "src/here.py", 'A = open(".specs/here/a.json")\n')
+
+    inside = Consumer(repo / "tools/audit.py", tree)
+    census = _audit(inside, "census", "--root", ".specs")
+    sweeps = [_audit(inside, sweep, "--target", ".specs/here") for sweep in _SWEEPS]
+
+    assert census.returncode == 0 and ".specs/here " in census.stdout, _both(census)
+    for result in sweeps:
+        assert result.returncode == 1, _both(result)
+        assert _listed(result.stdout) == {"src/here.py"}, _both(result)
+
+
+@pytest.mark.parametrize(
+    "start", ["a folder of the project", "one with an empty .git", "outside"]
+)
+def test_a_copy_in_the_project_reads_all_of_it(
+    consumer: Consumer, tmp_path: Path, start: str
+) -> None:
+    """A control, green before too."""
+    repo = _billing(consumer)
+    _write(repo, "tools/audit.py", consumer.script.read_text(encoding="utf-8"))
+    folder = tmp_path / "elsewhere" if start == "outside" else repo / "docs"
+    folder.mkdir()
+    if start.endswith(".git"):
+        (folder / ".git").mkdir()
+
+    inside = Consumer(repo / "tools/audit.py", folder)
+    result = _audit(inside, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"src/run.py"}, _both(result)
 
 
 # --- coverage: which file a plan names ----------------------------------------------------
@@ -1399,7 +1582,7 @@ def test_coverage_names_the_paths_to_write(consumer: Consumer) -> None:
     files = ["notes.md", "old/notes.md", "new.md"]
     result, _ = _coverage(consumer, files, "notes.md", *_PER_FILE)
 
-    assert "2 of them share a file name, and a bare name names neither" in result.stdout
+    assert "whose name another file has too: 2." in result.stdout, _both(result)
     paths = "".join(f"        .specs/a/{name}\n" for name in sorted(files))
     assert paths in result.stdout, _both(result)
     written, _ = _coverage(consumer, files, paths, *_PER_FILE)
@@ -1428,35 +1611,44 @@ def test_coverage_of_folders_does_not_take_one_name_for_another(
 def test_census_names_the_call_that_works_where_the_script_lies(
     consumer: Consumer,
 ) -> None:
-    """Below the top of the other repository the call names the folder. A script that lies in the
-    project asks the project wherever it starts, so it shows no call that would not work."""
+    """Below the top of the other repository the call names the folder. It works for a script that lies
+    in the project too, also when that is started in a folder of the project."""
     if os.name == "nt":
         pytest.skip("runs the printed line in a POSIX shell")
     own = _repository(consumer.repo / "own specs")
     _write(own, "a b/plan.md", "tracked\n")
     _commit(own, "a plan")
-    below = _audit(consumer, "census", "--root", "own specs/a b")
-    printed = re.search(r"^ {6}(\(cd .*\))$", below.stdout, re.M)
-    assert below.returncode == 1 and printed is not None, _both(below)
-    audit = shlex.join([sys.executable, "-B", str(consumer.script)])
-    done = subprocess.run(
-        ["/bin/sh", "-c", printed[1].replace("<command>", audit)],
-        cwd=consumer.repo,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=_TIMEOUT_SECONDS,
-    )
-    assert done.returncode == 0 and "CENSUS  a b " in done.stdout, _both(done)
-
     inside = consumer.repo / "tools" / "audit.py"
     inside.parent.mkdir()
     shutil.copy(consumer.script, inside)
-    result = _audit(Consumer(inside, consumer.repo), "census", "--root", "own specs")
-    assert result.returncode == 1 and "belongs to" in result.stdout, _both(result)
-    assert "(cd " not in result.stdout, _both(result)
+
+    for script, start in (
+        (consumer.script, consumer.repo),
+        (inside, consumer.repo),
+        (inside, inside.parent),
+    ):
+        for target, counted in (
+            ("own specs/a b", None),
+            ("own specs", "a b"),
+        ):
+            told = _audit(Consumer(script, start), "census", "--root", target)
+            printed = re.search(r"^ {6}(\(cd .*\))$", told.stdout, re.M)
+            assert told.returncode == 1 and printed is not None, _both(told)
+            call = printed[1].replace(
+                "<command>", shlex.join([sys.executable, "-B", str(script)])
+            )
+            assert ("<initiative>" in call) == (counted is not None), call
+            done = subprocess.run(
+                ["/bin/sh", "-c", call.replace("<initiative>", "'a b'")],
+                cwd=start,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+                timeout=_TIMEOUT_SECONDS,
+            )
+            assert done.returncode == 0 and "CENSUS  a b " in done.stdout, _both(done)
 
 
 def test_census_says_that_an_ignored_file_has_no_history(consumer: Consumer) -> None:

@@ -37,13 +37,21 @@ off-repo, it never needed to be in git", and every one of them is load-bearing: 
 invoked by a brief whose header says "DO NOT RUN THIS YET", others are the declared replay
 point for an upload that has not happened.
 
+Where paths are read from
+-------------------------
+Start the script in the project root: every path is read from the working folder. Only a script
+that lies in the project's own repository, or is started outside every repository, reads them from
+the top folder of the repository that holds the script. `refs`, `fundep`, `evidence` and
+`extraction` look for what lies around a target, so from inside a `.specs` that is a repository of
+its own they read the project that holds it. Each names the folder it searched.
+
 Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
             assertion: every file on disk must be claimed by exactly one partition. One
-            repository is asked: the one that holds this script, or, when none does, that of the
-            working folder. A root that belongs to another one, or is a worktree or a submodule,
-            fails, whatever it holds: look there before you remove it. An ignored file has no
+            repository is asked: that of the folder that paths are read from. A root that belongs to
+            another one, or is a worktree or a submodule, fails, whatever it holds: look there before
+            you remove it. An ignored file has no
             history either, so its entry is flagged as an untracked one is. A file in a folder named
             backups, node_modules or __pycache__, or in .ai/tmp, is left out without a word:
             look into such a folder yourself before you remove what holds it.
@@ -231,15 +239,52 @@ MANIFEST_NAME = "cleanup-kinds.txt"
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
+def _top_of(folder: Path) -> Path | None:
+    """The top folder of the repository around `folder`. As for git, an empty `.git` folder is none."""
+    for around in (folder, *folder.parents):
+        entry = around / ".git"
+        try:
+            if entry.is_file() or (entry.is_dir() and any(entry.iterdir())):
+                return around
+        except PermissionError:  # it is there, and git will say that it cannot be read
+            return around
+    return None
+
+
+def _root_for(folder: Path) -> Path:
+    """The folder that paths are read from when the script is started in `folder`.
+
+    A plugin's own repository, such as a `~/.claude` under git, holds nothing of the project: a sweep
+    of it found no reference to anything. So the script's place counts only when its repository is
+    that of `folder`, where a copy in the project may be started in any folder of it, or when
+    `folder` lies in none.
+    """
+    ours, its = _top_of(folder), _top_of(Path(__file__).resolve().parent)
+    if its is not None and (ours is None or ours.samefile(its)):
+        return its
+    return folder
+
+
 def repo_root() -> Path:
-    """Walk up from this file to the checkout root, else the working directory.
+    """The root of the gates that look into a folder.
 
     Never hardcode an absolute path: drive letter, username and clone location all
-    differ per engineer. The fallback is what makes this work from a plugin install,
-    where no ancestor of this script is inside the adopter's repository at all.
+    differ per engineer.
     """
-    here = Path(__file__).resolve()
-    return next((p for p in here.parents if (p / ".git").exists()), Path.cwd())
+    return _root_for(Path.cwd())
+
+
+def project_root() -> Path:
+    """The root of the gates that look for what lies around a target: programs, records and code.
+    A `.specs` that is a repository of its own holds none of these."""
+    top = _top_of(Path.cwd())
+    if top is not None and top.name == ".specs":
+        return _root_for(top.parent)
+    return repo_root()
+
+
+def _searched(root: Path) -> str:
+    return f"  searched in : {root.as_posix()}"
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
@@ -471,7 +516,8 @@ def _name_from_root(root: Path, target: str) -> tuple[str, str]:
             if holder:
                 return name, holder
             raise ValueError(
-                f"there is no such file or folder in the project root, {here}, and {why}.\n"
+                f"there is no such file or folder in {here}, which this run takes for the project\n"
+                f"      root, and {why}.\n"
                 "      Start the script in the project root and write the path from there. For a target that\n"
                 "      you removed and git never held, use the search of Step 4b."
             )
@@ -550,7 +596,7 @@ def cmd_census(root: Path, target: str) -> int:
     base = root / target
     try:
         if not base.exists():
-            print(f"FAIL  target does not exist: {target}")
+            print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
             return 1
         top, asked = (
             git(at, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
@@ -563,17 +609,15 @@ def cmd_census(root: Path, target: str) -> int:
                 "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
                 "      stashes, and commits that are not pushed or that no branch or tag holds."
             )
-            # A script that lies in a repository asks that one wherever it is started.
-            if not Path(__file__).resolve().is_relative_to(Path(asked).resolve()):
-                inside = _path_from(Path(top), str(base))
-                own = inside in ("", ".")
-                at, counted = (
-                    (target, "<initiative>") if own else (top, shlex.quote(inside))
-                )
-                print(
-                    "      To count its files, run the census inside it, in brackets, so that the shell stays here:\n"
-                    f"      (cd {shlex.quote(at)} && <command> census --root {counted})"
-                )
+            inside = _path_from(Path(top), str(base))
+            at, counted = top, shlex.quote(inside)
+            if inside in ("", "."):
+                at = target if root == Path.cwd() else base.as_posix()
+                counted = "<initiative>"
+            print(
+                "      To count its files, run the census inside it, in brackets, so that the shell stays here:\n"
+                f"      (cd {shlex.quote(at)} && <command> census --root {counted})"
+            )
             return 1
         tracked, untracked, ignored = _partition(root, target)
         on_disk = _files_on_disk(root, base)
@@ -704,7 +748,7 @@ def cmd_kinds(
     """
     base = root / target
     if not base.exists():
-        print(f"FAIL  target does not exist: {target}")
+        print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
         return 2
 
     rules = _load_manifest(root, target, manifest) + list(DEFAULT_KIND_RULES)
@@ -724,7 +768,7 @@ def cmd_kinds(
         else:
             buckets.setdefault(kind, []).append(rel)
 
-    print(f"KINDS  {target}   ({len(files)} files)")
+    print(f"KINDS  {target}   ({len(files)} files)\n{_searched(root)}")
     print(
         f"  manifest: {target}/{MANIFEST_NAME}"
         f"{'' if (root / target / MANIFEST_NAME).exists() else '  (ABSENT -- defaults only)'}"
@@ -814,7 +858,7 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
     """
     path = root / target
     if not path.exists():
-        print(f"FAIL  target does not exist: {target}")
+        print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
         return 2
 
     # The file is left out of the records by its name, so another form of the name would make a record
@@ -857,7 +901,7 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
             elif _stands_whole(line, name):  # `run.md.bak` is no home of `run.md`
                 homes.append(row)
 
-    print(f"EXTRACTION  {target}")
+    print(f"EXTRACTION  {target}\n{_searched(root)}")
     print(f"  decision records citing it as SETTLED : {len(homes)}")
     print(f"  decision records citing it as OPEN    : {len(open_cites)}")
     for rel, lineno, line in homes[:12]:
@@ -969,7 +1013,7 @@ def cmd_fundep(root: Path, target: str) -> int:
                 continue
             hits.append((rel, lineno, stripped[:88]))
 
-    print(f"FUNDEP  target={needle}")
+    print(f"FUNDEP  target={needle}\n{_searched(root)}")
     if held:
         print(f"  NOTE  not on the disk: git holds it in {held}")
     print(f"  executable references : {len(hits)}")
@@ -1040,12 +1084,14 @@ def cmd_evidence(
     not run is not ABSENT.
     """
     if not _resolves_to_commit(root, ref):
-        print(f"FAIL  ref does not resolve to a commit: {ref}")
+        print(f"FAIL  ref does not resolve to a commit: {ref}\n{_searched(root)}")
         return 2
 
     hits, failure = _git_grep_files(root, symbol, ref)
     if failure is not None:
-        print(f"FAIL  git grep failed while searching {ref} ({failure})")
+        print(
+            f"FAIL  git grep failed while searching {ref} ({failure})\n{_searched(root)}"
+        )
         return 2
     paths = [h.split(":", 1)[1] for h in hits if ":" in h]
 
@@ -1054,7 +1100,7 @@ def cmd_evidence(
     docs = [p for p in paths if p not in code and Path(p).suffix in DOC_SUFFIXES]
     other = [p for p in paths if p not in code and p not in docs]
 
-    print(f"EVIDENCE  symbol={symbol!r}  ref={ref}")
+    print(f"EVIDENCE  symbol={symbol!r}  ref={ref}\n{_searched(root)}")
     if code:
         verdict = "IMPLEMENTED"
     elif other:
@@ -1149,7 +1195,7 @@ def cmd_refs(root: Path, target: str) -> int:
             if needle in line and not _names_only_itself(line, rel, needle, needle):
                 live.append((rel, lineno, line.strip()[:90]))
 
-    print(f"REFS  target={needle}")
+    print(f"REFS  target={needle}\n{_searched(root)}")
     if held:
         print(f"  NOTE  not on the disk: git holds it in {held}")
     print(f"  live inbound references : {len(live)}  (archives/scratch skipped)")
@@ -1208,11 +1254,14 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
     """
     plan_path = root / plan
     if not plan_path.exists():
-        print(f"FAIL  plan not found: {plan}")
+        print(f"FAIL  plan not found: {plan}\n{_searched(root)}")
         return 2
     text = plan_path.read_text(encoding="utf-8", errors="replace")
 
     base = root / target
+    if not base.is_dir():
+        print(f"FAIL  target is no folder: {target}\n{_searched(root)}")
+        return 2
     shared: set[str] = set()
     if per_file:
         entries = sorted(
@@ -1247,7 +1296,9 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
         missing = [name for name in entries if not _stands_whole(text, name, entries)]
         unit = "directory"
 
-    print(f"COVERAGE  plan={plan}  population={target}  granularity={unit}")
+    print(
+        f"COVERAGE  plan={plan}  population={target}  granularity={unit}\n{_searched(root)}"
+    )
     print(f"  entries in population : {len(entries)}")
     print(f"  named in plan         : {len(entries) - len(missing)}")
     if missing:
@@ -1262,9 +1313,9 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
             print(f"        ... +{len(missing) - 25} more")
         if unnamed := shared.intersection(missing):
             print(
-                f"      {len(unnamed)} of them share a file name, and a bare name names neither: write each"
+                f"      Files here whose name another file has too: {len(unnamed)}. Write their paths as they"
             )
-            print("      path as it stands here.")
+            print("      stand here: a bare name names neither.")
         return 1
 
     print()
@@ -1394,16 +1445,18 @@ def main() -> int:
     if args.cmd == "kinds":
         return cmd_kinds(root, args.root, args.manifest, args.listing)
     if args.cmd == "extraction":
-        return cmd_extraction(root, args.target, args.records or [])
+        return cmd_extraction(project_root(), args.target, args.records or [])
     if args.cmd == "fundep":
-        return cmd_fundep(root, args.target)
+        return cmd_fundep(project_root(), args.target)
     if args.cmd == "evidence":
         suffixes = tuple(
             s if s.startswith(".") else f".{s}" for s in args.code_suffixes
         )
-        return cmd_evidence(root, args.symbol, args.spec_root, args.ref, suffixes)
+        return cmd_evidence(
+            project_root(), args.symbol, args.spec_root, args.ref, suffixes
+        )
     if args.cmd == "refs":
-        return cmd_refs(root, args.target)
+        return cmd_refs(project_root(), args.target)
     if args.cmd == "coverage":
         return cmd_coverage(root, args.root, args.plan, args.per_file)
     return 2
