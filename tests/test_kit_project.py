@@ -735,6 +735,7 @@ def copy_answer_of(module: ModuleType, folder: Path) -> tuple[str, Path | None]:
     return ANSWER, None if found is None else Path(found)
 
 
+@pytest.mark.whole_surface
 def test_the_rule_is_copied_into_the_eight_standalone_files_byte_for_byte() -> None:
     """team-project-collaboration#TC-51, its guard: the files under `plugins/` that hold the
     block are the eight T2 records, two skill scripts and six hooks, none missing (a scan that finds

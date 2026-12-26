@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-26
+
+### [INFRA-MODIFIED] a hook no longer waits on a named pipe, and the lessons guard's refusal names one more way that works
+- **Category:** Speed
+- **Hypothesis:** By naming, in the refusal of `gate_learnings_drain`, Edit or Write as the way to change another file whose text mentions the lessons, we expect fewer of the harmless refusals, as a share of all harmless ones, to follow an earlier one in the same session, because none of the three routes the text listed until now fitted that case, so nothing told the session what to do instead the next time.
+- **Signal:** The refusals of `gate_learnings_drain` for a shell command (their text starts "BLOCKED: this shell call may rewrite or delete") in the transcripts of the maintainers' sessions that ran a Core build carrying this change (its refusal also says "change another file whose text mentions the lessons"), from the first such session on until 40 harmless ones are read or until 2027-02-28, whichever comes first; the session that made the change does not count. The session that runs `hypothesis-validator` does the counting, by 2027-02-28. Transcripts are deleted after 30 days by default, so each refusal is copied while its transcript is there, into the maintainer's local notes and never into this repository, because a command can hold private text. A refusal is harmless when the refused command writes no path of a lessons file; a second reader judges a sample of ten again, and what the two read differently is left out and does not count to the 40. Count the harmless ones that follow an earlier harmless one in the same transcript, as a share of all harmless ones. Baseline, with one reader: 41 of 160 over 17 days of December 2026, one in four. Confirm at one in eight or fewer. Refute at one in four or more. Between the two, or with fewer than 40 by the date, inconclusive.
+- **Risk:** The line is text that a session must read and follow. A session may also take it as leave to change a lessons file with a script, which the guard still refuses. In 135 of the 160 the session found Edit or Write by itself within five calls, so little can be gained: at most the 41 repeats.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-26 — a hook no longer waits on a named pipe, and the lessons guard's refusal names one more way that works
+
 ## 2026-12-25
 
 ### [CONSOLIDATION] One read of all documents of a Large spec before its build finds what each document's own runs missed

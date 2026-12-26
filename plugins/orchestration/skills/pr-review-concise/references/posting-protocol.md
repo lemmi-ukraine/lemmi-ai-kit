@@ -12,6 +12,11 @@ failure report UNKNOWN and ask the operator to run `gh auth login`. Never put a 
 line or in a file, never turn off TLS verification, and when the host cannot be reached or its name
 does not resolve, stop and ask the operator to connect instead of working around the network.
 
+When the pull request's repository is not the checkout's, the call that compares them failed, or
+`GH_REPO` is set (SKILL.md, "When this skill activates"), every `gh api` call below takes
+`--hostname <host>` and the link's owner and repository in place of `{owner}/{repo}`, and § 4's
+`gh pr view` takes the link in place of `<n>`.
+
 ## 1. Check every anchor against the frozen patch, before the table
 
 For each inline comment, against the patch frozen with the input

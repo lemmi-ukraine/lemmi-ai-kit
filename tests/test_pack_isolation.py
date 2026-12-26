@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from lemmi_ai_kit.manifest import PACKS, load_manifest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +60,7 @@ def test_payload_link_detector_has_positive_and_negative_controls(
     assert _broken_payload_links(tmp_path) == []
 
 
+@pytest.mark.whole_surface
 def test_copied_native_payloads_have_only_their_declared_skills(
     tmp_path: Path,
 ) -> None:

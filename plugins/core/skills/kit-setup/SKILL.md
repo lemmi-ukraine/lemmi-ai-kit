@@ -492,7 +492,7 @@ When the user asks to publish the team project that workspace mode set up, share
 with the team or join it, read [references/team-project.md](references/team-project.md)
 first. Publish: check the first commit with the kit's `preflight` check, commit, create a
 private repository, read its visibility back, then push one branch. Share: give each
-team or person the lowest role that can push, read it back, print the join request.
+team or person the lowest role that can push a branch and open a pull request, read it back, print the join request.
 Join: clone the team project, compare the kit release with the kit's `status` check, and
 clone each missing service it lists. Each outward step (create, push, grant, clone)
 runs only on the person's yes to a table naming it; never ask for or print a token.

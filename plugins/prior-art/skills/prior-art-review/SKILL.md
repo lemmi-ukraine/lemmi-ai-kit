@@ -68,7 +68,8 @@ brief templates and the worker rules: [references/briefs.md](references/briefs.m
    skills above are read and followed, never invoked; plan-critic, a review skill, is invoked.
 7. **One outside call.** The only outside call the run makes on its own is fetching the source. Work
    in flight comes from local refs and the project's records; `gh`, a fetch of fresh refs, re-reading
-   the host doc pages or any other remote read runs only when the engineer allows it in phase 1.
+   the host doc pages or any other remote read runs only when the engineer allows it in phase 1. A
+   blind run never reads the target's remote, whatever is allowed ("Run modes").
 8. **Every reply opens with the four lines under "Replies"**, and no reply calls the work finished
    before post-task-review's close line exists.
 
@@ -166,6 +167,9 @@ and its saved file says so.
   part is reported unread.
 - A standard or deep pilot that finds only one area: one area reader reads it; the depth stays.
 - A source too large for deep depth is split into several runs by area, each a run of its own.
+- At quick depth the claim checker costs about 2.5k tokens a row (run-protocol.md, "The budget"), so
+  above about 80 rows the run passes 0.7M: once the rows are counted, tell the engineer the new
+  estimate before the checker starts.
 
 ## The nine phases
 
@@ -428,7 +432,12 @@ run-protocol.md, "Run modes"; its method belongs to the skill the last column na
 
 Given `prior-art-review <source> --score <reference list>`, you are the scoring coordinator: prepare
 the blind start as run-protocol.md says, and stop; the blind run starts in a new session in the run
-home, a folder that holds nothing of the old analysis. Its numbers decide nothing before
+home, a folder that holds nothing of the old analysis. The blind run and the judge read the target
+only in the handed-over export: whatever phase 1 allows, neither reads the target's remote (its pull
+requests, issues, releases, web pages) nor opens, clones or fetches a checkout of it, because its
+history and its pages can name what the old analysis proposed. One such read by the blind run voids
+its recall, one by the judge its precision (rescan-compare's scoring.md, sections 2, 3 and 6), so the
+phase-1 reply of a blind run offers no such read. Its numbers decide nothing before
 `/lemmi-ai-kit-core:metric-validity-check`. A host with no sub-agent tool runs the same phases, each
 role taken by you by its rendered brief: run-protocol.md, "Without a sub-agent tool".
 

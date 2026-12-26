@@ -1001,8 +1001,8 @@ by the shape of its text, best-effort, and matches only shapes that can rewrite 
 file: a plain read or copy passes it, while an inline script that reads a store file and writes
 another file is a known false positive.
 
-The routes a session may use on the buffer and on every other store file are the three the guard
-names when it denies a line:
+The routes a session may use on the buffer and on every other store file, each of them named by the
+guard when it denies a line:
 **Grep in count mode** (pattern `^### \[`) to count entries, **Read with offset and limit** to read
 them, and **Edit appending under the entry's own category header** to add one.
 

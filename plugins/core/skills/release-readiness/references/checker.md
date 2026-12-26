@@ -156,8 +156,9 @@ which check owns which part.
   short form with slashes) with two digits in each of its month and day fields, a value is a date
   whatever its numbers, so `2026-13-45` and `13/45/26` are refused. In any other numeric layout
   the numbers must read as a month and a day, so a version such as `2026.12.0` and a tag such as
-  `2026-49-1` are no date, and eight digits followed by a hex letter are a commit id; a month's
-  name makes a date whatever its day.
+  `2026-49-1` are no date. Eight digits must also start with a year from 2000 to 2099, so a build
+  number such as `48210915` is no date, and eight digits followed by a hex letter are a commit id. A
+  month's name makes a date whatever its day.
 - **R8. The Items section.** As The Items section says: the table, or `- not obtained` only while no
   `items` source is read `full`, `short` or `beyond-retention`.
 - **R9. The Runs table.** As The Runs table and Reads and counts say: the Binding against the Build
@@ -543,7 +544,7 @@ printed only when it is above zero.
 | `candidate:` | `<Candidate>, release <Release>` |
 | `standard:` | With the Standard row read `full`: `<S-id> <Version read> applies; <pin>; <revisit>; <changed>`. `<pin>`: `no pinned version`, `the profile pins it` when Pinned equals the Version read, else `the profile pins <Pinned>: divergence`. `<revisit>`: `no revisit date`; `revisit <date>`; or, for a date earlier than the date of the computation, `revisit <date> has passed: a finding for its owner; the standard still applies`. `<changed>`: `changed since the cut-off: none`, `changed since the cut-off: not compared`, or `changed since the cut-off: <ids>, for the person's ruling`. With the row not read in full: `<S-id> not read in full (<Read>): the outcome is not-assessed until it is read`, as the subject `standard` makes it (The outcome); the rows keep the states written. With no valid Standard in the header: `unknown: the Release header did not name a valid Standard row` |
 | `criteria:` | `<x> rows; criteria <x>: met <x>, not met <x>, unknown <x>; triggers <x>: fired <x>, not fired <x>, unknown <x>`; with `- standard not read`: `none listed (standard not read)` |
-| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas; then `state not read <x> (<ids>): <action>` for the Criteria rows that count as `unknown` while their State is not `unknown`, which have no Reason, reached four ways: a State a team added, a State its Kind does not take, a row whose Kind is not a key, and a row whose Kind a team added. Its action is `write the row met or not-met, fired or not-fired for a trigger, or unknown with its reason` |
+| `unknown:` | `<reason> <x> (<ids>): <action>`, the rows in table order, Criteria, then Changes, then Areas; then `state not read <x> (<ids>): <action>` for the Criteria rows that count as `unknown` while their State is not `unknown`, which have no Reason, reached four ways: a State a team added, a State its Kind does not take, a row whose Kind is not a key, and a row whose Kind a team added. Its action is `write criterion or trigger in the Kind column` for the last two and `write the row met or not-met, fired or not-fired for a trigger, or unknown with its reason` for the first two; a line that holds both reads `<ids>: <the Kind's action>; <ids>: <the State's action>` after its colon |
 | `waivers:` | `read <x>; valid <x> (<ids>); not valid <x> (<ids>); waived rows <x> (<waived>)`; with `- none`: `none read` |
 | `changes:` | `<x> (<repository> <x> in <Base>..<Head>, ...); verified <x>, partial <x>, not verified <x>, unknown <x>, reverted <x>`; with `- none`: `none (every range holds 0 changes)` |
 | `late changes:` | `after the cut-off <x> (<ids>), exception confirmed <x> (<ids>), unknown <x> (<ids>)` |
@@ -1076,8 +1077,8 @@ store would have returned it, because C12 holds the two to one count.
   `2026/12/03`, `03.12.2026`, `12/03/2026`, `20261203`, `Dec-3-2026` or `3 December 2026`, or laid
   out as a full date whose numbers are no month and day, `2026-13-45`, `2026/13/45`, `2026-25-12`,
   `13/45/2026`, `45-13-2026`, `13/45/26` or `2026-12-00`: exactly one problem, R7; with `4.12.0`,
-  `2026.12.0`, `20261203ab`, `2026.13.45`, `45.13.2026`, `20261345`, `v2026-13-45` or `2026-49-1`:
-  exit 0. With the Environment
+  `2026.12.0`, `20261203ab`, `2026.13.45`, `45.13.2026`, `20261345`, `v2026-13-45`, `2026-49-1`,
+  `10231225` or `48210915`: exit 0. With the Environment
   `unknown`, `Unknown` or `NONE`: exactly three problems, R21 (`RUN-1: no environment`). With the
   Candidate `none` or `None`, RUN-1's Build too: exactly one problem, R2 on Candidate.
 - That report with EC-1's Criterion ending in a code span that holds `<!--` and a later cell
@@ -1094,7 +1095,10 @@ store would have returned it, because C12 holds the two to one count.
   its entry, the count and the Outcome naming both: the `tier-not-run` line first, then the
   `state not read` line. With a team vocabulary adding the Kind `gate` and EC-1 written `gate`
   with the State `met`: the outcome `not-assessed (EC-1 unknown)`, the criteria line counting EC-1
-  as one unknown criterion, and the line `unknown: state not read 1 (EC-1): <action>`.
+  as one unknown criterion, and the line `unknown: state not read 1 (EC-1): <the Kind's action>`;
+  with the State `unknown` for `tier-not-run` instead: the `tier-not-run` line alone. With EC-1's
+  Kind `gaet` or empty and no team vocabulary: the line with the Kind's action; with the Kind
+  `criterion` and the State `not-fired`: the line with the State's action.
 - The example with WV-2's Condition and Record `none`, `-`, `n/a` or `None`, its Approver `QA lead`
   and its Expiry `this-candidate`: exit 0, the line `waiver not valid: WV-2 (EC-2): incomplete
   (Condition, Record)`, and the outcome unchanged; with the Record `an email from the QA lead`:

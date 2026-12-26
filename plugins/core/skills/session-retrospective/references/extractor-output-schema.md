@@ -6,7 +6,13 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **13**. v13 renames, adds and removes no key. It changes what is counted, so its
+`schemaVersion`: **14**. v14 renames and removes no key and moves no count. It adds
+`sessions[].cutReplies` and `stats.cutReplies`: the replies the harness says were cut off while they
+were written, with what the transcript kept of each and the nearest record of a cause, main thread
+and sub-agents apart (§ `sessions[].cutReplies`, below). **A report that compares a window with one
+built by v13 must say so:** that window has no such counts, so they read "not measured" there, never 0.
+
+v13 renames, adds and removes no key. It changes what is counted, so its
 sub-agent figures and its `kitUsage`, tokens included, are not comparable with those of an aggregate
 of version 12 or lower: the sub-agent transcripts a fork's folder holds as copies of its source's no
 longer count in both sessions (**Forked sessions**, below).
@@ -128,7 +134,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -207,7 +213,8 @@ these lists as-is; qualifiers beyond the cap are listed in `overCap` (never sile
   "skillInvocationModes": { "session-retrospective": { "user": 2, "model": 0, "harness": 0 }, … },  // v4 — per-skill counts by invocation mode: user = a /command the operator typed, model = the Skill tool; v5 adds harness = a /command the harness typed (see `slashCommands[].by`)
   "skillsBlocked": ["…"],                               // skills invoked via the Skill tool that errored (disable-model-invocation friction)
   "subAgentSkillInvocations": { "task-learnings": { "invoked": 3, "blocked": 0 }, … }, // v6 — the Skill tool inside sub-agent transcripts, per skill; skillsUsed, skillInvocationModes and skillsBlocked stay main-thread
-  "allToolsUsed": { "Read": 344, "Edit": 456, … }
+  "allToolsUsed": { "Read": 344, "Edit": 456, … },
+  "cutReplies": { "nextToSeconds": 1200, "main": { … }, "subAgents": { … }, "all": { … } }   // v14 — replies cut off while written: how many, and the share next to each cause (see § sessions[].cutReplies)
 }
 ```
 
@@ -337,6 +344,7 @@ taxonomies.
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
   "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
   "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted; v11 adds the tokens of each response and the plugin version of each skill load (see § sessions[].kitUsage)
+  "cutReplies": { "main": { "cuts": 1, "sleeps": 0, "replies": [ { … } ] }, "subAgents": { … } },   // v14 — replies cut off while written, main thread and sub-agents apart (see § sessions[].cutReplies)
   "behavior": {
     "reReads": [ { "file": "~/…/learnings.md", "count": 7 } ],   // file read >=3x
     "repeatedCommands": [ { "cmd": "git diff --staged", "count": 2 } ],   // identical cmd >=2x
@@ -391,6 +399,77 @@ When the pattern changes, change this paragraph with it; a test holds the two to
 used a skill, set against sessions that did not, can also differ in model (`models`), size
 (`counts`, `transcriptBytes`) and kind of work (`toolsUsed`), so match the two groups on those
 fields first.
+
+### `sessions[].cutReplies` (v14)
+
+The replies that were cut off while they were written, by the harness's own record of each: per
+session, the main thread and the sub-agents apart, and as totals in `stats.cutReplies`. It is
+report-only: no error class, other count, exit code or digest changes with it, and no text of a
+reply or of a person is in it.
+
+```jsonc
+"cutReplies": {                    // in sessions[]
+  "main": {
+    "cuts": 1,                     // replies cut off on this thread
+    "sleeps": 1,                   // records that say the computer went to sleep during a reply
+    "replies": [                   // one per cut, in transcript order, NOT capped
+      {
+        "time": "<iso>",           // of the cut record; null when it holds none that can be read
+        "model": "claude-a-1",     // of the last reply before the cut, which can be an EARLIER one (below); null = no such reply, or it names none
+        "kept": { "thinking": 120, "text": 22, "toolCall": 604 },   // characters the transcript KEPT, by kind; {} = nothing readable
+        "nearestCause": { "kind": "sleep", "seconds": -930 }   // however far; below 0 = before the cut; null = the thread holds none, or `time` is null
+      }
+    ]
+  },
+  "subAgents": { … }               // the same keys, over every sub-agent of the session together
+}
+
+"cutReplies": {                    // in stats
+  "nextToSeconds": 1200,           // the largest distance that counts as next to a cause
+  "main": {
+    "cuts": 40, "sleeps": 12,
+    "keptNothing": 31,             // cuts whose `kept` is {}: the least number of replies of which nothing was kept (below)
+    "nextTo": { "usage-limit": 3, "sleep": 5, "access-error": 0, "none": 32, "noTime": 0 },   // each cut in one group
+    "shares": { "usage-limit": 0.075, "sleep": 0.125, "access-error": 0.0, "none": 0.8, "noTime": 0.0 }   // of `cuts`; null with no cut
+  },
+  "subAgents": { … }, "all": { … }   // the same keys; `all` is the two together
+}
+```
+
+**What counts.** A cut is a `user` record with `isMeta` true whose text starts with `Your response
+above was cut off mid-stream`, in either of the two wordings the harness goes on with. A sleep is an
+`assistant` record with `isApiErrorMessage` true whose text holds `Your computer went to sleep`. The
+same words in a tool result, a notification, a request blob, a message or the agent's prose count as
+neither. A record a fork copied counts where every other count puts it (**Forked sessions**, below);
+one left out there can still be the reply or the cause beside a cut of the fork's own.
+
+**`kept` is not the reply's size.** It is what the transcript holds of the cut reply, summed over
+all records with the reply's message id: the characters of its thinking, of its text and of its tool
+calls' input as JSON. The length of the lost reply is not in the transcript. Claude Code often keeps
+a thinking block signed and without its text; a reply of which only that is left is `{}` and counts in
+`keptNothing`, never as a size of 0. The reply is the last assistant record before the cut on the same
+thread that a model wrote: the harness's own, API errors and every other record whose model is
+`<synthetic>`, are passed over. When the harness cuts again before a new reply has a record, the
+second cut has none: `model` is `null` and `kept` is `{}`.
+
+**`model` and `kept` can be those of an earlier, finished reply.** When the transcript kept no record
+at all of the reply that was cut, the last one before the cut is a whole reply: the answer before the
+person's next prompt, or the tool call whose result came back. The cut then gets that reply's model and
+characters, and counts in `keptNothing` only when that one kept nothing either. Nothing in the file tells such a cut from the others,
+and how often it happens is not measured. So never report `kept` as what was saved of a lost reply
+without that reservation, and read `keptNothing` as the least number, not the exact one.
+
+**A cause next to a cut is a neighbour, not a proof.** `nearestCause` is the nearest in time of three
+kinds of record on the same thread, before or after the cut: `usage-limit` (the stop that the
+`environment` category counts), `sleep`, and `access-error` (an API error whose code says the
+sign-in, organisation, account or cloud credential was refused, or whose text refuses to go on under
+the current sign-in). `nextTo` counts a cut under it only within `nextToSeconds`, which is
+`CUT_CAUSE_NEAR_S`, a starting value and not calibrated: the cut record is written minutes after the
+reply's last record (up to 20 in one transcript store, mostly 15 to 18), so a close limit would miss
+what ended the reply. To try another distance, count again from `seconds`. `none` means none of these
+three is that near: a lost connection, a timeout or another API error is not looked at. `noTime` are
+the cuts whose `time` is `null`: they have no distance to anything, so `nearestCause` is `null` too,
+even when the thread holds a cause. A cause without a time is left out.
 
 ### `sessions[].knowledgeUse` (v7; `ruleActions` v9)
 

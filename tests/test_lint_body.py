@@ -369,6 +369,68 @@ def test_a_linked_worktree_reads_the_lists_of_its_main_clone(
     assert _findings(run.out) == {1: ["name"]}, run.out
 
 
+def test_the_list_is_the_given_clones_whatever_repository_git_dir_names(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Git sets `GIT_DIR` for a hook, and it wins over the folder git runs in: a hook of another
+    repository read that one's list, so a body with a name of this clone's list was clean."""
+    stranger = tmp_path / "stranger"
+    stranger.mkdir()
+    _git(stranger, "init", "-q")
+    _write_list(stranger, _OTHER_NAME)
+    _write_list(repo, _NAME)
+    body = _body(tmp_path, f"x {_NAME}", f"x {_OTHER_NAME}")
+    alone = _lint(capsys, repo, body)
+
+    monkeypatch.setenv("GIT_DIR", str(stranger / ".git"))
+    run = _lint(capsys, repo, body)
+
+    assert _findings(run.out) == {1: ["name"]}, run.out
+    assert run == alone
+
+
+def test_a_list_not_found_names_a_git_dir_that_is_not_used(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`GIT_DIR` may be the one way to a clone's own git folder, which looks like a hook that names
+    another repository. The list in that folder is then not read, and the reason says why: in a
+    folder that is no clone, and in one inside another clone, which has no list. The control is the
+    same folder with a `.git` file that names the git folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    _write_list(repo, _NAME)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    body = _body(tmp_path, f"x {_NAME}")
+    said = "; GIT_DIR is set and is not used)"
+
+    def run(*, git_dir_set: bool) -> tuple[int, bool]:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo))
+            done = _lint(capsys, repo, body)
+        line = _names_line(done.out)
+        assert line.startswith("names: NOT CHECKED ("), done.out
+        return done.code, line.endswith(said)
+
+    alone = [run(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [run(git_dir_set=each) for each in (False, True)]
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    named = _lint(capsys, repo, body)
+
+    assert alone == [(2, False), (2, True)]
+    assert inside == [(0, False), (0, True)]
+    assert _findings(named.out) == {1: ["name"]}, named.out
+
+
 # TC-06c: a role or relationship word is found only on a line that also holds a feedback verb,
 # each of the words and each of the verbs, as whole words, in any case; exit 0.
 @pytest.mark.parametrize("word", _ROLE_WORDS)

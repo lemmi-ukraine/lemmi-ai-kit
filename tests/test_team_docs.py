@@ -806,7 +806,9 @@ def a_commit_whose_parent_is_lost(team: Team, base: str) -> str:
     write(api / "src" / "other.py", "x\n")
     own = commit(api)
     land(team, "api", {"src/new.py": "x\n"})
-    (api / ".git" / "objects" / base[:2] / base[2:]).unlink()
+    lost = api / ".git" / "objects" / base[:2] / base[2:]
+    lost.chmod(0o644)  # Windows deletes no file that is read-only, as git writes them
+    lost.unlink()
     return f"api {own[:7]} src/orders"
 
 

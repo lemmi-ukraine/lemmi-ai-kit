@@ -3316,26 +3316,48 @@ def emit(options: Options, report: Report) -> int:
     return EXIT_PROBLEMS if ordered else EXIT_CLEAN
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --plan would decide, unseen, which plan is judged."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def parse_args(argv: Sequence[str] | None) -> Options:
     parser = argparse.ArgumentParser(
         prog="check_catalogue.py",
         description="Check a prior-art catalogue, and optionally its plan, against the verdict rules.",
     )
     parser.add_argument(
-        "--stage", required=True, choices=(STAGE_INVENTORY, STAGE_VERDICTS)
+        "--stage",
+        action=_Once,
+        required=True,
+        choices=(STAGE_INVENTORY, STAGE_VERDICTS),
     )
     parser.add_argument("catalogue", help="the catalogue or area file")
     parser.add_argument(
         "--plan",
+        action=_Once,
         help="plan.md, whose Suggestions table must hold every planning row and whose every "
         "path citation must resolve, written whole, under a root",
     )
     parser.add_argument(
         "--source-root",
+        action=_Once,
         help="the source's tree at its pin, for resolving source path citations, the plan's too",
     )
     parser.add_argument(
         "--target-root",
+        action=_Once,
         help="the target's tree at its pin, for resolving kit path citations, the plan's too",
     )
     parser.add_argument(
@@ -3345,6 +3367,7 @@ def parse_args(argv: Sequence[str] | None) -> Options:
     )
     parser.add_argument(
         "--target-index",
+        action=_Once,
         help="target-index.md, whose Skills table lists the kit skills (with --onboard)",
     )
     args = parser.parse_args(argv)
