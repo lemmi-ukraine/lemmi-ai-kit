@@ -1,18 +1,27 @@
-"""Read a repository through git: one runner, the readers of a commit's files and the default
-branch of `origin`, which several commands share.
+"""Read a repository through git: one runner, the readers of a commit's files, the default branch of
+`origin` and the day it was last fetched, which several commands share.
 
 Every call is read-only and stays on this machine: the runner takes no optional lock, looks for no
 repository above the folder it is given, and never fetches, so in a partial clone an object that is
 not here is an error and no download. tests/test_team_project.py scans this module for a git
 command that uses the network.
+
+One kind of program of the repository's configuration can start: the filter that turns a file into
+the form git stores (`filter.<name>.clean` or `.process`), such as that of git-lfs, which may write
+into its own store. A call that asks whether a working copy differs from the index, such as `git
+ls-files -m`, runs it on a file whose size or time changed, since git can tell only from what the
+filter gives; `git status` does the same. No clone brings such a setting: whoever works in the
+repository set it.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
 from pathlib import Path
 
@@ -53,6 +62,7 @@ _REDIRECTING = frozenset(
 # Where git keeps its copies of the branches of `origin`, and the name of the default one.
 _ORIGIN_BRANCHES = "refs/remotes/origin/"
 _ORIGIN_HEAD = f"{_ORIGIN_BRANCHES}HEAD"
+_FETCHED = "FETCH_HEAD"  # git's file about the last fetch
 
 
 class _GitFailed(Exception):
@@ -66,16 +76,18 @@ class _GitFailed(Exception):
 def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     """One read-only git call in the team project, `feed` on its standard input, with no
     optional lock and no search above it: git never reads a repository that holds the team
-    project, and starts no program that a repository names for the list of its files. It never
-    fetches: in a partial clone an object that is not local stays missing instead of being
-    fetched from the promisor remote. Raises `_GitFailed` with git's first error line when it
-    refuses."""
+    project, and starts no program that a repository names for the list of its files, but for
+    the filter that the module's docstring names. It never fetches: in a partial clone an object
+    that is not local stays missing instead of being fetched from the promisor remote. Raises
+    `_GitFailed` with git's first error line when it refuses."""
     environment = {
         key: value for key, value in os.environ.items() if key not in _REDIRECTING
     }
     environment["GIT_CEILING_DIRECTORIES"] = os.path.realpath(project.parent)
     # A push sends the real objects, never what `git replace` shows in their place.
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    # Nor another history: a file of this machine alone can give a commit parents it does not have.
+    environment["GIT_GRAFT_FILE"] = os.devnull
     environment["GIT_NO_LAZY_FETCH"] = "1"
     # A git older than 2.45 ignores the line above. This list allows only a transport named `_`:
     # git has none, and no alias key of a git that old can spell `remote-_`. An empty list would
@@ -231,3 +243,58 @@ def way_to_the_branch(repository: Path) -> str:
         'git remote set-branches --add origin "*" (only if the clone is bare or follows one branch), '
         "then git fetch origin, then git remote set-head origin --auto"
     )
+
+
+def _as_git_notes(address: str) -> str:
+    """`address` as git writes it into `FETCH_HEAD`: without the user and the password before the first
+    `@`, unless a path holds that `@`, and without each `/` and one `.git` at its end."""
+    scheme, mark, rest = address.rpartition("://")
+    user, at, host = rest.partition("@")
+    if at and "/" not in user and (mark or ":" in host.partition("/")[0]):
+        address = f"{scheme}{mark}{host}"
+    return address.rstrip("/").removesuffix(".git")
+
+
+def last_fetch(repository: Path, branch: str) -> date | None:
+    """The day, on the calendar of this machine, on which `origin` last gave its `branch` to the
+    repository whose top folder is `repository`; None when nothing here says so.
+
+    It is the time of git's file `FETCH_HEAD`, and only when a line of it names that branch and the
+    address of `origin`, with a commit that the copy of the branch holds, as its newest or, after an own
+    push, as an older one. Every fetch writes the file anew: after one that failed, and after one of
+    another branch or from another remote, the line is missing, and after one that could not move the
+    copy, because of a lock or a history written anew, its commit is. So an old copy never looks fresh.
+    A linked worktree has a file of its own and shares the copy with the main checkout, whose file is
+    read too; the newer of two such days counts.
+
+    The limits. A new clone has no such file. The day may be older than the true one after a fetch in
+    another linked worktree. It is too new after a copy of the folder that did not keep the times of its
+    files, after a fetch with `--append`, which keeps the lines of the one before, and after a fetch
+    that was refused because the host went back to a commit that the copy holds."""
+    folder = Path(os.path.realpath(repository))
+    asked = ("--git-path", _FETCHED, "--git-common-dir")
+    try:
+        places = _git(folder, "rev-parse", *asked).split(b"\n")
+        address = _git(folder, "remote", "get-url", "origin")
+    except _GitFailed:
+        return None
+    wanted = _as_git_notes(os.fsdecode(address.removesuffix(b"\n")))
+    own, shared = (folder / os.fsdecode(place) for place in places[:2])
+    times: list[float] = []
+    for path in {own, shared / _FETCHED}:
+        with contextlib.suppress(OSError, _GitFailed):
+            changed = path.stat().st_mtime
+            lines = os.fsdecode(path.read_bytes()).split("\n")
+            # The id of the commit, a mark or nothing, and what was fetched, with a tab between them.
+            fields = [line.split("\t", 2) for line in lines]
+            ids = [
+                each[0]
+                for each in fields
+                if each[-1] == f"branch '{branch}' of {wanted}"
+            ]
+            if ids:
+                # Git refuses when the copy does not hold the commit, or when there is no copy.
+                held = ("--is-ancestor", ids[-1], f"{_ORIGIN_BRANCHES}{branch}")
+                _git(folder, "merge-base", *held)
+                times.append(changed)
+    return date.fromtimestamp(max(times)) if times else None

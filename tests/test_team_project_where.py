@@ -2396,6 +2396,7 @@ def test_an_action_without_its_folder_is_refused_by_the_parser(
         ("team-project", "where", "--from", "{project}/web"),
         ("team-project", "preflight", "--project", "{project}"),
         ("board", "--page", "--project", "{project}"),
+        ("team-docs", "stale", "--project", "{project}"),
     ],
 )
 def test_no_command_starts_the_program_that_a_repository_names_for_its_file_list(

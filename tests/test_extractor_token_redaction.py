@@ -13,6 +13,10 @@ proves the loader before any red is trusted), and NEGATIVES shaped like real tex
 too wide would rewrite. Every fake token is joined from fragments at run time: no file in the
 repository holds a contiguous one, only the code that makes one. A failing assertion prints each
 long run of letters and digits as its length, so it never prints a token either.
+
+At the end: seven kinds of other providers, which both lists hold for the same reason. What counts as
+one of them, character by character, is tried in tests/test_secret_forms.py on the leak check's copy
+of the same patterns; here each kind is masked, seen, and told from a text that only begins like it.
 """
 
 import base64
@@ -298,3 +302,73 @@ def test_redacting_twice_changes_nothing(fixture: str) -> None:
     once = _redact(_EVERY_FIXTURE[fixture])
     stable = _redact(once) == once
     assert stable, f"a second pass changed {_shown(once)!r}"
+
+
+# --- seven kinds of other providers ----------------------------------------------------------------
+
+# kind -> (a fake token joined at run time, the marker that replaces it, a text that begins like one)
+_OTHERS: dict[str, tuple[str, str, str]] = {
+    "gitlab": (
+        "glpat" + "-" + _run(20),
+        "[REDACTED_KEY]",
+        "the prefix glpat- of a token",
+    ),
+    "slack": (
+        "xoxb" + "-1234567890-" + _run(24),
+        "[REDACTED_KEY]",
+        "xoxb-your-" + "bot-token-goes-here",
+    ),
+    "npm": (
+        "npm" + "_" + _run(36),
+        "[REDACTED_KEY]",
+        "npm" + "_config_registry_of_the_whole_company",
+    ),
+    "hugging-face": (
+        "hf" + "_" + _run(34),
+        "[REDACTED_KEY]",
+        "hf" + "_hub_download_with_all_of_its_options",
+    ),
+    "pypi": (
+        "pypi" + "-AgE" + _run(160),
+        "[REDACTED_KEY]",
+        "pypi-" + "publish-" * 12 + "package",
+    ),
+    "aws-temporary": (
+        "ASIA" + _run(16).upper(),
+        "[REDACTED_AWS_KEY]",
+        "ASIA" + "PACIFICREGIONCODES",
+    ),
+    "google-client-secret": (
+        "GOCSPX" + "-" + _run(28),
+        "[REDACTED_GOOGLE_KEY]",
+        "GOCSPX" + "-your-client-secret-here",
+    ),
+}
+
+
+def test_there_are_seven_other_kinds() -> None:
+    assert len(_OTHERS) == 7
+
+
+@pytest.mark.parametrize("kind", sorted(_OTHERS))
+def test_a_token_of_another_provider_is_masked_and_seen_by_the_leak_gate(
+    kind: str, tmp_path: Path
+) -> None:
+    token, marker, _ = _OTHERS[kind]
+    raw = f"login -p {token} done"
+    out = _redact(raw)
+    assert out == f"login -p {marker} done", _shown(out)
+    assert _redact(out) == out
+    assert _leaks(tmp_path, raw) == 1
+    assert _leaks(tmp_path, out) == 0
+
+
+@pytest.mark.parametrize("kind", sorted(_OTHERS))
+def test_text_that_only_begins_like_such_a_token_is_left_alone(
+    kind: str, tmp_path: Path
+) -> None:
+    token, _, resembles = _OTHERS[kind]
+    for text in (f"see {resembles} there", f"see x{token} there"):
+        out = _redact(text)
+        assert out == text, f"rewritten: {_shown(text)!r} -> {_shown(out)!r}"
+        assert _leaks(tmp_path, text) == 0

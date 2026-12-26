@@ -303,7 +303,7 @@ def _write(project: Path, page: str) -> str:
     return f"{PAGE} written"
 
 
-def _top(folder: Path) -> Path:
+def top_of(folder: Path) -> Path:
     """`folder`, links resolved, when it is the top of a repository, as a team project is. Its team map
     is looked for where the tasks are, so that a commit is asked for its own."""
     if not folder.is_absolute():
@@ -332,7 +332,7 @@ def _elsewhere(folder: Path, of_a_commit: bool) -> Path | None:
     return found.path
 
 
-def _not_built(
+def not_built(
     problem: CouldNotMeasure, folder: Path, of_a_commit: bool, said: Iterable[str]
 ) -> Outcome:
     """Of a wrong folder nothing else is said: a way out would be taken there."""
@@ -353,7 +353,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
 
     said: list[str] = []
     try:
-        folder = _top(folder)
+        folder = top_of(folder)
         commit = task_files.commit_of(folder, ref)
         if ref is None:
             files = task_files.read_folder(folder, listed)
@@ -366,7 +366,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         if write:
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:
-        return _not_built(problem, folder, ref is not None, said)
+        return not_built(problem, folder, ref is not None, said)
     faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
     return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)
 
@@ -376,12 +376,12 @@ def compare(folder: Path, states: Path) -> Outcome:
     the states of their pull requests in the file `states`. It writes nothing, and it is no fault
     when tasks differ. No spec is read, since the comparison says nothing about one."""
     try:
-        folder = _top(folder)
+        folder = top_of(folder)
         given = task_compare.read_states(states, folder)
         commit = task_files.commit_of(folder, task_files.DEFAULT)
         files = task_files.read_commit(folder, commit, None)
     except CouldNotMeasure as problem:
-        return _not_built(problem, folder, True, ())
+        return not_built(problem, folder, True, ())
     text = task_compare.render(files, commit, given)
     # The day decides no verdict. It is today's for one note, on a closing day that is still to come.
     said = _said(files, date.today(), task_compare.not_used(files, given))

@@ -87,8 +87,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   kit's release with the team's, lists each service of the team map with its state and prints
   `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
   whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
-  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
-  hold and refuses what must not be pushed;
+  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the
+  files a first commit would hold (on a later push with `--branch` it only counts them) and
+  refuses what must not be pushed, the name of the branch (`--branch`) and the text of the pull
+  request (`--text`) included;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
   team block and that import in the specs layout; `where` prints the team project that the folder
   of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
@@ -114,6 +116,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   branch against the states of their pull requests, from a file an agent wrote: it writes
   nothing and asks no git host. Exit 0 also when tasks differ, 1 a file that is not readable,
   2 nothing compared; see `task_compare.py`.
+- `team-docs` — the docs of a team project, on disk or in one commit (`--ref`): `stale` says which
+  may be out of date, because the code they cover is another one on the default branch of a
+  service, as last fetched, and `changes` lists the change lines of all docs since a day.
+  Read-only, and it fetches nothing. The report is alone on stdout; notes go to stderr. Each
+  judges the lines it prints: `stale` the header lines, `changes` the change lines. Exit 0 these
+  read in each doc, also when a service could not be checked, 1 such a line or a file does not
+  read, 2 nothing done; see `team_docs.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -171,6 +180,7 @@ from lemmi_ai_kit import (
     spec_check,
     spec_tables,
     task_files,
+    team_docs,
     team_project,
     usage_check,
     usage_commands,
@@ -834,15 +844,19 @@ def _build_parser() -> argparse.ArgumentParser:
             "name, present with another remote, "
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
-            "preflight lists the files a first commit of the team project would hold and "
-            "refuses a file under a service folder (one the map names, or a repository at any "
-            "depth that the .gitmodules git tracks does not name) or a local-only folder, a URL "
-            "with user information or a password and an absolute home path, each in a file or in "
-            "the message of a commit the push would send, more than one branch where nothing was "
+            "preflight lists the files a first commit of the team project would hold (on a later "
+            "push with --branch it only counts them) and refuses a file under a service folder (one "
+            "the map names, or a repository at any depth that the .gitmodules git tracks does not "
+            "name) or a local-only folder, a file "
+            "whose name says that it holds keys, such as .env, a key or a token of a known form, a "
+            "URL with user information or a password and an absolute home path, each in a file, in "
+            "the message of a commit the push would send or in a text that --text names, a file or "
+            "branch name that holds such a key, more than one branch where nothing was "
             "pushed to origin yet, and a detached HEAD where something was. There it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
-            "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
-            "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
+            "changes hold, and no more. A refusal names the line and the oldest commit, never the "
+            "value, and each run prints the forms and names it looks for. A git-lfs file whose "
+            "content is not on this machine is could not measure. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
             "status also says whether the CLAUDE.md of the folder the services sit in holds the "
             "current team block, and in the specs layout whether it imports the specs "
@@ -887,6 +901,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="parent-claude only: write the CLAUDE.md it shows",
+    )
+    team_project_p.add_argument(
+        "--branch",
+        metavar="NAME",
+        help=(
+            "preflight only: the name the branch gets on the host; without it the name of the local "
+            "branch is checked. On a later push the files are then counted, not listed"
+        ),
+    )
+    team_project_p.add_argument(
+        "--text",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "preflight only, any number of times: a UTF-8 text that goes out beside the push, such as "
+            "the title or the text of a pull request, absolute"
+        ),
     )
 
     cite_check_p = sub.add_parser(
@@ -1070,6 +1102,76 @@ def _build_parser() -> argparse.ArgumentParser:
             "with the empty list [] the output names the addresses to read"
         ),
     )
+
+    team_docs_p = sub.add_parser(
+        "team-docs",
+        help="which docs of a team may be out of date, and what changed in them",
+        description=(
+            "Reads the team docs of a team project: the Markdown files in its docs home with the "
+            "header lines '- Owner:', '- Version:' and '- As of:' under the title. Writes nothing "
+            "and fetches nothing. The report goes to stdout, notes go to stderr. Each command judges "
+            "the lines it prints: 'stale' the header lines, 'changes' the change lines. Exit 0 "
+            "these read in each doc, also when a service could not be checked, 1 such a line or a "
+            "file does not read, 2 nothing could be done."
+        ),
+    )
+    team_docs_sub = team_docs_p.add_subparsers(dest="team_docs_command", required=True)
+    stale_p = team_docs_sub.add_parser(
+        "stale",
+        allow_abbrev=False,
+        help="which docs may be out of date, the oldest first",
+        description=(
+            "Compares the paths that a doc's 'As of' line names, per service, between the commit "
+            "there and the default branch of the service, as its clone last fetched it. Each doc "
+            "has one verdict: may be out of date, not checked, describes no code, or unchanged. "
+            "The report names each service's branch and the day of its last fetch. That day may be "
+            "older than the true one after a fetch in another linked worktree, and too new after a "
+            "copy of the folder that did not keep the times of its files, after 'git fetch "
+            "--append', and after a fetch that was refused because the host went back to an older "
+            "commit. Exit 1 when a header line does not read; change lines are not judged."
+        ),
+    )
+    stale_p.add_argument(
+        "--doc",
+        metavar="FILE",
+        help=(
+            "judge this one file, given by its absolute path or from the top of the team project, "
+            "such as docs/flows/payment.md; a missing '- Owner:' or '- Version:' line is then named "
+            "too, exit 1, beside the verdict"
+        ),
+    )
+    changes_p = team_docs_sub.add_parser(
+        "changes",
+        allow_abbrev=False,
+        help="what changed in all docs since a day, the newest first",
+        description=(
+            "Prints the lines of the '## Changes' list of each doc from a day on, the newest "
+            "first, and names each line there that does not read, and each doc without such a list. "
+            "Exit 1 in both cases; header lines are not judged."
+        ),
+    )
+    changes_p.add_argument(
+        "--since",
+        metavar="YYYY-MM-DD",
+        type=_usage_day,
+        required=True,
+        help="the first day to list, included",
+    )
+    for team_docs_action_p in (stale_p, changes_p):
+        team_docs_action_p.add_argument(
+            "--project",
+            metavar="DIR",
+            required=True,
+            help="the absolute path of the team project",
+        )
+        team_docs_action_p.add_argument(
+            "--ref",
+            metavar="REF",
+            help=(
+                "read the docs and the team map of this commit or branch, not the files on disk; "
+                f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
+            ),
+        )
 
     usage_p = sub.add_parser(
         "usage",
@@ -3281,6 +3383,8 @@ def _cmd_team_project(args: argparse.Namespace) -> int:
         Path(asked),
         service_index.parent_claude,
         write=cast(bool, args.write),
+        branch=cast("str | None", args.branch),
+        texts=cast("list[str]", args.text),
     )
     if action == team_project.WHERE:
         sys.stdout.flush()
@@ -3345,9 +3449,7 @@ def _cmd_board(args: argparse.Namespace) -> int:
 
 
 def _board_page(args: argparse.Namespace) -> int:
-    """Print or write the page of a team's tasks, or print their comparison with the pull requests.
-    What is printed is alone on stdout, so it can be saved; all else a run says goes to stderr. Both
-    are UTF-8 whatever the locale: a page in another script would be unreadable otherwise."""
+    """Print or write the page of a team's tasks, or print their comparison with the pull requests."""
     if cast("list[str]", args.plans):
         raise _UsageError(
             "board --page reads the tasks/ of the team project and takes no PLAN: leave out the "
@@ -3387,12 +3489,30 @@ def _board_page(args: argparse.Namespace) -> int:
             write=write,
             check=check,
         )
+    return _print_outcome(outcome)
+
+
+def _print_outcome(outcome: progress_page.Outcome) -> int:
+    """Print the page or the report alone on stdout, so it can be saved, and all else a run says on
+    stderr. Both are UTF-8 whatever the locale: a text in another script would be unreadable
+    otherwise."""
     said = "".join(f"{line}\n" for line in outcome.lines)
     for stream, text in ((sys.stdout, outcome.page), (sys.stderr, said)):
         stream.flush()
         stream.buffer.write(text.encode("utf-8"))
         stream.buffer.flush()
     return outcome.exit_code
+
+
+def _cmd_team_docs(args: argparse.Namespace) -> int:
+    """Print a report on the docs of a team project; read-only."""
+    project = Path(cast(str, args.project))
+    ref = cast("str | None", args.ref)
+    if args.team_docs_command == "stale":
+        outcome = team_docs.stale(project, ref, cast("str | None", args.doc))
+    else:
+        outcome = team_docs.changes(project, ref, cast(date, args.since))
+    return _print_outcome(outcome)
 
 
 def _print_usage(lines: list[str]) -> int:
@@ -3504,6 +3624,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_cite_check(args)
         if args.command == "board":
             return _cmd_board(args)
+        if args.command == "team-docs":
+            return _cmd_team_docs(args)
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:

@@ -61,8 +61,8 @@ it (Join, step 7).
 | 2 | Checks, read-only: the sign-in, the default branch, whether there is a remote, and the files the first commit would hold. | `gh auth status` needs the network approval (unverified) |
 | 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a repository that already has a remote, after A2 (below) has looked whether that remote is empty, and the visibility and any new branch's name are known. | same |
 | 4 | Waits for the lead's yes to that table. | same |
-| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no URL with a password, no http or https URL with a user name, no absolute home path. It looks for no other secret (below). | same (unverified) |
-| 6 | Makes the first commit, in the team project only. | same (unverified) |
+| 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no key or token of a known form, no file whose name says that it holds keys, no URL with a password, no http or https URL with a user name, no absolute home path. It finds no other secret (below). | same (unverified) |
+| 6 | Makes the first commit, in the team project only, then runs `preflight` once more: only now can it read that commit's message. | same (unverified) |
 | 7 | Creates the private repository, without pushing. | needs the network approval (unverified) |
 | 8 | Reads the repository's visibility back: it must be private, and internal is not private. | needs the network approval (unverified) |
 | 9 | Pushes the default branch with upstream: no force, no tags, no mirror. | needs the network approval (unverified) |
@@ -99,14 +99,28 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 It lists the files the first commit would hold and ends with `preflight: ready` (exit 0),
 `preflight: <n> refused` (exit 1, a `refused:` line per problem) or `preflight: could not measure`
 (exit 2). It reads both the staged and the working copy of each file and, of every commit the push
-would send, the files and the message. Where `origin` already holds commits, as mostly in A2, it lists a file
-that is unchanged since the last commit but does not read it. A
+would send, the files, the message and the headers but those of the author and the committer. Where `origin` already holds commits, as mostly in A2, it lists a file
+that is unchanged since the last commit but does not read it. A `refused:` line gives the file, the
+line, the oldest commit that holds the problem and a way out, and never the value: `[GitHub token]`
+stands in the place of one. Exit 2 is also the answer for a git-lfs file whose content is not on this machine; the
+lines name each such file and the command that brings its content here (unverified: not run with
+git-lfs). A
 `left out: <path>: git ignores it, so no member gets it; ...` line names a team file the commit will
 not hold, and changes no exit code: tell the lead each one before you show the table.
+
+It checks the name of the local branch too, or with `--branch "<name>"` the one the branch gets on the
+host. With `--text "<absolute path>"`, once for each file, it checks a text that goes out beside the
+push, such as the title or the text of a pull request.
 
 When `origin`'s address was changed with `git remote set-url`, `preflight` and the table's
 `commits already made` row still count what the old `origin` held as sent. Have the lead run
 `git remote remove origin`, then `git remote add origin "<address>"`, and run `preflight` again.
+
+When a branch was deleted on the git host, its commits still count as sent, also after a plain
+`git fetch origin`, so `preflight` does not read them though the push sends them again. Have the lead
+run `git fetch --prune --no-prune-tags origin` first: it removes this clone's record of such branches,
+and no branch, tag or file of the lead's. The last option is there for a person's `fetch.pruneTags`
+setting, which would delete the tags that `origin` does not have.
 
 The approval table of step 3, one row per item:
 
@@ -146,12 +160,12 @@ git ls-remote origin                                             # run on GitHub
   which no step pushes, but not on a second branch.
 - The commit is made with exactly the message in the table. A trailer the agent's tool adds, such as
   `Co-Authored-By`, is part of that message: show it in the table first.
-- **`preflight` finds one kind of secret,** a password in a URL (and any user name in an http or https
-  URL). A token (one in a URL's query too), an API key, a private key or a value in a `.env` file
-  passes it, in the files, in the commits already made and in their messages. Before you show the
-  table, read the names of the files it will send for one that usually holds a secret (`.env`, a key or
-  certificate file, a credentials file). Name each one right under the table; with none, say that you
-  looked at the names only. The lead decides what is left out.
+- **`preflight` finds only the secrets it names:** its `looked for:` and `refused by name:` lines give
+  each form of key and each file name, and the lines below them what it does not find, such as a key in
+  an archive. A password in plain words passes it too. Before you show the table, read the names of the
+  files it will send for one that often holds a secret and is not in those lines, such as a certificate
+  file or a copy of a database. Name each one right under the table; with none, say that you looked at
+  the names only. The lead decides what is left out.
 - **When the repository already has a commit,** in any layout, do not use `git add -A`: take the list
   and stage by path as A2 does, because `preflight` lists every tracked file and does not mark the
   ones that hold unfinished edits.
@@ -160,6 +174,9 @@ git ls-remote origin                                             # run on GitHub
   the files of the table's `first commit` row (`preflight` prints a character outside ASCII as `?`; A2
   says what to leave out of that comparison). On a difference commit nothing: show the table again and
   wait for a new yes.
+- **Run `preflight` once more right after the commit,** also where the next steps are skipped: the runs
+  before it could not read the message of a commit that was not there. Go on only at
+  `preflight: ready`; anything else is E4.
 - `--no-follow-tags` is there because a person's `push.followTags` setting would send tags too, with
   their messages, and `--no-recurse-submodules` because `push.recurseSubmodules` or
   `submodule.recurse` would push a submodule to its own remote: nobody was shown either.
@@ -275,8 +292,8 @@ request is the team's to open, and Share, step 7 waits for its merge.
   earlier, stages nothing and is left out of the comparison. Never take the
   list from `preflight`: its `the first commit would hold` list also names files that are not staged,
   the member's own edits and untracked files, because it assumes `git add -A`.
-- **`preflight` also reads those unstaged files,** so an unrelated file holding an absolute home
-  path or a URL with a password stops the publish. Tell the member which file and why; for an untracked
+- **`preflight` also reads those unstaged files,** so a refusal of an unrelated file stops the
+  publish too. Tell the member which file and why; for an untracked
   file they move it out of the repository or add its path to `.git/info/exclude`, for an edit of a
   tracked file they set it aside themselves; then run `preflight` again. Never discard, move or
   stage the member's work yourself.
@@ -313,11 +330,15 @@ Your own words for it come after that line, never in its place.
   Nothing was pushed. When the lead wants the empty one of A2 as it is, show the table with its
   visibility, and push only on a yes that names it. For any other repository A2 applies: never tell the
   lead to delete it or to change its visibility.
-- **E4, the file check fails** (`preflight` exit 1 or 2). Stop before the commit and name each file or
-  commit with its reason, as the `refused:` lines give them. No commit was made. When a `not read:`
+- **E4, the file check fails** (`preflight` exit 1 or 2). Stop there and name each file or commit with
+  its reason, as the `refused:` lines give them. Before step 6 no commit was made; in the run after it
+  the commit is there, and nothing was pushed. When a `not read:`
   line stands above them, give the lead that line first: a repository sits directly inside a monorepo,
   so every file of its service folders is refused until git tracks the `.ai/service-folders.txt` the
-  line asks for.
+  line asks for. When a line names a commit, that commit has to be made again without the value: a
+  later commit that deletes it still sends it. That changes the lead's own commits, so it is their
+  choice and needs a yes of its own, for the commit of step 6 on a table with its new files or
+  message. Then run `preflight` again.
 - **E5, the push is rejected.** Paste the tool's own error line word for word, in a code block, then
   stop. Never retry with force. A fetch, a pull or a rebase is the lead's choice, and each needs its
   own yes. The commit and the repository stay.

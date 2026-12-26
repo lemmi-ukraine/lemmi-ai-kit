@@ -27,6 +27,7 @@ import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import TypeVar
 
 from lemmi_ai_kit import (
     plan_board,
@@ -48,6 +49,8 @@ from lemmi_ai_kit.task_header import Finding, TeamTask, Unreadable
 DEFAULT = "default"  # the `ref` that means the default branch of `origin`
 TASKS = "tasks"
 
+_Answer = TypeVar("_Answer")
+
 _SPECS = ".specs"
 _PLAN = "tasks.md"
 _NOT_READABLE = "spec not readable"
@@ -55,7 +58,7 @@ _NOT_READABLE = "spec not readable"
 # The way to a plan. In a commit nothing is below a link, so the link itself is listed.
 _SPEC_RE = re.compile(rf"{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?")
 _LINK = "120000"
-_GITLINK = "160000"
+GITLINK = "160000"
 _MOST_LINKS = 40  # on the way to one file, as Linux has it; more are a loop
 
 
@@ -125,7 +128,7 @@ def _is_task_file(path: str) -> bool:
     return folder == TASKS and "/" not in name and name.casefold().endswith(".md")
 
 
-def _content(path: Path) -> bytes | str | None:
+def content_of(path: Path) -> bytes | str | None:
     """The bytes of the file at `path`, or why they are not read; None for a folder."""
     try:
         if workspace.is_link(path):
@@ -161,7 +164,7 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
     for name in names:
         if not _is_task_file(f"{TASKS}/{name}"):
             continue
-        content = _content(tasks / name)
+        content = content_of(tasks / name)
         if isinstance(content, bytes):
             read[name] = task_header.read_task(name, content)
         elif content is not None:
@@ -274,7 +277,8 @@ def _read_spec(folder: Path, slug: str) -> Spec:
     return Spec(_NOT_READABLE, tuple(problems), source)
 
 
-def _services_of(folder: Path) -> tuple[str, ...]:
+def services_of(folder: Path) -> tuple[str, ...]:
+    """The names that the team map of `folder` has."""
     block = team_project.own_team_map(folder)
     if block is None:
         what = "there is no team map: neither "
@@ -286,7 +290,7 @@ def _services_of(folder: Path) -> tuple[str, ...]:
 def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
     """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
     is read when `with_spec` says so, and none without a `with_spec`."""
-    services = _services_of(folder)
+    services = services_of(folder)
     read = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
         name: found.problems
@@ -380,7 +384,7 @@ def _way(path: str, leads_to: Callable[[str], str | None]) -> tuple[set[str], st
     return links, "/".join(place)
 
 
-def _one_form(name: str) -> str:
+def one_form(name: str) -> str:
     """`name` with each accent joined to its letter: a Mac may keep the two apart where git joins
     them."""
     return unicodedata.normalize("NFC", name)
@@ -418,9 +422,9 @@ def differs(project: Path, files: Files) -> bool:
         tag, mode = entry.split(" ")[:2]
         if tag != "H":
             names.append(name)
-        if mode != _GITLINK:
-            held.append(_one_form(name))
-    tasks = sorted(_one_form(f"{TASKS}/{name}") for name in files.names)
+        if mode != GITLINK:
+            held.append(one_form(name))
+    tasks = sorted(one_form(f"{TASKS}/{name}") for name in files.names)
     if tasks != sorted(name for name in held if _is_task_file(name)):
         return True
     sources = {spec.source for spec in files.specs.values() if spec.source}
@@ -448,7 +452,7 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
         if end in held or workspace.RULES_FILE not in held:
             link = workspace.MAP_FOLDER
     for around in PurePosixPath(end).parents:
-        if held.get(str(around)) == _GITLINK:
+        if held.get(str(around)) == GITLINK:
             what = f"{code(str(around))} is a submodule, and no commit of the project holds what is "
             what += f"in there, a team map or none; to fix, make {code(workspace.MAP_FOLDER)} a "
             what += "folder of the project's own, then commit the team map in it as "
@@ -460,24 +464,26 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     return team_map
 
 
-def _copy(project: Path, commit: str, folder: Path, with_specs: bool) -> None:
-    """Puts the files of `commit` that are read into the empty `folder`. A link of the commit becomes
-    one that leads to its own folder: it is only ever refused."""
+def _copy(
+    project: Path,
+    commit: str,
+    folder: Path,
+    kept: str,
+    wanted: Callable[[_Entry], bool],
+) -> None:
+    """Puts the files of `commit` that are read into the empty `folder`: its team map, those that
+    `wanted` names, and the folder `kept`, also when none of its files is wanted. A link of the commit
+    becomes one that leads to its own folder: it is only ever refused. A submodule becomes a folder with
+    git's entry alone, because no commit holds what is in it."""
     entries = _tree_entries(project, commit)
     team_map = _map_of(project, entries, folder)
-    needed = [
-        entry
-        for entry in entries
-        if entry.mode != _GITLINK
-        and (
-            entry.path in (team_map, TASKS)
-            or _is_task_file(entry.path)
-            or (with_specs and _SPEC_RE.fullmatch(entry.path))
-        )
-    ]
-    blobs = _blobs(project, sorted({entry.object_id for entry in needed}))
-    if any(entry.path.startswith(f"{TASKS}/") for entry in entries):
-        (folder / TASKS).mkdir()
+    needed = [entry for entry in entries if entry.path == team_map or wanted(entry)]
+    blobs = _blobs(
+        project,
+        sorted({entry.object_id for entry in needed if entry.mode != GITLINK}),
+    )
+    if any(entry.path.startswith(f"{kept}/") for entry in entries):
+        (folder / kept).mkdir(parents=True)
     for entry in needed:
         path = workspace.guard(folder, entry.path).path
         try:
@@ -486,6 +492,9 @@ def _copy(project: Path, commit: str, folder: Path, with_specs: bool) -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             if entry.mode == _LINK:
                 path.symlink_to(".")
+                continue
+            if entry.mode == GITLINK:
+                (path / workspace.GIT_ENTRY).mkdir(parents=True)
                 continue
             with path.open("xb") as stream:  # never over a name this disk calls equal
                 stream.write(blobs[entry.object_id])
@@ -504,10 +513,15 @@ def _not_copied(error: OSError) -> str:
     return f"{what}rename the file in git when this disk refuses its name"
 
 
-def read_commit(
-    project: Path, commit: str, with_spec: Callable[[TeamTask], bool] | None
-) -> Files:
-    """What the files of `commit` say, as `read_folder` would of the same files on disk."""
+def in_a_copy(
+    project: Path,
+    commit: str,
+    kept: str,
+    wanted: Callable[[_Entry], bool],
+    read: Callable[[Path], _Answer],
+) -> _Answer:
+    """What `read` says of a temporary folder that holds the files of `commit` as `_copy` puts them
+    there. A problem it raises names the commit, and no longer that folder."""
     folder = project
     in_part = (
         "; to fix, when this is a partial clone, run git fetch --refetch --no-filter origin in the "
@@ -516,8 +530,8 @@ def read_commit(
     try:
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name).resolve()
-            _copy(project, commit, folder, with_spec is not None)
-            return read_folder(folder, with_spec)
+            _copy(project, commit, folder, kept, wanted)
+            return read(folder)
     except CouldNotMeasure as problem:
         # Only of an object that git does not hold here is the project itself named.
         missing = problem.path == project
@@ -527,3 +541,19 @@ def read_commit(
     except OSError as error:
         what = f"the files {_not_copied(error)}"
     raise CouldNotMeasure(project, None, f"in the commit {commit}, {what}")
+
+
+def read_commit(
+    project: Path, commit: str, with_spec: Callable[[TeamTask], bool] | None
+) -> Files:
+    """What the files of `commit` say, as `read_folder` would of the same files on disk."""
+
+    def wanted(entry: _Entry) -> bool:
+        path = entry.path
+        in_a_spec = with_spec is not None and _SPEC_RE.fullmatch(path) is not None
+        read = path == TASKS or _is_task_file(path) or in_a_spec
+        return read and entry.mode != GITLINK
+
+    return in_a_copy(
+        project, commit, TASKS, wanted, lambda folder: read_folder(folder, with_spec)
+    )
