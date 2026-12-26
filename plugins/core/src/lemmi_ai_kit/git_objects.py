@@ -234,12 +234,16 @@ def default_branch(repository: Path) -> DefaultBranch:
 
 def branch_not_known(repository: Path) -> str:
     """What to print for `BranchState.NOT_KNOWN`, with the way out. When `origin/HEAD` names a branch
-    that the repository has no copy of, the text says so, and which one when its name can be shown."""
+    that the repository has no remote-tracking copy of, the text says so, and which one when its name
+    can be shown. A local branch of that name may still be here."""
     name = _gone_branch(repository)
     gone = ""
     if name:
         shown = f"the branch {name}" if _SHOWN_NAME_RE.fullmatch(name) else "a branch"
-        gone = f": origin/HEAD names {shown}, and no copy of it is here, as after the host renamed or deleted it"
+        gone = (
+            f": origin/HEAD names {shown}, and no remote-tracking copy of it is here, as after "
+            "the host renamed or deleted it"
+        )
     return f"the default branch of origin is not known{gone}; {way_to_the_branch(repository)}"
 
 

@@ -284,6 +284,9 @@ def test_the_text_names_a_deleted_branch_that_origin_head_still_names(
     before = snapshot(tmp_path)
     said = said_of(folder)
     assert "origin/HEAD" in said and f" {name}," in said, said
+    # The clone still has its own branch of that name: only origin's copy is gone.
+    assert git(folder, "rev-parse", "--verify", f"refs/heads/{name}")
+    assert "no remote-tracking copy of it is here" in said, said
     assert snapshot(tmp_path) == before
 
 
