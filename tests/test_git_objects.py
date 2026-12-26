@@ -96,6 +96,16 @@ def renamed_and_the_old_copy_pruned(root: Path) -> Path:
     return clone
 
 
+def deleted_on_the_host(root: Path, name: str = "main") -> Path:
+    clone = cloned(root, name)
+    source = root / "host.git"
+    git(source, "branch", "trunk")
+    git(source, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    git(source, "branch", "-D", name)
+    git(clone, "fetch", "-q", "--prune")
+    return clone
+
+
 def after_a_first_push(root: Path) -> Path:
     git(root, "init", "-q", "--bare", "-b", "main", "host.git")
     work = repository(root / "work", str(root / "host.git"), commit=True)
@@ -253,6 +263,59 @@ def test_a_default_branch_that_is_not_known_is_not_guessed_and_its_text_names_th
     assert run(folder, fetch, set_head) == 0
     assert snapshot(tmp_path) != before  # the comparison above can fail
     assert default_branch(folder) == on_the_host(tmp_path)
+
+
+def said_of(folder: Path) -> str:
+    """The text for a default branch that is not known, without the way out, which names the folder."""
+    way = git_objects.way_to_the_branch(folder)
+    text = git_objects.branch_not_known(folder)
+    assert text.endswith(f"; {way}"), text
+    return text.removesuffix(f"; {way}")
+
+
+# The last name has letters of another script, which mean nothing to a shell.
+@pytest.mark.parametrize(
+    "name", ["main", "release/v1.2", "\u0433\u0456\u043b\u043a\u0430"]
+)
+def test_the_text_names_a_deleted_branch_that_origin_head_still_names(
+    tmp_path: Path, name: str
+) -> None:
+    folder = deleted_on_the_host(tmp_path, name)
+    before = snapshot(tmp_path)
+    said = said_of(folder)
+    assert "origin/HEAD" in said and f" {name}," in said, said
+    assert snapshot(tmp_path) == before
+
+
+def test_the_text_names_the_old_name_of_a_branch_the_host_renamed(
+    tmp_path: Path,
+) -> None:
+    said = said_of(renamed_and_the_old_copy_pruned(tmp_path))
+    assert "origin/HEAD" in said and " main," in said, said
+
+
+@pytest.mark.parametrize("name", ["x$(id)", "a`id`", "a!b", "a/-b", "it's"])
+def test_a_gone_branch_that_a_shell_reads_as_more_is_not_shown(
+    tmp_path: Path, name: str
+) -> None:
+    """As `team-project where` hides such a name: an agent may put a printed name into a command."""
+    said = said_of(deleted_on_the_host(tmp_path, name))
+    assert "origin/HEAD" in said and name not in said, said
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        after_a_first_push,
+        fetched_by_a_git_that_does_not_set_it,
+        naming_no_branch_of_origin,
+    ],
+)
+def test_the_text_names_no_branch_when_origin_head_names_none_of_origin(
+    tmp_path: Path, state: Callable[[Path], Path]
+) -> None:
+    said = said_of(state(tmp_path))
+    assert said == "the default branch of origin is not known"
 
 
 def test_the_way_out_asks_origin_on_a_branch_that_follows_another_remote(

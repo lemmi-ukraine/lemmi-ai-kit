@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -63,6 +64,9 @@ _REDIRECTING = frozenset(
 _ORIGIN_BRANCHES = "refs/remotes/origin/"
 _ORIGIN_HEAD = f"{_ORIGIN_BRANCHES}HEAD"
 _FETCHED = "FETCH_HEAD"  # git's file about the last fetch
+# A branch's name that a message can show: an agent may put it into a command, where no letter or
+# digit of any script and none of these signs means more than itself. No part begins with `-`.
+_SHOWN_NAME_RE = re.compile(r"(?!-)[\w.+@-]+(?:/(?!-)[\w.+@-]+)*")
 
 
 class _GitFailed(Exception):
@@ -229,8 +233,27 @@ def default_branch(repository: Path) -> DefaultBranch:
 
 
 def branch_not_known(repository: Path) -> str:
-    """What to print for `BranchState.NOT_KNOWN`, with the way out."""
-    return f"the default branch of origin is not known; {way_to_the_branch(repository)}"
+    """What to print for `BranchState.NOT_KNOWN`, with the way out. When `origin/HEAD` names a branch
+    that the repository has no copy of, the text says so, and which one when its name can be shown."""
+    name = _gone_branch(repository)
+    gone = ""
+    if name:
+        shown = f"the branch {name}" if _SHOWN_NAME_RE.fullmatch(name) else "a branch"
+        gone = f": origin/HEAD names {shown}, and no copy of it is here, as after the host renamed or deleted it"
+    return f"the default branch of origin is not known{gone}; {way_to_the_branch(repository)}"
+
+
+def _gone_branch(repository: Path) -> str:
+    """The branch of `origin` that its HEAD names here, asked only once it is known that the repository
+    has no copy of it; empty when that ref is absent or names no branch of `origin`."""
+    folder = Path(os.path.realpath(repository))
+    try:
+        named = os.fsdecode(_git(folder, "symbolic-ref", "-q", _ORIGIN_HEAD))
+    except _GitFailed:
+        return ""
+    if not named.startswith(_ORIGIN_BRANCHES):
+        return ""
+    return named.removeprefix(_ORIGIN_BRANCHES).strip("\n")
 
 
 def way_to_the_branch(repository: Path) -> str:
