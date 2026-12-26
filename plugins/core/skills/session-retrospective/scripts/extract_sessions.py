@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -110,6 +110,10 @@ SCHEMA_VERSION = 14
 # harness says were cut off while they were written, with what the transcript kept of each and the
 # nearest record of a cause, main thread and sub-agents apart, and stats.cutReplies, their totals
 # (see the comment above CUT_REPLY_OPENING).
+# v15 renames and removes no key. Inside sessions[].knowledgeUse.homeReads it adds skillFiles, the
+# reads of each skill's SKILL.md by the skill's name, and it MOVES counts of a session that started
+# in a folder above the run's project: that project is then the root its reads are measured
+# against, no longer the folder above it (_home_root).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -1243,8 +1247,9 @@ def iter_jsonl(path, left_out=None, unreadable=None):
 def copied_helper_record(obj, sid):
     """True for a record of a helper transcript in the folder of session `sid` that a fork copied
     with the folder of the session it was forked from. Such a copy carries no FORKED_FROM: it still
-    names the source in its `sessionId`, where a helper's own record names the session whose folder
-    it is in. A record with no `sessionId` is the session's own."""
+    names the session that made it in its `sessionId`, where a helper's own record names the session
+    whose folder it is in. In a fork of a fork that is an older session than the one it was forked
+    from. A record with no `sessionId` is the session's own."""
     owner = obj.get("sessionId")
     return isinstance(owner, str) and owner not in ("", sid)
 
@@ -1294,8 +1299,10 @@ def process_session(
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
     it). The caller reports the number: it is not part of the returned session. `run`, when given, is
     {"ids": the ids of the run's sessions, "taken": the origins of the copies that forks already in
-    the run kept}: a record a fork copied is left out when another session counts it
-    (counted_elsewhere); with none, every copy is kept. `copies`, when given, receives
+    the run kept, "project": the path of the run's kit project, or None when it could not be
+    measured}: a record a fork copied is left out when another session counts it
+    (counted_elsewhere); with none, every copy is kept; and the home reads of a session started
+    above that project are measured against it (_home_root). `copies`, when given, receives
     {session id: {"left out": number, "kept": number, "origins": those of the kept ones}} for a
     fork, its helpers' transcripts included. `rules` is the
     run's rule-action file (load_rule_actions), which sessions[].knowledgeUse.ruleActions counts
@@ -1600,7 +1607,8 @@ def process_session(
     is_fork = copied["left out"] + copied["kept"] > 0  # by its main transcript alone
     fork = {"sid": sid, "run": run, "copied": copied}
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
-    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
+    project = None if run is None else run["project"]
+    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, project)
     try:  # v10: a pass of its own, which never costs the session the keys above
         sess["kitUsage"] = kit_usage_for_session(jsonl_path)
     except Exception as exc:  # the class only: the message may hold a path or a name
@@ -1943,7 +1951,9 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
 # counts sit beside the classes, as the comment above ERROR_CATEGORIES asks of a new measure, so
 # no class, exit code or digest gate moves. Every count is a floor, and extractor-output-schema.md
 # says where each one stops.
-#   * The project root is the first `cwd` the main transcript records. A Read is a home read when
+#   * The project root is the first `cwd` the main transcript records, or the kit project the run
+#     is started from when that lies below it: a session started in a folder that holds several
+#     projects is measured against the one the run is for (_home_root). A Read is a home read when
 #     it names a README.md inside the root (not the root's own), a SKILL.md or a file under a
 #     skill's references/ inside the root or under the plugin cache (~/.claude/plugins), or a file
 #     under .claude/rules/ inside the root. A file of those shapes anywhere else counts apart, as
@@ -1956,6 +1966,10 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
 #     command of a pipeline or in a list sent to the background ends with it (_shell_places).
 #     After a move whose target is not plain text the place is not known, and a relative path
 #     read from there is not counted.
+#   * skillFiles names the skills: each read of a SKILL.md by a Read, a shell read or a
+#     `git show <revision>:<path>`, wherever the file lies, under the name of the folder that
+#     holds it (_skill_file). A skill followed from its file is loaded by no Skill call, so
+#     nothing else in the aggregate names it.
 #   * Every path is placed from its own text (_path_key): the root, a record's cwd, a path read
 #     and a move's target alike. `$`, `%` and a backtick are legal in a folder's name, so text a
 #     transcript records is placed as written; a word of a shell command that holds one is not
@@ -2187,6 +2201,31 @@ def _classify_home(path, root, cache, base, home):
     if _is_inside(key, cache) and _home_shape(key[1][len(cache[1]) :]) == "skill":
         return "skill"
     return None if _home_shape(key[1]) is None else "outside"
+
+
+def _home_root(started, project, home):
+    """(text, placed) of the folder the home reads are measured against: `started`, the folder the
+    session started in, or `project`, the kit project of the run, when it lies below `started`. A
+    folder that holds several projects is no project of its own to a run for one of them. A session
+    that started anywhere else keeps its own folder."""
+    root, own = _path_key(started, home=home), _path_key(project, home=home)
+    return (project, own) if own != root and _is_inside(own, root) else (started, root)
+
+
+def _skill_file(path, base, home):
+    """The skill whose SKILL.md `path` names, as a key (_kit_key's rule for a skill's name), or
+    None for any other file. It is the name of the folder that holds the file, read from the path's
+    own text, so a path that starts with a variable still names its skill; a path that names no
+    folder there (`SKILL.md`, `../SKILL.md`) is placed against `base` (placed, or None). A name
+    that cannot be told is KIT_OTHER_KEY."""
+    parts = path.strip().replace("\\", "/").split("/")
+    if parts[-1].casefold() != "skill.md":
+        return None
+    name = parts[-2] if len(parts) > 1 else ""
+    if name in ("", ".", ".."):
+        key = None if _SHELL_UNKNOWN_RE.search(path) else _path_key(path, base, home)
+        name = key[1][-2] if key is not None and len(key[1]) > 1 else ""
+    return _kit_key(name, KIT_SKILL)
 
 
 def _record_cwd(obj):
@@ -2739,21 +2778,43 @@ def _shell_read_paths(tool, command, place, home):
     shell = "PowerShell" if tool == "PowerShell" else "Bash"
     if not _SHELL_READ_HINT_RE[shell].search(command):
         return []
-    reads = _SHELL_VERBS[shell][0]
+    return [
+        (word, here)
+        for item, here, fed, _ in _shell_places(tool, command, place, home)
+        for word in _shell_read_words(shell, item, fed)
+        if not _SHELL_UNKNOWN_RE.search(word)
+    ]
+
+
+def _shell_read_words(shell, words, fed):
+    """The words after the verb of one simple command that names files to read: every one that is
+    no option, when the first word is a read verb of `shell` (_SHELL_VERBS; `sed` only with -n, and
+    no Get-Content that a pipe feeds), else none."""
+    first = words[0].casefold()
+    if first not in _SHELL_VERBS[shell][0] or (fed and first in POWERSHELL_GET_CONTENT):
+        return []
+    if first == "sed" and not any(SED_QUIET_RE.fullmatch(word) for word in words[1:]):
+        return []
+    return [word for word in words[1:] if word and not word.startswith("-")]
+
+
+def _shell_skill_files(tool, command, place, home):
+    """The skill (_skill_file) of each SKILL.md one shell command, run at `place`, reads: with a
+    read verb, as _shell_read_paths reads it but for a word that holds a variable, whose skill can
+    still be plain text; and with `git show <revision>:<path>`, whose path starts at the top of the
+    repository, or, with a leading dot, where git runs."""
+    if "skill.md" not in command.casefold():
+        return []
+    shell = "PowerShell" if tool == "PowerShell" else "Bash"
     found = []
-    for item, here, fed, moving in _shell_places(tool, command, place, home):
-        first = item[0].casefold()
-        if moving or first not in reads or (fed and first in POWERSHELL_GET_CONTENT):
-            continue
-        quiet = any(SED_QUIET_RE.fullmatch(word) for word in item[1:])
-        if first != "sed" or quiet:
-            found.extend(
-                (word, here)
-                for word in item[1:]
-                if word
-                and not word.startswith("-")
-                and not _SHELL_UNKNOWN_RE.search(word)
-            )
+    for words, here, fed, _ in _shell_places(tool, command, place, home):
+        named = [(word, here) for word in _shell_read_words(shell, words, fed)]
+        ran, args = _git_run(words, here, home)
+        if _is_git_word(words[0]) and args[:1] == ["show"]:
+            shown = [word.rpartition(":")[2] for word in args[1:] if ":" in word]
+            named += [(path, ran if path.startswith(".") else None) for path in shown]
+        skills = (_skill_file(path, stands, home) for path, stands in named)
+        found.extend(skill for skill in skills if skill is not None)
     return found
 
 
@@ -2766,12 +2827,17 @@ def _home_reads_not_counted(tool_calls, reason):
         "root": None,
         "toolCalls": tool_calls,
     }
-    return {**out, **dict.fromkeys((*HOME_KINDS, "outsideRoot", "shellReads"))}
+    return {
+        **out,
+        **dict.fromkeys((*HOME_KINDS, "outsideRoot", "shellReads", "skillFiles")),
+    }
 
 
-def _home_reads(thread, root_text, root, cache, home):
+def _home_reads(thread, root_text, root, started, cache, home):
     """One thread's homeReads (`thread` from _prepared): its Read calls by home kind and outside
-    the root, and its shell reads by kind, beside its tool calls; with no root, not counted."""
+    the root, its shell reads by kind, and the reads of each skill's SKILL.md by the skill's name,
+    beside its tool calls; with no root, not counted. `started`, the placed folder the session
+    started in, places a relative path of a record that carries no cwd."""
     if root is None:
         return _home_reads_not_counted(thread["toolCalls"], NO_PROJECT_ROOT)
     out = {
@@ -2781,18 +2847,30 @@ def _home_reads(thread, root_text, root, cache, home):
         "toolCalls": thread["toolCalls"],
     }
     reads = dict.fromkeys((*HOME_KINDS, "outside"), 0)
+    skills = defaultdict(int)
     for path, place in thread["reads"]:
-        kind = _classify_home(path, root, cache, place or root, home)
+        kind = _classify_home(path, root, cache, place or started, home)
         if kind is not None:
             reads[kind] += 1
+        skill = _skill_file(path, place or started, home)
+        if skill is not None:
+            skills[skill] += 1
     shell = dict.fromkeys(HOME_KINDS, 0)
     for tool, command, place in thread["commands"]:
         for path, stands in _shell_read_paths(tool, command, place, home):
             kind = _classify_home(path, root, cache, stands, home)
             if kind in shell:
                 shell[kind] += 1
+        for skill in _shell_skill_files(tool, command, place, home):
+            skills[skill] += 1
     homes = {kind: reads[kind] for kind in HOME_KINDS}
-    return {**out, **homes, "outsideRoot": reads["outside"], "shellReads": shell}
+    return {
+        **out,
+        **homes,
+        "outsideRoot": reads["outside"],
+        "shellReads": shell,
+        "skillFiles": dict(sorted(skills.items())),
+    }
 
 
 def _prepared(uses, home):
@@ -2808,26 +2886,29 @@ def _prepared(uses, home):
     }
 
 
-def _counted_home_reads(main, sub):
-    """homeReads of both threads, each measured against the main thread's root."""
+def _counted_home_reads(main, sub, project):
+    """homeReads of both threads, each measured against one root (_home_root): the main thread's,
+    or the run's `project` below it."""
     home = _host_home()
-    root = _path_key(main["root"], home=home)
+    started = _path_key(main["root"], home=home)
+    text, root = _home_root(main["root"], project, home)
     cache = None if home is None else _path_key(home + "/.claude/plugins")
     threads = {"main": _prepared(main, home), "subAgents": _prepared(sub, home)}
     return {
-        name: _home_reads(thread, main["root"], root, cache, home)
+        name: _home_reads(thread, text, root, started, cache, home)
         for name, thread in threads.items()
     }
 
 
-def knowledge_use(main, sub, rules=None):
+def knowledge_use(main, sub, rules=None, project=None):
     """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally),
-    and the run's rule-action file (load_rule_actions; None when the walk was given none). It is
-    report-only, so a count that cannot be made never costs the session its place in the run:
-    both threads of that count then read not counted, with the error's name as the reason. The
-    home reads and the rule actions are guarded apart, so either stands when the other fails."""
+    the run's rule-action file (load_rule_actions; None when the walk was given none) and the path
+    of the run's kit project (None when it is not known). It is report-only, so a count that cannot
+    be made never costs the session its place in the run: both threads of that count then read not
+    counted, with the error's name as the reason. The home reads and the rule actions are guarded
+    apart, so either stands when the other fails."""
     try:
-        reads = _counted_home_reads(main, sub)
+        reads = _counted_home_reads(main, sub, project)
     except Exception as exc:  # report-only: the session is measured without this count
         reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
         reads = {
@@ -2863,7 +2944,7 @@ def knowledge_use(main, sub, rules=None):
 #   * A rootOnly rule counts a command only where it runs inside the folder that holds the rule
 #     file (that kit project, not the session's root): the record's cwd, then the moves
 #     before it (_shell_places, the walk the shell reads use), and for a git command its own -C
-#     options (_git_place). A command whose place is not known is tallied as unlocated.
+#     options (_git_run). A command whose place is not known is tallied as unlocated.
 #   * The cap bounds the text a pattern reads, not the time it takes: a pattern with nested
 #     quantifiers can still stall a run.
 KNOWLEDGE_NOT_CONFIGURED = "not-configured"
@@ -2987,14 +3068,15 @@ def load_rule_actions(directory):
     return {**config, "status": KNOWLEDGE_COUNTED}
 
 
-def _git_place(words, here, home):
-    """Where the simple command `words`, standing at `here` (placed, or None), runs: `here`, or,
-    when it runs git (its first word named git, GIT_NAMES), the folder git's -C options before
-    the subcommand name, each placed against the one before it as git does; None when that is
-    not known (a target that holds `$`, `%` or a backtick, or a relative one from nowhere)."""
+def _git_run(words, here, home):
+    """(place, args) of the simple command `words`, standing at `here` (placed, or None). The place
+    is where it runs: `here`, or, when it runs git (its first word named git, GIT_NAMES), the folder
+    git's -C options before the subcommand name, each placed against the one before it as git does;
+    None when that is not known (a target that holds `$`, `%` or a backtick, or a relative one from
+    nowhere). The args are git's words from the subcommand on, none when it runs no git."""
     at = next((i for i, word in enumerate(words) if _is_git_word(word)), None)
     if at is None:
-        return here
+        return here, []
     at += 1
     while at < len(words) and words[at].startswith("-") and words[at] != "--":
         option = words[at]
@@ -3004,7 +3086,7 @@ def _git_place(words, here, home):
             at += 2
         else:
             at += 1
-    return here
+    return here, words[at:]
 
 
 def _is_git_word(word):
@@ -3030,7 +3112,7 @@ def _rule_hits(tool, command, place, home, compiled, root):
             outcome = "counted"
             if root_only:
                 if not placed:
-                    where, placed = _git_place(words, here, home), True
+                    where, placed = _git_run(words, here, home)[0], True
                 if where is None or root is None:
                     outcome = "unlocated"
                 elif not _is_inside(where, root):
@@ -3113,9 +3195,10 @@ def _counted_rule_actions(main, sub, rules):
 # records this directory as the one it started in (_borrowed_folder): a dotted directory Claude Code
 # never ran in, a dotted twin of the home directory among them, reads no folder that is only another
 # directory's. When both ran there, Claude Code keeps their sessions in one folder, and all of them
-# are read. A folder found by the first name is taken unchecked, as before: a directory with no dot
-# in its path that Claude Code never ran in, with a "-" where its neighbour has a dot, reads that
-# neighbour's.
+# are read. A folder found by the first name is always used: a project that was moved may hold only
+# sessions that started in its old place. So a directory with no dot in its path that Claude Code
+# never ran in, with a "-" where its neighbour has a dot, reads that neighbour's; one warning line
+# then says that no session started here (_derive_session_dir).
 # A space, an underscore and an accented letter were measured on 2026-12-24 in one folder name: each
 # came out as "-". So the second name replaces every character that is no ASCII letter or digit.
 # Other punctuation, a dot that starts a folder name and an accent stored apart from its letter (as
@@ -3166,26 +3249,36 @@ def _first_recorded_cwd(transcript):
     return None
 
 
+def _recorded_starts(folder, cwd):
+    """What the main-session transcripts in folder record as the first working directory they carry:
+    (True, None) when one of them records cwd, else (False, the first one recorded, or None when
+    none records any). Only an ordinary file is opened: a named pipe would wait for a writer."""
+    elsewhere = None
+    for transcript in sorted(folder.glob("*.jsonl")):
+        started = _first_recorded_cwd(transcript) if transcript.is_file() else None
+        if started is not None and _is_same_dir(Path(started), cwd):
+            return True, None
+        elsewhere = elsewhere or started
+    return False, elsewhere
+
+
 def _borrowed_folder(folder, cwd):
     """Why the session folder found for cwd is not shown to be cwd's own, or None when it is.
 
-    A folder found by the first name (_encode_repo_path's) is taken as the directory's own without
-    a check, as before; it may be a twin's. One found only by the second name may be
-    another directory's (the comment above), so it is cwd's own only when a main-session transcript
-    in it records cwd as the first working directory it carries. When none of them records one,
-    nothing shows whose the folder is, and it is refused as well: the derivation then does what it
-    did before the second name existed, so no folder found before is lost and no other directory's
+    A folder found by the first name (_encode_repo_path's) is never refused; it may be a twin's,
+    and _derive_session_dir warns of that. One found only by the second name may be another
+    directory's (the comment above), so it is cwd's own only when a main-session transcript in it
+    records cwd as the first working directory it carries. When none of them records one, nothing
+    shows whose the folder is, and it is refused as well: the derivation then does what it did
+    before the second name existed, so no folder found before is lost and no other directory's
     sessions are read.
     """
     if folder.name.casefold() == _encode_repo_path(cwd).casefold():
         return None
-    recorded = False
-    for transcript in sorted(folder.glob("*.jsonl")):
-        started = _first_recorded_cwd(transcript)
-        if started is not None and _is_same_dir(Path(started), cwd):
-            return None
-        recorded = recorded or started is not None
-    if recorded:
+    started_here, elsewhere = _recorded_starts(folder, cwd)
+    if started_here:
+        return None
+    if elsewhere is not None:
         return (
             "holds no readable session that records this directory as the one it started in "
             "(those that record one started in another one)"
@@ -3219,6 +3312,9 @@ def _derive_session_dir(cwd=None, home=None):
         directory that is not the project root, or a folder Claude Code never ran in;
       * a directory whose folder is found only by the second name of _session_dir_names, when no
         session in it records that directory as the one it started in (_borrowed_folder).
+    Used, with one warning line on stderr: a folder found by the first name when its sessions record
+    only other directories as the one they started in. It is another directory's folder or that of a
+    project that was moved, and the two look the same.
     CLAUDE_PROJECT_DIR is not set in tool calls, so it cannot stand in for the working directory.
     `cwd` and `home` default to the process's own; they exist so that a test patches neither.
     """
@@ -3257,6 +3353,15 @@ def _derive_session_dir(cwd=None, home=None):
             f"  why:         {why}\n"
             f"  available:   {avail or '(none)'}\n"
             "  Pass the session dir explicitly as the first argument."
+        )
+    # One found by the second name got here because a session in it started in cwd.
+    started_here, elsewhere = _recorded_starts(found, cwd)
+    if not started_here and elsewhere is not None:
+        print(
+            "WARNING: the session folder may be another directory's: no session in it records this "
+            f"directory as the one it started in, and one records {elsewhere!r}. Unless this "
+            "project was moved from there, the sessions read are not its own.",
+            file=sys.stderr,
         )
     return found
 
@@ -3758,6 +3863,19 @@ def _home_read_line(label, reads):
     )
 
 
+def _skill_file_lines(main, sub):
+    """The line that names the skills whose SKILL.md a session read, by thread; none when it read
+    none, or the home reads were not counted."""
+    counts = [reads.get("skillFiles") or {} for reads in (main, sub)]
+    named = [", ".join(f"`{skill}` {n}" for skill, n in c.items()) for c in counts]
+    if not any(named):
+        return []
+    return [
+        f"- Skills whose SKILL.md was read: main thread {named[0] or 'none'}; sub-agents "
+        f"{named[1] or 'none'} (followed, reviewed or edited: a read does not say which)"
+    ]
+
+
 def _rule_line(rule, main, sub):
     """One rule's line: its count on the main thread and in the sub-agents, and for a rootOnly
     rule the commands with no known place, or the reason it was not counted."""
@@ -3808,9 +3926,13 @@ def _knowledge_use_lines(heading, use):
     L = [heading, ""]
     root = (homes.get("main") or {}).get("root")
     if root:
-        L.append(f"- Project root: `{root}` (the first working directory recorded)")
+        L.append(
+            f"- Project root: `{root}` (the first working directory recorded, or this run's "
+            "project when that lies below it)"
+        )
     L.append(_home_read_line("main thread", homes.get("main") or {}))
     L.append(_home_read_line("sub-agents", homes.get("subAgents") or {}))
+    L.extend(_skill_file_lines(homes.get("main") or {}, homes.get("subAgents") or {}))
     rules = _rule_action_lines(
         actions.get("main") or {}, actions.get("subAgents") or {}
     )
@@ -4335,17 +4457,19 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     below): one that does not fit is counted under `_other` of the same map, uses added.
 #   * A forked session's copies are not counted. Claude Code starts a fork's transcript with copies
 #     of the records of the session it was forked from, each with a new uuid and FORKED_FROM, which
-#     names the source session and record. The source counts each copied response, call, load and
-#     result, and the usage table adds sessions up, so counting the copies too counted them twice.
+#     names the source session and record. The session that made a record counts its response, call,
+#     load or result (in a fork of a fork not the source, which copied the record too), and the
+#     usage table adds sessions up, so counting the copies too counted them twice.
 #     A user or assistant record that carries FORKED_FROM, with any value but null, adds nothing:
 #     no tool, load, span, command, token or load version, and it neither ends a span nor stamps
 #     one. It is skipped whether or not the source's transcript is on disk, so a fork's figures do
 #     not depend on which other transcripts are left, and a source recorded before its transcript
 #     was deleted is never counted again through the fork; what the fork copied counts in the
-#     source's record, or nowhere when the source was never recorded. An attachment is still read,
-#     so a copied skill listing still gives the fork its exposure, and every record's `version`
-#     still counts in ccVersions. The fork's folder also holds copies of the source's helper
-#     transcripts. They lack the key and are told by the session they name (copied_helper_record).
+#     record of the session that made it, or nowhere when that one was never recorded. An
+#     attachment is still read, so a copied skill listing still gives the fork its exposure, and
+#     every record's `version` still counts in ccVersions. The fork's folder also holds copies of
+#     the source's helper transcripts. They lack the key and are told by the session they name
+#     (copied_helper_record).
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
@@ -4730,10 +4854,10 @@ def _kit_thread(path, thread, tally, run=None):
             obj.get(FORKED_FROM) is not None
             or (not main and copied_helper_record(obj, tally["session"]))
         ):
-            # A fork's copy of a record of the session it was forked from. That session counts
-            # the response, its calls and its loads, and the table adds sessions up, so counting
-            # the copy here too counted them twice. Skipped whether or not the source's
-            # transcript is on disk (the kit-usage comment above KIT_MANIFEST).
+            # A fork's copy of a record another session made. That session counts the response,
+            # its calls and its loads, and the table adds sessions up, so counting the copy here
+            # too counted them twice. Skipped whether or not the source's transcript is on disk
+            # (the kit-usage comment above KIT_MANIFEST).
             continue
         if spans.held is not None and otype in ("user", "assistant", "system"):
             spans.settle(local=_local_command_output(obj))
@@ -5568,8 +5692,8 @@ def _kit_shell_usage(shell, registry, usage):
 #     so a helper that replays its parent's responses adds nothing), before that record's tool
 #     blocks are read; a later record of the same id adds nothing. An assistant record with
 #     neither a message.id key nor a message.usage key is no response and adds nothing, and nor
-#     does a record a fork copied from the session it was forked from, which that session counts
-#     (the kit-usage comment above KIT_MANIFEST).
+#     does a record a fork copied, which the session that made it counts (the kit-usage comment
+#     above KIT_MANIFEST).
 #   * tokens is {thread: {model key: {quantity: n}}}, non-zero quantities only: `responses`, a
 #     count, and seven buckets that never overlap and add up to the response's four API
 #     quantities, so a sum over them counts each token once: `input` (input_tokens),
@@ -6594,6 +6718,11 @@ def main():
     since = None if selectors or notes else args.since
     until = None if selectors or notes else args.until
 
+    # The project this run is for, the kit project of the folder it is started from: the home reads
+    # of a session started above it are measured against it (_home_root). One that cannot be
+    # measured leaves each session its own folder.
+    project = None if unknown is not None else kit or os.getcwd()
+
     # v9: the rule-action file of the kit project of the folder the run is started from, read once
     # per run (see the rule-action comment below knowledge_use). Report-only: nothing in it stops
     # the run, a kit project that cannot be measured included.
@@ -6639,7 +6768,7 @@ def main():
     env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
     copies = {}  # session id -> the records it copied when it was forked (process_session)
-    run = {"ids": {f.stem for f in files}, "taken": set()}
+    run = {"ids": {f.stem for f in files}, "taken": set(), "project": project}
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}

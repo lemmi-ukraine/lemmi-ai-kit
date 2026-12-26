@@ -32,7 +32,7 @@ What each part holds:
   cited line, an identifier flag that orders the tasks, the document's own text cleaned of control
   characters and lone surrogates, a title paragraph that states the limits `--help` states, and a
   `--tasks` file that is never replaced, and is refused, naming the error's type and no message,
-  when the system refuses the write.
+  when the system refuses the write; a refusal hides nothing the run found.
 
 WHAT KEEPS IT HONEST. Every finding kind is fired at a planted positive, and every quiet result sits
 beside a case in the same repository that does draw its finding, so a result is quiet because of its
@@ -1421,7 +1421,8 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
 ) -> None:
     """A path is read at the commit's 40 digits, never at the spelling the document wrote, in a
     pinned citation and in one read at `--at`; so is the listing of a commit's tree that a bare
-    file name needs, and the look at each path's entry. The bare names are `ambiguous` findings, which is how the listing is asked
+    file name needs, and the look at each path's entry. The file's text is asked for by the id that
+    look gave. The bare names are `ambiguous` findings, which is how the listing is asked
     for; the reads and listings are the control that the trace sees them."""
     repo = _Fixture(tmp_path / "repo")
     short = repo.a[:9]
@@ -1440,11 +1441,12 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
     calls = _git_calls(trace)
 
     assert [f.kind for f in report.findings] == ["ambiguous", "ambiguous"]
-    named = [c for c in calls if c.startswith(("cat-file blob", "ls-tree"))]
+    named = [c for c in calls if c.startswith("ls-tree")]
     assert len([c for c in named if c.startswith("ls-tree -r")]) == 1, named
     assert len([c for c in named if c.startswith("ls-tree -z")]) == 2, named
-    assert [c.split()[0] for c in named].count("cat-file") == 2, named
     assert all(repo.a in c for c in named), named
+    reads = [c for c in calls if c.startswith("cat-file blob")]
+    assert reads == [f"cat-file blob {repo.blob}"]
 
 
 def _object_id(kind: str, content: bytes) -> str:
@@ -1881,6 +1883,13 @@ def test_tc01_each_form_cite_check_reads_resolves_to_the_lines_it_cites(
         ("plain, read at a branch", "docs/a.md:1", "main", _FORM.PLAIN, ("l1",)),
         ("plain, at an abbreviated id", "docs/a.md:2", a[:9], _FORM.PLAIN, ("l2",)),
         ("pinned URL", url, None, _FORM.PINNED_URL, ("l1", "l2")),
+        (
+            "pinned URL of a Markdown file's source",
+            url.replace("#", "?plain=1#"),
+            None,
+            _FORM.PINNED_URL,
+            ("l1", "l2"),
+        ),
     ]
 
     for label, citation, at, form, lines in rows:
@@ -2524,8 +2533,8 @@ def test_a_commit_path_with_a_parent_segment_never_asks_git(
 def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """citation-resolver#NFR-03 measured on the side git shows: one look at the entry and one
-    `cat-file` per commit and path."""
+    """citation-resolver#NFR-03 measured on the side git shows: one look at the entries of a commit
+    and one `cat-file` per file."""
     repo = _Fixture(tmp_path / "repo")
     trace = tmp_path / "git.trace"
     _write(repo.root / "docs" / "b.md", "b\n")
@@ -2541,7 +2550,88 @@ def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     assert report.findings == ()
     reads = [call for call in _git_calls(trace) if call.startswith("cat-file blob")]
     assert len(reads) == 2, reads
-    assert len([c for c in _git_calls(trace) if c.startswith("ls-tree")]) == 2
+    assert len([c for c in _git_calls(trace) if c.startswith("ls-tree")]) == 1
+
+
+def test_the_git_calls_follow_the_commits_and_the_files_not_the_paths_at_each_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """citation-resolver#NFR-01 at its slow end: every citation another commit and path. Two calls
+    for each made 2,000 of them last a minute. 120 files at two commits, one file changed between
+    them, are 240 citations: two looks at each commit, a hundred paths at most in one, and 121
+    texts. Each citation still gets its own file's line, at its own commit."""
+    repo = _Fixture(tmp_path / "repo")
+    paths = [f"many/f{n}.md" for n in range(120)]
+    for path in paths:
+        _write(repo.root / path, f"{path} old\n")
+    _git(repo.root, "add", "many")
+    _git(repo.root, "commit", "-q", "-m", "old")
+    old = _git(repo.root, "rev-parse", "HEAD")
+    _write(repo.root / paths[7], f"{paths[7]} new\n")
+    _git(repo.root, "commit", "-q", "-m", "new", "--", paths[7])
+    new = _git(repo.root, "rev-parse", "HEAD")
+    trace = tmp_path / "git.trace"
+
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+    report = _check(
+        tmp_path, repo.root, *[f"See {c}:{p}:1." for c in (old, new) for p in paths]
+    )
+    calls = _git_calls(trace)
+
+    assert report.findings == () and report.not_checked == ()
+    lines = [f"{path} old" for path in paths] * 2
+    lines[120 + 7] = f"{paths[7]} new"
+    assert [cited for _, cited in _read(report)] == [(line,) for line in lines]
+    assert len([call for call in calls if call.startswith("ls-tree")]) == 4
+    assert len([call for call in calls if call.startswith("cat-file blob")]) == 121
+
+
+def test_a_folder_cited_at_a_commit_is_missing_beside_the_file_in_it(
+    tmp_path: Path,
+) -> None:
+    """Both are looked up in one call, where git names the file and not the folder. A folder is no
+    file, so it is missing and never a text that git could not read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "notes.d" / "in.md", "in\n")
+    _git(repo.root, "add", "notes.d")
+    _git(repo.root, "commit", "-q", "-m", "a folder named like a file")
+    tip = _git(repo.root, "rev-parse", "HEAD")
+
+    report = _check(
+        tmp_path, repo.root, f"See {tip}:notes.d:1.", f"See {tip}:notes.d/in.md:1."
+    )
+
+    assert _only(report)[:2] == ("missing-file", f"{tip}:notes.d:1")
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("in",))]
+
+
+def test_one_path_git_cannot_look_up_does_not_take_the_others_with_it(
+    tmp_path: Path,
+) -> None:
+    """The paths of a commit are looked up in one call, and git refuses the whole call when it
+    cannot read one folder of the tree. The file whose text is gone is not checked: it is in the
+    tree, so it is not missing. The control is the first, which is read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "gone" / "b.md", "b\n")
+    _write(repo.root / "docs" / "c.md", "no text\n")
+    _git(repo.root, "add", "gone", "docs")
+    _git(repo.root, "commit", "-q", "-m", "more")
+    tip = _git(repo.root, "rev-parse", "HEAD")
+    for name in ("HEAD:gone", "HEAD:docs/c.md"):
+        lost = _git(repo.root, "rev-parse", name)
+        stored = repo.root / ".git" / "objects" / lost[:2] / lost[2:]
+        stored.chmod(0o600)
+        stored.unlink()
+    cited = [f"{tip}:{path}:1" for path in ("docs/a.md", "gone/b.md", "docs/c.md")]
+
+    report = _check(tmp_path, repo.root, *[f"See {each}." for each in cited])
+
+    assert _read(report) == [(_FORM.COMMIT_PINNED, ("l1",))]
+    assert report.findings == ()
+    assert [(each.citation, each.reason) for each in report.not_checked] == [
+        (cited[1], "git ls-tree could not read the commit"),
+        (cited[2], "git cat-file could not read the file"),
+    ]
 
 
 def test_the_resolved_lines_are_the_whole_range_the_citation_covers(
@@ -3634,7 +3724,7 @@ def test_tc33_tasks_never_replaces_a_file_and_a_refusal_writes_nothing(
         )
 
         assert code == 2, (target, lines)
-        assert len(lines) == 1 and lines[0].startswith("error: --tasks"), lines
+        assert lines[0].startswith("error: --tasks"), lines
         assert reason in lines[0], lines
 
     assert (repo.root / "existing.md").read_text(encoding="utf-8") == "KEEP"
@@ -3645,6 +3735,48 @@ def test_tc33_tasks_never_replaces_a_file_and_a_refusal_writes_nothing(
         capsys, "doc.md", "--project", str(repo.root), "--tasks", "docs/new-tasks.md"
     )
     assert code == 0 and (repo.root / "docs" / "new-tasks.md").is_file()
+
+
+# A file that exists, the document itself, a folder that is not there, a name the system refuses. The
+# last is refused at the write, which a run that could not read its document never comes to.
+_REFUSED_TARGETS = ("kept.md", "doc.md", "nosuch/t.md", "t" * 300 + ".md")
+_REFUSED_RUNS = [
+    pytest.param(document, alone, target, id=f"{found}-{target[:12]}")
+    for document, alone, found, targets in (
+        ("doc.md", 1, "a finding", _REFUSED_TARGETS),
+        ("clean.md", 0, "no finding", _REFUSED_TARGETS),
+        ("open.md", 2, "not measured", _REFUSED_TARGETS[:3]),
+    )
+    for target in targets
+]
+
+
+@pytest.mark.parametrize(("document", "alone", "target"), _REFUSED_RUNS)
+def test_a_refused_tasks_file_hides_nothing_the_run_found(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    document: str,
+    alone: int,
+    target: str,
+) -> None:
+    """A second run on one day names the task file of the first, and the refusal was all it printed,
+    over a document with a dead line. The refusal is still the first line and the exit still 2,
+    whatever the run found; under it stands every line that the run without `--tasks` prints."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "kept.md", "KEEP")
+    _write(repo.root / "doc.md", "See docs/a.md:99.\n")
+    _write(repo.root / "clean.md", "See docs/a.md:3.\n")
+    _write(repo.root / "open.md", "```\nSee docs/a.md:3.\n")
+    project = ("--project", str(repo.root))
+    before = _contents(repo)
+
+    alone_code, alone_lines = _cli(capsys, document, *project)
+    code, lines = _cli(capsys, document, *project, "--tasks", target)
+
+    assert (alone_code, code) == (alone, 2)
+    assert lines[0].startswith(f"error: --tasks {target}"), lines
+    assert lines[1:] == alone_lines
+    assert _contents(repo) == before
 
 
 def test_tasks_names_the_document_by_any_spelling_of_its_path(
@@ -4466,6 +4598,29 @@ def test_a_json_string_with_a_fence_that_never_closes_is_could_not_measure(
     assert _cited(closed) == []
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~", "  ```text", "```\n"], ids=ascii)
+def test_a_json_list_of_a_texts_lines_is_read_line_by_line(
+    tmp_path: Path, fence: str
+) -> None:
+    """A document can keep a text as a list of its lines. A fence is then alone in its string, where
+    it hides nothing, and it stopped the run. Each line is read, those between two fences too: a
+    list of strings is not known to be one text. The controls are the same text in one string, where
+    the fence is a block, and a string of two lines whose fence never closes, which still stops the
+    run."""
+    text = ["Example:", fence, "see docs/a.md:77", fence.strip()[:3], "see docs/a.md:4"]
+
+    as_list = _units(tmp_path, json.dumps({"lines": text}), "list.json")
+    as_one = _units(tmp_path, json.dumps({"lines": "\n".join(text)}), "one.json")
+
+    assert _cited(as_list) == ["docs/a.md:77", "docs/a.md:4"]
+    assert [unit.json_path for unit in as_list.units] == [
+        f"$.lines[{index}]" for index in range(5)
+    ]
+    assert _cited(as_one) == ["docs/a.md:4"]
+    with pytest.raises(CouldNotMeasure):
+        _units(tmp_path, json.dumps(["```\nsee docs/a.md:77"]), "two.json")
+
+
 # citation-resolver#CH-06, X1 and X8: a Markdown document is could not measure for two shapes of
 # fence, and a JSON string follows both. The first is a fence that never closes. The second is a
 # fence that holds the opening of another block, a fence line of its own character, as long as its
@@ -4626,9 +4781,9 @@ def test_a_tasks_file_in_a_folder_the_system_refuses_is_a_usage_error_with_no_fi
         locked.chmod(0o700)
 
     assert code == 2, lines
-    assert lines == [
+    assert lines[0] == (
         "error: --tasks locked/t.md: could not be written (PermissionError)"
-    ]
+    )
     assert not (locked / "t.md").exists()
     # The control: the same run into a folder that takes a file writes it.
     code, lines = _cli(
@@ -4652,7 +4807,7 @@ def test_a_tasks_file_name_the_system_refuses_is_a_usage_error_not_a_raw_message
     code, lines = _cli(capsys, "doc.md", "--project", str(repo.root), "--tasks", name)
 
     assert code == 2, lines
-    (line,) = lines
+    line = lines[0]
     match = re.fullmatch(
         rf"error: --tasks {name}: could not be written \((\w+)\)", line
     )
@@ -4796,17 +4951,15 @@ def test_a_partial_tasks_file_that_cannot_be_removed_is_said_to_remain(
     stuck = _TargetThatCannotBeRemoved(repo.root / "t.md")
     gone = _TargetWithAFailingWrite(repo.root / "u.md")
 
-    with pytest.raises(cite_check.FlagRefused) as left:
-        cite_check.check(document, repo.root, tasks=stuck)
-    with pytest.raises(cite_check.FlagRefused) as taken_back:
-        cite_check.check(document, repo.root, tasks=gone)
+    left = cite_check.check(document, repo.root, tasks=stuck)
+    taken_back = cite_check.check(document, repo.root, tasks=gone)
 
-    assert str(left.value) == (
+    assert left.tasks_refused == (
         "--tasks t.md: could not be written (OSError); "
         "a partial file remains at that path"
     )
     assert (repo.root / "t.md").is_file() and (repo.root / "t.md").stat().st_size > 0
-    assert str(taken_back.value) == "--tasks u.md: could not be written (OSError)"
+    assert taken_back.tasks_refused == "--tasks u.md: could not be written (OSError)"
     assert not (repo.root / "u.md").exists()
 
 

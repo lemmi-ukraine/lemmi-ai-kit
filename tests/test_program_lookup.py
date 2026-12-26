@@ -14,12 +14,12 @@ which imports `flow_support.py`'s; `code_index.py` and `launch_session.py` resol
 own `find_uv` and `find_cli`. A skill script or a hook imports only the standard library, and a
 pack is copied alone.
 
-No Windows machine runs these tests. The simulation: on POSIX an empty or `.` PATH entry makes a
-bare name resolve in the child's working folder, which is the hazard's shape, so a `git` planted
-there runs from a bare start and does not run from the path `find_program` returns. The lookup's
-Windows branch runs on POSIX in a child that sets `os.name` to `nt` around the one call, with each
-folder written with a leading `//`, which `ntpath` reads as a UNC share and macOS and Linux read
-as the same folder.
+No Windows machine runs these lookups but `find_uv`'s. The simulation: on POSIX an empty or `.`
+PATH entry makes a bare name resolve in the child's working folder, which is the hazard's shape,
+so a `git` planted there runs from a bare start and does not run from the path `find_program`
+returns. The lookup's Windows branch runs on POSIX in a child that sets `os.name` to `nt` around
+the one call, with each folder written with a leading `//`, which `ntpath` reads as a UNC share
+and macOS and Linux read as the same folder.
 
 THE SURFACE, in numbers the tests assert:
 - the census reads every tracked `plugins/**/*.py` less the skill test modules
@@ -49,6 +49,8 @@ THE SURFACE, in numbers the tests assert:
   lookups: 3 with folders it must pass ahead of, or without, the stand-in's, 1 with PATH removed,
   1 with PATH empty, and 2 on the Windows branch, which must pass a folder holding `git.cmd` and
   `git.bat` for a later one holding `git.exe`, and find nothing in that folder alone;
+- 2 lookups of `find_uv` on the Windows branch, which must pass a folder rooted with no drive for
+  a later one, and find nothing in that folder alone;
 - 16 holders of the helpers (15 of all three functions, the launcher of the predicate only), each
   compared with the reference by syntax tree;
 - 27 bindings of the three resolver names on the payload (15 holders of `find_program`, the 2
@@ -1232,6 +1234,38 @@ def test_find_program_on_windows_looks_only_for_the_exe_createprocess_would_star
     alone = tmp_path / "outcome-alone.txt"
     assert _drive(holder, _WINDOWS_LOOKUP_CALL, work, alone, entries[0]) == (
         "raised FileNotFoundError: [Errno 2] No such file or directory: 'git'"
+    )
+    assert not any(markers.iterdir()), "the lookup started a program"
+
+
+_WINDOWS_FIND_UV_CALL = _WINDOWS_LOOKUP_CALL.replace('find_program("git")', "find_uv()")
+
+
+def test_find_uv_on_windows_skips_a_folder_rooted_with_no_drive(tmp_path: Path) -> None:
+    """The code index's own lookup, on the Windows branch: an earlier folder, written with no
+    drive as `\\tools` is, holds a `uv.cmd`; Windows would read it on whichever drive is
+    current, and `isabs` alone takes it as absolute on Python 3.11 and 3.12. The lookup returns
+    the later folder's `uv.exe`, and with the earlier folder alone it finds nothing. This case
+    runs on Windows too, where the working folder's drive makes the earlier folder reachable; on
+    POSIX the later one is written with a leading `//`, as above. Nothing is started."""
+    work, earlier, later, markers = (
+        tmp_path / name for name in ("work", "earlier", "later", "markers")
+    )
+    for folder in (work, earlier, later, markers):
+        folder.mkdir()
+    _write_program(earlier / "uv.cmd", markers / "earlier-ran")
+    _write_program(later / "uv.exe", markers / "later-ran")
+    rooted = os.path.splitdrive(earlier)[1]
+    accepted = str(later) if os.name == "nt" else f"/{later}"
+    outcome = tmp_path / "outcome.txt"
+    holder = "plugins/core/skills/flow-mapping/scripts/code_index.py"
+
+    path = os.pathsep.join((rooted, accepted))
+    assert _drive(holder, _WINDOWS_FIND_UV_CALL, work, outcome, path) == (
+        f"returned {os.path.join(accepted, 'uv.exe')!r}"
+    )
+    assert _drive(holder, _WINDOWS_FIND_UV_CALL, work, outcome, rooted) == (
+        "returned None"
     )
     assert not any(markers.iterdir()), "the lookup started a program"
 

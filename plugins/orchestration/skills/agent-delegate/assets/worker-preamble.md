@@ -5,17 +5,9 @@ project conventions: a host can attach the parent's project instructions to a na
 that copy can be the one the parent loaded when it started (observed once). Everything the worker
 must obey has to reach it some other way.
 
-**Point at this file by path. Do not paste its contents into the prompt instead.**
-
-That instruction is not a style preference. Across a measured corpus of 59 sub-agent transcripts,
-prompts that **restated** the rules inline were violated at **32 of 32 (100%)**; prompts that did
-not restate them were violated at **25 of 27 (93%)** — no measurable difference. The only
-transcripts with **zero** violations were the ones pointed at a rules *file* rather than given an
-inline restatement. That is a single condition in a small corpus, so treat it as the current best
-practice with a named test — re-measure the violation rate after adopting it — not as a law.
-
-The practical consequence is cheap either way: a pointer costs one line, and re-stating rules
-inline has no measured benefit to trade against it.
+**Point at this file by path. Do not paste its contents into the prompt instead:** rules restated in
+a prompt were broken no less often than rules left out (the measurement:
+[`orchestrate`](../../orchestrate/SKILL.md), brief contract item 8).
 
 ---
 
@@ -147,6 +139,24 @@ Assume this checkout is shared and that other sessions are writing to it right n
   was checked and committed in two separate calls while a peer staged in between.)
 - **A suite or gate verdict over a tree others are editing is void.** Snapshot the changed-file
   list before and after any run you will report, and discard the result if the set changed.
+- **Read the machine's free memory before each heavy run** (a full test suite, a whole-project type
+  check, a container stack, a large git operation), with the command, the memory idle line and the
+  memory stop line from your brief or the project's `AGENTS.md`. At or below the memory stop line
+  start none. Below the memory idle line, or with no lines written, start one only while no other
+  heavy run, a peer's included, is going on the machine, and never two gates (a full suite, a type
+  check) at once; a limit on runs at once in your brief, such as a lock, comes before both. If you
+  may not start, finish your other work, then return the run as not run, with the reading.
+- **At a time limit, end the whole process group, not only the program you started.** A limit from
+  `subprocess.run(timeout=...)` or an `alarm` before `exec` leaves its shells and tests running (once
+  132 endless shells). On macOS and Linux put `timeout -s KILL <seconds>` right before the program,
+  behind any lock command, and never before a git write; or use `start_new_session=True` and
+  `os.killpg` with SIGKILL: a child can ignore the default signal. Before you return, look for
+  leftovers, whose parent id is 1 (on a Linux desktop, that of the user's `systemd`), adding the
+  other programs you ran to the pattern: `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/'`.
+  Other sessions' running jobs stand in that list too. A row is yours only when you noted its process id
+  or its full command (`ps -o command= -p <pid>`) holds your scratch path: a Claude Code shell opens
+  with about 800 characters that are the same in every one. Stop only your own, by process id; when
+  unsure, report the row and leave it running.
 - **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
@@ -197,10 +207,6 @@ Workers are killed mid-run by usage limits often enough to matter — **22% of o
 sub-agent corpus returned nothing at all**. A worker that dies returns exactly what a worker that
 found nothing returns, so the orchestrator cannot tell a missing gate from a passing one.
 
-In the one recorded controlled contrast, a worker told to write its report early and incrementally
-survived the same usage window that killed its sibling, and delivered. One occurrence — so this is
-a practice with a named test (re-measure the no-return rate after adopting it), not a law.
-
 **Checkpoints.** The report holds what you found; a checkpoint holds where the work stands, so a
 successor can pick it up if you are stopped before the report or the continuation prompt of section
 5 is written. These rules bind the orchestrating session as much as every worker it starts.
@@ -221,10 +227,9 @@ successor can pick it up if you are stopped before the report or the continuatio
   and Continue sections, or the checkpoint file it names, one line or block per finished item, newest
   last. A brief that names neither still asks for one: a notes file named for your task in the
   scratch folder your brief or host gives you, whose path your return names. Never name a checkpoint
-  like a report (report, findings, summary, analysis): a harness that refuses those names accepts
-  others. A resumer reads the newest entry first, and a file kept in sections (Status, "Not
-  done", Continue, Next) has them rewritten from what has landed at every save, so no Next item names
-  landed work.
+  like a report: a harness that refuses those names accepts others. A resumer reads the newest entry
+  first, and a file kept in sections (Status, "Not done", Continue, Next) has them rewritten from what
+  has landed at every save, so no Next item names landed work.
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
   acting, and only the work since that checkpoint is lost.
@@ -280,12 +285,11 @@ once, and a resume starts from that state.
 
 ## 5 · Size, stop and close
 
-- **Size the work first.** Size it against your context before you start. If it will not fit one
-  session, say so and split it: into sub-agents when your brief makes you a coordinator, else into
-  staged sessions with a prompt each. Set a stop line in the unit
-  your host shows you (transcript size, tool calls or tokens); your brief or the project's host
-  rules may give it. Starting values, uncalibrated defaults and not measured limits: about 5 MB of
-  transcript or about 250 tool calls.
+- **Size the work against your context before you start.** If it will not fit one session, say so and
+  split it: into sub-agents when your brief makes you a coordinator, else into staged sessions with a
+  prompt each. Set a stop line in the unit your host shows you (transcript size, tool calls or
+  tokens); your brief or the project's host rules may give it. Starting values, uncalibrated defaults
+  and not measured limits: about 5 MB of transcript or about 250 tool calls.
 - **Plan the close.** At the stop line, or at a compaction notice, start no new work: run the Close
   block of your brief and write a continuation prompt for what remains. Do not carry on through a
   compaction. A coordinator is the exception: after a compaction it re-reads its checkpoint and git,

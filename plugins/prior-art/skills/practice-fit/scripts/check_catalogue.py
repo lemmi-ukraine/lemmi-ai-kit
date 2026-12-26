@@ -13,9 +13,10 @@ path would name a file of the skill, so a relative path is cannot-measure.
 
 Standard error carries the scan surface (`read:` lines). Standard output carries the result:
 `cannot measure:` lines, the counts by kind, carrier, kit status, action and grade and the
-have-or-better rows with a `covers:` clause, with --plan the counts by tier and cost, the
-coverage line, the met lessons with a `covers:` clause, the plan's path citations resolved and the
-count of those of a path both trees hold, with --onboard the local-item and kit-skill counts,
+have-or-better rows with a `covers:` clause and with each run mark, with --plan the counts by tier
+and cost, the coverage line, the met lessons with a `covers:` clause, the plan's path citations
+resolved and the count of those of a path both trees hold, with --onboard the local-item and
+kit-skill counts,
 `not checked:` lines, then `problems: <n>` and one line per problem as
 `<file>:<line>: <row>: <rule>: <message>`.
 
@@ -24,8 +25,9 @@ section, inside backticks or not) resolves to a file and a line under --source-r
 or the plan's own folder; one that none of them holds is a `plan citation` problem, a shortened
 path above all (`scaffold.py:414-425` for `src/kitcli/scaffold.py:414-425`),
 and the problem names the whole paths under the pinned roots that end in it. A line with no path
-(`:115`), a line written `#L12`, `#12`, `#L12C3` or `:L12` (either case of `L`), an absolute path
-and one that climbs out with `..` are problems with or without a root. A link to a heading
+(`:115`), a line written `#L12`, `#12`, `#L12C3` or `:L12` (either case of `L`), a citation directly
+inside underscores (`_docs/a.md:3_`), an absolute path and one that climbs out with `..` are
+problems with or without a root. A link to a heading
 (`guide.md#3-install`, a date `#2026-12-21`) and an issue reference (`owner/repo#7`) are no
 citation; a bare `#12` after a path with no extension is a line, a problem, where a root holds a
 file at that path (`scripts/run#12`).
@@ -286,8 +288,11 @@ PATH_CITATION = re.compile(
 # from a root, its last segment ending in an extension (a `.`, a letter, up to nine letters or
 # digits) or holding a letter after a `/`; LINES is a line or a range, the dash a hyphen or what a
 # word processor sets in its place. A token starts at no letter, digit, `_`, `.`, `/`, `\`, `@`, `+`
-# or `-`, which keeps `13:45:12`, `0.3.45:59` and `3:1` from reading as citations. A line with no
-# path before it (`, :115` after a citation) is read too, as one that names no file.
+# or `-`, which keeps `13:45:12`, `0.3.45:59` and `3:1` from reading as citations. Underscores
+# after the lines end the token unless the word goes on after them (`_see docs/a.md:3_`). A line
+# with no path before it (`, :115` after a citation, `_:115_`) is read too, as one that names no
+# file. What that grammar only counts, a citation directly inside underscores (`_docs/a.md:3_`,
+# where the first may be the name's own), is a problem here (`plan_citations`).
 PLAN_LINES = r"[0-9]{1,18}(?:[-\u2013\u2014\u2212][0-9]{1,18})?"
 PLAN_SEGMENT = r"[\w.@+-]+"
 PLAN_JOINER = r"(?:/|\\+)"
@@ -314,9 +319,9 @@ PLAN_CITATION = re.compile(
                 (?!-)
             )
         )
-      | (?<![\w./\\@+:-]) :(?P<bare>{PLAN_LINES})
+      | (?<![\w./\\@+:-]) (?:_+(?=:{PLAN_LINES}_))? :(?P<bare>{PLAN_LINES})
     )
-    (?!\w)
+    (?!_*[^\W_])
     """,
     re.VERBOSE,
 )
@@ -480,6 +485,11 @@ SEARCHED = "searched:"
 COVERS = "covers:"
 COVERS_NEAR_MISS = re.compile(r"[ \t*_`]*covers?[ \t]*:", re.IGNORECASE)
 COVERS_EXAMPLE = "covers: <kit citation> <the surface it handles>"
+# A have or better row says whether anybody ran the target's mechanism: a part of its Reason, cut
+# at `;`, is `not run` or `ran: <what was run, and what it showed>`, in any case and any markup.
+NOT_RUN = "not run"
+RAN = "ran:"
+RUN_MARK_TRIM = " \t*_`."
 QUOTE_OPEN = 'quote:"'
 QUOTE_CLOSE = '"'
 MAX_QUOTE_WORDS = 25
@@ -1831,6 +1841,19 @@ def searched_phrasings(cell: str) -> list[str] | None:
     ]
 
 
+def run_mark(reason: str) -> str | None:
+    """What a Reason says of running the target's mechanism: NOT_RUN, RAN, or None for neither.
+    One that holds both is NOT_RUN: a part of it is still only read."""
+    parts = [p.strip(RUN_MARK_TRIM).casefold() for p in seen_text(reason).split(";")]
+    if NOT_RUN in parts:
+        return NOT_RUN
+    told = any(
+        part.startswith(RAN) and any(char.isalnum() for char in part[len(RAN) :])
+        for part in parts
+    )
+    return RAN if told else None
+
+
 def split_coverage(body: str) -> tuple[str, str, str | None]:
     """(citation, surface, error) of a coverage clause's body: the citation is its first word, or
     the text between two backticks, so a path that holds a space can be cited."""
@@ -2162,6 +2185,17 @@ class RowChecker:
             self.problem(row, "rule 6", f"action {action} needs {COL_LANDS}")
         if action in TRIGGER_ACTIONS and not row.cell(COL_TRIGGER):
             self.problem(row, "rule 6", f"action {action} needs {COL_TRIGGER}")
+        reason = row.cell(COL_REASON)
+        # Only where rule 1 holds, so a wrong status or action is reported once.
+        have = action == ACTION_KEEP and row.cell(COL_STATUS) in STATUS_HAVE
+        if have and reason and run_mark(reason) is None:
+            self.problem(
+                row,
+                "rule 6",
+                f"the {COL_REASON} does not say whether anybody ran the target's mechanism; end "
+                f"it with '; {RAN} <what was run, and what it showed>' or '; {NOT_RUN}', before a "
+                "closing 'confirmed by:'",
+            )
 
     def rule_7(self, row: Row, status: str) -> None:
         reason = seen_text(row.cell(COL_REASON))
@@ -2229,6 +2263,7 @@ def catalogue_counts(rows: Sequence[Row]) -> list[str]:
     digits = [grade[1] if GRADE_PATTERN.fullmatch(grade) else grade for grade in grades]
     have = [row for row in rows if row.cell(COL_STATUS) in STATUS_HAVE]
     covered = [row for row in have if row.coverage]
+    marks = Counter(run_mark(row.cell(COL_REASON)) for row in have)
     return [
         count_line("kind", column(COL_KIND), KINDS, "rows"),
         count_line("carrier", column(COL_CARRIER), CARRIERS, "rows"),
@@ -2236,7 +2271,8 @@ def catalogue_counts(rows: Sequence[Row]) -> list[str]:
         count_line("action", column(COL_ACTION), ACTIONS, "rows"),
         count_line("grade source", letters, GRADE_LETTERS, "rows"),
         count_line("grade claim", digits, GRADE_DIGITS, "rows"),
-        f"have or better rows: {len(have)}, with a covers clause: {len(covered)}",
+        f"have or better rows: {len(have)}, with a covers clause: {len(covered)}, "
+        f"run: {marks[RAN]}, not run: {marks[NOT_RUN]}",
     ]
 
 
@@ -2642,6 +2678,7 @@ def plan_citations(lines: Sequence[str]) -> list[PlanCitation]:
         for match in PLAN_CITATION.finditer(text):
             token = match.group()
             if match.group("bare") is not None:
+                token = f":{match.group('bare')}"
                 error = (
                     f"'{token}' names a line and no file: write the path whole before "
                     f"every line, '<path>{token}'"
@@ -2668,6 +2705,13 @@ def plan_citations(lines: Sequence[str]) -> list[PlanCitation]:
                     error = f"'{token}' {refused}"
                 issue_path = path if bare and not refused else None
                 found.append(PlanCitation(number, token, None, error, issue_path))
+                continue
+            if path.startswith("_") and text.startswith("_", match.end()):
+                error = (
+                    f"'{token}_' stands directly inside underscores, and the first may be the "
+                    "file's own: write the citation in backticks"
+                )
+                found.append(PlanCitation(number, token, None, error))
                 continue
             found.append(plan_citation(number, token, path, match.group("lines")))
     return found

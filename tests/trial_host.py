@@ -71,7 +71,7 @@ def _log(path: Path, entry: Json) -> None:
 
 def settings(root: Path) -> dict[str, str]:
     """What `env.sh` sets."""
-    config = root / "config"
+    config, temporary = root / "config", str(root / "tmp")
     return {
         "PATH": str(root / "bin"),
         "GIT_CONFIG_GLOBAL": str(config / "gitconfig"),
@@ -84,6 +84,10 @@ def settings(root: Path) -> dict[str, str]:
         "ZDOTDIR": str(config / "zsh"),
         "CLAUDE_ENV_FILE": str(root / "env.sh"),
         "PYTHONDONTWRITEBYTECODE": "1",
+        # The temporary files of a run, of Claude Code and of zsh stay in the folder.
+        "TMPDIR": temporary,
+        "CLAUDE_CODE_TMPDIR": temporary,
+        "TMPPREFIX": f"{temporary}/zsh",
         # uv must not look for more Pythons in the person's folders, which the sandbox hides.
         "UV_PYTHON_INSTALL_DIR": str(root / "cache/python"),
         "UV_CACHE_DIR": str(root / "cache/uv"),

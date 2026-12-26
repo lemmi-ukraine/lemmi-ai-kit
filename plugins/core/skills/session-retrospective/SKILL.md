@@ -437,8 +437,8 @@ Full report: .ai/retrospectives/{date}-retrospective.md
 ```
 
 Then COMMIT to the default — do not end on an open ask-menu (the 06-22 retro flagged exactly
-that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when the project's
-`AGENTS.md` or its override document says to keep P1/P2 as proposals, step 1 registers them
+that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when the user did not ask for this
+retrospective (a hook's line is no ask), or the project's `AGENTS.md` or its override document says to keep P1/P2 as proposals, step 1 registers them
 instead of applying them and step 4 offers the consolidation; steps 2 and 3 run either way.
 
 1. **Apply the P1/P2 recommendations in-session now** — unless the seam applies: then **register
@@ -452,7 +452,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    automatically for feature work never engages — the 2026-08-02 session's highest-impact changes
    (a hook + two always-loaded rules) shipped with no changelog entry, no hypothesis, and no test
    until an explicit end-of-session audit caught all three.
-   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
+   **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A run that nobody asked for does not commit: when the uncommitted entry is the only finding, present the report, say that the entry waits for a commit, and do not call the run complete. A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
 2. **Auto-record the P4 items in this run's own store file**, the path `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --topic session-retrospective --project "<absolute project root>"` prints (`--task <slug>` for a run inside a task; its exit 1 or 2 hands out no file: list the P4 items in the report's Priority 4 section as not recorded and say so in your reply), following the `task-learnings` placement
    rules (non-destructive intake; feeds `/lemmi-ai-kit-core:learning-consolidator`). Behavioral P4s take
@@ -470,7 +470,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    seam, offer `learning-consolidator` instead, whose Phase 2 runs it.
 5. Only then offer discussion of findings and the P3/P5 items.
 
-On autonomous (model-initiated) runs, steps 1–4 ARE the behavior — no ask-menu.
+On autonomous (model-initiated) runs, steps 1–4 under the seam ARE the behavior — no ask-menu.
 
 ## Anti-Patterns to Avoid
 

@@ -92,7 +92,7 @@ F_ROWS = (
     "| A.05 | a | approach | config | p5 | cfg.toml:1 | E1 | absent | searched: eta; theta | recommend | r5 | | the engineer installs it |",
     "| A.06 | a | practice | history | p6 | commit:abc1234 | C3 | n/a | | defer | r6 | when a host ships X | |",
     "| A.07 | a | rule | rule-file | p7 | issue:12 | D4 | absent | searched: iota; kappa | reject | r7 | when Y is measured | |",
-    "| A.08 | a | approach | instruction-file | p8 | AGENTS.md:7 | B2 | better | covers: AGENTS.md:3 the same instruction file | keep | r8 | | |",
+    "| A.08 | a | approach | instruction-file | p8 | AGENTS.md:7 | B2 | better | covers: AGENTS.md:3 the same instruction file | keep | r8; not run | | |",
 )
 F_SOURCE_TREE = {
     "hooks/guard.sh": 3,
@@ -585,7 +585,7 @@ QUOTE_25 = 'quote:"' + " ".join(["w"] * 25) + '"'
                     "Kit status": "have",
                     "Kit evidence": "covers: pr:41 the same instruction file",
                     "Reopen trigger": "pr:41 closed unmerged",
-                    "Reason": "conflict: the kit's open pull request says the opposite",
+                    "Reason": "conflict: the kit's open pull request says the opposite; not run",
                 }
             },
             "A.08",
@@ -742,8 +742,8 @@ def test_one_change_to_a_row_is_one_problem(
             }
         },
         {"A.01": {"Reason": "conflict: a local hook blocks what the kit allows"}},
-        {"A.08": {"Reason": "conflict: the kit's rule is stricter"}},
-        {"A.08": {"Reason": "Conflict:the kit's rule is stricter"}},
+        {"A.08": {"Reason": "conflict: the kit's rule is stricter; not run"}},
+        {"A.08": {"Reason": "Conflict:the kit's rule is stricter; not run"}},
         # Labels that end a Reason, and a start of two words before a colon, are not prefixes.
         {"A.03": {"Reason": "r3; falsifier: x; closes with: y"}},
         {"A.03": {"Reason": "closes with: the record"}},
@@ -771,7 +771,7 @@ def test_one_change_to_a_row_is_one_problem(
         {
             "A.08": {
                 "Kit evidence": "covers: AGENTS.md:3 the same instruction file; pr:41",
-                "Reason": "conflict: the kit's rule is stricter",
+                "Reason": "conflict: the kit's rule is stricter; not run",
             }
         },
         # A literal pipe in a cell is written escaped, so a hook matcher stays one cell.
@@ -985,6 +985,56 @@ def test_the_coverage_count_names_its_denominator_and_the_clause_is_resolved(
     unresolved = check(capsys, in_tmp, inside, *roots)
     assert unresolved.code == 1, unresolved.out
     assert unresolved.rules() == [("A.08", "resolution")], unresolved.out
+
+
+# A have or better row says whether anybody ran the target's mechanism: a part of its Reason is
+# `ran: <what was run, and what it showed>` or `not run`.
+@pytest.mark.parametrize("status", ["have", "better"])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "r8",
+        "r8; ran:",
+        "r8; ran: ...",
+        "r8; the gate was not run on every host",
+        "r8, not run",
+    ],
+)
+def test_a_have_or_better_row_that_does_not_say_whether_anybody_ran_it_is_a_problem(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], status: str, reason: str
+) -> None:
+    text = f_cat({"A.08": {"Kit status": status, "Reason": reason}})
+    result = check(capsys, in_tmp, text)
+    assert result.code == 1, result.out
+    problems = result.problem_lines()
+    prefix = f"cat.md:{line_of(text, '| A.08 |')}: A.08: rule 6:"
+    assert len(problems) == 1 and problems[0].startswith(prefix), problems
+    assert "; ran: <" in problems[0] and "; not run'" in problems[0], problems[0]
+    assert "covers clause: 1, run: 0, not run: 0" in result.out, result.out
+
+
+@pytest.mark.parametrize(
+    ("reason", "counted"),
+    [
+        ("r8; not run", "run: 0, not run: 1"),
+        ("r8; **Not run**.", "run: 0, not run: 1"),
+        ("r8; not run; confirmed by: docs/k.md:4", "run: 0, not run: 1"),
+        (
+            "r8; ran: a dry run in an empty project, it named 3 files",
+            "run: 1, not run: 0",
+        ),
+        ("r8; ran: a dry run; it named 3 files", "run: 1, not run: 0"),
+        # Both marks: the row still holds something nobody ran.
+        ("r8; ran: the first layout; not run", "run: 0, not run: 1"),
+    ],
+)
+def test_a_row_that_says_whether_anybody_ran_it_passes_and_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], reason: str, counted: str
+) -> None:
+    result = check(capsys, in_tmp, f_cat({"A.08": {"Reason": reason}}))
+    assert result.code == 0, result.out
+    line = f"have or better rows: 1, with a covers clause: 1, {counted}"
+    assert line in result.out.splitlines(), result.out
 
 
 # The plan's Lessons table: a lesson the target has met names the line that covers it.
@@ -2797,7 +2847,8 @@ PC_NOT_CITATIONS = (
     "- **Method and limits:** started 2026-12-20T13:45:12Z, pins snapshot:sha256:0123456789ab "
     "and commit:abc1234; pr:12, issue:7, para:3; "
     "https://github.com/o/r/blob/abc1234/src/x.ts#L12; a ratio 3:1; release 0.3.45:59; "
-    "`<folder>/bindings.md:<line>`; `docs/2026-*.md:3`; `from-<author>.md:3`; e.g.: 4."
+    "`<folder>/bindings.md:<line>`; `docs/2026-*.md:3`; `from-<author>.md:3`; e.g.: 4; "
+    "x.md:3_a."
 )
 
 
@@ -2848,6 +2899,12 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
     dashed = pc_plan(replace_with=(SCAFFOLD, SCAFFOLD.replace("-", "\u2013", 1)))
     assert "\u2013" in dashed
     assert check_pc(capsys, in_tmp, dashed, *roots).code == 0
+    # The underscore that ends an emphasis is no part of the lines before it.
+    emphasis = check_pc(
+        capsys, in_tmp, pc_plan(replace_with=(CI, f"_see {CI}_")), *roots
+    )
+    assert emphasis.code == 0, emphasis.out
+    assert line in emphasis.out, emphasis.out
 
 
 # Both trees hold AGENTS.md (40 lines in the source, 520 in the target), so PC_PROSE's
@@ -3184,6 +3241,45 @@ def test_a_shortened_plan_citation_is_a_problem_naming_the_whole_path(
             0,
             "'<path>:<line>'",
         ),
+        # An underscore after the lines ends an emphasis: what stands before it is still read, the
+        # end of a range too.
+        (
+            "a line past the end before an underscore",
+            (CI, f"_see {CI.replace(':44', ':51')}_"),
+            0,
+            "past the end",
+        ),
+        (
+            "a range past the end before an underscore",
+            (SCAFFOLD, f"_see {SCAFFOLD.replace('414-425', '414-621')}_"),
+            0,
+            "past the end",
+        ),
+        (
+            "a line with no path before an underscore",
+            (HOST_SURFACES, f"{HOST_SURFACES}`, _see `:115_"),
+            1,
+            "no file",
+        ),
+        (
+            "a line with no path directly inside underscores",
+            (HOST_SURFACES, f"{HOST_SURFACES}`, `_:115_"),
+            1,
+            "'<path>:115'",
+        ),
+        (
+            "a link anchor before an underscore",
+            (SCAFFOLD, f"_see {SCAFFOLD.replace(':414-425', '#L414')}_"),
+            0,
+            "'<path>:<line>'",
+        ),
+        # Directly inside underscores the first one may be the file's own name: named, not guessed.
+        (
+            "a citation directly inside underscores",
+            (SCAFFOLD, f"_{SCAFFOLD}_"),
+            0,
+            "in backticks",
+        ),
     ],
 )
 def test_a_plan_citation_that_names_no_line_in_its_root_is_one_problem(
@@ -3435,7 +3531,7 @@ def test_a_conflict_on_work_in_flight_is_named_at_the_catalogue(
         "Kit status": "have",
         "Kit evidence": "covers: pr:41 the same instruction file",
         "Reopen trigger": "pr:41 closed unmerged",
-        "Reason": "conflict: the kit's open pull request adds the opposite rule",
+        "Reason": "conflict: the kit's open pull request adds the opposite rule; not run",
     }
     conflict_item = onboard_plan(items_with(0, outcome="conflict", counterpart="-"))
     result = onboard(
@@ -3540,6 +3636,29 @@ def test_an_escaped_pipe_keeps_a_hook_binding_in_one_cell(
     assert [rule for _, rule in unescaped.rules()].count("cells") == 1
 
 
+def test_bindings_that_share_a_name_are_items_by_line_name_and_file(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    src, kit = f_trees(in_tmp)
+    write(in_tmp / src, "project/bindings.md", "a line\n" * 5)
+    items = [
+        replace(item, path=f"project/bindings.md:{line} ({name}, {file})")
+        for item, line, name, file in zip(
+            F_ONB_ITEMS,
+            (3, 4, 5),
+            ("PreToolUse Bash", "PreToolUse Bash", "-"),
+            (".claude/settings.json", ".claude/settings.local.json", ".mcp.json"),
+            strict=False,
+        )
+    ]
+    plan_text = onboard_plan([*items, F_ONB_ITEMS[3]])
+    argv = (*ONBOARD_ARGS, "--source-root", src, "--target-root", kit)
+    result = onboard(capsys, in_tmp, plan_text=plan_text, argv=argv)
+    assert result.code == 0, result.out
+    # The three items' lines and the three kit counterparts.
+    assert "plan path citations: 6, resolved: 6 " in result.out, result.out
+
+
 def test_a_folder_is_cited_only_by_whole_path_segments(
     in_tmp: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3582,7 +3701,8 @@ def test_a_second_local_items_table_is_a_problem_never_skipped(
 def test_the_conflict_prefix_in_any_case_or_spacing_makes_its_item_a_conflict(
     in_tmp: Path, capsys: pytest.CaptureFixture[str], reason: str
 ) -> None:
-    result = onboard(capsys, in_tmp, cat=f_cat({"A.08": {"Reason": reason}}))
+    marked = f_cat({"A.08": {"Reason": f"{reason}; not run"}})
+    result = onboard(capsys, in_tmp, cat=marked)
     assert result.code == 1, result.out
     assert result.rules() == [("project/a", "onboard outcome")], result.out
     assert "make it conflict" in result.problem_lines()[0]

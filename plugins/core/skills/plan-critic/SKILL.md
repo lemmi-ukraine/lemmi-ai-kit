@@ -217,7 +217,8 @@ as in a frozen copy. Only a review that may write nowhere runs without `--tasks`
 without `--tasks` prints a count of reading tasks and none of their lines, so the citations' support was not checked.
 The check never replaces a file or makes a folder. Record each finding as a Major marked `cite-check`, shown at the
 gate without stopping approval until the kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its
-first line, never clean. Answer its reading tasks from the quoted lines, or hand them to a fresh reader: it proves a
+first line, never clean. When that line names the `--tasks` file, the findings below it stand: record them, and run
+again with a new name for the reading tasks. Answer its reading tasks from the quoted lines, or hand them to a fresh reader: it proves a
 citation resolves, never that it supports the claim. A document that cites two trees, each with a root of its own
 (a plan comparing a source with this project): run the check once per tree's root, the document and the `--tasks`
 file given by absolute path (a relative one is read from `--project`), each run with its own `--at`, if any, and its
@@ -232,7 +233,7 @@ form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads)
 check does read, the form is counted nowhere and the run can pass, exit 0. Resolve such a citation by hand.
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>.md"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>-<run>.md"
 ```
 
 ### Step 3 — Apply the Universal Challenge Questions

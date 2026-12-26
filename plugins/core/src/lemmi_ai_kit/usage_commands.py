@@ -83,6 +83,7 @@ from lemmi_ai_kit.usage_ledger import (
     parse_learning_entries,
     read_ledger,
     record_problem,
+    require_regular_file,
     session_record,
     slug_is_valid,
 )
@@ -245,6 +246,7 @@ def _reject_constant(name: str) -> NoReturn:
 def _read_aggregate(path: Path) -> tuple[dict[str, object] | None, str]:
     """The aggregate's top-level object, or None and the reason it cannot be used."""
     try:
+        require_regular_file(path)
         raw = path.read_bytes()
     except FileNotFoundError:
         return None, "the aggregate file does not exist"
@@ -648,8 +650,8 @@ def read_learnings(folder: Path) -> LearningsRead:
     entries as `parse_learning_entries` reads them. A file is read in the store's one line
     model, the lint's: one leading byte order mark dropped, a CRLF and a lone CR each the end
     of a line, then lines split on the newline alone. A file that cannot be read (an `OSError`,
-    a folder where the file belongs or a link that names nothing among them) adds no entry and
-    is counted, as is a store that cannot be listed; a file whose bytes are not UTF-8 adds no
+    a folder or a FIFO where the file belongs or a link that names nothing among them) adds no
+    entry and is counted, as is a store that cannot be listed; a file whose bytes are not UTF-8 adds no
     entry and gives `not_utf_8`, the reason `usage lessons` refuses with, as for the buffer
     before the store.
 
@@ -667,6 +669,7 @@ def read_learnings(folder: Path) -> LearningsRead:
     sources.extend((path, _STORE_FILE_NOT_UTF_8) for path in files)
     for path, reason in sources:
         try:
+            require_regular_file(path)
             text = path.read_text(encoding="utf-8-sig")
         except FileNotFoundError:
             # No legacy buffer is a project without one, but a link at its path that names

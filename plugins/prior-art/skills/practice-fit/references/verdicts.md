@@ -41,6 +41,16 @@ clause follows the same caps: a `better` cites a line at the pin in it, a `have`
 only a branch or pull request writes that trigger, and an open spec is never a coverage citation,
 since it only plans the job. Rule 5 checks all of them.
 
+**Read, or run.** A `have` or `better` row's Reason also says whether anybody ran the target's
+mechanism, in a part of its own set off by `; `: `ran: <what was run, and what it showed>` or
+`not run`. Reading shows what a line is meant to do: one analysis that ran nothing of its target had
+set aside ten of fourteen real faults and gaps as rejected, postponed or already there, and most
+needed one run to show. Run the target, never the source, on a throwaway project in a temporary
+folder, in each layout the target supports; a gap the run shows makes the row `partial`, and no run
+changes a grade. Write `not run` where your brief lets you write one file only, and where nothing
+can be run (a rule an agent reads). The checker counts both marks, so a second look can start with
+the rows nobody ran.
+
 Rows whose job would land only in a target pack or repository the owner put out of scope
 (`scope.md`) are `n/a`, with the ruling in Reason. A source area the owner cut is not inventoried
 at all, so it has no rows.
@@ -56,7 +66,7 @@ at all, so it has no rows.
 | `recommend` | recommend it alongside the target | Lands in (who installs it, where, when) |
 | `defer` | wanted only when a named event happens | Reopen trigger |
 | `reject` | do not copy | Reopen trigger |
-| `keep` | the target already has it or is ahead | Reason; Reopen trigger when the kit evidence holds no path citation and names a branch or pull request (rule 5) |
+| `keep` | the target already has it or is ahead | Reason, with `ran: ...` or `not run`; Reopen trigger when the kit evidence holds no path citation and names a branch or pull request (rule 5) |
 
 The five actions `adopt`, `adapt`, `measure`, `depend` and `recommend` are the **planning rows**:
 each must appear in a suggestion of the plan (`check_catalogue.py --plan`). `Lands in` takes one of
@@ -126,7 +136,8 @@ its line and the rule's number.
    `; `. Work in flight is capped, for the cell and for its coverage clauses alike: `better` needs a
    path citation at the pin; `have` on an open spec alone is `partial`; `have` on a branch or pull
    request alone needs its Reopen trigger.
-6. Every row has a Reason; the required cells of the action table are filled.
+6. Every row has a Reason, a `have` or `better` one with `ran: ...` or `not run` in it; the
+   required cells of the action table are filled.
 7. A Reason that starts with `conflict: ` marks a row whose mechanism contradicts a target rule that
    would load in the same sessions; it needs kit status `have`, `better` or `partial` and a path
    citation in Kit evidence, the rule at the target's pin (work in flight alone loads in nobody's
@@ -308,10 +319,10 @@ so its item can be `keep`, and Reason names the work in flight for when it merge
   command rule is cited as
   `<folder>/bindings.md#<name>`. A `bindings.md` row whose name was redacted (printed `-`, as a
   value that looked like a key) is still a hook, server or command rule: its
-  item is cited by that row's line and printed name, `<folder>/bindings.md:<line> (-)`, and so is
-  one whose name another row of the same `bindings.md` also has, as in
-  `project/bindings.md:3 (PreToolUse Bash)`. Only a manifest's `in <path>` row is no item: the hooks
-  it points to are items of the file it names.
+  item is cited by that row's line, its name as printed (`-`) and its File cell,
+  `<folder>/bindings.md:<line> (<name>, <file>)`, and so is one whose name another row of the same
+  `bindings.md` also has, as in `project/bindings.md:3 (PreToolUse Bash, .claude/settings.json)`.
+  Only a manifest's `in <path>` row is no item: the hooks it points to are items of the file it names.
 - **From** names catalogue ids separated by `, `, and is never empty: "every row is have or better"
   holds of no rows and would derive `replace`. Every catalogue row is in exactly one item's From. An
   item no row came from (an area reported unread, a file in which the readers found no mechanism)
@@ -349,7 +360,7 @@ job and states the difference, which is what makes it partial.
 |---|---|---|---|
 | Bad | have | `tool/setup.py:80-92` | the target's setup takes a dry-run flag and writes nothing |
 | Good | partial | `covers: tool/setup.py:80-92 the writes a dry run skips; tool/cli.py:210-214` | the target skips every write in a dry run, and its report prints counts (cli.py:210-214), never the files a run would write |
-| Good | have | `covers: tool/cli.py:210-230 one line per file a dry run would write` | the target names each file it would write, as the source does |
+| Good | have | `covers: tool/cli.py:210-230 one line per file a dry run would write` | the target names each file it would write, as the source does; ran: a dry run in an empty project, it named the 3 files a real run then wrote |
 
 The bad row proves that a flag exists. The first good row names the surface its line covers, and
 the source's surface it does not (the printed file names), which makes it partial; the second
@@ -378,8 +389,8 @@ planned it.
 **A `better` that bounds the work.** The source scans pasted text for credentials with a list of
 patterns after the text is saved; the target's hook refuses the write and tells the person to
 rotate the credential. Status `better`, action `keep`, kit evidence `covers: <the hook's line> the
-write of pasted text`, the same input the source scans, Reason "the target stops the write; the
-source reports after it": the plan's "already ahead" list shows it, and no suggestion copies the
+write of pasted text`, the same input the source scans, Reason "the target stops the write, the
+source reports after it; not run": the plan's "already ahead" list shows it, and no suggestion copies the
 weaker mechanism.
 
 ## Edge cases

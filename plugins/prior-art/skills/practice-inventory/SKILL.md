@@ -103,8 +103,8 @@ Two run modes change this step. **Onboarding** (a team's own configuration): sco
 the kit's template lines and installed plugins left out (same section). **A release window**: pins
 from the release tags (rescan-compare's `references/delta.md`), census and rows for what changed.
 
-**Stop and say why** when the clone or fetch fails (record the command and its error; never fall
-back to a generated summary), when no folder outside every working folder can be made, or when
+**Stop and say why** when the clone, checkout or fetch fails (record the command and its error; never
+fall back to a generated summary), when no folder outside every working folder can be made, or when
 the licence bars reading. A licence that bars copying sets the copy rule to "ideas only, no text
 or code".
 

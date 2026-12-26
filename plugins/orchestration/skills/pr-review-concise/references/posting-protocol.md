@@ -11,6 +11,7 @@ to; the calls are its REST API (version 2026-03-10) through `gh`.
 failure report UNKNOWN and ask the operator to run `gh auth login`. Never put a token on a command
 line or in a file, never turn off TLS verification, and when the host cannot be reached or its name
 does not resolve, stop and ask the operator to connect instead of working around the network.
+`--slurp` needs gh 2.48 or later (`gh --version`): an older one refuses it, so have it updated first.
 
 When the pull request's repository is not the checkout's, the call that compares them failed, or
 `GH_REPO` is set (SKILL.md, "When this skill activates"), every `gh api` call below takes

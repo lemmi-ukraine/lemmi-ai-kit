@@ -96,8 +96,8 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   clause is what makes it useful; without a causal mechanism, the hypothesis is a wish.
 - **Signal** — mandatory. The falsifiability test: if you cannot describe what you would
   observe, the hypothesis is not worth recording. Signal-design rules (1 to 4 from the
-  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65, and a 2026-12-04
-  one, n=11 — these patterns decided whether an entry could ever resolve):
+  2026-08-02 meta-synthesis, n=22, and extended by a 2026-12-01 one, n=65, a 2026-12-04 one,
+  n=11, and a 2026-12-15 one — these patterns decided whether an entry could ever resolve):
   1. Name only measuring instruments that EXIST at write time — Glob/`git log` the file,
      report, or script before citing it (4 of 6 INCONCLUSIVE verdicts named instruments
      that did not exist, e.g. retrospectives that were never committed).
@@ -157,9 +157,13 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
      If they do not, name who takes the count and by which day, or do not set it up: three
      counts left to "the next coordinator" were never taken, and a script over old transcripts
      then settled one of them.
+  9. Say who is counted and who judges: which runs, workers or folders are the cases, whether the
+     doubtful kind (a worker that only reads, a review that only writes findings) is in or out, and
+     whose judgement settles a case that needs one (3 of 11 INCONCLUSIVE verdicts in the 2026-12-15
+     synthesis turned on this).
 - **Risk** — optional but encouraged. Presence is a quality marker. If the change relies
   on a session *electing to act* (a permission, a prose cadence guard, a step someone must
-  remember), say so here — all 3 REFUTED verdicts to date share exactly that mechanism.
+  remember), say so here: the refuted predictions of the 2026-08-02 synthesis shared that mechanism.
 - **Status** — always starts as `PENDING` and its value is EXACTLY one of `PENDING`,
   `CONFIRMED`, `REFUTED`, `INCONCLUSIVE`, `SUPERSEDED`. Only the `hypothesis-validator`
   skill (invoked from learning-consolidator at the end of its Phase 2 and again in its Phase 6.5,
@@ -273,7 +277,7 @@ Called by the same workflows as `ai-changelog`, immediately after the changelog 
 - **Category:** Quality
 - **Hypothesis:** By adding explicit enum handling guidance to AGENTS.md, we expect fewer runtime AttributeError crashes in AI-parsed responses because the convention eliminates the ambiguity between .value and str().
 - **Signal:** Zero enum-related crashes in production logs for the 2 weeks following the convention addition.
-- **Risk:** Developers may over-apply str() to fields that are already strings in use_enum_values=True models, creating redundant wrapping.
+- **Risk:** `Cls(field).value` raises ValueError on a value the enum does not know, so a new model answer can stop the parse.
 - **Status:** PENDING
 - **Changelog ref:** 2026-03-15 — CONV-ADDED: Explicit enum handling for AI-parsed fields
 ```

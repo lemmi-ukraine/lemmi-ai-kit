@@ -132,6 +132,14 @@ The sound scan reads `git diff`, which lists tracked and staged files only, so a
 untracked or ignored adds no line and its entries read as losses. The report names each such file
 the globs match on its `untracked` and `ignored` lines and counts none of them as a landing: the
 commit will not carry that home, so its entries stay rows to adjudicate until it is staged.
+It reads the index that `GIT_INDEX_FILE` names, as git does. In a commit hook of the project that
+is the index of that commit, so a staged new home that `git commit -- <paths>` does not name reads
+as untracked, and so it is with an index that the caller made for one commit, wherever it lies. An
+index in the git folder of another repository, or of another working tree of this one, is the one
+exception: a hook there hands it on, it says nothing of this project, so it is not used, and a line
+on standard error says so. An edit of a tracked home that a commit by path does not name still
+counts as landed, because `git diff` reads it from the working tree: after such a commit, look for
+the home in `git status`.
 
 Forces UTF-8 stdout so the output is readable on consoles that default to a legacy codepage.
 """
@@ -163,9 +171,8 @@ TARGET_GLOBS = (
     # `rule:<path>` target. Claude Code finds the Markdown files of `.claude/rules/` at any
     # depth, so the glob does too.
     ".claude/rules/**/*.md",
-    ".cursor/**/*.md",
-    ".cursor/**/*.mdc",
-    ".kiro/steering/*.md",
+    # No editor's rule folder: a project may keep an old one that nobody reads, and an entry that
+    # "landed" there is lost. One that the project's AGENTS.md names is passed with --surface.
     "tasks/*.md",
     # Source-tree surfaces of the same layout. A promotion that lands in code lands in a
     # module README or a docstring, and this script can only see the trees it is told
@@ -191,6 +198,10 @@ NEVER_A_LANDING_SITE = (
     "ai-changelog.md",
     "improvement-hypotheses.md",
 )
+
+# Settings that point git at another repository. A git hook hands them to every program it starts
+# and they win over `-C`, so no git here gets one (`git_environment`).
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
 
 # Tokens too generic to prove a landing.
 STOP = {
@@ -226,6 +237,11 @@ ONE_FILE_CURRENT_CONTENTS_NOTE = (
     "store file leaves nothing there to show, and the store's entries then go unaudited: if "
     "the restore point held a file of .ai/learnings/, export the snapshot directory and pass "
     "it instead.\n"
+)
+
+INDEX_NOT_USED_NOTE = (
+    "NOTE: GIT_INDEX_FILE is set and is not used: it names the index of another repository, or of "
+    "another working tree of this one, so the audit reads this project's own index."
 )
 
 NO_REF_MESSAGE = (
@@ -610,6 +626,40 @@ def unaudited_heading_rows(fenced: Sequence[FencedHeading]) -> list[str]:
     ]
 
 
+def strangers_index(root: Path) -> bool:
+    """Whether `GIT_INDEX_FILE` names an index in the git folder of another repository than `root`,
+    or of another working tree of it: a commit there handed it to its hook. False for every other
+    index, the caller's own among them, whether its folder is there or not."""
+    index = os.environ.get("GIT_INDEX_FILE")
+    if not index:
+        return False
+    # A hook starts at the top of the working tree that commits, and a relative path counts from it.
+    folder = os.path.dirname(os.path.abspath(index))
+    question = ["rev-parse", "--absolute-git-dir", "--resolve-git-dir", folder]
+    try:
+        proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
+            [find_program("git"), "-C", str(root), *question],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            env={name: value for name, value in os.environ.items() if name not in PINNED},
+        )
+        # Git ends with an error when `folder` is no git folder.
+        own = proc.stdout.split("\n")[0]
+        return proc.returncode == 0 and not os.path.samefile(folder, own)
+    except OSError:  # no git, or a git folder whose name cannot be read
+        return False
+
+
+def git_environment(root: Path) -> dict[str, str]:
+    """This process's environment without the settings that name a repository (`PINNED`), and
+    without `GIT_INDEX_FILE` when it names a stranger's index (`strangers_index`). Every other
+    index stays as the caller gave it, a relative path too: git reads one from the top folder."""
+    left_out = {*PINNED, "GIT_INDEX_FILE"} if strangers_index(root) else {*PINNED}
+    return {name: value for name, value in os.environ.items() if name not in left_out}
+
+
 def committed_store_files(root: Path, ref: str) -> list[str] | None:
     """The store files `ref` holds (top-level `*.md` of `.ai/learnings/` but `README.md`), as
     `git ls-tree` names them, or None when git could not list the folder at that ref."""
@@ -630,6 +680,7 @@ def committed_store_files(root: Path, ref: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(root),
         )
     except OSError:
         return None
@@ -742,6 +793,7 @@ def _git_diff(root: Path, *args: str) -> str | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(root),
         )
     except OSError:
         return None
@@ -799,6 +851,7 @@ def _git_ls_files(root: Path, *args: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(root),
         )
     except OSError:
         return None
@@ -1023,6 +1076,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.current_contents:
         hay = load_targets(root, snapshot, globs)
     else:
+        if strangers_index(root):
+            print(INDEX_NOT_USED_NOTE, file=sys.stderr)
         hay = load_added_targets(root, args.base_ref, snapshot, globs)
         if hay is None:
             print(

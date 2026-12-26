@@ -2654,6 +2654,14 @@ def test_a_github_url_is_pinned_at_the_same_lengths(
         ),
         (
             f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1",
+            checks.CitationForm.PINNED_URL,
+        ),
+        (
+            "https://github.com/o/r/blob/main/docs/a.md?plain=1",
+            checks.CitationForm.MOVING_REF,
+        ),
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1&w=1",
             checks.CitationForm.OTHER_LINE_URL,
         ),
     ],
@@ -2662,7 +2670,9 @@ def test_a_url_that_marks_columns_cites_its_lines(
     base: str, form: checks.CitationForm, fragment: str, lines: tuple[int, int]
 ) -> None:
     """GitHub writes a selection inside a line as `#L3C5-L4C2`. Read as no citation, the link was
-    neither checked nor counted. The last fragment, with no column, is the control."""
+    neither checked nor counted. The last fragment, with no column, is the control. In a link to
+    lines of a Markdown file GitHub puts `?plain=1` before the `#`, and with it a pinned link was
+    left to the reader, as one with any other query still is."""
     (citation,) = checks.scan_citations(_HOLDING.format(base + fragment))
 
     assert (citation.text, citation.form) == (base + fragment, form)
@@ -4068,6 +4078,94 @@ def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_c
     assert look in note.message, note.message
 
 
+@pytest.mark.parametrize(
+    ("body", "lines", "cause", "majors"),
+    [
+        pytest.param(
+            "- own-skill\n  ```\n  run it\n- made-up\n  ```\n  run it\n\n- long-gone\n",
+            "6 to 11",
+            "has a line indented less than its opening fence",
+            ["long-gone"],
+            id="two-items-that-each-lack-a-closing-fence",
+        ),
+        pytest.param(
+            "- own-skill\n  ```\n  run it\n- made-up\n```\nrun it\n\n- checkout\n",
+            "6 to 12",
+            "has a line indented less than its opening fence",
+            [],
+            id="the-fence-that-seems-to-close-opens-the-next-block",
+        ),
+        pytest.param(
+            "- own-skill\n  ```\n  run it\n```\nwords\n\n```\n- made-up\n```\n\n- checkout\n",
+            "6 to 15",
+            "has a line indented less than its opening fence",
+            [],
+            id="the-closing-fence-stands-outside-the-item",
+        ),
+        pytest.param(
+            "- own-skill\n\n<!--\n```\n-->\n\n- made-up\n\n<!--\n```\n-->\n",
+            "8 to 15",
+            "starts in an HTML comment that ends inside it",
+            [],
+            id="two-comments-that-each-hold-one-fence",
+        ),
+        pytest.param(
+            "- own-skill\n\n<!-- note\n```text -->\n\n- made-up\n\n```\nrun it\n",
+            "8 to 13",
+            "starts in an HTML comment that ends inside it",
+            [],
+            id="the-comment-ends-on-the-line-of-the-fence",
+        ),
+    ],
+)
+def test_a_listed_name_between_two_fences_that_markdown_does_not_pair_is_never_passed_over(
+    tmp_path: Path, body: str, lines: str, cause: str, majors: list[str]
+) -> None:
+    """Markdown ends a code block with the list item that holds it, and a fence in an HTML comment
+    opens none. So `made-up` is a listed item here, while the fences around it read as one block. A
+    NOTE says so and names the lines that are not judged. Red before the fix, each: the made-up
+    name passed without a word."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n## Skills\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == majors
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    assert cause in note.message, note.message
+    assert f". No list item in lines {lines} is judged" in note.message, note.message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("```\n- made-up\n```\n", id="plain"),
+        pytest.param("  ```sh\n\n  - made-up\n  ```\n", id="in-an-item"),
+        pytest.param("\t```sh\n    - made-up\n\t```\n", id="in-an-item-with-tabs"),
+        pytest.param("<!--\n```\n- made-up\n```\n-->\n", id="whole-in-a-comment"),
+        pytest.param("```html\n<!-- x\n-->\n- made-up\n```\n", id="shows-a-comment"),
+        pytest.param(
+            "Write `<!--` first.\n\n```mermaid\nA --> B\n- made-up\n```\n",
+            id="shows-an-arrow-below-a-comment-mark-in-a-sentence",
+        ),
+        pytest.param("<!-- x -->\n```\nA --> B\n```\n", id="below-a-comment"),
+    ],
+)
+def test_a_code_block_whose_fences_belong_together_gets_no_finding(
+    tmp_path: Path, body: str
+) -> None:
+    """The counterpart: a name in such a block is an example, and the audit says nothing of it."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    claude_md = _write(
+        tmp_path / "CLAUDE.md", f"# P\n\n## Skills\n\n- own-skill\n{body}"
+    )
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f for f in findings if f.severity != "INFO"] == []
+
+
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
     tmp_path: Path,
 ) -> None:
@@ -4104,6 +4202,29 @@ def test_a_name_only_mentioned_outside_the_skills_section_is_not_a_listing(
     )
 
     assert any("registration drift" in f.message for f in findings)
+
+
+def test_an_item_in_a_code_block_lists_no_skill(tmp_path: Path) -> None:
+    """A closed block under `## Skills` shows an example: a skill on disk that only the example
+    names is not listed, and the finding says where the name stands; a name in it that exists
+    nowhere is no ghost. The items around the block are read as before."""
+    skills = tmp_path / ".claude" / "skills"
+    for name in ("own-skill", "shown", "unlisted"):
+        _skill(skills, name)
+    claude_md = _write(
+        tmp_path / "CLAUDE.md",
+        "# P\n\n## Skills\n\nOne line for each:\n\n```markdown\n- shown\n- made-up\n```\n\n"
+        "- own-skill\n- long-gone\n",
+    )
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    found = {f.skill: f.message for f in findings if f.severity != "INFO"}
+    assert list(found) == ["shown", "unlisted", "long-gone"]
+    assert ["code block" in message for message in found.values()] == [
+        True,
+        False,
+        False,
+    ]
 
 
 def test_no_claude_md_is_a_note_not_a_major(tmp_path: Path) -> None:

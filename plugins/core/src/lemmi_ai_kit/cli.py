@@ -1013,8 +1013,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "line 1: write the number without one. A path that begins with @ is read as an "
             "editor mention, without the @, so a folder at the project root whose name starts "
             "with @ is cited as ./@name/... A document that "
-            "quotes dead citations as examples keeps them in a code fence or an HTML comment, "
-            "where they are not read. With --tasks it writes one reading task per claim that "
+            "quotes dead citations as examples keeps them in a code fence or an HTML comment "
+            "(in JSON, within one string), where they are not read. With --tasks it writes one reading task per claim that "
             "cites something, the cited lines quoted as they are: a line that holds a credential "
             "is quoted too, so keep the task file out of git. It writes nothing else. "
             "Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
@@ -1067,7 +1067,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "write one reading task per claim that cites something to OUT, as Markdown in "
             "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
             "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
-            "missing, so a reader's verdicts are never overwritten"
+            "missing, so a reader's verdicts are never overwritten; the report is still printed"
         ),
     )
 

@@ -11,7 +11,8 @@ onboarding view; people and reviewers read the rest ("The checker, and what it d
 **Every path citation is written whole**, from the root of the tree it cites, each time it is written: never
 shortened after its first mention (`scaffold.py:414-425` for `src/kitcli/scaffold.py:414-425`),
 and never a bare `:115` after a citation. Neither a checker nor a reader can tell which `SKILL.md` a shortened one
-means; the checker reports each as a `plan citation` problem.
+means; the checker reports each as a `plan citation` problem. Where both trees hold the path, the sentence or the
+field says which one is meant ("the source's `README.md:12`"): the checker only counts those citations.
 
 A **planning row** is a catalogue row whose action is `adopt`, `adapt`, `measure`, `depend` or `recommend`. A
 **suggestion** is one change someone would build and review as a unit, made of one or more planning rows. The
@@ -397,8 +398,8 @@ Bullets, each from a file or a command, never from memory:
   the rows not re-judged still live.
 - **Agents and tokens**: the agents table of `CHECKPOINT.md` (role, model, tokens as the host reported them) and
   its total.
-- **Claim check**: claims checked, with how many were confirmed, partly confirmed and refuted, and the planted
-  false claim's result, from `claims.md`.
+- **Claim check**: claims checked, with how many were confirmed, partly confirmed and refuted, how many were left
+  with no verdict (not checked), and the planted false claim's result, from `claims.md`.
 - **Checker**: the command and the lines it printed: `read:`, the counts, `planning rows: <n>, in suggestions:
   <n>`, and in onboarding the `local items:` and `kit skills indexed:` lines.
 - **Not read**: the unread surfaces with their reasons, the hidden-text hits, and source text addressed to the
@@ -439,13 +440,13 @@ Onboarding mode only. Two tables, with these exact headers:
   `user/project` (the personal files). A pipe in the name keeps its escape, so a hook whose matcher is
   `Edit|Write` is the one cell `project/bindings.md#PreToolUse Edit\|Write`. A binding whose name was
   redacted to `-`, or whose name another row of the same `bindings.md` also has, is cited by its line
-  with the printed name after it, `<folder>/bindings.md:<line> (<name>)`, as in
-  `project/bindings.md:3 (PreToolUse Bash)`.
+  with its Name and File cells after it, `<folder>/bindings.md:<line> (<name>, <file>)`, as in
+  `project/bindings.md:3 (PreToolUse Bash, .claude/settings.json)`: the team reads there which file to change.
 - **From**: catalogue ids separated by `, `, never empty; every catalogue row is in exactly one item's From. A row
   came from the item that holds its first Source evidence citation: a citation under a folder or file Path belongs
-  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` or `:<line> (<name>)` item whose
+  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` or `:<line> (<name>, <file>)` item whose
   entry holds the cited line. A `bindings.md` line whose Name was redacted to `-` (it looked like a key) is still a
-  hook, server or command rule the team has: it is an item, cited by that line, `<folder>/bindings.md:<line> (-)`,
+  hook, server or command rule the team has: it is an item, cited by that line, `<folder>/bindings.md:<line> (-, <file>)`,
   and a citation of that line belongs to it. Only a manifest's `in <path>` line is no item, because the
   hooks and servers it points to are the named file's own lines: a row whose first citation is such a line goes
   back to the catalogue (SKILL.md, rule 6) for a citation that lies within an item before the view is written.

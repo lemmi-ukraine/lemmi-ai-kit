@@ -3805,6 +3805,79 @@ def test_a_fifo_in_a_ledgers_place_is_never_opened_and_reads_as_a_ledger_that_ca
     assert appended[0] == "usage: appended 1, already present 0, not measured 0"
 
 
+_NO_SWEEP = "days with no transcript left: not measured (no usage sweep output covers"
+# Per file a usage run reads: the run, and what it says when a FIFO stands there.
+_FIFO_PLACES: dict[str, tuple[str, str]] = {
+    "the aggregate": (
+        "append",
+        f"{_NOT_RECORDED}the aggregate file could not be read: not a regular file",
+    ),
+    ".ai/learnings.md": ("lessons", "usage lessons: skipped 1 unreadable source(s)"),
+    ".ai/learnings/b-task.md": (
+        "lessons",
+        "usage lessons: skipped 1 unreadable source(s)",
+    ),
+    f"{LEDGER_RELATIVE_PATH}.lock": (
+        "lessons",
+        f"[Errno {errno.EINVAL}] not a regular file; nothing written",
+    ),
+    ".ai/handoffs/2026-12-01-a-task.md": (
+        "sweep",
+        "usage sweep: hand-offs that could not be read: 1",
+    ),
+    ".ai/tmp/usage-sweep/status.json": ("table", _NO_SWEEP),
+    ".ai/tmp/usage-sweep/aggregate.json": ("table", _NO_SWEEP),
+}
+
+
+@_FIFOS
+@pytest.mark.parametrize("place", list(_FIFO_PLACES))
+def test_a_fifo_in_the_place_of_any_file_a_usage_run_reads_is_never_waited_on(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    place: str,
+) -> None:
+    """Opening a FIFO for reading waits for a writer for ever, so a run that opened one never came
+    back. Each run now ends, says what it could not read, and leaves the FIFO as it is; a run with
+    another source still records from that one. Control: the table does not say it with a regular
+    file in each place. Guard: a run that waits fails after 20 s."""
+    folder, _ = _solo(tmp_path, monkeypatch)
+    _store_file(folder, "a-task.md", _entry("[2026-11-02] zz a", _NOTE))
+    aggregate = tmp_path / "aggregate.json"
+    run, said = _FIFO_PLACES[place]
+    argv = {
+        "append": _append_argv(aggregate, folder),
+        "lessons": _lessons_argv(folder),
+        "sweep": _sweep_argv(folder),
+        "table": _table_argv(folder, *_SWEEP_TABLE),
+    }[run]
+    fifo = aggregate if place == "the aggregate" else folder / place
+    fifo.parent.mkdir(parents=True, exist_ok=True)
+    if run == "table":
+        since, until = _SWEEP_WINDOW
+        swept = {
+            "generatedFor": {"since": since, "until": until},
+            "sessions": [{"startTime": "2027-01-06T09:00:00Z"}],
+        }
+        status = folder.joinpath(*_STATUS_PATH)
+        _ledger(folder, _lines(_session()))
+        _write(status, json.dumps(_status("swept", "swept")))
+        _write(status.with_name("aggregate.json"), json.dumps(swept))
+        assert said not in "\n".join(_run(capsys, argv)[1])
+        fifo.unlink()
+    os.mkfifo(fifo)
+
+    with _within(20):
+        code, out = _run(capsys, argv)
+
+    assert code == 0
+    assert said in "\n".join(out), out
+    assert stat.S_ISFIFO(os.lstat(fifo).st_mode)
+    if place.startswith(".ai/learnings"):
+        assert out[0] == "usage lessons: recorded 1, already recorded 0"
+
+
 def test_a_folder_in_a_ledgers_place_reads_not_a_regular_file_not_the_words_for_a_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

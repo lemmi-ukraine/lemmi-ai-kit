@@ -209,10 +209,10 @@ second run on one day adds `-2`, `-3`.
 | `case-baseline-<YYYY-MM-DD>.md` | The baseline reader's result: conditions with short quotes, no case text |
 
 Nothing outside the spec folder is changed: not the cases, not the tickets, not the registers. The
-spec folder is deleted with the spec, so the comments posted from the export carry each finding's
-id, severity and short title, which is what a later re-review rebuilds its status table from. A
-project that commits `.specs/` puts every quote into its history, so quotes stay short and free of
-personal data.
+spec folder may be deleted when the work ships, so the comments posted from the export carry each
+finding's id, severity and short title, which is what a later re-review rebuilds its status table
+from. A project that commits `.specs/` puts every quote into its history, so quotes stay short and
+free of personal data.
 
 ## Resume
 

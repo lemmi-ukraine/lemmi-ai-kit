@@ -5,6 +5,7 @@ Only the tests that assert something provable remain: they run a command, parse 
 What each remaining test asserts:
 
 * `test_the_printed_commands_run_in_a_throwaway_repository`: the printed commands run in a throwaway repository
+* `test_the_skill_page_counts_names_git_would_quote`: the class counters and the two piped rows of the trigger table read a name with an accent, a space or a leading dash
 * `test_the_command_scan_sees_planted_lines`: the command scan sees planted lines
 * `test_a_missing_shell_fails_and_the_one_beside_git_is_found`: a missing shell fails and the one beside git is found
 """
@@ -214,37 +215,54 @@ def _guard_problems(tmp: Path, command: str) -> list[str]:
         "a compliant layer: its code, the legacy buffer, a store file and the changelog",
         {
             "src/code.py": "two\n",
+            "src/café.py": "x\n",
             ".ai/learnings.md": "x\n",
             ".ai/learnings/a-task.md": "x\n",
+            ".ai/learnings/tâche.md": "x\n",
             ".ai/ai-changelog.md": "x\n",
         },
     )
-    logs = [".ai/ai-changelog.md", ".ai/learnings.md", ".ai/learnings/a-task.md"]
+    logs = [
+        ".ai/ai-changelog.md",
+        ".ai/learnings.md",
+        ".ai/learnings/a-task.md",
+        ".ai/learnings/tâche.md",
+    ]
     problems: list[str] = []
     _, compliant = _run(repo, _fill(command, values))
-    if compliant.split():
-        problems.append(f"the guard fires on a compliant layer: {compliant.split()}")
-    _, without = _run(repo, _fill(head, values))
-    if sorted(without.split()) != logs:
+    if compliant:
         problems.append(
-            f"the guard without its exemption stage prints {without.split()}, "
+            f"the guard fires on a compliant layer: {compliant.splitlines()}"
+        )
+    _, without = _run(repo, _fill(head, values))
+    if sorted(without.splitlines()) != logs:
+        problems.append(
+            f"the guard without its exemption stage prints {without.splitlines()}, "
             f"expected the logs {logs}"
         )
     # A `*.md` in a subfolder of the store is not a store file, and the store's README.md is
     # not a log the checklist appends to, so both are stray paths too.
     _commit(
         repo,
-        "three stray paths",
+        "four stray paths",
         {
+            "-é two.md": "x\n",
             "docs/other.md": "x\n",
             ".ai/learnings/old/a-task.md": "x\n",
             ".ai/learnings/README.md": "x\n",
         },
     )
-    strays = [".ai/learnings/README.md", ".ai/learnings/old/a-task.md", "docs/other.md"]
+    strays = [
+        "-é two.md",
+        ".ai/learnings/README.md",
+        ".ai/learnings/old/a-task.md",
+        "docs/other.md",
+    ]
     _, stray = _run(repo, _fill(command, values))
-    if sorted(stray.split()) != strays:
-        problems.append(f"the stray paths print {stray.split()}, expected {strays}")
+    if sorted(stray.splitlines()) != strays:
+        problems.append(
+            f"the stray paths print {stray.splitlines()}, expected {strays}"
+        )
     return problems
 
 
@@ -443,7 +461,7 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
     problems = [
         *_guard_problems(
             tmp_path,
-            _the_line(lines, "git diff --name-only --no-renames <base>...<layer> |"),
+            _the_line(lines, "git -c core.quotePath=false diff --name-only"),
         ),
         *_conditional_problems(tmp_path, _the_line(lines, "git ls-tree")),
         *_delta_problems(
@@ -459,6 +477,38 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
         *_preview_problems(tmp_path, _the_line(lines, "git merge-tree")),
     ]
     assert not problems, "\n".join(problems)
+
+
+def test_the_skill_page_counts_names_git_would_quote(tmp_path: Path) -> None:
+    """Red before the fix: git prints `docs/-é.md` in quotes, so no pattern that starts at the
+    line's beginning matched it, and a layer that mixes classes read as clean."""
+    page = _read(_SKILL_DIR / "SKILL.md")
+    counters = [line for line in _fenced_lines(page) if line.startswith('echo "')]
+    rows = [
+        command.replace("\\|", "|")
+        for command in re.findall(
+            r"^\|[^|`]+\| `(git [^`]+ \\\| grep [^`]+)` \|", page, re.M
+        )
+    ]
+    assert (len(counters), len(rows)) == (4, 2), (counters, rows)
+
+    repo = _repo(tmp_path / "names")
+    _commit(repo, "base", {"src/code.py": "one\n"})
+    _git(repo, "checkout", "-q", "-b", "layer")
+    migration, code = "src/db/migrations/два слова.py", "src/café.py"
+    others = ["-é.md", "docs/-é.md", "docs/two words.md", "tests/-é.py"]
+    _commit(repo, "a layer", {name: "x\n" for name in (migration, code, *others)})
+    values = {"base": "main", "layer": "layer", "code dir": "src"}
+
+    counted = [_run(repo, _fill(line, values))[1].split() for line in counters]
+    assert counted == [
+        ["MIGRATION", "1"],
+        ["BACKEND", "1"],
+        ["DOCS", "2"],
+        ["TOOLING", "1"],
+    ]
+    listed = [sorted(_run(repo, _fill(row, values))[1].splitlines()) for row in rows]
+    assert listed == [[migration], sorted([migration, code])]
 
 
 def test_the_command_scan_sees_planted_lines() -> None:
