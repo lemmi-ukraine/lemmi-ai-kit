@@ -367,13 +367,14 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   over, and their notices arrived only when the operator typed, 7.5 hours later (observed,
   2026-12-08; test it again on a newer host version). So stay in the turn when the next step needs
   the agents. Otherwise, before you end a turn with agents running, arm a wake-up for the printed
-  reset time plus a margin or, with none printed, past the next reset you expect: that one only reads
-  the state and starts no work (the exception to "never from an estimate" in "A scheduled
-  continuation" above). When either finds agents that a limit stopped, go on from the reset time their
-  messages print, as "When a limit stops the wave" says. Arm the next only while an agent still runs or
-  waits for a reset, delete it when none does, and arm none on an account with no usage window. It wakes
-  this session only. Say in the status line when it fires and that nothing else restarts the session
-  without a message.
+  reset time plus a margin or, with none printed, past the next reset you expect: that one reads the
+  state first and starts no work before it has found a printed reset time that is past (the exception
+  to "never from an estimate" in "A scheduled continuation" above). When either finds agents that a
+  limit stopped, go on from the reset time their messages print, as "When a limit stops the wave" says,
+  so write into the text of each, when you arm it, that it may do this and what stays forbidden (push,
+  merge, spending). Arm the next only while an agent still runs or waits for a reset, delete it when
+  none does, and arm none on an account with no usage window. It wakes this session only. Say in the
+  status line when it fires and that nothing else restarts the session without a message.
 - **A Monitor watch expires, so snapshot the state you wait on at each re-arm.** One session armed
   a Monitor 14 times, 7 of them after an expiry, and missed a verdict that arrived in a gap
   (observed once).

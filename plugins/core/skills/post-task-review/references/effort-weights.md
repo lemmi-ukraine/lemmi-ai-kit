@@ -120,7 +120,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | a ledger commit rebuilt after a peer's commits landed first ([fix-rounds.md](fix-rounds.md), section 2b) | yes, it is read again on the new base |
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
 | the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round; with no fix round, or one that needs no reviewer, its own pass |
-| the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff; with no fix round, or one that needs no reviewer, the patch's reader, or the agent itself in its own change |
+| the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff; with no fix round, or one that needs no reviewer, the patch's reader, or the agent itself in its own change, and the report says so |
 | a commit without a reader (section 1, step 7) | no, when it is the first build of an agent that works alone, with no coordinator, when a fix round's reviewer read it, or when it only fixes the Minors of a clean return; else yes |
 
 ## 3. The weight of a stop
