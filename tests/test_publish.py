@@ -12,6 +12,7 @@ and turn a blocking probe green.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -452,6 +453,96 @@ def test_git_being_unavailable_cannot_pass(
     monkeypatch.setattr(subprocess, "run", no_git)
     with pytest.raises(publish.PublishCheckError, match="nothing was verified"):
         publish.check(repo)
+
+
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_INDEX_FILE"])
+def test_a_variable_that_names_another_repository_is_not_measured(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+) -> None:
+    """Git sets these for a hook, and they win over the folder git runs in. The stranger is the
+    same checkout with the draft committed: measured through its `GIT_DIR`, the checkout that
+    holds the draft untracked passed."""
+    repo = _both(tmp_path)
+    stranger = tmp_path / "stranger"
+    shutil.copytree(repo, stranger)
+    for root in (repo, stranger):
+        _write(root / "plugins" / "core" / "skills" / "demo" / "DRAFT.md", "wip\n")
+    _git(stranger, "add", "-A")
+    _git(stranger, "commit", "-q", "--amend", "-m", "fixture, with the draft")
+    alone = main(["publish-check", "--repo", str(repo)]), capsys.readouterr().out
+    named = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index"}[variable]
+
+    monkeypatch.setenv(variable, str(stranger / named))
+    code = main(["publish-check", "--repo", str(repo)])
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "BLOCKED untracked in the payload (1)" in out
+    assert (code, out) == alone
+
+
+def test_a_refusal_names_a_git_dir_that_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`GIT_DIR` may be the one way to a checkout's own git folder, which looks like a hook that
+    names another repository. The checkout is then none, or a part of the one around it that
+    tracks no payload, and both refusals say why. The controls are the same folder without the
+    variable, and with a `.git` file that names the git folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    said = "; GIT_DIR is set and is not used"
+
+    def refusal(*, git_dir_set: bool) -> str:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo))
+            with pytest.raises(publish.PublishCheckError) as refused:
+                publish.check(repo)
+        return str(refused.value)
+
+    alone = [refusal(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [refusal(git_dir_set=each) for each in (False, True)]
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+
+    assert "not a git repository" in alone[0]
+    assert "pass vacuously" in inside[0]
+    assert [alone[1], inside[1]] == [f"{alone[0]}{said}", f"{inside[0]}{said}"]
+    assert publish.check(repo).tracked == 6
+
+
+def test_a_bare_git_folder_behind_a_git_file_is_refused_and_names_the_git_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git folder kept apart from its work tree is mostly a bare one. With `GIT_DIR` and
+    `GIT_WORK_TREE` git took the folder for a work tree; read through a `.git` file alone it is
+    none until `core.bare` is false, and the refusal did not say that the variable is not used."""
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "true")
+
+    def refusal() -> str:
+        with pytest.raises(publish.PublishCheckError) as refused:
+            publish.check(repo)
+        return str(refused.value)
+
+    alone = refusal()
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
+
+    assert alone == f"not a git work tree: {repo}"
+    assert refusal() == f"{alone}; GIT_DIR is set and is not used"
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "false")
+    assert publish.check(repo).tracked == 6
 
 
 def test_an_unreadable_marketplace_is_not_silently_skipped(tmp_path: Path) -> None:

@@ -1814,6 +1814,112 @@ def test_marks_around_a_real_path_leave_it_a_citation(
     assert [c.text for c in found] == [expected]
 
 
+# Emphasis written with underscores. `_` is a letter to a regular expression, so a mark after the
+# lines hid the citation: it was neither read nor counted, and a document with a dead line in it
+# passed. With one before it too, no text says whether that one is a mark or the name's.
+_COMMIT_ID = "0123456789abcdef" * 2 + "01234567"
+_DIRECTLY_IN_UNDERSCORES = (
+    ("_docs/a.md:3_", "_docs/a.md:3"),
+    ("__docs/a.md:3__", "__docs/a.md:3"),
+    ("(_docs/a.md:2-10_).", "_docs/a.md:2-10"),
+    ("..._docs/a.md:3_", "..._docs/a.md:3"),
+    ("__Decided: see _docs/a.md:3___", "_docs/a.md:3"),
+    ("_see __docs/a.md:3___", "__docs/a.md:3"),
+    ("___docs/a.md:3_ holds it__", "___docs/a.md:3"),
+    ("__config.yml:3_", "__config.yml:3"),
+    ("_see _config.yml:3_", "_config.yml:3"),
+    ("_see \\_config.yml:3_", "\\_config.yml:3"),
+    ("_see __init__.py:3_", "__init__.py:3"),
+    ("_4be65a6:docs/a.md:3_", "_4be65a6:docs/a.md:3"),
+    ("4be65a6:_docs/a.md:3_", "4be65a6:_docs/a.md:3"),
+    ("_wt:docs/a.md:3_", "_wt:docs/a.md:3"),
+    ("_main:docs/a.md:3_", "_main:docs/a.md:3"),
+    ("_@docs/a.md:3_", "_@docs/a.md:3"),
+    ("_:3_", "_:3"),
+    ("_deploy@box:docs/a.md:99_", "_deploy@box:docs/a.md:99"),
+    (
+        f"_https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3C5-L4C2_",
+        f"https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3C5-L4C2",
+    ),
+    (
+        "__https://gitlab.example/x/y/-/blob/main/a.md#L3__",
+        "https://gitlab.example/x/y/-/blob/main/a.md#L3",
+    ),
+)
+# With an underscore on one side only, or with one inside the path, there is nothing to guess.
+_NOT_DIRECTLY_IN_UNDERSCORES = (
+    ("_see docs/a.md:3_", ["docs/a.md:3"]),
+    ("__see docs/a.md:3-10__", ["docs/a.md:3-10"]),
+    ("_see docs/_config.yml:3_", ["docs/_config.yml:3"]),
+    ("_see a__b.md:3_", ["a__b.md:3"]),
+    ("_see :3_", [":3"]),
+    ("_see deploy@box:docs/a.md:99_", ["deploy@box:docs/a.md:99"]),
+    (
+        "__see https://gitlab.example/x/y/-/blob/main/a.md#L3__",
+        ["https://gitlab.example/x/y/-/blob/main/a.md#L3"],
+    ),
+    ("_docs/a.md:3 and docs/b.md:4_", ["_docs/a.md:3", "docs/b.md:4"]),
+    ("_config.yml:3", ["_config.yml:3"]),
+    ("_`_config.yml:3`_", ["_config.yml:3"]),
+    ("__init__.py:3", ["__init__.py:3"]),
+    ("_docs/a.md:name_", ["_docs/a.md:name_"]),
+)
+
+
+@pytest.mark.parametrize(("written", "text"), _DIRECTLY_IN_UNDERSCORES)
+def test_a_citation_directly_in_underscore_emphasis_carries_no_part(
+    written: str, text: str
+) -> None:
+    """It is found, so it can be counted, and it names no path, commit or line to check."""
+    sentence = _HOLDING.format(written)
+
+    (citation,) = checks.scan_citations(sentence)
+
+    parts = (citation.path, citation.first_line, citation.commit, citation.ref)
+    assert (citation.text, *parts) == (text, None, None, None, None)
+    assert sentence[citation.start : citation.end] == text
+    assert citation.form is checks.CitationForm.IN_EMPHASIS
+
+
+@pytest.mark.parametrize(("written", "expected"), _NOT_DIRECTLY_IN_UNDERSCORES)
+def test_a_citation_that_underscores_do_not_stand_directly_around_is_read(
+    written: str, expected: list[str]
+) -> None:
+    sentence = _HOLDING.format(written)
+
+    found = checks.scan_citations(sentence)
+
+    assert [c.text for c in found] == expected
+    assert [sentence[c.start : c.end] for c in found] == expected
+    assert all(c.first_line or c.name for c in found)
+
+
+@pytest.mark.parametrize("written", ["docs/a.md:3_x", "docs/a.md:12_000", "_:3_x"])
+def test_a_number_that_goes_on_after_an_underscore_is_no_line(written: str) -> None:
+    assert checks.scan_citations(_HOLDING.format(written)) == []
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        pytest.param("_" * 100000 + ":", id="a run of underscores"),
+        pytest.param("a.md:3" + "_" * 100000 + "x", id="a line and a run of them"),
+        pytest.param("_a.md:3_ " * 20000, id="many tokens in emphasis"),
+        pytest.param("_a.md:3_x" * 12000, id="many tokens that go on"),
+        pytest.param("__a" * 30000 + ".md:3_", id="a name of many parts"),
+    ],
+)
+def test_a_hostile_run_of_underscores_is_scanned_in_linear_time(hostile: str) -> None:
+    """The rows end in no citation, or in many. The one after the run is the control that the scan
+    did read."""
+    started = time.perf_counter()
+    found = checks.scan_citations(f"{hostile} docs/a.md:3")
+    elapsed = time.perf_counter() - started
+
+    assert found[-1].text == "docs/a.md:3"
+    assert elapsed < 1.0, f"{elapsed:.1f} seconds"
+
+
 # citation-resolver#CH-04, R2-1: a path written with backslashes is ONE token, the whole path. `\` joins the segments of a path as `/` does, and a path may start from
 # a root or a drive of either kind. Read as the grammar used to read it, only the part after the
 # last backslash was a citation, a plain one relative to the project root: a document that cited
@@ -2523,6 +2629,44 @@ def test_a_github_url_is_pinned_at_the_same_lengths(
     assert citation.commit == (
         digits if form is checks.CitationForm.PINNED_URL else None
     )
+
+
+@pytest.mark.parametrize(
+    ("fragment", "lines"),
+    [
+        ("#L3C5-L4C2", (3, 4)),
+        ("#L3C5-L3C9", (3, 3)),
+        ("#L3C5", (3, 3)),
+        ("#L3-L4C2", (3, 4)),
+        ("#L3-L4", (3, 4)),
+    ],
+)
+@pytest.mark.parametrize(
+    ("base", "form"),
+    [
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md",
+            checks.CitationForm.PINNED_URL,
+        ),
+        (
+            "https://github.com/o/r/blob/main/docs/a.md",
+            checks.CitationForm.MOVING_REF,
+        ),
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1",
+            checks.CitationForm.OTHER_LINE_URL,
+        ),
+    ],
+)
+def test_a_url_that_marks_columns_cites_its_lines(
+    base: str, form: checks.CitationForm, fragment: str, lines: tuple[int, int]
+) -> None:
+    """GitHub writes a selection inside a line as `#L3C5-L4C2`. Read as no citation, the link was
+    neither checked nor counted. The last fragment, with no column, is the control."""
+    (citation,) = checks.scan_citations(_HOLDING.format(base + fragment))
+
+    assert (citation.text, citation.form) == (base + fragment, form)
+    assert (citation.first_line, citation.last_line) == lines
 
 
 @pytest.fixture(scope="module")
@@ -3809,7 +3953,7 @@ def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
 ) -> None:
     """The block closes where Markdown closes it, on the first bare fence, so below it a
     listed skill that exists nowhere is a ghost and a skill on disk with no item is "NOT
-    listed". One NOTE names the lines whose names are not judged."""
+    listed". One NOTE names the lines whose items are not judged."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     _skill(skills, "unlisted")
@@ -3822,7 +3966,106 @@ def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
     ]
     (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
     assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
-    assert f"no skill named in lines {lines} is judged" in note.message
+    assert note.message.endswith(f". No list item in lines {lines} is judged")
+
+
+_SHOWS_A_BLOCK = "```markdown\nRun it:\n```bash\nmake\n```\n```\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "lines", "majors", "unknown"),
+    [
+        pytest.param(
+            f"{_SHOWS_A_BLOCK}\n## Skills\n\n- `own-skill` does x\n\n## Commands\n\n"
+            "```\nmake test\n```\n\nNotes.\n",
+            "3 to 20",
+            ["unlisted"],
+            "own-skill",
+            id="the-example-hides-the-list",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_SHOWS_A_BLOCK}\nSome words.\n\n"
+            "```\n- checkout\n```\n",
+            "7 to 18",
+            ["unlisted"],
+            "",
+            id="the-example-turns-a-plain-block-into-text",
+        ),
+        pytest.param(
+            "## Skills\n\n```markdown\n```sh\nmake\n```\n# Title\n\n- own-skill\n- checkout\n",
+            "5 to 8",
+            ["unlisted"],
+            "own-skill",
+            id="a-heading-of-the-example-stands-outside-it",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```\n```sh\nmake\n```\n- checkout\n```\n\n"
+            "## Tests\n\n```\n```sh\nmake\n```\n```\n",
+            "7 to 20",
+            ["unlisted"],
+            "",
+            id="two-examples",
+        ),
+        pytest.param(
+            "```sh\nrun unlisted\n\n## Skills\n\n- own-skill\n\n## Commands\n\n"
+            "```\nmake\n```\n\n```sh\nmake\n```\n",
+            "3 to 18",
+            ["unlisted"],
+            "own-skill",
+            id="a-missing-fence-hides-the-list-above-the-doubtful-block",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```sh\nmake\n\n## Commands\n\n"
+            "```\n- checkout\n```\n\n## Notes\n\n```sh\nmake\n```\n",
+            "7 to 20",
+            ["unlisted"],
+            "",
+            id="a-missing-fence-turns-a-plain-block-above-it-into-text",
+        ),
+        pytest.param(
+            "## Notes\n\n- own-skill is slow\n\n## Skills\n\n- long-gone\n\n"
+            "```sh\nrun unlisted\n",
+            "11 to 12",
+            ["own-skill", "unlisted", "long-gone"],
+            "",
+            id="an-item-above-the-heading-lists-nothing",
+        ),
+        pytest.param(
+            "## Setup\n\n```sh\nmake\n\n```\nmake test\n```\n\n## Skills\n\n- own-skill\n\n"
+            "````\nRun it:\n\n```sh\nmake\n```\n````\n",
+            "19 to 22",
+            ["unlisted"],
+            "own-skill",
+            id="the-block-that-reads-as-open-is-sound",
+        ),
+    ],
+)
+def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_code(
+    tmp_path: Path, body: str, lines: str, majors: list[str], unknown: str
+) -> None:
+    """Behind a block that shows another one inside the same fence, or that lacks its closing
+    fence, code reads as text and text as code. `own-skill` is listed in each of these files but
+    the last, and `checkout` stands only in code, so neither is reported there; `unlisted`, which
+    no item names, always is. One NOTE says which lines are not judged and names each skill on
+    disk whose listing is not judged. The block it names can be sound, and mending that one can
+    bring a wrong finding back, so it says which fences to check and to start from the top."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    _skill(skills, "unlisted")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == majors
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    says = f". No list item in lines {lines} is judged"
+    if unknown:
+        says += ", nor is whether these skills on disk are listed, since an item names "
+        says += f"each: {unknown}"
+    assert note.message.endswith(says), note.message
+    where = f"any from line {lines.split()[0]} on, or one above it"
+    look = f". The fence at fault can be {where}, so check the fences from the top. "
+    assert look in note.message, note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(

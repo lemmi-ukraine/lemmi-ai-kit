@@ -78,13 +78,13 @@ designed not to look at the verdict.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from lemmi_ai_kit.checks import git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 
 _GIT_TIMEOUT_SECONDS = 30
@@ -229,15 +229,20 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
 
     `MSYS_NO_PATHCONV` stops a Git-for-Windows shell rewriting the pathspecs into
     absolute Windows paths, which would silently match nothing.
+
+    A hook's `GIT_DIR` does not choose the repository (`git_environment`). For a checkout that
+    only `GIT_DIR` leads to, the repository around it answers, or none: a refusal then names
+    the variable, and where the one around it tracks the payload too, that one is measured
+    without a word. The check can then pass on a file that the checkout's own repository does
+    not track, when the one around it does.
     """
-    env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
     try:
         completed = subprocess.run(
             (find_program("git"), *argv),
             cwd=root,
             input=stdin,
             capture_output=True,
-            env=env,
+            env=git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -248,7 +253,9 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     if completed.returncode != 0:
         stderr = completed.stderr.decode("utf-8", "replace").strip().splitlines()
         detail = stderr[0] if stderr else f"exit {completed.returncode}"
-        raise PublishCheckError(f"git {' '.join(argv)} failed: {detail}")
+        raise PublishCheckError(
+            f"git {' '.join(argv)} failed: {detail}{unused_git_dir()}"
+        )
     return completed.stdout
 
 
@@ -659,7 +666,7 @@ def check(root: Path) -> Report:
     # decoded and stripped here rather than run through the NUL splitter.
     inside = _git(root, ("rev-parse", "--is-inside-work-tree"))
     if inside.decode("utf-8", "replace").strip() != "true":
-        raise PublishCheckError(f"not a git work tree: {root}")
+        raise PublishCheckError(f"not a git work tree: {root}{unused_git_dir()}")
 
     payload = payload_roots(root)
     tracked = _records(_git(root, ("ls-files", "-z", "--", *payload)))
@@ -669,6 +676,7 @@ def check(root: Path) -> Report:
         raise PublishCheckError(
             f"no tracked files under the payload ({', '.join(payload)}) -- the pathspec "
             "is wrong, so the untracked and ignored probes would pass vacuously"
+            f"{unused_git_dir()}"
         )
 
     results = tuple(

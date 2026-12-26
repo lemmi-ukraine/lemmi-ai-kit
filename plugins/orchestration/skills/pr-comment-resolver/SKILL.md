@@ -97,7 +97,7 @@ Rules:
 
 **Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), go on if `gh pr view <n or link> --json url` answers, with the host of that url, else ask before you stop or suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api` and `gh auth` call below: without it, `gh api` goes to github.com when the user is signed in to both. On GitHub, `gh` must be authenticated first — probe
 `gh auth status`; if it fails, **report UNKNOWN and ask the operator for `gh auth login`** rather than
-inferring PR state from local refs. **Then, before the first read, compare the link's host, owner and repository**, as `gh pr view <n or link> --json url` prints them (a renamed repository's current name), with the checkout's, which `gh repo view --json url` prints: `gh` fills `{owner}/{repo}`, and looks a bare number up, in the checkout's repository (in `GH_REPO`'s, when that is set), where the same number can be another pull request. When they differ, that call fails, or `GH_REPO` is set, tell the operator, add `--hostname <host>` to every `gh api` call, replies included, with the link's owner and repository in place of `{owner}/{repo}`, give every `gh pr` call the link, never the number, and start Step 1 only in a clone of the link's repository or of a fork of it. The GraphQL query's `<owner>` and `<repo>` are always the link's.
+inferring PR state from local refs. **Then, before the first read, compare the link's host, owner and repository**, as `gh pr view <n or link> --json url` prints them (a renamed repository's current name), with the checkout's, which `gh repo view --json url` prints: `gh` fills `{owner}/{repo}`, and looks a bare number up, in the checkout's repository (in `GH_REPO`'s, when that is set), where the same number can be another pull request. When they differ, that call fails, or `GH_REPO` is set, tell the operator, add `--hostname <host>` to every `gh api` call, replies included, with the link's owner and repository in place of `{owner}/{repo}`, give every `gh pr` call the link, never the number, and start Step 1 only in a clone of the link's repository or of a fork of it. **In a fork's clone `origin` is the fork**, whose copy of the base branch is often old, so a layer that is behind reads as up to date. Wherever this skill, `parallel-session-safety` §10 or the workflow doc names `origin` or `dev`, fetch and read the base branch (`dev`) from the remote of the link's repository, as `git remote -v` shows it, and a layer from the remote that holds its head branch. With no remote for the link's repository, run `git fetch <its url> +dev:refs/link/dev` and read `refs/link/dev`, and run it again at every later fetch, because a fetch of `origin` does not renew it. Never read `FETCH_HEAD`: the next fetch overwrites it. The GraphQL query's `<owner>` and `<repo>` are always the link's.
 
 ```bash
 gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/comments   # inline review comments (the diff-line threads)
@@ -170,7 +170,7 @@ checkout did not contain the defect verified against `origin/` minutes earlier. 
 produced a correct-looking commit on a stale tree. Before the first edit of any layer:
 
 ```bash
-git fetch --prune origin
+git fetch --prune origin   # in a clone of a fork: also what "Getting the comments" fetches
 git rev-list --left-right --count origin/<layer>...<layer>   # must be 0	0
 ```
 
@@ -304,11 +304,11 @@ acceptance, not connectivity. The doc also has the `ls-remote`-does-not-fetch tr
 
 Three things that doc requires, listed here only so you cannot claim the step is done without them:
 
-- `git fetch --prune origin` **first** — nothing else updates `origin/*`.
+- `git fetch --prune origin` **first** (in a fork's clone, the base branch too) — nothing else updates `origin/*`.
 - `git merge-base --is-ancestor origin/<lower> origin/<upper>` for **every** adjacent pair.
 - Per branch the cascade moved (not just the one you edited): **`own-commits >= 1` and
   `behind-dev == 0`** — `git rev-list --count <parent>..<layer>` and
-  `git rev-list --count <layer>..origin/dev`.
+  `git rev-list --count <layer>..origin/dev` (in a fork's clone, `dev` of the link's repository).
 
 **After any conflicted replay, assert conflict markers are ZERO at every layer** — print the matching
 lines, never a count. A `grep -c` returning nonzero has been read as "clean" and shipped markers into
@@ -435,7 +435,7 @@ did not reply to.
 |---|---|---|---|---|---|
 
 **Cascade:** <ran / handed back and why> · backup tags: <list>
-**Chain verified:** <adjacent pairs checked, after `git fetch --prune`>
+**Chain verified:** <adjacent pairs checked, after `git fetch --prune origin`>
 **Not done:** <OPERATOR-DECISION items, OUT-OF-SCOPE destinations>
 ```
 
@@ -456,7 +456,7 @@ recorded as addressed.
 3. Fix committed **on L1's branch**, recording the old tip (`git rev-parse HEAD`) *before* the commit.
 4. Backup tags for every branch above it; preflight; **stop and hand back** — the cascade is the
    operator's call.
-5. After the authorized cascade: `git fetch --prune`, then `--is-ancestor` for each adjacent pair;
+5. After the authorized cascade: `git fetch --prune origin`, then `--is-ancestor` for each adjacent pair;
    `own-commits >= 1` per moved branch.
 6. Reply: `Fixed in <sha> on <branch> — the settings.json hook entry now lands with the hook file.`
 

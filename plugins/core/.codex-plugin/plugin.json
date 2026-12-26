@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-core",
-  "version": "1.4.0+codex.20261226013030",
+  "version": "1.4.0+codex.20261226040420",
   "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and a learning loop that turns lessons into AGENTS.md rules. The other packs are optional.",
   "author": {
     "name": "lemmi-ukraine",
