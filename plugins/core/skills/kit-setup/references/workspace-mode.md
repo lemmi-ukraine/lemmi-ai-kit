@@ -766,11 +766,12 @@ service the map lists:
    whoever merges updates the map.
 
 **A `changed since read` that no task of yours explains** may come only from a feature branch in
-your clone. To test it, copy the map file into a temporary folder at the same path, unpack
-`git archive <shared branch>` of each service beside it, give each an empty `.git` folder, and run
-the lookup there: `unchanged` means that the row is right for the team. Stop when the branch does
-not resolve, because an empty export reads as a service whose files are all gone. Two real alarms
-both came from feature branches.
+your clone when the line ends in `shared branch not known`. In every other case the line itself says
+which copy differs ([step 5](#5-write-the-map-file-and-the-pointer)). When no git command ends that
+reason, as with a submodule, test it by hand: copy the map file into a temporary folder at the same
+path, unpack `git archive <shared branch>` of the service beside it, give it an empty `.git` folder,
+and run the lookup there: `unchanged in your clone` means that the row is right for the team. Stop
+when the branch does not resolve, because an empty export reads as a service whose files are all gone.
 
 In the old layout (the table is in `AGENTS.md`) nothing is held: the dry run says `kept as` for each
 changed value, and a write without `--in-agents-md` would move the table. There, change the approved
