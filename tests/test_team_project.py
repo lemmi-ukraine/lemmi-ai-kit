@@ -1434,18 +1434,26 @@ def test_a_branch_the_host_deleted_counts_as_held_until_a_fetch_that_prunes(
     git(member, "fetch", "-q", "origin")
     held = cli(capsys, "preflight", member)
     assert (held.code, refused(held)) == (0, []), held.out
-    git(member, *line_that_prunes().split()[1:])
+    git(member, *shlex.split(line_that_prunes())[1:])
     run = cli(capsys, "preflight", member)
     home = holds_a_home("mine.md", place=sent_by(member, commit))
     assert (run.code, refused(run)) == (1, [home]), run.out
 
 
 @needs_sh
-@pytest.mark.parametrize("setting", ["fetch.pruneTags", "remote.origin.pruneTags"])
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("fetch.pruneTags", "true"),
+        ("remote.origin.pruneTags", "true"),
+        ("remote.origin.fetch", "+refs/tags/*:refs/tags/*"),
+    ],
+    ids=" ".join,
+)
 def test_no_commit_is_lost_on_the_way_from_two_branches_to_the_line_that_prunes(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    setting: str,
+    setting: tuple[str, str],
 ) -> None:
     """The refusal of a second branch and the page's line for a deleted branch, one after the other, with
     settings of a person's own that sign each tag and let a fetch delete the tags that the host lacks.
@@ -1464,7 +1472,7 @@ def test_no_commit_is_lost_on_the_way_from_two_branches_to_the_line_that_prunes(
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", str(remote))
     git(project, "remote", "add", "origin", str(remote))
-    git(project, "config", setting, "true")
+    git(project, "config", "--add", *setting)
     git(project, "push", "-q", "--no-follow-tags", "origin", "main", "main:gone")
     git(remote, "branch", "-D", "gone")
     in_a_shell(project, line_that_prunes())
@@ -2026,6 +2034,7 @@ SCANNED = {
     "doc_header.py": 0,
     "doc_paths.py": 4,
     "team_docs.py": 0,
+    "team_setup.py": 2,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (

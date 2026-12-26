@@ -12,6 +12,28 @@
 
 ## 2026-12-25
 
+### SKILL-ADDED: A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
+- **What:** two Core skills for a team project, the repository that holds a team map. `team-progress` adds, starts, blocks,
+  finishes, drops and reopens a task, links its pull request, builds and refreshes the page `PROGRESS.md`, and compares the
+  tasks with their pull requests on `github.com`. `team-docs` adds or changes a doc about several services: it looks for
+  one that exists, puts a new one in its folder, checks the facts against each service's code, and says which docs may be
+  out of date. Each change is made in a worktree of its own and becomes one pull request, after a yes to a table that shows
+  the push, the pull request and any request for a review. Behind them stand new commands of the support CLI:
+  `team-project where`, `board --page` with `--ref`, `--write`, `--check` and `--compare`, `team-docs stale` and
+  `team-docs changes`. `team-project preflight` now also finds keys and tokens of known forms, refuses files such as `.env`
+  by their name, names the line and the commit, and takes the branch's name and the text of a pull request. A new page for
+  the lead, kit-setup's `references/protect-the-team-project.md`, names three protections of the default branch, how to read
+  back that they are on, and who approves which change.
+- **Why:** a team's tasks and docs had no common form, so nobody could see where things stood without asking, a doc went
+  out of date without a sign, and the check before a push found passwords in addresses only.
+- **Files:** `plugins/core/skills/team-progress/`, `plugins/core/skills/team-docs/`, new modules of the support CLI, the
+  guides `docs/working-as-a-team.md` and `docs/adoption-guide.md`, kit-setup's `references/team-project.md`, the README,
+  the pipeline text of `AGENTS.md` and its template, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` and
+  Core's two `plugin.json` stamps.
+- **Affected workflows:** kit-setup's workspace mode, whose set-up now makes the places for tasks and docs
+  (`scaffold --docs-home`) and measures a draft of team rules (`service-index --rules-draft`); `session-retrospective`, whose
+  report masks seven more forms of keys.
+
 ### SKILL-MODIFIED: for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
 - **What:** `test-planner`, "Large — two documents": before the cases are written, one sub-agent gets the approved requirements alone, reads them twice, and saves a list of what must be proven, by the brief that `test-case-review` already uses and a line on what requirements imply and do not say. It gets a copy in a folder of its own, and until it has ended no condition or case goes into a file. When the cases are finished, and before `plan-critic` reads them, the session writes beside each condition the case that covers it, and gives each condition left over one outcome: a case, a Non-Coverage row or an Open Gaps row. One line under Coverage Summary, shown at the same approval stop as today, says how many conditions there were and what became of them. Medium and Small tasks and the ticket entry are unchanged. Which condition counts as covered is the rule of `test-case-review`, and that rule now names two cases it left open: a condition that names several roles, branches or sides of a limit is covered when each of them has a complete case, and a case run without the starting state that the condition names covers it only in part.
 - **Why:** `plan-critic` checks the cases that are there and that each requirement id has one; it does not ask what an id's cases leave out. In a count over two finished tasks (2026-12-24), a reader who saw only the requirements, and went through them twice, named on the Large one three Majors that the planned cases had missed and later reviews found (two of them only the second time), and seven gaps in the finished code that no review had named as a fault; on the Medium one, a single light gap. In a trial of this step on another Large spec, already reviewed and approved (2026-12-25), the reader named 410 conditions; the agent that compared them was not told that one case had been taken out on purpose, found that gap, and settled the list with 21 new cases, 44 widened ones, 32 conditions left out on purpose and 4 left open as questions. Some sentences were made exact after the trial. `test-planner` orders two cases for one limit, and the released rule did not say that the two together cover it. It adds to the reviews and replaces none: about nine in ten of the Large task's later Majors were in no condition of the reader's.

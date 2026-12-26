@@ -7,6 +7,7 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
   project, with the CLAUDE.md skill index rendered from the shipped catalog; with
   `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too; with
+  `--docs-home`, the places of a team's tasks and docs and its CONTRIBUTING.md; with
   `--no-ai-folder`, a monorepo's service folder, AGENTS.md and CLAUDE.md alone. A target that is
   a `.ai` folder or lies inside one, in any letter case, is refused with exit 2 in every mode.
 - `list` — print the skill catalog (name, profile, invocation, summary).
@@ -74,7 +75,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   nothing else; with `--in-agents-md`, keep or return to the old layout,
   the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
-  once a team map exists a git folder with no row gets one only with `--add <name>`. In a
+  once a team map exists a git folder with no row gets one only with `--add <name>`. A dry run with
+  `--rules-draft FILE` also says whether the team block fits its limit with that draft. In a
   monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
   name. Exit 0 every declared source read, 2 could not measure or refused. See
   `service_index.py`.
@@ -316,12 +318,23 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     scaffold_p.add_argument(
+        "--docs-home",
+        metavar="NAME",
+        help=(
+            "team setup in workspace mode: also make NAME, the folder of the team's docs, with "
+            "its four folders, tasks/ and CONTRIBUTING.md; a folder or a page of the team's own is "
+            "kept as it is, whatever the flags. The .ai/team-kit.toml that --team-pack makes "
+            "records NAME as docs-home; one that stays, as it does but for --team-pack with "
+            "--reseed, and names another folder stops the run"
+        ),
+    )
+    scaffold_p.add_argument(
         "--no-ai-folder",
         action="store_true",
         help=(
             "place AGENTS.md and CLAUDE.md only, and no .ai/ folder: a monorepo's service "
             "folder, so the repository's top folder stays the kit project (not with "
-            "--team-pack, whose file is under .ai/)"
+            "--team-pack, whose file is under .ai/, nor with --docs-home)"
         ),
     )
     scaffold_p.add_argument(
@@ -798,6 +811,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "give SERVICE, a git folder directly inside the team project that the team map "
             "has no row for, a row (repeatable); a name that is no such folder is refused"
+        ),
+    )
+    service_index_p.add_argument(
+        "--rules-draft",
+        metavar="FILE",
+        help=(
+            "a draft of rules for .ai/team-rules.md, absolute: say whether the team block fits its "
+            "limit with the whole draft at the end of that file; it writes nothing (not with "
+            "--write or --in-agents-md)"
         ),
     )
 
@@ -2497,12 +2519,25 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
     whose one placeholder is `{count}`, so any other brace in it is doubled; `prefix` is
     `"[dry-run] "` or `""` and goes before the heading only; each item is a finished line of
     ASCII, `<path>` or `<path>: <note>`, in plan order, with the path relative to the project.
+    Only the name of a docs home can hold more than ASCII: such a line goes out as UTF-8 bytes, as
+    `team-project where` prints a path, because the reported paths are used as printed.
     """
     if not items:
         return
     print(f"\n{prefix}{heading.format(count=len(items))}")
     for item in items:
-        print(f"  - {item}")
+        _print_as_typed(f"  - {item}")
+
+
+def _print_as_typed(line: str) -> None:
+    """A line that may hold the name of a docs home: UTF-8 bytes when it is not ASCII, whatever the
+    console's encoding."""
+    if line.isascii():
+        print(line)
+        return
+    sys.stdout.flush()
+    sys.stdout.buffer.write(f"{line}\n".encode())
+    sys.stdout.buffer.flush()
 
 
 def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
@@ -2690,6 +2725,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "--team-pack seeds .ai/team-kit.toml, and --no-ai-folder places no .ai/ folder; "
             "use one of them"
         )
+    docs_home = cast("str | None", args.docs_home)
+    if docs_home is not None and not ai_folder:
+        raise _UsageError(
+            "--docs-home makes the places of a team project, and --no-ai-folder is for a service "
+            "folder in it; use one of them"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     try:
@@ -2701,9 +2742,11 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             dry_run=dry_run,
             team_packs=team_packs,
             ai_folder=ai_folder,
+            docs_home=docs_home,
         )
-    except ValueError as exc:  # a team setup whose kit cannot read its own release
-        print(f"error: could not measure: {exc}; nothing written")
+    except ValueError as exc:
+        # A team setup whose kit cannot read its own release, or a place that cannot be made.
+        print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
         return 2
 
     prefix = "[dry-run] " if dry_run else ""
@@ -2721,6 +2764,8 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
+    if report.not_recorded:
+        _print_as_typed(f"\n{prefix}not recorded: {report.not_recorded}")
     if args.diff:
         _print_overwrite_diffs(report, prefix)
     return 0
@@ -3245,6 +3290,12 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
 def _cmd_service_index(args: argparse.Namespace) -> int:
     """Print service-index's report; every path argument is checked absolute by the run."""
     tracked = cast("str | None", args.tracked_location)
+    draft = cast("str | None", args.rules_draft)
+    if draft is not None and (args.write or args.in_agents_md):
+        raise _UsageError(
+            "--rules-draft only measures, so it cannot be combined with --write or "
+            "--in-agents-md; add its lines to .ai/team-rules.md, then run --write without it"
+        )
     report = service_index.run(
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
@@ -3252,6 +3303,7 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         in_agents_md=cast(bool, args.in_agents_md),
         accept=tuple(cast("list[str]", args.accept)),
         add=tuple(cast("list[str]", args.add)),
+        rules_draft=None if draft is None else Path(draft),
     )
     for line in report.lines:
         print(line)

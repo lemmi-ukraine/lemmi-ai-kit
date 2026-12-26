@@ -118,9 +118,10 @@ When `origin`'s address was changed with `git remote set-url`, `preflight` and t
 
 When a branch was deleted on the git host, its commits still count as sent, also after a plain
 `git fetch origin`, so `preflight` does not read them though the push sends them again. Have the lead
-run `git fetch --prune --no-prune-tags origin` first: it removes this clone's record of such branches,
-and no branch, tag or file of the lead's. The last option is there for a person's `fetch.pruneTags`
-setting, which would delete the tags that `origin` does not have.
+run `git fetch --prune --no-prune-tags origin "+refs/heads/*:refs/remotes/origin/*"` first: it removes
+this clone's record of such branches, and no branch, tag or file of the lead's. When the lead still
+wants a commit that only such a branch held, make a branch at it before. The option and the last part are
+there for a person's own settings, which would delete the tags that `origin` does not have.
 
 The approval table of step 3, one row per item:
 
@@ -234,8 +235,8 @@ as for a repository these steps created, creating nothing: step 8 is the reading
 `git push --no-follow-tags --no-recurse-submodules -u origin <default branch>`, and step 10 is as above. Of the bullets below
 only those on staging apply, and only when the repository already has a commit.
 
-**It prints a line: the team files go on a new branch,** and every bullet below applies. The pull
-request is the team's to open, and Share, step 7 waits for its merge.
+**It prints a line: the team files go on a new branch,** and every bullet below applies. These
+steps open no pull request: the lead opens it on the git host, and Share, step 7 waits for its merge.
 
 - **Fetch first:** `git fetch origin` changes no branch and no file here (on Codex it needs the network
   approval, unverified). Without it `preflight` takes the push for a first one, and refuses it because
@@ -269,19 +270,20 @@ request is the team's to open, and Share, step 7 waits for its merge.
   is never staged. Step 3's table lists as the first commit the files workspace mode wrote,
   taken from its own reports: each file a scaffold run listed as written or seeded (a service
   folder's run lists its files relative to that folder, so put the folder's path in front), each
-  file a `service-index` write named in a `<file>: <n> bytes after writing` line, the parent
-  layout's `.gitignore`, and the team files the lead wrote, such as `.ai/service-folders.txt`. In the
-  specs layout the `service-index` lines count from the workspace folder: take the specs folder's name
-  off the front, and leave out the line without it, the workspace folder's own `CLAUDE.md`. Stage
-  exactly those paths, each in double quotes: `git add -- "<path>" "<path>"`. Name no path that does
+  file a `service-index` write named in a `<file>: <n> bytes after writing` line, the team project's
+  `.gitignore` when step 1 or step 2 of workspace mode changed it, in every layout, and the team files
+  the lead wrote, such as `.ai/service-folders.txt`. In the specs layout the `service-index` lines
+  count from the workspace folder: take the specs folder's name off the front, and leave out the line
+  without it, the workspace folder's own `CLAUDE.md`. Stage exactly those paths, each in double quotes: `git add -- "<path>" "<path>"`. Name no path that does
   not exist: one such path stops the whole `git add` (exit 128) and stages nothing.
 - **In a new session those reports are gone.** List the changed team files with this command instead,
-  in a monorepo naming the two files of each service folder, and have the lead confirm that each file
+  naming the docs home (`docs` without a `docs-home` line in `.ai/team-kit.toml`) and in a monorepo the
+  two files of each service folder, and have the lead confirm that each file
   listed is the team's (a path that does not exist is no error here, so a folder name with a space and
   no quotes leaves its files out without a word):
 
   ```sh
-  git status --porcelain -uall -- .ai .gitignore AGENTS.md CLAUDE.md "<service folder>/AGENTS.md" "<service folder>/CLAUDE.md"
+  git status --porcelain -uall -- .ai .gitignore AGENTS.md CLAUDE.md CONTRIBUTING.md tasks "<docs home>" "<service folder>/AGENTS.md" "<service folder>/CLAUDE.md"
   ```
 
 - **One path per line in the table, and each path by name in `git add`:** never a folder such as
@@ -346,6 +348,10 @@ Your own words for it come after that line, never in its place.
 ## Share
 
 Before you start: Publish succeeded, and the lead may grant access on the team project's repository.
+Ask the lead first whether the default branch is protected, and read it back:
+[protect-the-team-project.md](protect-the-team-project.md) names the three protections, the commands
+that read them and who approves which change. The lead switches them on; without them, say so and go on
+when the lead says so.
 After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
 branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
 `git ls-tree origin/<default branch> -- .ai/team-map.md` prints a line once it is there; while it

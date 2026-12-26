@@ -2507,15 +2507,23 @@ def test_every_command_gives_the_same_without_a_host_tool_and_without_a_network(
     put(team, "one.md", doc(f"api {base[:7]} src/pay; billing {base[:7]} src"))
     header = "---\nstatus: ready\nservices: [api]\n---\n\n# A title\n"
     write(team.project / "tasks/FEATURE-online-payment.md", header)
-    git(team.project, "add", "-f", "tasks", "docs")
+    with (team.project / ".gitignore").open("a", encoding="utf-8") as ignore:
+        ignore.write("!/.specs/\n")  # without it `service-index` only stops
+    git(team.project, "add", "-f", "tasks", "docs", ".gitignore")
     commit(team.project)
     git(team.project, "push", "-q", "origin", "HEAD:main")
-    states = root / "states.json"
+    states, text, rules = (
+        root / name for name in ("states.json", "text.md", "rules.md")
+    )
     write(states, "[]")
+    write(text, "What the pull request says\n")
+    write(rules, "- Every change goes through a pull request.\n")
     project = ("--project", str(team.project))
+    top = str(team.project)
     page = ("board", "--page", *project, "--date", "2026-12-24")
     commands: list[tuple[str, ...]] = [
         ("team-project", "where", "--from", str(team.services / "api")),
+        ("team-project", "preflight", *project, "--text", str(text)),
         page,
         (*page, "--check"),
         (*page, "--ref", "default"),
@@ -2523,6 +2531,9 @@ def test_every_command_gives_the_same_without_a_host_tool_and_without_a_network(
         ("team-docs", "stale", *project),
         ("team-docs", "stale", *project, "--doc", "docs/one.md", "--ref", "default"),
         ("team-docs", "changes", *project, "--since", "2026-01-01"),
+        ("scaffold", top, "--docs-home", "team-docs", "--dry-run"),
+        ("service-index", "--workspace", str(team.services), "--tracked-location", top)
+        + ("--rules-draft", str(rules)),
     ]
     real = git(root, "--exec-path").strip()
     plain, with_a_tool = root / "bin", root / "bin with gh"

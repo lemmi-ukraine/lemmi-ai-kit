@@ -99,6 +99,9 @@ Uses: product-brief (task)
 - A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-core:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
 - Each stops so a person decides every finding, or every follow-up and the release; each writes to `.specs/{name}/reviews/` and posts nothing.
 
+### Team tasks and docs
+- Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-core:team-progress`, and a doc about several services with `/lemmi-ai-kit-core:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
+
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
