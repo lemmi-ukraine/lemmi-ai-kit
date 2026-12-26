@@ -40,9 +40,9 @@ point for an upload that has not happened.
 Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
-            assertion: every file on disk must be claimed by exactly one partition. The
-            repository that holds the root is the one asked. A root other than the working one
-            fails when that repository's history lies inside it: deleting it deletes the history.
+            assertion: every file on disk must be claimed by exactly one partition. Only the
+            repository of the working folder is asked. A root that belongs to another one, or is
+            a worktree or a submodule, fails, whatever it holds: look there before you remove it.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
@@ -62,13 +62,15 @@ Subcommands
 
 Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not run
 (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): never
-read a 2 as ABSENT, as untracked or as a pass. An option that takes a value is refused when it is
-given twice; only --code-suffix may repeat.
+read a 2 as ABSENT, as untracked or as a pass. The census also stops with 2 while GIT_DIR,
+GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set. An option that takes a value is refused
+when it is given twice; only --code-suffix may repeat.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import errno
 import ntpath
 import os
@@ -210,8 +212,8 @@ OPEN_STATE_MARKERS = (
 
 MANIFEST_NAME = "cleanup-kinds.txt"
 
-# Settings that make git answer for another repository or index than the folder's own; a git hook
-# exports some of them.
+# Settings that make git answer for the repository or index they name, not for the folder's own; a
+# git hook exports some of them. To leave them out would pass a folder that fails with them.
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
@@ -271,12 +273,13 @@ def find_program(name: str) -> str:
 def git(folder: Path, *args: str) -> list[str]:
     """Run a git command in `folder` and return the names it prints with `-z`. Without `-z` git puts
     a name that holds a quote, a tab or a line break in quotes, and it is no name on the disk.
-    Raises OSError on any exit but 0: a failed listing read as 'no rows' calls a tracked file
-    untracked."""
+    Raises OSError on any exit but 0, since a failed listing read as 'no rows' calls a tracked file
+    untracked, and while one of PINNED is set."""
+    for name in PINNED:
+        if name in os.environ:
+            raise OSError(f"{name} is set, so git answers for what it names: unset it")
     proc = subprocess.run(
-        [find_program("git"), "-C", str(folder), *args],
-        capture_output=True,
-        env={k: v for k, v in os.environ.items() if k not in PINNED},
+        [find_program("git"), "-C", str(folder), *args], capture_output=True
     )
     if proc.returncode != 0:
         message = " ".join(proc.stderr.decode("utf-8", "replace").split())[:200]
@@ -355,13 +358,13 @@ def _read_text_unless_binary(path: Path) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
-def _partition(folder: Path) -> tuple[set[str], set[str], set[str]]:
-    """The (tracked, untracked, ignored) files under `folder`, named from it."""
+def _partition(root: Path, target: str) -> tuple[set[str], set[str], set[str]]:
+    """The (tracked, untracked, ignored) files under `target`, named from `root`."""
     others = ("ls-files", "-z", "--others", "--exclude-standard")
     return (
-        set(git(folder, "ls-files", "-z")),
-        set(git(folder, *others)),
-        set(git(folder, *others, "--ignored")),
+        set(git(root, "ls-files", "-z", "--", target)),
+        set(git(root, *others, "--", target)),
+        set(git(root, *others, "--ignored", "--", target)),
     )
 
 
@@ -376,47 +379,36 @@ def _holds_repository(folder: Path) -> bool:
     return True
 
 
-def _holds_its_history(base: Path) -> bool:
-    """Does the history of the files in `base` lie inside it? Then nothing recovers them once it is
-    deleted. A linked worktree and a submodule keep theirs elsewhere."""
-    folder = base.resolve()
-    common = git(folder, "rev-parse", "--git-common-dir")[0].removesuffix("\n")
-    return any(above.samefile(folder) for above in (folder / common).resolve().parents)
-
-
 def _files_on_disk(root: Path, base: Path) -> set[str]:
-    """The files under `base` outside the archives, named from it. Raises OSError for a folder that
-    cannot be read, which git and `rglob` pass over, and for a damaged repository around `base` or
-    below it."""
-    # An archive is told by the path from the working root, or from a base outside it. A `..` can
-    # lead outside, and is_relative_to reads it as a name.
-    inside = base.is_relative_to(root) and ".." not in base.parts
-    home = root if inside else base
-    found: set[str] = set()
+    """The files under `base` outside the archives, named from `root`. Raises OSError for a folder
+    that cannot be read or entered, and for a damaged repository around `base` or below it, and
+    ValueError for a `base` whose path does not start with `root`."""
 
-    def archived(folder: str) -> bool:
-        shown = f"/{Path(folder).relative_to(home).as_posix()}/"
+    def archived(folder: Path) -> bool:
+        shown = f"/{folder.relative_to(root).as_posix()}/"
         return any(marker in shown for marker in ARCHIVE_MARKERS)
 
     def refuse(error: OSError) -> None:
-        if not archived(error.filename):
+        if not archived(Path(error.filename)):
             raise error
 
     for around in (base.resolve(), *base.resolve().parents):
         if _holds_repository(around):
             break
+    # git and rglob() pass over a folder they cannot read, and from Python 3.14 on is_file() says
+    # False for a file in a folder that cannot be entered: this walk looks for both.
     for folder, below, names in os.walk(base, onerror=refuse):
         here = Path(folder)
-        if archived(folder):
-            below.clear()
-            continue
-        _holds_repository(here)
-        found.update(
-            (here / name).relative_to(base).as_posix()
-            for name in names
-            if (here / name).is_file() and here / name != base / ".git"
-        )
-    return found
+        for name in (*below, *names):
+            with contextlib.suppress(FileNotFoundError):  # gone since it was listed
+                (here / name).lstat()
+        if not archived(here):
+            _holds_repository(here)
+    return {
+        path.relative_to(root).as_posix()
+        for path in base.rglob("*")
+        if path.is_file() and not archived(path.parent)
+    }
 
 
 def cmd_census(root: Path, target: str) -> int:
@@ -429,10 +421,21 @@ def cmd_census(root: Path, target: str) -> int:
         if not base.exists():
             print(f"FAIL  target does not exist: {target}")
             return 1
-        tracked, untracked, ignored = _partition(base)
+        top, asked = (
+            git(at, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
+            for at in (base, root)
+        )
+        if top != asked:
+            print(
+                f"FAIL  {target} belongs to {top}, a repository, worktree or submodule of its own.\n"
+                "      Nothing is counted: the census asks only the repository of the working folder.\n"
+                "      Before you remove it, look there for uncommitted, untracked and ignored files,\n"
+                "      stashes, and commits that are not pushed or that no branch or tag holds."
+            )
+            return 1
+        tracked, untracked, ignored = _partition(root, target)
         on_disk = _files_on_disk(root, base)
-        held = not base.samefile(root) and _holds_its_history(base)
-    except OSError as error:
+    except (OSError, ValueError) as error:
         print(f"FAIL  could not measure {target}: {error}")
         return 2
     unclaimed = on_disk - tracked - untracked - ignored
@@ -444,7 +447,7 @@ def cmd_census(root: Path, target: str) -> int:
         # directory) collapsed every file under it into a single row: measured 2026-08-19,
         # `census --root .specs/<initiative>` printed ONE line for 156
         # files and called it a complete per-file inventory.
-        key = f"{target}/{path.split('/', 1)[0]}"
+        key = f"{target}/{(root / path).relative_to(base).parts[0]}"
         row = dirs.setdefault(key, {"tracked": 0, "untracked": 0, "ignored": 0})
         if path in tracked:
             row["tracked"] += 1
@@ -480,11 +483,11 @@ def cmd_census(root: Path, target: str) -> int:
             f"FAIL  {len(unclaimed)} file(s) claimed by NO partition -- resolve before removing anything:"
         )
         for path in sorted(unclaimed)[:20]:
-            print(f"        {target}/{path}")
-    if held:
-        print()
-        print(f"FAIL  the history of {target} lies inside it and is deleted with it")
-    if unclaimed or held:
+            print(f"        {path}")
+        print(
+            "      git claims no file behind a link or in another repository. A .git file in this list\n"
+            "      marks a worktree or a submodule: look there for what only it holds."
+        )
         return 1
 
     print()
