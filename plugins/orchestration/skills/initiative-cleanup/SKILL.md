@@ -42,7 +42,7 @@ So the decisions that determine whether a file is deleted are **executable and e
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census     --root .specs                       # Step 3 — per-file partition + exhaustiveness
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds      --root .specs/<initiative>          # Step 3b — per-file ARTIFACT KIND + completeness
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence   --symbol <SymbolTheWorkIntroduced> --ref origin/dev  # Step 4a — CODE vs DOC-ONLY vs ABSENT, on the ref Step 1 verified
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence   --symbol <SymbolTheWorkIntroduced> --ref origin/dev  # Step 4a — CODE vs DOC-ONLY vs ABSENT, on the ref Step 1 verified; in a fork's clone, read `dev` as `branch-diff-review` step 1 does
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target <scaffolding file>         # Step 4a-bis — is the reasoning elsewhere?
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep     --target <path being moved>         # Step 4b-bis — does a PROGRAM read this?
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs       --target .specs/<name>              # Step 4b — inbound refs; never exclude the target's OWN dir
@@ -142,8 +142,8 @@ SHAs are not ancestors while the content *is* in `dev`.
 
 ```bash
 git fetch --prune origin                              # REQUIRED FIRST — nothing else refreshes origin/*
-git rev-parse --verify origin/dev                     # the ref must resolve, or the next line lies
-git grep -l '<symbol the work introduced>' origin/dev  # "did it land?" — ask content, not ancestry
+git rev-parse --verify origin/dev                     # the ref must resolve, or the next line lies; in a fork's clone, read `dev` from the repository the pull requests go to,
+git grep -l '<symbol the work introduced>' origin/dev  # "did it land?" — ask content, not ancestry; there as `branch-diff-review` step 1 does, and keep a ref made for it until Step 5.5a has run
 ```
 
 **A status cell is a claim with a date.** Write the date next to it.
@@ -277,11 +277,11 @@ Prove it by **content, not by ancestry** — squash-merge makes the original SHA
 the code is in `dev`:
 
 ```bash
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol <Symbol> --ref origin/dev
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol <Symbol> --ref origin/dev  # in a fork's clone, read `dev` as `branch-diff-review` step 1 does
 ```
 
 **Use the script, not a bare `git grep`.** An earlier revision of this step recommended
-`git grep -l '<symbol>' origin/dev` — and that command is itself the defect: unscoped, it matches
+`git grep -l '<symbol>' origin/dev` (in a fork's clone, read `dev` as `branch-diff-review` step 1 does) — and that command is itself the defect: unscoped, it matches
 `README.md`, and on 2026-08-09 it produced **14 false "implemented" verdicts out of 34**, every one
 a doc hit. The script classifies by file type and refuses to score documentation as code. `--ref` is the ref Step 1 verified (default `HEAD` answers about your checkout, not the branch). A hit only in a type it does not count, such as `.cs`, is NO VERDICT until `--code-suffix .cs` names it; one only in a spec folder, such as its `openapi.yaml`, is SPEC-ONLY.
 
@@ -413,7 +413,7 @@ for brief in <every scaffolding file proposed for archive>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays; exit 2 as for refs
 done
 for sym in <every 4a symbol>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # exit 1 = SPEC-ONLY, DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # in a fork's clone, read `dev` as `branch-diff-review` step 1 does; exit 1 = SPEC-ONLY, DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
 done
 ```
 
