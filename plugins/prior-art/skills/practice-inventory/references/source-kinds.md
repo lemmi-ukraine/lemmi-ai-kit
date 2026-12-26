@@ -232,11 +232,12 @@ each folder it:
    its target), a FIFO or other special file, a hard link, a file inside a git folder under any
    name (a folder holding `HEAD`, `objects` and `refs`), a file whose bytes, or whose text when
    it is UTF-16, or a line of it with its zero-width characters removed, its tag characters read
-   as the letters they stand for and its `%xx` escapes decoded, hold a private key (PGP's too), a
-   service-account, cloud (`authorized_user`) or registry (`auths`) credential, a token field (an
-   `Authorization: Bearer` header, an AWS secret, a refresh token or client secret) or a token of
-   a known shape (the reason names the line), and a text file that is not UTF-8 ("not UTF-8
-   text": UTF-16 or UTF-32, a NUL, bytes that do not decode; convert it and name it to read it).
+   as the letters they stand for and its `%xx` escapes decoded, hold a private key (PGP, SSH2 and
+   PuTTY too), a service-account, cloud (`authorized_user`) or registry (`auths`) credential, a
+   token field (an `Authorization: Bearer` header, an AWS secret, a refresh token or client
+   secret) or a token of a known shape (the reason names the line), and a text file that is not
+   UTF-8 ("not UTF-8 text": UTF-16 or UTF-32, a NUL, bytes that do not decode; convert it and
+   name it to read it).
    A Markdown or text file that is structured data as a whole (it parses as JSON, JSONC or TOML,
    whatever its keys), or that is configuration (hooks, MCP or LSP servers or settings keys such
    as `env` or `apiKeyHelper`, as JSON5 or a YAML mapping) is read by name only. Every
