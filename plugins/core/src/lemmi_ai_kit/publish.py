@@ -558,7 +558,10 @@ def _pack_drift(root: Path, spec: str) -> VersionDrift:
     parents_of = {sha: parents for sha, *parents in (line.split() for line in log)}
     commits = tuple(dict.fromkeys(sha for line in log for sha in line.split()))
     names = tuple(f"{sha}:{path}" for sha in commits for path in manifests)
-    blobs = dict(zip(names, _blobs(root, names), strict=True))
+    # `./` has git count the path from `root`; without it git counts from the top of the
+    # repository, and for a checkout below that top no commit holds the manifest.
+    asked = tuple(f"{sha}:./{path}" for sha in commits for path in manifests)
+    blobs = dict(zip(names, _blobs(root, asked), strict=True))
     held = {name: _read_manifest(raw) for name, raw in blobs.items()}
 
     set_at: dict[str, None] = {}  # ordered and deduplicated across the hosts
@@ -590,14 +593,15 @@ def _pack_drift(root: Path, spec: str) -> VersionDrift:
 
     # Against the WORKING TREE, which is what an install copies: in a fresh clone that is
     # the commit being pushed, in the real checkout it includes uncommitted edits.
+    # `--relative` names each file from `root`, as the manifests are named.
     excludes = tuple(f":(exclude){manifest}" for manifest in manifests)
     for sha in set_at:
         changed.update(
             _records(
                 _git(
                     root,
-                    ("diff", "--name-only", "--no-renames", "--no-color", "-z", sha)
-                    + ("--", spec, *excludes),
+                    ("diff", "--name-only", "--relative", "--no-renames", "--no-color")
+                    + ("-z", sha, "--", spec, *excludes),
                 )
             )
         )
