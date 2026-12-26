@@ -17,6 +17,8 @@ import pytest
 _SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "orchestration" / "skills"
 _PAGE = _SKILLS / "pr-comment-resolver" / "SKILL.md"
 _PLANNER = _SKILLS / "stacked-pr-planner" / "references" / "layer-mechanics.md"
+# The options, the refspec, and the name that the page reads after it.
+_BY_URL = re.compile(r"`git fetch ((?:--\S+ )*)<its url> (\S+)`[^`]*`([^`]+)`")
 
 
 class _ForkClone:
@@ -86,15 +88,15 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
     overwrites with the fork's branches. A name under `refs/remotes/` fails here too, once a
     remote of that name is fetched, as the page asks for the remote that holds a layer."""
     text = _PAGE.read_text(encoding="utf-8")
-    by_url = re.search(r"`git fetch <its url> (\S+)`[^`]*`([^`]+)`", text)
+    by_url = _BY_URL.search(text)
     assert by_url, "the page prints no fetch by url, followed by the name it reads"
-    refspec, name = by_url.groups()
+    options, refspec, name = by_url.groups()
     later = re.findall(r"git fetch --prune(?: origin)?(?![\w-])", text)
     assert later, "the page prints no later fetch"
 
     clone = _ForkClone(tmp_path, other_remote)
     clone.advance_the_link(3)
-    clone.run("fetch", "-q", str(clone.link), refspec)
+    clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
     assert clone.behind("origin/dev") == 0, "the fork's own copy is not old"
     assert clone.behind(name) == 3
     for command in later:
@@ -105,7 +107,7 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
         assert clone.behind(name) == 3, f"after a fetch of the remote `{other_remote}`"
 
     clone.advance_the_link(2)
-    clone.run("fetch", "-q", str(clone.link), refspec)
+    clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
     assert clone.behind(name) == 5, "the same fetch, run again, does not renew the name"
 
 
@@ -113,10 +115,11 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
 def test_the_closing_command_leaves_no_ref_of_the_page_s_own(
     page: Path, tmp_path: Path
 ) -> None:
-    """Red before the fix: the page printed no such command. The ref left behind held a commit
-    that the base branch had dropped, and `cite-check` passed a citation of it."""
+    """Red before the fixes: the page printed no such command. The ref left behind held a commit
+    that the base branch had dropped, and `cite-check` passed a citation of it. Then the fetch also
+    brought the tags of the link's repository, which the command does not remove."""
     text = page.read_text(encoding="utf-8").replace("<trunk>", "dev")
-    fetches = re.findall(r"`git fetch <its url> (\S+)`[^`]*`([^`]+)`", text)
+    fetches = _BY_URL.findall(text)
     closing = re.findall(r"`git (update-ref -d \S+)`", text)
     assert fetches, "the page prints no fetch by url, followed by the name it reads"
     assert closing, "the page prints no command that removes the ref it made"
@@ -125,9 +128,10 @@ def test_the_closing_command_leaves_no_ref_of_the_page_s_own(
     before = clone.refs()
     for command in closing:
         clone.run(*command.split())  # a clone that never fetched by url: no error
+    clone.run("push", "-q", str(clone.link), "origin/dev:refs/tags/v1")
     clone.advance_the_link(3)
-    for refspec, name in fetches:
-        clone.run("fetch", "-q", str(clone.link), refspec)
+    for options, refspec, name in fetches:
+        clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
         assert clone.behind(name) == 3
     assert clone.refs() != before
     for command in closing:
