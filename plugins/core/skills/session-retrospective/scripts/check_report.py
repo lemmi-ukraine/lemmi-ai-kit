@@ -86,6 +86,7 @@ import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from datetime import datetime
@@ -155,7 +156,11 @@ def read_text(path: Path) -> str:
     `.ai/` files may be pure CRLF on some checkouts and LF on others, and `splitlines()`
     handles both. Normalising here would make a line-ending difference invisible to any
     caller that compares this text against a git blob.
+
+    A named pipe is never opened, since that would wait for a writer: it raises an `OSError`.
     """
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(errno.EINVAL, "not a regular file")
     return path.read_bytes().decode("utf-8", errors="replace")
 
 
@@ -326,10 +331,15 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
 def _git(root: Path, args: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
         [find_program("git"), *args],
         cwd=root,
+        env={k: v for k, v in os.environ.items() if k not in PINNED},
         capture_output=True,
         text=True,
         encoding="utf-8",

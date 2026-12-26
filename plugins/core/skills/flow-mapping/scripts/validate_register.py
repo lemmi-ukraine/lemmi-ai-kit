@@ -19,7 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flow_support import Once, find_program, probe_project
+from flow_support import (
+    Once,
+    find_program,
+    git_environment,
+    probe_project,
+    unused_git_dir,
+)
 
 REPO_ROOT = Path.cwd().resolve()
 DEFAULT_CODE_ROOT = REPO_ROOT
@@ -55,6 +61,7 @@ REQUIRED_LABELS: tuple[str, ...] = (
     "Provenance",
 )
 
+REGISTER_PATTERN = "BUG-register-flow-*.md"
 FILENAME_RE = re.compile(r"^BUG-register-flow-(?P<slug>[a-z0-9]+(?:-[a-z0-9]+)*)$")
 HEADING_RE = re.compile(r"^### (R-\S+)")
 BULLET_LINE_RE = re.compile(r"^- ")
@@ -209,6 +216,7 @@ def _ls_tree_finds(rel_path: str, *options: str) -> bool:
             rel_path,
         ],
         cwd=REPO_ROOT,
+        env=git_environment(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -242,7 +250,8 @@ def check_citations(lines: Sequence[str], findings: list[Finding]) -> None:
                     Finding(
                         "citation",
                         index + 1,
-                        f"cited path '{path}' is not tracked at HEAD (git ls-tree -r --name-only HEAD)",
+                        f"cited path '{path}' is not tracked at HEAD "
+                        f"(git ls-tree -r --name-only HEAD){unused_git_dir()}",
                     )
                 )
 
@@ -460,7 +469,7 @@ def collect_flow_verdicts(
 
 def collect_register_mentions(registers_root: Path) -> set[str]:
     mentioned: set[str] = set()
-    for doc in _iter_markdown(registers_root, "BUG-register-flow-*.md"):
+    for doc in _iter_markdown(registers_root, REGISTER_PATTERN):
         lines = doc.read_text(encoding="utf-8").splitlines()
         for _entry_id, start, end in entry_blocks(lines):
             block_text = "\n".join(lines[start:end])
@@ -473,6 +482,10 @@ def run_join(flows_root: Path, registers_root: Path) -> int:
     if not flow_files or not registers_root.exists():
         print("flow/register corpus missing or empty", file=sys.stderr)
         return 2
+    for doc in (*flow_files, *_iter_markdown(registers_root, REGISTER_PATTERN)):
+        if not doc.is_file():  # reading a named pipe would wait for a writer
+            print(f"not a regular file: {doc}", file=sys.stderr)
+            return 2
     fail_or_unknown, _excluded = collect_flow_verdicts(flows_root)
     if len(_excluded) == len(flow_files):
         print("no flow scenarios found in corpus", file=sys.stderr)

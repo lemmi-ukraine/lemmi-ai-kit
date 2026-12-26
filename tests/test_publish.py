@@ -1177,6 +1177,56 @@ def test_a_whole_repository_payload_reads_the_root_manifests(tmp_path: Path) -> 
     assert record.paths == ("README.md",)
 
 
+def _kit_below_the_top(tmp_path: Path) -> tuple[Path, str]:
+    """`_stamped_repo` as a folder of a repository around it, which tracks all of it. The kit's
+    own git folder is moved to `apart.git`, so only a `GIT_DIR` leads to it."""
+    top = tmp_path / "top"
+    kit, _ = _stamped_repo(top)
+    (kit / ".git").rename(tmp_path / "apart.git")
+    _git(top, "init", "-q")
+    return kit, _commit_all(top, "stamp")
+
+
+@pytest.mark.parametrize("git_dir_set", [False, True])
+def test_a_kit_below_the_top_of_its_repository_is_held_to_its_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_dir_set: bool
+) -> None:
+    """Git counts `<commit>:<path>` from the top of the repository, so no commit seemed to hold
+    the manifests of a kit below it, and a changed pack passed under its old version. Each file
+    is named from the kit's folder, a manifest and a skill alike. With `GIT_DIR` set to the
+    kit's own git folder, the repository around the kit still answers."""
+    kit, stamped = _kit_below_the_top(tmp_path)
+    if git_dir_set:
+        monkeypatch.setenv("GIT_DIR", str(tmp_path / "apart.git"))
+    _edit_skill(kit)
+
+    record = _demo_drift(kit)
+    assert record.set_at == (stamped,)
+    assert record.paths == (_DEMO_SKILL,)
+
+    codex = _HOST_MANIFESTS[1]
+    _write_manifests(kit / "plugins" / "demo", _STAMP, codex, description="described")
+    assert _demo_drift(kit).paths == (f"plugins/demo/{codex}", _DEMO_SKILL)
+
+
+def test_a_restamp_clears_a_kit_below_the_top_of_its_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The exit codes around the remedy: the committed edit blocks, and the restamp passes as a
+    version that a commit holds, not as one in no commit yet."""
+    kit, _ = _kit_below_the_top(tmp_path)
+    _edit_skill(kit)
+    _commit_all(kit, "edit the skill, keep the version")
+    assert main(["publish-check", "--repo", str(kit)]) == 1
+    assert f"BLOCKED {_DRIFT} (1)" in capsys.readouterr().out
+
+    _write_manifests(kit / "plugins" / "demo", _RESTAMP)
+    restamped = _commit_all(kit, "restamp both host manifests")
+    assert _demo_drift(kit).set_at == (restamped,)
+    assert main(["publish-check", "--repo", str(kit)]) == 0
+    assert "in no commit yet" not in capsys.readouterr().out
+
+
 # --- this repository -------------------------------------------------------------------
 
 

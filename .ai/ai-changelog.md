@@ -12,6 +12,79 @@
 
 ## 2026-12-26
 
+### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
+- **What:**
+  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE`. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
+  - `drain_audit.py` keeps `GIT_INDEX_FILE` when that index lies in the git folder of the project it audits, a linked worktree's included. So in a hook of that project it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
+  - the probes of the flow validators do the same, so they no longer write into the repository whose hook started them;
+  - `pre_switch_backup.py` of `branch-switch` still obeys these variables, on purpose: the checkout that follows in the same shell obeys them too;
+  - the `usage` commands, `buffer_table.py`, `check_report.py`, `memory_routing_join.py`, `validate_register.py` and `verify_no_code_change.py` refuse a named pipe in a file's place, or count it as a file they could not read.
+- **Why:** git sets these variables for a hook, and they win over the folder git runs in. Started from a hook of another repository, `buffer_table.py` called a committed lesson uncommitted, the drain audit read every staged new home of a lesson as a loss or could not measure, `validate_register.py` called a tracked path untracked, and `usage lessons` wrote a ledger that git tracks. A probe run in a hook committed into the hook's own repository. Opening a named pipe waits for the other end for ever: `usage lessons` did not come back when one stood at `.ai/learnings.md`. Release 1.4.0 has these faults too.
+- **Limits:**
+  - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
+  - `review_core.py`, `audit_cleanup_targets.py evidence` and `learnings-file` still obey `GIT_DIR`;
+  - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
+  - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/session-retrospective/scripts/` (`check_report.py`, `memory_routing_join.py`, `test_memory_routing_join.py`), `plugins/core/src/lemmi_ai_kit/` (`usage_commands.py`, `usage_ledger.py`, `usage_report.py`, `usage_share.py`, `usage_sweep.py`), `tests/test_git_hook_environment.py` (new), `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_check_report_workers.py`, `tests/test_drain_audit.py`, `tests/test_flow_mapping.py`, `tests/test_usage_ledger.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping`, `learning-consolidator`, `consolidation-critic`, `session-retrospective`, `branch-switch` (a comment and a test only), and the `usage` commands
+
+### INFRA-MODIFIED: `cite-check` reads a pinned link to a Markdown file's source, reports its findings when a task file is refused, and asks git for less
+- **What:**
+  - a GitHub link at a commit with `?plain=1` before the `#`, which GitHub writes in a link to lines of a Markdown file, is read as any pinned link is. It was counted as "other host". A link with another query is still left to the reader;
+  - a `--tasks` file that is refused (it exists, is the document, has no folder, or cannot be written) no longer hides the rest: the error is still the first line and the exit code still 2, and the whole report follows it. Over a sound document that report ends with `CITE-CHECK PASSED`, so read the exit code or the first line, not the last one;
+  - a code fence alone in a JSON string of one line no longer makes the document "could not measure". The string is read as it is, and so are the lines between two such strings. A string of several lines with a fence that never closes still stops the run;
+  - the paths a document cites at one commit are looked up in git together, a hundred in a call, and a text that several commits hold is read once. A file that is in the commit and whose text git cannot give is "not checked"; it was reported as `missing-file`.
+- **Why:** all four are in release 1.4.0 too. A dead line in a `?plain=1` link was never found, also with a clone of the repository named. A second run on one day names the task file of the first, and then printed one error line over a document with a dead citation. A document that keeps a text as a list of its lines could not be checked at all. 2,000 pinned citations at 3 commits took 55 seconds of the 60 that a run may take; they now take 14 to 15, with 1,149 git calls where there were 4,012 (measured by turns on one Mac). The time still grows with the number of different commits a document cites.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cite_check.py`, `tests/test_checks.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `plan-critic` and `branch-diff-review`, which run `cite-check`; `lint handoffs`, which finds a hand-off's anchors with the same grammar
+
+### INFRA-MODIFIED: `publish-check` compares versions for a kit below its repository's top, and `audit-skills` takes no example for a listing
+- **What:**
+  - `publish-check --repo <folder>` now compares each pack with the commits that set its version when the folder lies below the top of its git repository, and names the changed files from that folder;
+  - `audit-skills` no longer counts a list item inside a code block under `## Skills` in `CLAUDE.md`. A skill that only an example names is reported as not listed, and the finding says that a code block names it; a made-up name in an example is no longer a ghost listing.
+- **Why:** git counts `<commit>:<path>` from the top of the repository, so for a kit below it every version read as "in no commit yet": a changed pack passed under its old version, and installed copies were told that they were up to date. A skill missing from the index passed when an example happened to name it.
+- **Limits:** a pack or kit folder that moves counts as new from the commit that moved it, as before: `publish-check` does not see a change made before the move, or in it.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_publish.py`, `tests/test_checks.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** publishing a marketplace kept in a folder of a larger repository; `audit-skills` in a project whose `CLAUDE.md` has a code block under `## Skills`
+
+### INFRA-MODIFIED: `board --page` is built when a folder below `tasks/` is not readable
+- **What:** one folder below `tasks/` that is not readable no longer stops the progress page. The page is built, names the folder with its fix under "Not readable", says that the count of files in folders below `tasks/` is incomplete and that it holds uncommitted changes, and the command exits 1; the same lines go to the error output. A folder that git ignores is left out, unless it holds a tracked file.
+- **Why:** since the page counts the files in folders below `tasks/`, which no release does yet, one closed folder gave exit 2 and no page, also a folder that git ignores and that only one member has. No task is in such a folder, so the tasks and their total are whole without it.
+- **Files:** `plugins/core/src/lemmi_ai_kit/task_files.py`, `plugins/core/src/lemmi_ai_kit/progress_page.py`, `tests/test_progress_page.py`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `team-progress`, whose check of a changed task file runs `board --page --check`
+
+### INFRA-MODIFIED: `team-project preflight` accepts development addresses with an `@` behind their path
+- **What:** `preflight` no longer takes these for a URL with a password:
+  - a host that is a whole variable or an IPv6 address in brackets, with its port: `ws://$HOST:$PORT/@vite/client`, `ws://[::1]:5173/@x`. A port in a variable counts only when the variable is called `port` or its name ends in `_port`, `Port` or `PORT`;
+  - a list of database hosts whose later host has no port, when a database or a `/` and an option follow: `mongodb://h1:27017,h2/app?appName=a@b`.
+- **Why:** an `@` behind a `/` is also where a password with a `/` in it ends, so a correct line of a development set-up was refused, and the lead had to rewrite it before the team project could be published.
+- **Limits:** four shapes of a password that `preflight` refused before pass now, because each reads as one of these addresses. It is no proof that a file holds no password of these shapes:
+  - a password that begins with `$` and has such an ending before a `/`, `?` or `#`, behind a user that is a whole variable: `$SUPPORT` behind `$USER`. Behind a plain user name such as `app` it stays refused;
+  - behind any user, one that begins with digits and a comma and goes on as a host, a `/` and an option: `u:12,ab/c?d=e@`;
+  - one that reads, together with its user, as an IPv6 address in brackets: `[ab:cd]/ef@`;
+  - one in the query, behind a host and a port in variables: `$HOST:$PORT/db?password=ab@cd`. Behind a host that is written out it passed before too.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `tests/test_leak_check_dev_addresses.py` (new), Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup` when it publishes and shares a team project; `team-project preflight`
+
+### INFRA-MODIFIED: on Windows the flow check looks for uv only in PATH folders with a drive or a network share
+- **What:** `flow-mapping`'s `code_index.py` looks for uv by the folder rule that the search for git already uses. On Windows an entry of PATH such as `\tools` is no longer searched, and neither is one with an unpaired or doubled double quote.
+- **Why:** on Python 3.11 and 3.12 `\tools` counts as an absolute path on Windows, though it is read on whichever drive is current, so a `uv.cmd` in such a folder could start in place of the user's uv. The new test simulates Windows on macOS and Linux and is written to run on Windows too; no Windows run had been read when this was written.
+- **Files:** `plugins/core/skills/flow-mapping/scripts/code_index.py`, `tests/test_program_lookup.py`, `tests/test_flow_symbols.py`, `tests/test_interpreter_traps.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping` on Windows
+
+### INFRA-MODIFIED: a skill trial run of a maintainer keeps out of the temporary folder that sessions share
+- **What:** `tests/skill_trials.py prepare` gives a run, Claude Code and zsh a temporary folder inside the trial's folder. On a Mac, `denyWrite` patterns also close `/tmp/claude-<user id>`, all but the way to the trial and Claude Code's `cwd-` files. On Linux the sandbox reads no such pattern, so there the folder stays open.
+- **Why:** the commands of a run could write into other sessions' folders, another trial's among them; a rehearsal on 2026-12-25 saw such a write go through.
+- **Files:** `tests/skill_trials.py`, `tests/trial_host.py`, `tests/test_skill_trials.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the skill trials of this repository's maintainers
+
+### RULE-MODIFIED: this repository's bytecode rule no longer counts `uv run python -B` as a breach
+- **What:** in `.ai/rule-actions.json` the rule `uv-run-without-no-bytecode` has an `unless` for a `-B` among the interpreter's own options. A `-B` after `-c`, `-m` or a script's name belongs to the program, so such a command still counts.
+- **Why:** such a run writes no bytecode itself, yet it was counted: 3 of 4 samples read were of this kind.
+- **Limits:** a Python that the program starts does not get `-B`, so it can still write bytecode, and the rule does not count that.
+- **Files:** `.ai/rule-actions.json`, `tests/test_rule_actions_file.py` (new), `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the rule counts of `session-retrospective` in this repository
+
 ### SKILL-MODIFIED: the close line removes git's lock files when it is cut short, and says no for a removal that is staged and not committed
 - **What:** in `post-task-review`'s `close_state.py`,
   - on macOS and Linux, git and what it started get SIGTERM first when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP, so that git removes its lock files. SIGKILL follows as soon as nothing holds git's output any more, at the latest after 5 seconds. As a rule nobody notices a wait: git and ssh end at once. The script ends up to 5 seconds later when git has thousands of locks to remove, and when a program that git started lets SIGTERM pass, or went to a session of its own and still holds git's output. A second Ctrl-C ends that wait. A program in a session of its own, such as an ssh master connection, is not ended, as before. On Windows git alone is ended, as before;

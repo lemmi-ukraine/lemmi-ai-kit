@@ -1699,7 +1699,8 @@ class CitationForm(Enum):
     `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
     `WORKING_TREE`: `wt:` PATH `:` LINES.
     `PINNED_URL`: `https://github.com/` OWNER `/` REPO `/blob/` HEX `/` PATH `#L` N, with
-    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines.
+    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines, and
+    neither is `?plain=1` before the `#`, which GitHub writes in a link to lines of a Markdown file.
     `MOVING_REF`: REF `:` PATH `:` LINES whose REF is neither HEX nor `wt`, or a GitHub
     `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
     moves.
@@ -1892,6 +1893,8 @@ _GITHUB_LINES_URL_RE = re.compile(
     rf"/blob/(?P<pin>[^/?#]+)/(?P<path>[^?#]+)(?P<query>\?[^#]*)?"
     rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L(?P<last>{_LINE}){_COLUMN})?"
 )
+# GitHub shows a Markdown file as a page, which has no lines, and as its source with this query.
+_SOURCE_VIEW_QUERY = "?plain=1"
 _LINES_FRAGMENT_RE = re.compile(
     rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L?(?P<last>{_LINE}){_COLUMN})?\Z"
 )
@@ -1905,10 +1908,11 @@ def _url_citation(url: str, start: int) -> Citation | None:
         pin: str = github["pin"]
         path: str = github["path"]
         pinned = _HEX_RE.fullmatch(pin) is not None
-        # A URL at a commit is read only in the exact pinned shape: with a query, or a path
-        # the grammar does not read, it is left to the reader like another host's.
+        # A URL at a commit is read only in the exact pinned shape: with another query, or a
+        # path the grammar does not read, it is left to the reader like another host's.
         if not pinned or (
-            github["query"] is None and _URL_PATH_RE.fullmatch(path) is not None
+            github["query"] in (None, _SOURCE_VIEW_QUERY)
+            and _URL_PATH_RE.fullmatch(path) is not None
         ):
             first = int(github["first"])
             return Citation(
@@ -4745,10 +4749,10 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
     In three cases the stretch starts too low or misses a part, and a name in the code outside it
     still reads as listed: two such faults in one file that hide each other; a lost opening
     fence; and a lost closing fence above an example in a longer fence without a language that
-    shows a block with one, because the way up then stops at the block shown.
+    shows a block with one, because the way up then stops at the block shown. In the first
+    case an item between the two faults reads as code too, so its skill is called not listed.
 
-    Where all fences pair up, no block is doubtful, and the file is read as Markdown shows it,
-    but for an item in a closed code block under `## Skills`, which counts as listed.
+    Where all fences pair up, no block is doubtful, and the file is read as Markdown shows it.
     """
     blocks = fences(document)
     causes: list[str] = []
@@ -4796,8 +4800,9 @@ def _is_skills_heading(line: SourceLine) -> bool:
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     """Skills listed in CLAUDE.md's `## Skills` section, each as the plugin its line names
-    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md. An item where code
-    cannot be told from text (`_doubtful_lines`) is left out.
+    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md. An item in a code
+    block is an example, so it is left out, and so is one where code cannot be told from text
+    (`_doubtful_lines`).
 
     Scoped structurally rather than by grepping the whole file: a content grep also matches
     files that merely *mention* a skill name.
@@ -4809,7 +4814,7 @@ def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     document = parse_document(path, read_text(path))
     first, last, _ = _doubtful_lines(document) or (0, 0, ())
     for line in document.lines:
-        if first <= line.number <= last:
+        if line.fenced or first <= line.number <= last:
             continue
         if ends_section(line):
             in_section = _is_skills_heading(line)
@@ -5068,13 +5073,16 @@ def _registration_findings(
             )
         findings.append(AuditFinding("NOTE", claude_md.name, note))
         missing -= unknown
+    code = (_listed_name(line) for line in document.lines if line.fenced)
+    shown = {listed[1] for listed in code if listed}
     for name in sorted(missing):
+        why = "; an item in a code block names it, but is no listing"
         findings.append(
             AuditFinding(
                 "MAJOR",
                 name,
                 f"on disk but NOT listed in {claude_md.name} '## Skills' "
-                "(registration drift)",
+                f"(registration drift{why if name in shown else ''})",
             )
         )
     # Only this direction needs the catalog, and an unknown catalog must SKIP it rather

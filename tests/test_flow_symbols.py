@@ -190,10 +190,9 @@ def load_scripts(installed: Path, monkeypatch: pytest.MonkeyPatch) -> Scripts:
 
 
 def load_code_index(installed: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
-    return _load(
-        installed / "scripts/code_index.py", "code_index_under_test", monkeypatch
-    )
+    folder = installed / "scripts"
+    _fresh_siblings(folder, monkeypatch)
+    return _load(folder / "code_index.py", "code_index_under_test", monkeypatch)
 
 
 def validator_run(
