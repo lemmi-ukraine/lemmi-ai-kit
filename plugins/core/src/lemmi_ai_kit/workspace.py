@@ -82,6 +82,10 @@ from lemmi_ai_kit.checks import find_project_root, marks_a_project
 # when the table reader would read one there; `spec_tables.py` keeps the predicate private.
 # `_cells` is its cell splitter, which rule 2 of the kit project uses to read a map's service
 # names before the reader's refusals apply.
+from lemmi_ai_kit.git_objects import (
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     DELIMITER_ROW_RE,
@@ -1512,22 +1516,22 @@ def kit_project(folder: Path) -> Path | None:
     return resolve_kit_project(folder).path
 
 
-# `bare = true` in a git configuration, in the forms git takes for true, the key alone included.
-_BARE_RE = re.compile(rb'(?im)^[ \t]*bare[ \t]*(?:=[ \t]*"?(?:true|yes|on|1)\b|$)')
-
-
 def _is_bare(git_folder: Path) -> bool:
-    """Whether the repository of `git_folder` is bare by its own configuration, `config.worktree`
-    included, which holds the key once worktrees have a configuration of their own. A file that is
-    absent or cannot be read says nothing."""
-    for name in ("config", "config.worktree"):
+    """Whether git takes the repository of `git_folder` for bare when it opens it: by its `config`,
+    which `config.worktree` overrules once `extensions.worktreeConfig` is on, and by no other file.
+    One that is absent, cannot be read or gives no such value says nothing."""
+
+    def says(name: str, key: str) -> bool | None:
+        asked = ("config", "--file", name, "--type=bool", "--get", key)
         try:
-            data = _bytes_within(git_folder / name, GIT_POINTER_BYTES)
-        except OSError:
-            continue
-        if data is not None and _BARE_RE.search(data) is not None:
-            return True
-    return False
+            return _git(git_folder, *asked) == b"true\n"
+        except _GitFailed:
+            return None
+
+    own = None
+    if says("config", "extensions.worktreeConfig"):
+        own = says("config.worktree", "core.bare")
+    return bool(says("config", "core.bare") if own is None else own)
 
 
 def usage_project(folder: Path) -> Path | None:
