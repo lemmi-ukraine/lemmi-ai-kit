@@ -2607,9 +2607,10 @@ def _the_one_map(
 
 
 def _repositories_in(folder: Path, unread: list[CouldNotMeasure]) -> list[Path]:
-    """The repositories directly inside `folder`, in name order, links not followed. What the
-    system does not show goes to `unread`, but for a name that begins with a dot, such as the
-    trash of a desktop, and for a file: the listing tells it apart, also where a sandbox hides it."""
+    """The repositories directly inside `folder`, in name order, links not followed. A folder of
+    which the system does not say whether it is one goes to `unread`, but for a name that begins with
+    a dot, such as the trash of a desktop. Under the sandbox of macOS a hidden file or plain folder
+    is told apart: the listing gives the type, and a `.git` that is not there is "not found"."""
     try:
         with os.scandir(folder) as listed:
             entries = sorted(listed, key=lambda entry: folder / entry.name)
@@ -2623,8 +2624,8 @@ def _repositories_in(folder: Path, unread: list[CouldNotMeasure]) -> list[Path]:
         try:
             if (
                 entry.is_dir(follow_symlinks=False)
-                and not workspace.is_link(child)
                 and _is_checkout(child)
+                and not workspace.is_link(child)
             ):
                 found.append(child)
         except (CouldNotMeasure, OSError) as problem:

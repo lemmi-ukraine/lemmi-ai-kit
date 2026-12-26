@@ -837,8 +837,8 @@ def test_a_neighbour_that_cannot_be_read_may_be_the_team_project(
 
 def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
     """Refuse every look at `hidden` and at what lies below, as the sandbox of an agent does: the
-    folder around them still lists their names. Replaces code, because a mode bit can close a
-    folder and never hide it."""
+    folder around them still lists their names, and of a name that is not there the system still
+    says so. Replaces code, because a mode bit can close a folder and never hide it."""
     named = [os.path.normcase(os.path.abspath(path)) for path in hidden]
 
     def refusing(
@@ -847,11 +847,12 @@ def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
         def stat_unless_refused(
             path: object, *args: object, **kwargs: object
         ) -> os.stat_result:
+            answer = real(path, *args, **kwargs)
             if isinstance(path, (str, Path)):
                 asked = os.path.normcase(os.path.abspath(path))
                 if any(asked == one or asked.startswith(one + os.sep) for one in named):
                     raise PermissionError(errno.EPERM, "not permitted", str(path))
-            return real(path, *args, **kwargs)
+            return answer
 
         return stat_unless_refused
 
@@ -861,7 +862,7 @@ def hide(monkeypatch: pytest.MonkeyPatch, *hidden: Path) -> None:
 
 @pytest.mark.parametrize(
     ("name", "may_be_the_project"),
-    [(".ssh", False), ("notes.md", False), ("closed", True)],
+    [(".ssh", False), ("notes.md", False), ("photos", False), ("store", True)],
 )
 def test_a_neighbour_that_the_system_hides_does_not_stop_the_answer(
     root: Path,
@@ -870,13 +871,15 @@ def test_a_neighbour_that_the_system_hides_does_not_stop_the_answer(
     name: str,
     may_be_the_project: bool,
 ) -> None:
-    """The team project is found beside it. With none there, a folder whose name begins with a dot
-    and a file are no team project, and any other folder may be it."""
+    """The team project is found beside it. With none there, a hidden repository may be it, and a
+    file, a plain folder and a folder whose name begins with a dot are passed over."""
     team = made(root, "parent")
     alone = repository(root / "elsewhere" / "alone", commit=True)
     hidden = [team.services / name, alone.parent / name]
     for path in hidden:
-        if path.suffix:
+        if may_be_the_project:
+            repository(path)
+        elif path.suffix:
             path.write_text("private", encoding="utf-8")
         else:
             path.mkdir()
