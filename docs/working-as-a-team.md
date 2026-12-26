@@ -383,7 +383,7 @@ skills do the work:
 
 | You say | What happens |
 |---|---|
-| "add a task: refunds by card", "start the refund task", "block it, we wait for the client", "finish it" | `team-progress` changes the lines at the top of the task's file |
+| "add a task: refunds by card", "start the refund task", "block it, we wait for the client", "finish it" | `team-progress` changes the lines at the top of the task's file. "Start" sets the status first; then the agent offers to begin with the work |
 | "track the file tasks/BUG-late-refund.md" | it gives an older task file, one without a status, its first lines, so that it is on the page |
 | "link this pull request to the refund task" | it adds the address to the task, so that the task can be compared later |
 | "what is in progress" | it reads the tasks as they are on the default branch |
@@ -456,9 +456,9 @@ own commit and push:
    Safe to close: no - team: 1 uncommitted task path(s): .specs/orders-refunds/spec.md; orders: 1 uncommitted task path(s): AGENTS.md; team: 1 commit(s) not pushed (cached, not fetched); ...
    ```
 
-3. **Push each repository on your yes,** the services on the branches you review in pull requests.
-   Pull requests and merges in a service stay with people. Lessons may stay uncommitted; the close
-   line counts them and does not keep the session open for them.
+3. **Push each repository on your yes,** the services and the team project, once it is on its host, on
+   branches you review in pull requests. Pull requests in a service, and every merge, stay with people.
+   Lessons may stay uncommitted; the close line counts them and does not keep the session open for them.
 
 ## Move the team release
 

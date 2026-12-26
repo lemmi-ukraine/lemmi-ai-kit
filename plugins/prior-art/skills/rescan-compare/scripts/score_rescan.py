@@ -1901,17 +1901,33 @@ def reachable_line(
 # --- the command --------------------------------------------------------------------------------
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --new would decide, unseen, which list is scored."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def parse_args(argv: Sequence[str] | None) -> Arguments:
     parser = argparse.ArgumentParser(
         prog="score_rescan.py",
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--reference", required=True, metavar="FILE")
-    parser.add_argument("--new", required=True, metavar="FILE")
-    parser.add_argument("--mapping", required=True, metavar="FILE")
-    parser.add_argument("--judgments", metavar="FILE")
-    parser.add_argument("--key", metavar="FILE")
+    parser.add_argument("--reference", required=True, metavar="FILE", action=_Once)
+    parser.add_argument("--new", required=True, metavar="FILE", action=_Once)
+    parser.add_argument("--mapping", required=True, metavar="FILE", action=_Once)
+    parser.add_argument("--judgments", metavar="FILE", action=_Once)
+    parser.add_argument("--key", metavar="FILE", action=_Once)
     parsed = parser.parse_args(argv)
     judgments: str | None = parsed.judgments
     key: str | None = parsed.key

@@ -12,6 +12,7 @@ and turn a blocking probe green.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -87,17 +88,14 @@ def _write(path: Path, text: str) -> None:
 # every pack carries. Spelled out here rather than imported, so the tests state the
 # contract instead of echoing the module under test.
 _STAMP = "0.2.0+codex.20260101000000"
+_MID_STAMP = "0.2.0+codex.20260101120000"
 _RESTAMP = "0.2.0+codex.20260102000000"
 _HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
 
 
-def _write_manifests(
-    pack: Path, version: str, *hosts: str, description: str | None = None
-) -> None:
-    """Both host manifests at `version`, or only the `hosts` named."""
-    data: dict[str, str] = {"name": pack.name, "version": version}
-    if description is not None:
-        data["description"] = description
+def _write_manifests(pack: Path, version: str, *hosts: str, **fields: object) -> None:
+    """Both host manifests at `version`, or only the `hosts` named, with extra `fields`."""
+    data: dict[str, object] = {"name": pack.name, "version": version, **fields}
     for host in hosts or _HOST_MANIFESTS:
         _write(pack / host, json.dumps(data, indent=2) + "\n")
 
@@ -457,6 +455,96 @@ def test_git_being_unavailable_cannot_pass(
         publish.check(repo)
 
 
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_INDEX_FILE"])
+def test_a_variable_that_names_another_repository_is_not_measured(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+) -> None:
+    """Git sets these for a hook, and they win over the folder git runs in. The stranger is the
+    same checkout with the draft committed: measured through its `GIT_DIR`, the checkout that
+    holds the draft untracked passed."""
+    repo = _both(tmp_path)
+    stranger = tmp_path / "stranger"
+    shutil.copytree(repo, stranger)
+    for root in (repo, stranger):
+        _write(root / "plugins" / "core" / "skills" / "demo" / "DRAFT.md", "wip\n")
+    _git(stranger, "add", "-A")
+    _git(stranger, "commit", "-q", "--amend", "-m", "fixture, with the draft")
+    alone = main(["publish-check", "--repo", str(repo)]), capsys.readouterr().out
+    named = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index"}[variable]
+
+    monkeypatch.setenv(variable, str(stranger / named))
+    code = main(["publish-check", "--repo", str(repo)])
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "BLOCKED untracked in the payload (1)" in out
+    assert (code, out) == alone
+
+
+def test_a_refusal_names_a_git_dir_that_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`GIT_DIR` may be the one way to a checkout's own git folder, which looks like a hook that
+    names another repository. The checkout is then none, or a part of the one around it that
+    tracks no payload, and both refusals say why. The controls are the same folder without the
+    variable, and with a `.git` file that names the git folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    said = "; GIT_DIR is set and is not used"
+
+    def refusal(*, git_dir_set: bool) -> str:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo))
+            with pytest.raises(publish.PublishCheckError) as refused:
+                publish.check(repo)
+        return str(refused.value)
+
+    alone = [refusal(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [refusal(git_dir_set=each) for each in (False, True)]
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+
+    assert "not a git repository" in alone[0]
+    assert "pass vacuously" in inside[0]
+    assert [alone[1], inside[1]] == [f"{alone[0]}{said}", f"{inside[0]}{said}"]
+    assert publish.check(repo).tracked == 6
+
+
+def test_a_bare_git_folder_behind_a_git_file_is_refused_and_names_the_git_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A git folder kept apart from its work tree is mostly a bare one. With `GIT_DIR` and
+    `GIT_WORK_TREE` git took the folder for a work tree; read through a `.git` file alone it is
+    none until `core.bare` is false, and the refusal did not say that the variable is not used."""
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "true")
+
+    def refusal() -> str:
+        with pytest.raises(publish.PublishCheckError) as refused:
+            publish.check(repo)
+        return str(refused.value)
+
+    alone = refusal()
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo))
+
+    assert alone == f"not a git work tree: {repo}"
+    assert refusal() == f"{alone}; GIT_DIR is set and is not used"
+    _git(tmp_path, "--git-dir", str(git_dir), "config", "core.bare", "false")
+    assert publish.check(repo).tracked == 6
+
+
 def test_an_unreadable_marketplace_is_not_silently_skipped(tmp_path: Path) -> None:
     """Under-scoping the payload to whatever the other manifest listed is the same defect."""
     repo = _both(tmp_path)
@@ -537,6 +625,7 @@ def test_checkout_root_outside_a_checkout_raises(tmp_path: Path) -> None:
 
 _DRIFT = "payload changed since its version was set"
 _DEMO_SKILL = "plugins/demo/skills/x/SKILL.md"
+_DEMO_MANIFESTS = tuple(f"plugins/demo/{host}" for host in _HOST_MANIFESTS)
 
 
 def _rev(repo: Path) -> str:
@@ -754,7 +843,7 @@ def test_a_manifest_edit_that_keeps_the_version_does_not_move_the_stamp(
     """The version was set where it CHANGED, not at the newest commit touching a manifest.
 
     The skill edit rides in the same commit as a description added to both manifests.
-    Measured from that commit the edit would vanish; measured from the stamp it blocks.
+    Measured from that commit both edits would vanish; measured from the stamp they block.
     """
     repo, stamped = _stamped_repo(tmp_path)
     _write_manifests(repo / "plugins" / "demo", _STAMP, description="now described")
@@ -763,7 +852,209 @@ def test_a_manifest_edit_that_keeps_the_version_does_not_move_the_stamp(
 
     record = _demo_drift(repo)
     assert record.set_at == (stamped,)
-    assert record.paths == (_DEMO_SKILL,)
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+@pytest.mark.parametrize(
+    ("field", "before", "after"),
+    [
+        pytest.param(
+            "hooks",
+            {"Stop": [{"hooks": [{"type": "command", "command": "demo-check"}]}]},
+            {"Stop": [{"hooks": [{"type": "command", "command": "demo-check -q"}]}]},
+            id="hook-registration",
+        ),
+        pytest.param(
+            "mcpServers",
+            {"demo": {"command": "demo-server", "args": ["serve"]}},
+            {"demo": {"command": "demo-server", "args": ["serve", "--stdio"]}},
+            id="server-entry",
+        ),
+        pytest.param(
+            "description", "Does one thing.", "Does two things.", id="description"
+        ),
+        # Only the pack's own version is left out: this one is a field like any other.
+        pytest.param(
+            "dependencies",
+            [{"name": "other", "version": "^1.0.0"}],
+            [{"name": "other", "version": "^2.0.0"}],
+            id="version-of-a-dependency",
+        ),
+        # Python calls these two equal, and a host reading the JSON need not.
+        pytest.param("strict", True, 1, id="true-to-1"),
+    ],
+)
+def test_a_change_only_in_a_host_manifest_blocks(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    host: str,
+    field: str,
+    before: object,
+    after: object,
+) -> None:
+    """A host reads its hooks, servers and description out of the manifest itself.
+
+    So an edit there ships like any payload file, and under an unchanged version it
+    reaches no installed copy.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    pack = repo / "plugins" / "demo"
+    _write_manifests(pack, _RESTAMP, **{field: before})
+    stamped = _commit_all(repo, "stamp with the field in place")
+    assert _demo_drift(repo).paths == (), "precondition: nothing changed yet"
+
+    _write_manifests(pack, _RESTAMP, host, **{field: after})
+    _commit_all(repo, "change the field in one manifest, keep the version")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (f"plugins/demo/{host}",)
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (1)" in out
+    assert f"- plugins/demo/{host}" in out
+
+    _write_manifests(pack, _RESTAMP, host, **{field: before})
+    _commit_all(repo, "take the change back")
+    assert _demo_drift(repo).paths == ()
+
+
+@pytest.mark.parametrize(
+    "restamped",
+    [_HOST_MANIFESTS, _HOST_MANIFESTS[:1], _HOST_MANIFESTS[1:]],
+    ids=["both", "claude-only", "codex-only"],
+)
+def test_a_manifest_whose_version_alone_changed_is_not_drift(
+    tmp_path: Path, restamped: tuple[str, ...]
+) -> None:
+    """The control for the test above: a restamp is a change to exactly these files."""
+    repo, _ = _stamped_repo(tmp_path)
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, *restamped)
+    _commit_all(repo, "restamp, change nothing else")
+
+    assert _demo_drift(repo).paths == ()
+    assert main(["publish-check", "--repo", str(repo)]) == 0
+
+
+def test_a_reformatted_manifest_is_not_drift(tmp_path: Path) -> None:
+    """The fields are compared, not the bytes: no host reads indentation or key order.
+
+    The two manifests differ here, as a real pack's do, so each must meet its own history.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    for host in _HOST_MANIFESTS:
+        _write_manifests(repo / "plugins" / "demo", _RESTAMP, host, description=host)
+    _commit_all(repo, "restamp, with a description of its own in each manifest")
+    for path in _DEMO_MANIFESTS:
+        fields = json.loads((repo / path).read_text(encoding="utf-8"))
+        _write(repo / path, json.dumps(dict(reversed(fields.items()))))
+    _commit_all(repo, "reformat both manifests, keep every value")
+
+    assert _demo_drift(repo).paths == ()
+
+
+def test_a_host_manifest_is_held_to_its_own_version_only(tmp_path: Path) -> None:
+    """Codex keeps its version here, and never reads the manifest that Claude reads.
+
+    The edited manifest carries a new version, so every copy that reads it is updated.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    _write_manifests(
+        repo / "plugins" / "demo", _RESTAMP, _HOST_MANIFESTS[0], description="New."
+    )
+    _commit_all(repo, "describe and restamp the Claude manifest only")
+
+    assert _demo_drift(repo).paths == ()
+
+
+def _drop_manifest(tmp_path: Path, host: str, *, late: bool) -> tuple[Path, str]:
+    """A repo whose newest commit deletes one host manifest and nothing else.
+
+    `late`: the deleted one joined the pack after the other one's version was set, so no
+    commit that set that version holds it. Returns the commit that set it, too.
+    """
+    repo, stamped = _stamped_repo(tmp_path)
+    pack = repo / "plugins" / "demo"
+    if late:
+        (left,) = (other for other in _HOST_MANIFESTS if other != host)
+        (pack / host).unlink()
+        _write_manifests(pack, _MID_STAMP, left)
+        stamped = _commit_all(repo, "a pack with one host manifest")
+        _write_manifests(pack, _MID_STAMP, host)
+        _commit_all(repo, "add the second one at the same version")
+        assert _demo_drift(repo).paths == (), "precondition: this state can be pushed"
+    (pack / host).unlink()
+    _commit_all(repo, "drop one host manifest, keep the version in the other")
+    return repo, stamped
+
+
+_WHEN_ADDED = pytest.mark.parametrize(
+    "late", [False, True], ids=["added-with-the-version", "added-later"]
+)
+
+
+@_WHEN_ADDED
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+def test_a_deleted_host_manifest_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], host: str, late: bool
+) -> None:
+    """It takes a host's hooks, servers and description out of the payload with it.
+
+    It has no version of its own left, so it is held to the one in the manifest that
+    stays: a copy installed at any commit that carried both must hear of the change.
+    """
+    repo, stamped = _drop_manifest(tmp_path, host, late=late)
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (f"plugins/demo/{host}",)
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (1)" in out
+    assert f"- plugins/demo/{host}" in out
+    assert "restamp the one that is left" in out
+
+
+def test_deleting_a_manifest_without_a_version_blocks_too(
+    tmp_path: Path,
+) -> None:
+    """Such a manifest cannot be measured, and deleting it is not the way past that."""
+    repo, _ = _stamped_repo(tmp_path)
+    broken = _DEMO_MANIFESTS[1]
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, _HOST_MANIFESTS[0])
+    _write(repo / broken, '{"name": "demo"}')
+    stamped = _commit_all(repo, "stamp one manifest, the other has no version")
+    with pytest.raises(publish.PublishCheckError, match="no readable `version`"):
+        publish.check(repo)
+    (repo / broken).unlink()
+    _commit_all(repo, "drop it")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (broken,)
+
+
+@_WHEN_ADDED
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+@pytest.mark.parametrize("remedy", ["restore", "restamp-the-one-left"])
+def test_either_remedy_for_a_deleted_host_manifest_clears_it(
+    tmp_path: Path, host: str, remedy: str, late: bool
+) -> None:
+    """The control for the test above: a pack may keep one manifest, once restamped."""
+    repo, _ = _drop_manifest(tmp_path, host, late=late)
+    (left,) = (other for other in _HOST_MANIFESTS if other != host)
+    pack = repo / "plugins" / "demo"
+    if remedy == "restore":
+        _write_manifests(pack, _MID_STAMP if late else _STAMP, host)
+    else:
+        _write_manifests(pack, _RESTAMP, left)
+    _commit_all(repo, remedy)
+
+    assert _demo_drift(repo).paths == ()
+    assert main(["publish-check", "--repo", str(repo)]) == 0
 
 
 def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
@@ -771,20 +1062,68 @@ def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
 ) -> None:
     """Stamp, then edit and restamp, then back to the first stamp: a reverted restamp.
 
-    A copy installed at the first stamp holds the unedited skill and is told it is
-    current, so the drift is measured from every commit that set the string, not only
-    from the newest run of it.
+    A copy installed at the first stamp holds the unedited skill and manifests and is
+    told it is current, so the drift is measured from every commit that set the string,
+    not only from the newest run of it.
     """
     repo, stamped = _stamped_repo(tmp_path)
     _edit_skill(repo)
-    _write_manifests(repo / "plugins" / "demo", _RESTAMP)
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, description="New.")
     _commit_all(repo, "edit and restamp")
-    _write_manifests(repo / "plugins" / "demo", _STAMP)
+    _write_manifests(repo / "plugins" / "demo", _STAMP, description="New.")
     reverted = _commit_all(repo, "back to the first stamp")
 
     record = _demo_drift(repo)
     assert set(record.set_at) == {reverted, stamped}
-    assert record.paths == (_DEMO_SKILL,)
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+@pytest.mark.parametrize("merged_on", ["main", "feature"])
+def test_a_version_set_on_two_branches_is_measured_from_both(
+    tmp_path: Path, merged_on: str
+) -> None:
+    """Two branches each set one version string, and the merge keeps the feature's text.
+
+    A copy installed from main before the merge holds main's description and no skill edit,
+    and is told it is current. By default git's log leaves out the side of a merge that the
+    result does not equal, which is main's here, on whichever branch the merge is made.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    pack = repo / "plugins" / "demo"
+    _git(repo, "checkout", "-q", "-B", "main")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _write_manifests(pack, _RESTAMP, description="The feature's.")
+    _edit_skill(repo)
+    on_feature = _commit_all(repo, "edit and stamp on the feature branch")
+    _git(repo, "checkout", "-q", "main")
+    _write_manifests(pack, _RESTAMP, description="Main's.")
+    on_main = _commit_all(repo, "the same stamp on main, other text")
+
+    _git(repo, "checkout", "-q", merged_on)
+    other, keep = ("feature", "theirs") if merged_on == "main" else ("main", "ours")
+    _git(repo, "merge", "-q", "-X", keep, "-m", "merge", other)
+
+    record = _demo_drift(repo)
+    assert set(record.set_at) == {on_feature, on_main}
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+def test_a_merge_that_brings_a_restamp_in_did_not_set_it(tmp_path: Path) -> None:
+    """The control for the test above: one branch set the version, so one commit did."""
+    repo, _ = _stamped_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-B", "main")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, description="New.")
+    _edit_skill(repo)
+    on_feature = _commit_all(repo, "edit and restamp on the feature branch")
+    _git(repo, "checkout", "-q", "main")
+    _write(repo / "README.md", "main moved on\n")
+    _commit_all(repo, "a change outside the pack")
+    _git(repo, "merge", "-q", "-m", "merge", "feature")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (on_feature,)
+    assert record.paths == ()
 
 
 def test_a_pack_with_no_host_manifest_cannot_measure(

@@ -602,7 +602,8 @@ what it cannot see and changes nothing silently:
 - **Every dry run prints one line per file,** `no change` or `changes`, so two members
   writing from complete clones at the same commits can see that they agree.
 
-Pull the team project before you write, commit the map on its own, and push it soon.
+Pull the team project before you write, commit the map on its own, and share it soon: once the team
+project is on its host, on a branch and by a pull request.
 
 #### One repository with several services
 
@@ -909,7 +910,13 @@ Then, in your agent:
 
 Review the diff it proposes. Approve the blocks you want. `git diff` afterwards
 is the real check — and because you committed first, `git checkout -- AGENTS.md`
-undoes the whole thing.
+restores that file, as long as you have not staged the change. It restores that one file
+only. A `CLAUDE.md` you had before needs the same command, and for a file that setup
+created, `AGENTS.md` included, the command fails (`did not match any file(s) known to
+git`), because your commit does not hold it. `git status --short` marks the created files
+and folders, `.ai/` among them, with `??`: delete the ones you do not want. For a setup you
+have committed already, see
+[How do I remove the kit from a project?](faq.md#how-do-i-remove-the-kit-from-a-project).
 
 #### Where your existing conventions end up
 
@@ -1104,11 +1111,13 @@ helper places under `.ai/` is kit-managed, as the table in
 the kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
 overwrites it, and `--dry-run` shows the plan first, naming each file. `--dry-run
 --force --diff` also shows, for each file it would overwrite, what your copy would
-lose. The one exception is the
+lose. One exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, and only
-`--reseed` overwrites it.
+`--reseed` overwrites it. The other is a file that is a link: where `--force` or
+`--reseed` would write to one, it leaves the file as it is and names it in its report, for
+you to resolve by hand.
 
 Enable, disable and update each installed pack through your host's plugin
 interface. Research and Python remain usable by themselves; if you disable

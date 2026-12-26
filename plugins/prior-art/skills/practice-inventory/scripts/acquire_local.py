@@ -324,6 +324,17 @@ CREDENTIAL_CONTENT = (
         rb"(?<![A-Za-z0-9])((sk|rk)_(live|test)_[A-Za-z0-9]{16,}|hf_[A-Za-z0-9]{30,}|GOCSPX-[A-Za-z0-9_-]{10,})",
         "holds a token of a known shape",
     ),
+    # DigitalOcean, SendGrid (69 characters: the key's ID has 22, so 43 are left for the second part).
+    (
+        rb"(?<![A-Za-z0-9])(do[opr]_v1_[A-Za-z0-9]{32,}|SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})",
+        "holds a token of a known shape",
+    ),
+    # Shopify: every prefix that its own CLI redacts. Shopify states 32 characters after the first
+    # four, and none for the others: its scanner asks for 16. `atkn_` can hold dots.
+    (
+        rb"(?<![A-Za-z0-9])(shp(at|ca|pa|ss)_[A-Za-z0-9]{32,}|shp(rt|sb|tka|ua)_[A-Za-z0-9]{16,}|atkn_[A-Za-z0-9._~+/=-]{32,})",
+        "holds a token of a known shape",
+    ),
     (
         rb"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
         "holds a JSON web token",

@@ -323,14 +323,15 @@ DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?!\d)")
 # first or year last with - or /, or the short form with slashes) with two digits in each of
 # its month and day fields, it is a date whatever its numbers, so 2026-13-45 is refused. Any
 # other numeric match is a date only when its numbers read as a month and a day, so a version
-# such as 2026.12.0 and a tag such as 2026-49-1 are not; a month's name makes a date whatever
-# its day.
+# such as 2026.12.0 and a tag such as 2026-49-1 are not; eight digits must also start with
+# a year from 2000 to 2099, so a build number such as 48210915 is not; a month's name makes
+# a date whatever its day.
 FULL_DATE_SEPARATORS = ("-", "/")
 FULL_DATE_FIELD_DIGITS = 2
 YEAR_FIRST_RE = re.compile(r"^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)")
 YEAR_LAST_RE = re.compile(r"^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?!\d)")
 SHORT_SLASHED_RE = re.compile(r"^(\d{1,2})(/)(\d{1,2})/(\d{2})(?!\d)")
-COMPACT_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})(?![0-9A-Fa-f])")
+COMPACT_DATE_RE = re.compile(r"^20\d{2}(\d{2})(\d{2})(?![0-9A-Fa-f])")
 MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
@@ -731,10 +732,10 @@ def laid_out_as_a_full_date(separator: str, one: str, two: str) -> bool:
 
 def starts_with_a_date(text: str) -> bool:
     """A value that starts with a date in a common form: year first, year last, the short
-    form with slashes, eight digits, or a month's name. One laid out as a full date with
-    two-digit month and day fields is a date whatever its numbers, and one with a month's
-    name whatever its day; any other is a date only when its numbers read as a month and
-    a day."""
+    form with slashes, eight digits that start with a year from 2000 to 2099, or a month's
+    name. One laid out as a full date with two-digit month and day fields is a date
+    whatever its numbers, and one with a month's name whatever its day; any other is a
+    date only when its numbers read as a month and a day."""
     first = YEAR_FIRST_RE.match(text)
     if first is not None:
         if laid_out_as_a_full_date(first.group(2), first.group(3), first.group(4)):
@@ -748,7 +749,7 @@ def starts_with_a_date(text: str) -> bool:
         return could_be_month_and_day(one, two) or could_be_month_and_day(two, one)
     compact = COMPACT_DATE_RE.match(text)
     if compact is not None:
-        return could_be_month_and_day(int(compact.group(2)), int(compact.group(3)))
+        return could_be_month_and_day(int(compact.group(1)), int(compact.group(2)))
     return any(pattern.match(text) for pattern in NAMED_DATE_RES)
 
 
@@ -3149,15 +3150,28 @@ STATE_NOT_READ_ACTION = (
     "write the row met or not-met, fired or not-fired for a trigger, "
     "or unknown with its reason"
 )
+KIND_NOT_READ_ACTION = "write criterion or trigger in the Kind column"
 
 
-def state_not_read_rows(ctx: Ctx, rep: Report) -> list[str]:
-    """The Criteria rows that count as unknown while their State cell is not unknown."""
-    return [
-        row.id
+def state_not_read(ctx: Ctx, rep: Report) -> tuple[list[str], str]:
+    """The Criteria rows that count as unknown while their State cell is not unknown, and
+    the action for them. A row whose Kind is not read is put right in its Kind, whatever
+    its State says; when the line holds rows of both causes, each action names its own."""
+    rows = [
+        row
         for row in rep.rows(S_CRITERIA)
         if criterion_state(ctx, row) == UNKNOWN and row["State"] != UNKNOWN
     ]
+    kind = [row.id for row in rows if criterion_kind(ctx, row) != row["Kind"]]
+    state = [row.id for row in rows if criterion_kind(ctx, row) == row["Kind"]]
+    if kind and state:
+        action = (
+            f"{', '.join(kind)}: {KIND_NOT_READ_ACTION}; "
+            f"{', '.join(state)}: {STATE_NOT_READ_ACTION}"
+        )
+    else:
+        action = KIND_NOT_READ_ACTION if kind else STATE_NOT_READ_ACTION
+    return [row.id for row in rows], action
 
 
 def item_classes(rep: Report) -> dict[str, list[str]]:
@@ -3405,11 +3419,10 @@ def summary_lines(ctx: Ctx, rep: Report, d: Derived, outcome_text: str) -> list[
         out.append(
             f"unknown: {reason} {len(ids)} ({', '.join(ids)}): {ctx.vocabulary.actions[reason]}"
         )
-    not_read = state_not_read_rows(ctx, rep)
+    not_read, action = state_not_read(ctx, rep)
     if not_read:
         out.append(
-            f"unknown: {STATE_NOT_READ} {len(not_read)} ({', '.join(not_read)}): "
-            f"{STATE_NOT_READ_ACTION}"
+            f"unknown: {STATE_NOT_READ} {len(not_read)} ({', '.join(not_read)}): {action}"
         )
     if not unknowns and not not_read:
         out.append("unknown: none")
@@ -3769,11 +3782,9 @@ def build_export(
         for k, v in unknown_groups(ctx, rep).items()
         if v
     ]
-    not_read = state_not_read_rows(ctx, rep)
+    not_read, action = state_not_read(ctx, rep)
     if not_read:
-        unknowns.append(
-            {"reason": None, "action": STATE_NOT_READ_ACTION, "rows": not_read}
-        )
+        unknowns.append({"reason": None, "action": action, "rows": not_read})
     export: dict[str, object] = {
         "format": EXPORT_FORMAT,
         "report": report_path,

@@ -423,7 +423,8 @@ Read and follow: <pack>/skills/rescan-compare/SKILL.md, the judging rules of its
 
 Inputs, read-only: the judging sheet <judge folder>/<sheet file>, table `| Item | Claim | Evidence |`
 (Item the label you judge by, Claim one line, Evidence its citations at the pins); the source at pin
-<source pin>: <source>; the target export at pin <target pin>: <target>.
+<source pin>: <source>; the target export at pin <target pin>: <target>. Read the target only in the
+export named above, never its remote or a checkout of it; one such read voids precision.
 
 Output: <judge folder>/<judgments file>, these three parts in this order, a blank line between each two,
 and nothing else:

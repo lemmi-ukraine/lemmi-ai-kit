@@ -21,6 +21,8 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from flow_support import Once
+
 if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -972,6 +974,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--root",
+        action=Once,
         default=None,
         help="directory holding the flow-map documents (default: <repo>/docs/flows)",
     )
@@ -986,6 +989,7 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--registers",
+        action=Once,
         default=None,
         metavar="DIR",
         help=(
@@ -997,8 +1001,11 @@ def main(argv=None) -> int:
             "exits 0 whatever it found."
         ),
     )
-    parser.add_argument("--project-root", type=pathlib.Path, default=REPO)
+    parser.add_argument("--project-root", type=pathlib.Path, action=Once)
     args = parser.parse_args(argv)
+    # Set here: a default in add_argument would read to Once as a first value.
+    if args.project_root is None:
+        args.project_root = REPO
     configure(args.project_root)
     if not REPO.is_dir():
         parser.error(f"project root not found: {REPO}")
