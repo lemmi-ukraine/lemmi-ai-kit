@@ -162,7 +162,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 import sys
 import tomllib
 import traceback
@@ -211,7 +210,6 @@ from lemmi_ai_kit.manifest import (
     repository_root,
     skills_root,
 )
-from lemmi_ai_kit.programs import find_program
 
 # The folder that holds a project's kit files. `scaffold` writes into `<target>/.ai/`, so a target
 # that is a `.ai` folder, or lies inside one, would get a second kit tree inside the first.
@@ -2070,10 +2068,6 @@ def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool)
     return 0 if failing == 0 else 1
 
 
-# How long `learnings-file` waits for `git status` before it takes the file as held.
-_GIT_STATUS_TIMEOUT_SECONDS = 10
-
-
 def _learnings_stem(task: str | None, topic: str | None, today: date) -> str:
     """The stem of the store file a session writes: its task's slug, or today's date and its
     topic for a session with no task. A usage error for both flags or neither, and for a value
@@ -2102,41 +2096,66 @@ def _create_exclusively(path: Path) -> bool:
     return True
 
 
+def _repository_top(folder: Path) -> Path | None:
+    """The nearest folder from `folder`, a resolved path, up that holds `.git`; None when none does."""
+    return next(
+        (
+            at
+            for at in (folder, *folder.parents)
+            if os.path.lexists(at / workspace.GIT_ENTRY)
+        ),
+        None,
+    )
+
+
+def _without_filters(top: Path) -> tuple[str, ...]:
+    """The `settings` of one git call in the repository `top` that starts no content filter: each
+    filter that git's settings name, emptied, and required no more, or git would stop where it needs
+    one. A file that git reads again, because its size or time changed, then counts as changed when
+    the filter gives it another form. Raises `_GitFailed` for a filter with `=` in its name: `-c`
+    cuts a setting at the first one, so git would start that filter all the same."""
+    names = os.fsdecode(_git(top, "config", "--list", "--name-only", "-z"))
+    filters = {
+        name.rpartition(".")[0]
+        for name in names.split("\0")
+        if name.startswith("filter.")
+    }
+    if any("=" in name for name in filters):
+        raise _GitFailed("a filter with `=` in its name cannot be switched off")
+    emptied = ("clean=", "process=", "required=false")
+    return tuple(
+        word
+        for name in sorted(filters)
+        for value in emptied
+        for word in ("-c", f"{name}.{value}")
+    )
+
+
 def _held(root: Path, relative: str, path: Path) -> str | None:
     """Why the default file is held, as the words that follow its path in a refusal, or None
     when it is not: it holds a change no commit holds, so writing there could mix two sessions'
     lines (modified, staged, untracked or ignored). Anything there that is no regular file, and
-    a file git cannot answer for, is held too, each with its own reason."""
+    a file git cannot answer for, is held too, each with its own reason.
+
+    The repository that holds `root` answers, whatever `GIT_DIR` names, and starts no program that
+    its settings name: a project may come with settings its user never read. So a file that a
+    content filter turns into another form is held once git has to read it again."""
     if not path.is_file():
         return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
-    unanswered = "could not be checked, because git {}, so it is taken as held"
+    unanswered = "could not be checked, because {}, so it is taken as held"
+    place = Path(os.path.realpath(root))
+    top = _repository_top(place)
+    if top is None:
+        nothing = f"no git repository holds it{checks.unused_git_dir()}"
+        return unanswered.format(nothing)
+    asked = f":(literal){(place.relative_to(top) / relative).as_posix()}"
+    listing = ("--porcelain", "--untracked-files=all", "--ignored")
     try:
-        done = subprocess.run(
-            [
-                find_program("git"),
-                "--no-optional-locks",
-                "-C",
-                str(root),
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-                "--ignored",
-                "--",
-                relative,
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_GIT_STATUS_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return unanswered.format("did not answer in time")
-    except (OSError, subprocess.SubprocessError):
-        return unanswered.format("could not be run")
-    if done.returncode != 0:
-        return unanswered.format(f"status exited {done.returncode}")
-    if done.stdout.strip():
+        settings = _without_filters(top)
+        changed = _git(top, "status", *listing, "--", asked, settings=settings)
+    except _GitFailed as problem:
+        return unanswered.format(problem)
+    if changed.strip():
         return (
             "holds a change no commit holds (modified, staged, untracked or ignored), so "
             "writing there could mix two sessions' lines"
@@ -2160,10 +2179,7 @@ def _names_on_refs(folder: Path) -> frozenset[str]:
     does not hold. So a file whose name is known here is seen, and a folder that is not here is an
     answer git cannot give."""
     store = Path(os.path.realpath(folder))
-    holders = (store, *store.parents)
-    top = next(
-        (at for at in holders if os.path.lexists(at / workspace.GIT_ENTRY)), None
-    )
+    top = _repository_top(store)
     if top is None:
         return frozenset()
     names: set[bytes] = set()

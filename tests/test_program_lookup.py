@@ -31,7 +31,7 @@ THE SURFACE, in numbers the tests assert:
   `sys.executable`, and the call passes no `executable=`, no `**` keywords and no shell. A start
   function used as a value, not called, fails as `indirect`; one named only in a type annotation
   starts nothing. 6 allowlisted starts in 5 functions, each with its reason; the allowlist equals
-  the failing set; each of the 31 start sites below, and the launcher's `run_session`, is read as
+  the failing set; each of the 30 start sites below, and the launcher's `run_session`, is read as
   passing. The census trusts a resolver by its name, so the binding check below holds every
   binding of those names to a copy, an import of one, or the known `find_uv` and `find_cli`.
   Not followed, a stated residual: a lambda parameter that shadows a resolved name, and a
@@ -39,7 +39,7 @@ THE SURFACE, in numbers the tests assert:
   passing; a start function reached without its name, through `getattr(subprocess, "run")` or
   `importlib.import_module("subprocess")`, which the census does not see;
 - 1 planted module of 26 bad forms and 9 good forms, read before the census's verdict;
-- 31 start sites in 30 functions (`usage_check.py`'s `_call` holds two, one for each value of
+- 30 start sites in 29 functions (`usage_check.py`'s `_call` holds two, one for each value of
   its `feed`), each run in a child process in 3 PATH states: the plant's folder by absolute path
   (the control), an empty entry and `.` before the absolute folder of a stand-in git, and one
   empty absolute folder, where the outcome must equal the one recorded at the build base;
@@ -342,14 +342,6 @@ SITES: tuple[Site, ...] = (
         "_git",
         'result = module._git(repo, "status")',
         "raised _GitUnavailable: git could not be started (FileNotFoundError)",
-    ),
-    Site(
-        "plugins/core/src/lemmi_ai_kit/cli.py",
-        "_held",
-        'held = repo / "held.md"\n'
-        'held.write_text("held", encoding="utf-8")\n'
-        'result = module._held(repo, "held.md", held)',
-        "returned 'could not be checked, because git could not be run, so it is taken as held'",
     ),
     Site(
         "plugins/core/src/lemmi_ai_kit/publish.py",
@@ -1023,9 +1015,9 @@ def test_each_start_site_without_git_ends_as_it_did_at_the_build_base(
 def test_the_site_table_holds_one_row_per_start_site() -> None:
     """`usage_check.py`'s `_call` holds two starts, one for each value of its `feed`, so two rows
     share a function and differ in their call; pytest numbers their ids."""
-    assert len(SITES) == 31
-    assert len({(site.path, site.function, site.call) for site in SITES}) == 31
-    assert len({(site.path, site.function) for site in SITES}) == 30
+    assert len(SITES) == 30
+    assert len({(site.path, site.function, site.call) for site in SITES}) == 30
+    assert len({(site.path, site.function) for site in SITES}) == 29
 
 
 # ------------------------------------------------------------------------------ the lookup
@@ -1540,4 +1532,4 @@ def test_every_resolver_binding_is_a_copy_an_import_of_one_or_a_known_lookup() -
         for path, _, name, _ in found
     )
     known = sum((path, name) in KNOWN_LOOKUPS for path, _, name, _ in found)
-    assert (holders, known, len(found) - holders - known) == (15, 2, 11), sorted(found)
+    assert (holders, known, len(found) - holders - known) == (15, 2, 10), sorted(found)

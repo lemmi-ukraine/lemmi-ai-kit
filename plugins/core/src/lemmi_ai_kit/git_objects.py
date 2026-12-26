@@ -11,7 +11,7 @@ the form git stores (`filter.<name>.clean` or `.process`), such as that of git-l
 into its own store. A call that asks whether a working copy differs from the index, such as `git
 ls-files -m`, runs it on a file whose size or time changed, since git can tell only from what the
 filter gives; `git status` does the same. No clone brings such a setting: whoever works in the
-repository set it.
+repository set it. A call can switch every filter off in its `settings`, as `learnings-file` does.
 """
 
 from __future__ import annotations
@@ -43,10 +43,11 @@ _SETTINGS = (
     "-c",
     "help.autocorrect=0",  # git would take `alias.remote-a` for a transport it does not have
 )
-# Variables that point git at another repository or another reading of a path: the checks read
-# the team project at `--project` as it is.
+# Variables that point git at another repository, other settings or another reading of a path: the
+# checks read the team project at `--project` as it is.
 _REDIRECTING = frozenset(
     (
+        "GIT_CONFIG",  # `git config` alone reads the file it names, in place of the settings
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_COMMON_DIR",
@@ -79,13 +80,16 @@ class _GitFailed(Exception):
         self.code = code
 
 
-def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
+def _git(
+    project: Path, *args: str, feed: bytes = b"", settings: Sequence[str] = ()
+) -> bytes:
     """One read-only git call in the team project, `feed` on its standard input, with no
     optional lock and no search above it: git never reads a repository that holds the team
     project, and starts no program that a repository names for the list of its files, but for
-    the filter that the module's docstring names. It never fetches: in a partial clone an object
-    that is not local stays missing instead of being fetched from the promisor remote. Raises
-    `_GitFailed` with git's first error line when it refuses."""
+    the filter that the module's docstring names. `settings` are more words like those of
+    `_SETTINGS`, for this call alone. It never fetches: in a partial clone an object that is not
+    local stays missing instead of being fetched from the promisor remote. Raises `_GitFailed` with
+    git's first error line when it refuses."""
     environment = {
         key: value for key, value in os.environ.items() if key not in _REDIRECTING
     }
@@ -101,7 +105,13 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     environment["GIT_ALLOW_PROTOCOL"] = "_"
     try:
         done = subprocess.run(
-            [find_program("git"), "--no-optional-locks", *_SETTINGS, *args],
+            [
+                find_program("git"),
+                "--no-optional-locks",
+                *_SETTINGS,
+                *settings,
+                *args,
+            ],
             cwd=project,
             capture_output=True,
             input=feed,
