@@ -1328,6 +1328,116 @@ def test_an_absolute_plan_path_is_read_as_the_relative_one(
     assert _run(repo, "--plan", str(plan)).lines == relative.lines
 
 
+def _covers_none(run: _Run) -> bool:
+    return any(
+        line.startswith("NOT CHECKED: plan") and "covers none of the changed" in line
+        for line in run.lines
+    )
+
+
+@pytest.mark.parametrize(
+    ("entry", "relative_exit"),
+    [
+        ("src/gone.py", 0),
+        ("nodir/", 0),
+        ("nodir/*.py", 0),
+        ("SRC/GONE.PY", 0),
+        ("ignored.txt", 0),
+        ("src/user.py", 2),
+        pytest.param("linked/gone.py", 0, marks=_needs_links),
+    ],
+)
+@pytest.mark.parametrize("through", ["root", pytest.param("link", marks=_needs_links)])
+def test_a_plan_of_absolute_paths_alone_that_covers_no_change_is_not_checked(
+    tmp_path: Path, entry: str, relative_exit: int, through: str
+) -> None:
+    """A mistyped or renamed path passed with nothing of the plan reviewed. The relative form is the
+    control: a missing or git-ignored path typed so is a plan for what is not there yet."""
+    repo = _base_repo(tmp_path / "my own repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip())
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    if through == "link":
+        top = tmp_path / "a link"
+        top.symlink_to(repo)
+    relative = _run(repo, "--plan", str(_plan_file(tmp_path, entry)))
+    assert relative.result.returncode == relative_exit, relative.lines
+    typed = f"- {top.as_posix()}/{entry} (the module)"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, typed)))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    told = "accepted only when it is written relative" in _not_checked(run)[0]
+    assert told == (relative_exit == 0), run.lines
+    assert _listed(run) == _listed(relative), run.lines
+
+
+@pytest.mark.parametrize(
+    ("beside", "exit_code"),
+    [
+        ("src/app.py", 0),
+        ("ROOT/src/app.py", 0),
+        ("src/user.py", 2),
+        ("ROOT/src/user.py", 2),
+        ("ROOT/docs/gone.md", 2),
+        ("ROOT/", 2),
+        ("ROOT copy/src/app.py", 2),
+        ("../src/app.py", 2),
+        ("# src/gone.py", 2),
+        (":!docs", 2),
+        (":!src", 2),
+        ("src/gone.py", 0),
+        ("nodir/gone.py", 0),
+        ("ignored.txt", 0),
+    ],
+)
+def test_a_missing_absolute_plan_path_beside_another_entry_is_listed(
+    tmp_path: Path, beside: str, exit_code: int
+) -> None:
+    """The entry beside it decides, in either order: a covered change, or a relative path that names
+    no tracked file, is read as it is alone. Git reads `:!docs` as "all but docs", and takes that
+    folder away from what every other path of the same call finds."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    entries = [f"{top}/src/gone.py", beside.replace("ROOT", top)]
+    for lines in (entries, entries[::-1]):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+        found = (run.result.returncode, _covers_none(run))
+        assert found == (exit_code, exit_code == 2), run.lines
+        idle = [x for x in _section(run, 2) if x.startswith("in plan, not changed ")]
+        assert len(idle) == 1 and "src/gone.py" in idle[0], run.lines
+
+
+def test_absolute_and_relative_plan_paths_are_looked_up_alike(tmp_path: Path) -> None:
+    """Git is asked for the two kinds in two calls. A tracked file that an absolute path names and
+    the task left unchanged is told as for a relative one, and git-ignored files are listed of both."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / ".git" / "info" / "exclude", "scratch/\n")
+    _write(repo / "scratch" / "plan.md", _DELIVERABLE)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    unchanged = _plan_file(tmp_path, "src/gone.py", f"{top}/src/user.py")
+    run = _run(repo, "--plan", str(unchanged))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    for entries in (("ignored.txt", "scratch/"), ("scratch/", "ignored.txt")):
+        relative, absolute = entries
+        plan = _plan_file(tmp_path, relative, f"{top}/{absolute}")
+        both = _run(repo, "--plan", str(plan))
+        assert both.result.returncode == 0, both.lines
+        assert _listed(both) == {"ignored.txt", "scratch/plan.md"}, both.lines
+
+
+@pytest.mark.parametrize("entry", [".", ". (the whole repository)", "- . all of it"])
+def test_a_plan_entry_that_is_the_root_itself_ends_at_the_space(
+    tmp_path: Path, entry: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, entry)))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    assert "in plan, not changed (1): ." in _section(run, 2), run.lines
+
+
 def test_an_absolute_plan_path_in_a_folder_named_after_the_root_is_outside(
     tmp_path: Path,
 ) -> None:

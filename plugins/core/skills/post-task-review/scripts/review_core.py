@@ -62,14 +62,16 @@ task changed.
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
-       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
-       paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
-       changed test file that git printed no hunk for, more names or rows than a cap allows, a
-       --roots entry under which git lists no file on disk or that lies outside the repository, a
-       --tests entry that matches no such file and no changed path, a changed file or a folder this
-       account may not open, or a repository inside this one that no section read (above). A
-       blank --roots or --tests entry is refused, exit 2 too, and so is any option given twice
-       but --symbol and --assertion: argparse would keep the last one and drop the first unsaid.
+       unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed paths
+       (unless it holds a path relative to the root and none of its paths names a tracked file: they
+       are git-ignored or not there yet), a plan whose git-ignored files could not be listed, no
+       Commands section to read, a changed test file that git printed no hunk for, more names or
+       rows than a cap allows, a --roots entry under which git lists no file on disk or that lies
+       outside the repository, a --tests entry that matches no such file and no changed path, a
+       changed file or a folder this account may not open, or a repository inside this one that no
+       section read (above). A blank --roots or --tests entry is refused, exit 2 too, and so is any
+       option given twice but --symbol and --assertion: argparse would keep the last one and drop
+       the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -425,8 +427,11 @@ def _as_listed(root: Path, given: str) -> str:
     return inside.as_posix() + ("/" if path.endswith("/") else "")
 
 
-def _read_plan(path: Path, root: Path) -> list[str]:
+def _read_plan(path: Path, root: Path) -> tuple[list[str], set[str]]:
+    """The plan's entries in the form git prints paths in, and those of them that were written that
+    way, relative to the root and inside it, rather than absolute."""
     entries: list[str] = []
+    relative: set[str] = set()
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
     for raw in path.read_text(encoding="utf-8-sig").splitlines():
@@ -438,13 +443,17 @@ def _read_plan(path: Path, root: Path) -> list[str]:
         # The path ends at the first space, unless it is absolute and the root's own path holds one.
         ends = [gap.start() for gap in re.finditer(r"\s|$", line)]
         typed = [ticked.group(1)] if ticked else [line[:end] for end in ends]
-        paths = [_as_listed(root, text) for text in typed]
-        # A cut at the root itself is no entry: the folder beside it can be named `<root> copy`.
-        paths = [at for at in paths if at != "."] or paths
-        token = next((at for at in paths if not Path(at).is_absolute()), paths[0])
+        token = typed[0].replace("\\", "/").removeprefix("./")
+        as_written = _in_work_tree(token)
+        if not as_written:
+            paths = [_as_listed(root, text) for text in typed]
+            # A cut at the root itself is no entry: the folder beside it can be named `<root> copy`.
+            paths = [at for at in paths if at != "."] or paths
+            token = next((at for at in paths if not Path(at).is_absolute()), paths[0])
         if token:
             entries.append(token)
-    return list(dict.fromkeys(entries))
+            relative.update([token] if as_written else [])
+    return list(dict.fromkeys(entries)), relative
 
 
 def _covers(entry: str, path: str) -> bool:
@@ -1308,12 +1317,13 @@ def main(argv: list[str] | None = None) -> int:
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     entries: list[str] | None = None
+    relative: set[str] = set()
     unreadable: OSError | None = None
     plan_name = ""
     if args.plan is not None:
         plan_name = Path(args.plan).name
         try:
-            entries = _read_plan(Path(args.plan), root)
+            entries, relative = _read_plan(Path(args.plan), root)
         except OSError as exc:
             unreadable = exc
         except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
@@ -1323,6 +1333,7 @@ def main(argv: list[str] | None = None) -> int:
     outside: list[str] | None = None
     ignored: list[str] = []
     local: list[str] = []
+    written: list[list[str]] = []
     beyond: list[str] = []
     unlisted: _GitError | None = None
     if entries is not None:
@@ -1335,7 +1346,15 @@ def main(argv: list[str] | None = None) -> int:
         untracked = [path for path in untracked if _in_plan(entries, path)]
         local = [entry for entry in entries if _in_work_tree(entry)]
         beyond = [entry for entry in entries if entry not in local]
-        if local:  # with no pathspec, the same call lists every ignored file in the tree
+        # Git is asked for the entries written relative apart from those written absolute, because
+        # one such as `:!docs` takes away from what every other entry of its call finds. With no
+        # pathspec at all, a call would list every file in the tree.
+        both = (
+            [entry for entry in local if entry in relative],
+            [entry for entry in local if entry not in relative],
+        )
+        written = [group for group in both if group]
+        for group in written:
             try:
                 listed = _git(
                     root,
@@ -1345,12 +1364,11 @@ def main(argv: list[str] | None = None) -> int:
                     "--ignored",
                     "--exclude-standard",
                     "--",
-                    *local,
+                    *group,
                     warned=warned,
                 )
-                ignored = sorted(
-                    path for path in _split_nul(listed) if _in_plan(entries, path)
-                )
+                found = {path for path in _split_nul(listed) if _in_plan(entries, path)}
+                ignored = sorted(found | set(ignored))
             except _GitError as exc:
                 unlisted = exc
         untracked = sorted(set(untracked) | set(ignored))
@@ -1503,20 +1521,30 @@ def main(argv: list[str] | None = None) -> int:
         # review. A git-ignored file under a plan entry is listed whether or not it changed,
         # so it never stands in for that work; a plan that names only ignored files (a
         # planning task) names no tracked file that could have changed, and is read as it is.
+        # So is a relative path to a file that is not there yet. An absolute path is read as it is
+        # only beside a relative one: alone, a mistyped path would pass for the plan's work.
         diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
         if not diffable and not whole and not unknown:
             try:
-                named = (
-                    _split_nul(_git(root, "ls-files", "-z", "--", *local)) if local else []
-                )
+                named = [
+                    path
+                    for group in written
+                    for path in _split_nul(_git(root, "ls-files", "-z", "--", *group))
+                ]
             except _GitError as exc:
                 report.fail(f"plan: the tracked files it names could not be listed ({exc})")
             else:
-                if named or not local:
+                if named or not relative:
+                    form = (
+                        " (a path git does not track is accepted only when it is written relative "
+                        "to the repository's root)"
+                        if local and not named
+                        else ""
+                    )
                     report.fail(
                         f"plan {plan_name} covers none of the changed paths ({len(outside)} "
                         "changed path(s) outside it), so none of the plan's work was "
-                        "reviewed; check the plan's paths, or pass --base <ref> if the work "
+                        f"reviewed; check the plan's paths{form}, or pass --base <ref> if the work "
                         "is already committed, or if it is in a commit this working tree does "
                         f"not hold {_ELSEWHERE}"
                     )
