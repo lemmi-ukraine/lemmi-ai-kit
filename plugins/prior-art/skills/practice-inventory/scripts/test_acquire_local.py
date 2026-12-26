@@ -3324,7 +3324,7 @@ def test_more_credential_shapes_are_found_by_content(tmp_path: Path) -> None:
 def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_prefix(
     tmp_path: Path,
 ) -> None:
-    """The prefixes and lengths each vendor states, read on 2026-12-25.
+    """The prefixes and lengths each vendor states, read on 2026-12-25 and, for Shopify, 12-26.
 
     - DigitalOcean: https://docs.digitalocean.com/notes/2022/api-token-format/ gives the three
       prefixes; the examples of https://docs.digitalocean.com/reference/api/oauth/ have 64
@@ -3335,7 +3335,14 @@ def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_pre
       web.archive.org/web/2025/https://shopify.dev/changelog/ with
       `length-of-the-shopify-access-token-is-increasing` or `app-secret-key-length-has-increased`.
       https://shopify.dev/docs/storefronts/themes/tools/cli/environments shows `tka`, a Theme Access
-      password, and no length; it is read as the others.
+      password. Shopify's own secret scanner names these six and `sb` and `ua` (issued while an app
+      is in development), at least 16 characters after each: `secret-rules.ts` in
+      https://github.com/Shopify/cli. The 16 count here for the four with no stated length. Its
+      `redact.ts` adds `atkn_`, an Identity access token, which can hold dots; one user counted 69
+      characters (topic 19876 of community.shopify.dev).
+      Left out, because no page or code of Shopify that was found gives their form: the Partner API,
+      Marketplace and Merchant tokens that GitHub's secret scanning lists, and the tokens of the
+      Customer Account API. A token from before 2020 has no prefix.
     - SendGrid: https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys shows
       the prefix and two parts, the first of them the key's ID; the pages beside it show an ID of 22
       characters; article 44146758703387 of support.sendgrid.com: "always 69 characters long".
@@ -3347,17 +3354,22 @@ def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_pre
         **{kind: f"{kind}_v1_{run_of}" for kind in ("dop", "doo", "dor")},
         **{
             f"shop-{kind}": f"shp{kind}_{run_of[:32]}"
-            for kind in ("at", "ca", "pa", "rt", "ss", "tka")
+            for kind in ("at", "ca", "pa", "rt", "sb", "ss", "tka", "ua")
         },
+        **{
+            f"shop-short-{kind}": f"shp{kind}_{run_of[:16]}"
+            for kind in ("rt", "sb", "tka", "ua")
+        },
+        "shop-identity": f"atkn_2.{run_of[:40]}-_~+.{run_of[:17]}",
         "sendgrid": "S" + f"G.{run_of[:20]}-_.{run_of[:41]}_-",
     }
-    assert {len(token) for token in tokens.values()} == {38, 39, 69, 71}
+    assert {len(token) for token in tokens.values()} == {22, 23, 38, 39, 69, 71}
     for name, token in tokens.items():
         _put(notes / f"{name}.md", f"# Deploy\n\nDeploy with {token} now.\n")
         _put(notes / f"{name}-{token}.md", "A step.\n")
     # A control: the prefixes in prose, the vendors' short examples and names of the same shape.
-    words = """The prefixes: dop_v1_, doo_v1_, dor_v1_; shpat_, shpca_, shppa_, shprt_, shpss_, shptka_; SG.
-An example: shppa_12345678910, shptka_123456, SG.xxxxxxxx.yyyyyyyy, dop_v1_example.
+    words = """The prefixes: dop_v1_, doo_v1_, dor_v1_; shpat_, shpca_, shppa_, shprt_, shpsb_, shpss_, shptka_, shpua_; atkn_; SG.
+An example: shppa_12345678910, shptka_123456, SG.xxxxxxxx.yyyyyyyy, dop_v1_example, atkn_2.example.
 A job: shpat_refresh_every_hour_in_the_background, dop_v1_to_dop_v2_migration_of_every_client.
 A class: SG.CustomerMessaging.NotificationDeliveryReceiptHandler, one of its methods,
 SG.CustomerMessaging.NotificationDeliveryReceiptHandler.handle_receipt, or a longer one,
