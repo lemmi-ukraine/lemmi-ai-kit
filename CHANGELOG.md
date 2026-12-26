@@ -37,6 +37,36 @@ blocks.
 
 ## 2026-12-26
 
+### SKILL-MODIFIED: a retrospective that nobody asked for proposes its rule changes and applies none
+- **What:** the default for unasked runs of `session-retrospective` changed. When the agent starts it by itself, or because a hook's line suggested it, the run writes its report and its records (changelog entry, lessons, usage counts), lists its top rule and skill changes (P1 and P2) as proposals, and applies none; `learning-consolidator` picks them up. A retrospective that you ask for still applies them in the session. The seeded `AGENTS.md` and this repository's own say what an unasked run writes, and the pages that read such proposals name this case.
+- **Why:** `AGENTS.md` lets an agent start a retrospective unasked because it "only writes a report", yet the skill changed rules and skills in those runs too. This narrows the default of 2026-07-02, which covered unasked runs.
+- **Limits:** the check of the run's record wants the changelog entry committed. An unasked run may not commit, so that check ends with exit 1 until somebody commits the entry. The run presents its report, says that the entry waits for a commit, and does not call itself complete.
+- **Files:** `plugins/core/skills/session-retrospective/` (`SKILL.md`, `references/report-gate.md`, `scripts/check_report.py`), `plugins/core/skills/learning-consolidator/SKILL.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`, `learning-consolidator`
+- **Adopter action:** none for the skill. `kit-setup refresh` does not change the sentence in a project that is already set up: copy the "Standing exception" sentence from the new template if you want it
+
+### SKILL-MODIFIED: the session report names the skills read as files, and counts home reads for the project of the run
+- **What:**
+  - the extractor of `session-retrospective` adds `skillFiles` to each thread of `sessions[].knowledgeUse.homeReads`: the reads of each skill's `SKILL.md` by a `Read`, a shell read or `git show <revision>:<path>`, under the skill's name. The digest prints them;
+  - the home reads of a session that started in a folder above the project of the run are measured against that project, no longer against the folder above it;
+  - the pages on forked sessions say that a copied record counts in the session that made it;
+  - `schemaVersion` goes from 14 to 15.
+- **Why:** a skill followed from its file is loaded by no `Skill` call, so it read as unused: in one retrospective two skills with no load had their files read in 10 sessions each. A session started in a folder with two repositories counted the READMEs of both as inside the project.
+- **Limits:**
+  - a worktree or a clone of the project that lies outside its folder counts as outside, and a shell read there is not counted;
+  - the project of the run can be another folder than the one the work was in, and that folder's own reads then count as outside: the specs repository, for a run from a service in the specs layout and a session started in the team folder; the worktree, for a run from a linked worktree inside the checkout and a session started in the checkout.
+- **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/report-template.md`, `references/run-design.md`), `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests print the new line
+- **Adopter action:** none; a report that compares home reads with a window built by an earlier version says that sessions started above the project are not comparable
+
+### SKILL-MODIFIED: the session report warns when its session folder may be another directory's
+- **What:** when `extract_sessions.py` derives the session folder from the working directory, and no main session in it records that directory as the one it started in while one records another, the run prints one `WARNING` line on the error output that names the other directory. It then goes on, with the same report and exit code. Sessions that record no directory give no warning, and neither does a session folder given as an argument.
+- **Why:** Claude Code names a session folder after the project's path with `/`, `.` and `-` all as `-`, so `/w/a-b`, `/w/a.b` and `/w/a/b` share one name. A report for a directory that Claude Code never ran in read such a neighbour's sessions, ended with exit 0 and said nothing. It is a warning and not a refusal because the folder of a project that was moved looks the same.
+- **Limits:** one session that started in this directory silences the line, so no warning does not mean that all sessions are this project's. `usage sweep` still counts a neighbour's session for both folders and does not show the line.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`, and `task-learnings`, whose digest the same script writes
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
 - **What:**
   - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE`. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
