@@ -11,7 +11,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
-  repository, by whatever scheme, user or port (`_addresses`), and a folder in a `present, ...`
+  repository, by whatever scheme or user (`_one_repository`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
@@ -473,12 +473,10 @@ def clean_clone_url(raw: str) -> str | None:
     return f"{scheme}://{user.partition(':')[0]}@{host}{slash}{path}"
 
 
-def _addresses(url: str) -> frozenset[tuple[str, str]]:
-    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names; two URLs of
-    one repository have one in common. The host is in lower case with no user and no port, the path
-    without the slashes around it and without a closing `.git`. Hosts with a second form of their own
-    get the same pair for each (`_AZURE_FORMS`, `_BITBUCKET_PORT`, `_SSH_ON_443`), as the pages of
-    the hosts give them. A form that is not known here is another repository."""
+def _url_parts(url: str) -> tuple[str, str, str, str]:
+    """The scheme of `url`, empty in the form `user@host:path`, its host in lower case with no user,
+    its port and its path. The port is empty when `url` does not tell it: https without one means
+    443, but for ssh the settings of each machine can hold another."""
     found = _SCHEME_RE.fullmatch(url)
     scheme = ""
     if found is None:
@@ -487,6 +485,16 @@ def _addresses(url: str) -> frozenset[tuple[str, str]]:
         scheme = found["scheme"].lower()
         host, _, path = cast(str, found["rest"]).partition("/")
     name, _, port = host.rpartition("@")[2].lower().partition(":")
+    return scheme, name, port or ("443" if scheme == "https" else ""), path
+
+
+def _addresses(url: str) -> frozenset[tuple[str, str]]:
+    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names; two URLs of
+    one repository have one in common. The host is in lower case with no user and no port, the path
+    without the slashes around it and without a closing `.git`. Hosts with a second form of their own
+    get the same pair for each (`_AZURE_FORMS`, `_BITBUCKET_PORT`, `_SSH_ON_443`), as the pages of
+    the hosts give them. A form that is not known here is another repository."""
+    scheme, name, port, path = _url_parts(url)
     path = path.strip("/").removesuffix(".git")
     name = _SSH_ON_443.get(name, name)
     for form in _AZURE_FORMS:
@@ -499,6 +507,18 @@ def _addresses(url: str) -> frozenset[tuple[str, str]]:
     if (scheme, port) == ("ssh", _BITBUCKET_PORT) and path.count("/") == 1:
         addresses.append((name, f"scm/{path}"))
     return frozenset(addresses)
+
+
+def _one_repository(one: str, other: str) -> bool:
+    """Whether two URLs name one repository: they have an address in common (`_addresses`), and not two
+    ports of one host name for one scheme, which are two servers. Between https and ssh a port tells
+    nothing, since one server takes each on a port of its own."""
+    scheme, name, port, _ = _url_parts(one)
+    other_scheme, other_name, other_port, _ = _url_parts(other)
+    two_ports = bool(port and other_port) and port != other_port
+    if two_ports and (scheme, name) == (other_scheme, other_name):
+        return False
+    return bool(_addresses(one) & _addresses(other))
 
 
 def _carries_credentials(url: str) -> bool:
@@ -1036,13 +1056,13 @@ def _clone_cell(row: spec_tables.TeamMapRow) -> str | None:
 
 def _compared_remote(remotes: dict[str, str], url: str) -> ServiceState:
     """`PRESENT` when the remote that counts names the repository that `url`, the Clone URL of the
-    map, names (`_addresses`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all. The one that
+    map, names (`_one_repository`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all. The one that
     counts is `origin`, or any where none has that name."""
     if not remotes:
         return ServiceState.NO_REMOTE
     found = [remotes["origin"]] if "origin" in remotes else remotes.values()
     cleaned = (clean_clone_url(each) for each in found)
-    if any(each and _addresses(each) & _addresses(url) for each in cleaned):
+    if any(each and _one_repository(each, url) for each in cleaned):
         return ServiceState.PRESENT
     return ServiceState.OTHER_REMOTE
 
