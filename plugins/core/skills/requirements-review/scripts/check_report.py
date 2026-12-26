@@ -2482,6 +2482,22 @@ class _Parser(argparse.ArgumentParser):
         raise InvocationError(message)
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --export would decide, unseen, where it goes."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            raise InvocationError(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def names_same_file(first: Path, second: Path) -> bool:
     """True when both paths name one file, also through a link or another letter case."""
     try:
@@ -2494,15 +2510,19 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = _Parser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--mode", help="structure or gate")
-    parser.add_argument("--export", help="gate mode: where the export JSON is written")
+    parser.add_argument("--mode", action=_Once, help="structure or gate")
+    parser.add_argument(
+        "--export", action=_Once, help="gate mode: where the export JSON is written"
+    )
     parser.add_argument(
         "--vocabulary",
+        action=_Once,
         help="a team's own copy of vocabulary.json, used in place of the one the "
         "Review header names and of the one beside the script",
     )
     parser.add_argument(
         "--hash",
+        action=_Once,
         dest="hash_file",
         help="print this file's version marker as the source register writes it, "
         "and check no report",

@@ -32,17 +32,21 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   is no finding (see `body_lint.py`).
   Its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in
   `AGENTS.md` and `CLAUDE.md` are whole before kit-setup's refresh replaces one: each begin marker
-  with its end, each id once, no block inside another, each marker alone on its line. It writes
-  nothing and is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or
+  with its end, each id once, no block inside another, each marker alone on its line, no git
+  merge conflict mark inside a block (the first or the last line of a conflict as git writes it:
+  exactly seven `<` or `>` signs, then a blank or the end of the line; one in a code fence is not
+  named, and neither is a left-over line of seven `=` signs or seven pipes). It writes nothing and
+  is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or
   `BLOCKS NOT CHECKED` with exit 2 for a file that is there and cannot be read. Neither file, a
   FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
   `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
-  when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
-  `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
-  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
+  when that file holds a change no commit holds, or is absent here while the tip of a branch or
+  another ref holds it, the first part file `<slug>--2.md` to `<slug>--9.md` for which neither is
+  true. Its only write is the one file it prints, created empty and exclusively when it is new,
+  with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
   kit project's (`workspace.kit_project`), for a service the team map lists its team project's;
   when that is not `--project`, the path is printed absolute, with a `kit project:` note on
   stderr. Exit 0 printed, 1 the part files 2 to 9 all taken, 2 a usage error, a folder it cannot
@@ -189,6 +193,11 @@ from lemmi_ai_kit import (
     usage_report,
     usage_sweep,
     workspace,
+)
+from lemmi_ai_kit.git_objects import (
+    _blobs,  # pyright: ignore[reportPrivateUsage]
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
 )
 from lemmi_ai_kit.manifest import (
     PACKS,
@@ -361,13 +370,21 @@ def _build_parser() -> argparse.ArgumentParser:
             "project beside the service that cannot be read, two team maps that list it) or "
             "whose path stdout cannot print exits 2, writing nothing. Run it once, at the "
             "first lesson, and "
-            "write only to that path. It picks <slug>.md when that file is absent or holds no "
-            "change a commit does not hold (an untracked or ignored file holds one, and a file "
-            "git cannot answer for is taken as held); otherwise the first free part file "
-            "<slug>--2.md to <slug>--9.md. A file it picks that is not there yet it creates, "
+            "write only to that path. It picks <slug>.md when that file is absent and no ref "
+            "holds it, or when it is there and holds no change a commit does not hold (an "
+            "untracked or ignored file holds one, and a file git cannot answer for is taken as "
+            "held); otherwise the first part file <slug>--2.md to <slug>--9.md of which the same "
+            "is true, so the sessions of one task that each commit their lessons share one part "
+            "file. A ref holds a file when its tip does: every branch (the "
+            "current one too), remote-tracking branch as last fetched and tag of the store's "
+            "repository, or any other ref, such as one under refs/backups or the stash, an old "
+            "one too, because a new file of that name would stop the merge of that branch. A "
+            "file that is only uncommitted in another worktree is on no ref and is not seen. When "
+            "git cannot say what the refs hold, a 'note:' line on stderr says so and the working "
+            "tree alone decides. A file it picks that is not there yet it creates, "
             "empty and exclusively, so two sessions never get the same new file; it writes "
             "nothing else but the folders .ai/ and .ai/learnings/ when they are absent. Exit 0 "
-            "printed, 1 the part files 2 to 9 all taken (nothing written: report the lesson in "
+            "printed, 1 the part files 2 to 9 all taken (no file written: report the lesson in "
             "the hand-off), 2 a usage error or a folder it cannot read or create."
         ),
     )
@@ -970,7 +987,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "held elsewhere as unknown-commit. A commit held only "
             "by a tag, by another ref that is no backup, or by HEAD passes, and a backup kept "
             "under a name other than refs/backups/ or refs/scrub-backup/ reads as held. Aliases, "
-            "symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
+            "symbol anchors, other hosts' line URLs, citations directly inside underscore "
+            "emphasis, extensionless file names and commit ids in "
             "prose are left to the reader; a host name and a port written with no scheme "
             "(example.com:443) reads as a file name, so write a host as a URL. A line number "
             "written with a thousands separator (docs/a.md:1,234) is read as its first group, "
@@ -2108,13 +2126,68 @@ def _held(root: Path, relative: str, path: Path) -> str | None:
     return None
 
 
+def _names_on_refs(folder: Path) -> frozenset[str]:
+    """Every name the tip of a ref holds in the store folder `folder`: a local or remote-tracking
+    branch, a tag, or any other ref, such as a backup or the stash, of the repository that holds
+    the folder. A file made here under such a name is untracked, so git refuses to merge that
+    branch or to switch to it.
+
+    Only the tips count: a name a clean-up removed on all of them is free again, and one that an
+    old branch or a backup still holds is not. A file that is only uncommitted in another worktree
+    is on no ref, nor is a commit that only a detached HEAD names, so neither is seen. Empty outside
+    a git repository; empty too when git cannot answer, and then one line on stderr says so.
+
+    It reads every folder on the way down and asks git for no path: git says `missing` for a path
+    a tip does not have, and also for one it has and a clone made without file contents or folders
+    does not hold. So a file whose name is known here is seen, and a folder that is not here is an
+    answer git cannot give."""
+    store = Path(os.path.realpath(folder))
+    holders = (store, *store.parents)
+    top = next(
+        (at for at in holders if os.path.lexists(at / workspace.GIT_ENTRY)), None
+    )
+    if top is None:
+        return frozenset()
+    names: set[bytes] = set()
+    try:
+        # The top tree of each tip; for an annotated tag, of the commit it names.
+        tips = _git(top, "for-each-ref", "--format=%(tree)%(*tree)")
+        trees = set(tips.decode("ascii").split())
+        # The way from the top of the repository to the store, as git spells it: `.ai/learnings/`.
+        way = _git(top, "-C", str(store), "rev-parse", "--show-prefix")
+        # Its last step, after the closing `/`, is empty: `names` is then what the store holds.
+        for step in way.removesuffix(b"\n").split(b"/"):
+            names.clear()
+            below: set[str] = set()
+            for identity, tree in _blobs(top, sorted(trees)).items():
+                # An entry is a mode, a space, the name, a NUL and the object's id in bytes.
+                entry = rb"(?s)([0-7]+) ([^\0]+)\0(.{%d})" % (len(identity) // 2)
+                for mode, name, held in re.findall(entry, tree):
+                    names.add(name)
+                    if name == step and int(mode, 8) == 0o40000:  # a folder
+                        below.add(held.hex())
+            trees = below
+    except (_GitFailed, spec_tables.CouldNotMeasure) as problem:
+        note = (
+            f"note: git could not say which names the refs hold ({problem}), so a file of the "
+            "same name on another branch is not seen, and the working tree alone decides"
+        )
+        print(checks.ascii_safe(note), file=sys.stderr)
+        return frozenset()
+    return frozenset(os.fsdecode(name) for name in names)
+
+
 def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     """The store file `learnings-file` picks for `stem`, as (path, why none, exit code).
 
-    The default file when it is absent, created here exclusively, or when it is not held; else
-    the first part file 2 to 9 this call creates, exclusively. A create that loses a race moves
-    on to the next file, so two callers never get one file. With none free, the reason names
-    what was found at the default path (`_held`).
+    The default file when it is absent and no ref holds it, created here exclusively, or when it
+    is there and not held; else the first part file 2 to 9 of which the same is true. What a ref
+    holds counts only for a file that is not here: one that is here and not held is tracked, so
+    git merges and switches it as any other, whatever another ref holds under its name. Passing
+    over such a part would cost the task one name a session, until none is left. A create that
+    loses a race moves on to the next file, so two callers never get one new file. With none free,
+    the reason names what was found at the default path (`_held`) or that a ref holds it
+    (`_names_on_refs`).
     """
     folder_name = checks.LEARNINGS_STORE_DIR
     folder = root.joinpath(*folder_name.split("/"))
@@ -2129,6 +2202,12 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             held = _held(root, default, path)
             if held is None:
                 return default, "", 0
+            on_refs = _names_on_refs(folder)
+        elif path.name in (on_refs := _names_on_refs(folder)):
+            held = (
+                "is not here, but the tip of a branch or another ref holds it, so a file made "
+                "here would stop the merge of that branch"
+            )
         elif _create_exclusively(path):
             return default, "", 0
         else:
@@ -2138,14 +2217,21 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             )
         for part in checks.LEARNINGS_PARTS:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
-            if _create_exclusively(folder / name):
-                return f"{folder_name}/{name}", "", 0
+            relative, path = f"{folder_name}/{name}", folder / name
+            if path.exists() or path.is_symlink():
+                free = _held(root, relative, path) is None
+            else:
+                free = name not in on_refs and _create_exclusively(path)
+            if free:
+                return relative, "", 0
     except OSError as error:
         return None, f"{folder_name}/ cannot be written ({type(error).__name__})", 2
     return (
         None,
-        f"part files 2 to 9 of '{stem}' are all taken, and {default} {held}; nothing was "
-        "written. Report the lesson in the hand-off",
+        f"part files 2 to 9 of '{stem}' are all taken (each is here with lines no commit holds, "
+        "is no regular file, could not be checked, or is not here but the tip of a branch or "
+        f"another ref holds it), and {default} {held}; no file was written. Report the lesson "
+        "in the hand-off",
         1,
     )
 

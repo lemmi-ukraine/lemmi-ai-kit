@@ -485,13 +485,30 @@ def language_list(value: str) -> list[str]:
     return [language for language in LANGUAGES if language in names]
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --root would decide, unseen, which code is read."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument(
-        "--root", type=Path, required=True, help="the code root to read"
+        "--root", type=Path, action=_Once, required=True, help="the code root to read"
     )
     parser.add_argument(
         "--languages",
+        action=_Once,
         type=language_list,
         required=True,
         metavar="LANGUAGE[,LANGUAGE...]",

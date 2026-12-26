@@ -41,6 +41,7 @@ import os
 import re
 import signal
 import subprocess
+import warnings
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -280,7 +281,11 @@ class PythonParser:
 
     def declarations(self, text: str, file: Path) -> list[Declaration]:
         try:
-            tree = ast.parse(text)
+            # A warning about the project's code names no file (`<unknown>:2:`), so none is
+            # shown; code the parser rejects still raises.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                tree = ast.parse(text)
         except (SyntaxError, ValueError, RecursionError) as error:
             # ValueError: a null byte, before Python 3.12; RecursionError: nesting too deep.
             raise Unparseable(file) from error

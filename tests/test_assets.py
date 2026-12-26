@@ -8,6 +8,8 @@ import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
+import pytest
+
 from lemmi_ai_kit.manifest import (
     PACKS,
     assets_root,
@@ -15,6 +17,8 @@ from lemmi_ai_kit.manifest import (
     skill_dir,
     skills_root,
 )
+
+pytestmark = pytest.mark.whole_surface
 
 # (pattern, human explanation)
 _FORBIDDEN: tuple[tuple[re.Pattern[str], str], ...] = (

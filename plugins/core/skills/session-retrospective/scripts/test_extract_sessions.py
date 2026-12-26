@@ -6834,15 +6834,15 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 13, every v6 key kept, knowledgeUse v7's one new
-    session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
-    homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
-    knowledgeUse block, its version and its v12 paragraph agree with the code."""
+    """The schemaVersion is 14, every v6 key kept, knowledgeUse v7's one new
+    session key (v8 then adds transcriptOmittedBytes, v9 none, v10 kitUsage and v14 cutReplies)
+    holding homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
+    knowledgeUse block, its version and that version's paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 13
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 14
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -6853,7 +6853,8 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
         "knowledgeUse",
         "transcriptOmittedBytes",
         "kitUsage",
-    }  # v7, then v8; v9 adds none; v10 adds kitUsage
+        "cutReplies",
+    }  # v7, then v8; v9 adds none; v10 adds kitUsage; v14 adds cutReplies
     assert set(agg) == set(ex.SCHEMA_KEYS["top"])
     assert set(agg["sessions"][0]) == set(ex.SCHEMA_KEYS["session"])
     use = _ku(agg)
@@ -6880,9 +6881,9 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
-    assert paragraph is not None and "tokens" in paragraph, paragraph
+    assert paragraph is not None and "cutReplies" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
-    # no v12 paragraph.
+    # no paragraph of the current version.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]
@@ -10668,7 +10669,8 @@ def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
 ):
     """On test_end_to_end's own store (that test is run here, so its assertions hold
     too), the aggregate's keys are the base commit's plus the top-level unmeasured, each
-    session's are the base commit's plus kitUsage, and the schema version is above 8. The
+    session's are the base commit's plus kitUsage and v14's cutReplies, and the schema version is
+    above 8. The
     store's session with no user message, which that test has the walk skip, is the one
     unmeasured item."""
     test_end_to_end(tmp_path, monkeypatch)
@@ -10676,7 +10678,8 @@ def test_tc37_the_aggregate_holds_the_base_keys_plus_kit_usage_and_unmeasured(
     assert set(agg) == set(_BASE_SCHEMA_KEYS["top"]) | {"unmeasured"}
     assert agg["sessions"]
     for sess in agg["sessions"]:
-        assert set(sess) == set(_BASE_SCHEMA_KEYS["session"]) | {"kitUsage"}
+        added = {"kitUsage", "cutReplies"}
+        assert set(sess) == set(_BASE_SCHEMA_KEYS["session"]) | added
     assert agg["schemaVersion"] == ex.SCHEMA_VERSION > 8
     assert agg["unmeasured"] == [
         {"sessionId": "bbbbbbbb-0000", "reason": "no user message"}
@@ -13152,3 +13155,416 @@ def test_kit_token_figures_add_no_key_to_a_session_whose_records_carry_no_usage(
         "1 build code": {"main": 1},
         "unnamed": {"tokens": _kt_leaf(1, fresh=2, write=20, read=200, out=2000)},
     }
+
+
+# --- replies cut off (v14) --------------------------------------------------------------------
+# Synthetic records in the shape Claude Code writes them: a reply is one or more assistant records
+# that share a message id, the cut is a user record of the harness's own (isMeta) in one of two
+# wordings, and a cause is an assistant record marked isApiErrorMessage with a synthetic model.
+_CUT_START = "Your response above was cut off mid-stream"
+_CUT_WORDINGS = {
+    "next-message": f"{_CUT_START} and only your next message is delivered.",
+    "resume": f"{_CUT_START}. Resume directly from where it stops.",
+}
+_CUT_MODEL = "claude-a-1"
+_SLEEP_TEXT = (
+    "API Error: Your computer went to sleep mid-response. "
+    "The response above may be incomplete."
+)
+_SIGN_IN_TEXT = (
+    "Nothing was sent: this session can't continue on your current sign-in. "
+    "To keep your current sign-in, start a new session."
+)
+_SIGNED_THINKING = {"type": "thinking", "thinking": "", "signature": "c2lnbmVk"}
+
+
+def _cut(clock, wording="resume", **overrides):
+    """The harness's record of a cut reply, at `clock`."""
+    record = {
+        "type": "user",
+        "isMeta": True,
+        "timestamp": _kit_clock(clock),
+        "message": {"role": "user", "content": _CUT_WORDINGS[wording]},
+    }
+    return {**record, **overrides}
+
+
+def _reply(clock, message_id, *blocks):
+    """One assistant record of the reply `message_id`, at `clock`."""
+    return _kt_record(
+        {"id": message_id, "model": _CUT_MODEL}, clock=clock, blocks=list(blocks)
+    )
+
+
+def _stop(clock, text, error="server_error"):
+    """A record that stops a turn: an API error with the harness's `text`, at `clock`."""
+    return _limit_stop(text, error=error, timestamp=_kit_clock(clock))
+
+
+def _cut_run(tmp_path, monkeypatch, main_rows, agents=None):
+    """The aggregate of a store with one session: a prompt, `main_rows`, and its helpers."""
+    rows = [_kit_prompt("10:00:00"), *main_rows]
+    return _run(_kit_store(tmp_path, rows, agents), tmp_path / "out", monkeypatch)
+
+
+def _cut_of(agg, thread="main", sid=_KIT_SID):
+    return _session_of(agg, sid)["cutReplies"][thread]
+
+
+def _near(**counts):
+    """The aggregate's `nextTo` with every group at 0 but those given ("_" for "-")."""
+    groups = ("usage-limit", "sleep", "access-error", "none", "noTime")
+    given = {name.replace("_", "-"): n for name, n in counts.items()}
+    assert set(given) <= set(groups)
+    return {group: given.get(group, 0) for group in groups}
+
+
+@pytest.mark.parametrize("wording", sorted(_CUT_WORDINGS))
+def test_a_cut_next_to_a_sleep_names_the_reply_and_what_was_kept(
+    tmp_path, monkeypatch, wording
+):
+    """A reply of two records, a signed thinking block with no text and 11 characters of text, a
+    sleep record a minute later and the cut two minutes after that. The cut names the reply's own
+    model, never the sleep record's synthetic one, the 11 characters, and the sleep 120 seconds
+    before it. The case holds for both wordings of the cut record."""
+    rows = [
+        _reply("10:01:00", "m1", _SIGNED_THINKING),
+        _reply("10:01:01", "m1", _text("half a line")),
+        _stop("10:02:00", _SLEEP_TEXT),
+        _cut("10:04:00", wording),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    assert _cut_of(agg) == {
+        "cuts": 1,
+        "sleeps": 1,
+        "replies": [
+            {
+                "time": _kit_clock("10:04:00"),
+                "model": _CUT_MODEL,
+                "kept": {"text": 11},
+                "nearestCause": {"kind": "sleep", "seconds": -120},
+            }
+        ],
+    }
+    assert _cut_of(agg, "subAgents") == {"cuts": 0, "sleeps": 0, "replies": []}
+    stats = agg["stats"]["cutReplies"]
+    assert stats["nextToSeconds"] == ex.CUT_CAUSE_NEAR_S
+    assert stats["main"]["nextTo"] == _near(sleep=1)
+
+
+def test_a_cut_next_to_a_usage_limit_counts_every_record_of_its_message(
+    tmp_path, monkeypatch
+):
+    """The cut reply is three records of one message: 9 characters of thinking, 4 of text and a
+    tool call whose input is 16 characters of JSON. The record of another message before it adds
+    nothing. The limit stops the next request 3 seconds after the cut; a sleep an hour before is
+    the farther cause and is not named."""
+    rows = [
+        _stop("09:04:00", _SLEEP_TEXT),
+        _reply("10:01:00", "m0", _text("an earlier reply that was whole")),
+        _reply("10:02:00", "m1", {"type": "thinking", "thinking": "nine char"}),
+        _reply("10:02:01", "m1", _text("four")),
+        _reply(
+            "10:02:02",
+            "m1",
+            {
+                "type": "tool_use",
+                "id": "t1",
+                "name": "Bash",
+                "input": {"command": "ls"},
+            },
+        ),
+        _cut("10:04:00"),
+        _stop("10:04:03", _LIMIT_SENTENCE, error="rate_limit"),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    main = _cut_of(agg)
+    (reply,) = main["replies"]
+    assert reply["kept"] == {
+        "thinking": 9,
+        "text": 4,
+        "toolCall": len('{"command": "ls"}'),
+    }
+    assert reply["nearestCause"] == {"kind": "usage-limit", "seconds": 3}
+    assert (main["cuts"], main["sleeps"]) == (1, 1)
+    assert agg["stats"]["cutReplies"]["main"]["nextTo"] == _near(usage_limit=1)
+
+
+def test_a_cut_next_to_nothing_and_a_reply_of_which_nothing_was_kept(
+    tmp_path, monkeypatch
+):
+    """Three cuts after one sleep. The first is as far from it as counts, the second is one second
+    farther, so it is next to nothing and still names the sleep, and the third has no reply of its
+    own, because the cut before it took the last one. Nothing readable was kept of any of the
+    three: a signed thinking block without its text is nothing readable, and it is counted as
+    such, with no size of 0."""
+    near = ex.CUT_CAUSE_NEAR_S
+    start = 10 * 3600
+
+    def at(seconds):
+        return f"{seconds // 3600:02}:{seconds % 3600 // 60:02}:{seconds % 60:02}"
+
+    rows = [
+        _stop(at(start), _SLEEP_TEXT),
+        _reply(at(start + 1), "m1", _SIGNED_THINKING),
+        _cut(at(start + near)),
+        _reply(at(start + near), "m2", _SIGNED_THINKING),
+        _cut(at(start + near + 1)),
+        _cut(at(start + near + 60)),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    replies = _cut_of(agg)["replies"]
+    assert [r["kept"] for r in replies] == [{}, {}, {}]
+    assert [r["model"] for r in replies] == [_CUT_MODEL, _CUT_MODEL, None]
+    distances = [r["nearestCause"]["seconds"] for r in replies]
+    assert distances == [-near, -near - 1, -near - 60]
+    main = agg["stats"]["cutReplies"]["main"]
+    assert main == {
+        "cuts": 3,
+        "sleeps": 1,
+        "keptNothing": 3,
+        "nextTo": _near(sleep=1, none=2),
+        "shares": {
+            "usage-limit": 0.0,
+            "sleep": 0.333,
+            "access-error": 0.0,
+            "none": 0.667,
+            "noTime": 0.0,
+        },
+    }
+
+
+def test_a_record_the_harness_wrote_itself_is_no_reply(tmp_path, monkeypatch):
+    """Claude Code also writes an assistant record of its own that is no API error: a synthetic
+    model and a fixed sentence. It stands after a reply of 4 characters, before the cut of that
+    reply, and again before a second cut that has no reply. The first cut names the reply's own
+    model and its 4 characters, and the second one no reply and nothing kept."""
+
+    def own(clock, message_id):
+        row = _reply(clock, message_id, _text("No response requested."))
+        row["message"]["model"] = "<synthetic>"
+        return row
+
+    rows = [
+        _reply("10:01:00", "m1", _text("half")),
+        own("10:02:00", "s1"),
+        _cut("10:03:00"),
+        own("10:04:00", "s2"),
+        _cut("10:05:00"),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    replies = [(r["model"], r["kept"]) for r in _cut_of(agg)["replies"]]
+    assert replies == [(_CUT_MODEL, {"text": 4}), (None, {})]
+    assert agg["stats"]["cutReplies"]["main"]["keptNothing"] == 1
+
+
+def test_a_cut_in_a_sub_agent_counts_apart_and_sees_its_own_thread_only(
+    tmp_path, monkeypatch
+):
+    """Helper `a` was cut twice and slept once, helper `b` slept once at the minute of a's first
+    cut, and so did the main thread, which was not cut. The two cuts count under subAgents alone;
+    the first names a's own sleep, 5 minutes after it, not the nearer ones of the other threads."""
+    helper = [
+        {**_A_TASK, "timestamp": _kit_clock("10:00:30")},
+        _reply("10:01:00", "h1", _text("one")),
+        _cut("10:05:00", "next-message"),
+        _reply("10:06:00", "h2", _text("more")),
+        _cut("10:09:00", "next-message"),
+        _stop("10:10:00", _SLEEP_TEXT),
+    ]
+    other = [_A_TASK, _stop("10:05:00", _SLEEP_TEXT)]
+    rows = [_reply("10:00:10", "m1", _text("ok")), _stop("10:05:00", _SLEEP_TEXT)]
+    agg = _cut_run(tmp_path, monkeypatch, rows, agents={"a": helper, "b": other})
+    assert _cut_of(agg) == {"cuts": 0, "sleeps": 1, "replies": []}
+    sub = _cut_of(agg, "subAgents")
+    assert (sub["cuts"], sub["sleeps"]) == (2, 2)
+    assert [r["kept"] for r in sub["replies"]] == [{"text": 3}, {"text": 4}]
+    assert [r["nearestCause"]["seconds"] for r in sub["replies"]] == [300, 60]
+    stats = agg["stats"]["cutReplies"]
+    assert [stats[part]["cuts"] for part in ("main", "subAgents", "all")] == [0, 2, 2]
+    assert [stats[part]["sleeps"] for part in ("main", "subAgents", "all")] == [1, 2, 3]
+    assert stats["subAgents"]["nextTo"] == stats["all"]["nextTo"] == _near(sleep=2)
+    # No cut is no share, never a share of 0.
+    assert stats["main"]["shares"] is None
+
+
+def test_the_same_words_anywhere_else_are_no_cut_and_no_sleep(tmp_path, monkeypatch):
+    """The sentences of both records in a tool result, a notification that quotes them further in,
+    a request blob, a queued message, a person's own message and the agent's prose: none counts,
+    on either thread. The control, one record of each kind among them, counts one of each."""
+    words = f"{_CUT_WORDINGS['resume']} {_SLEEP_TEXT}"
+    quoting = [
+        _kit_call("t1", "Bash", "10:01:00", {"command": "ls"}),
+        {
+            **_tool_result("t1", words),
+            "timestamp": _kit_clock("10:01:01"),
+            "isMeta": True,
+        },
+        _cut(
+            "10:01:02",
+            message={"role": "user", "content": f"<task-notification>{words}"},
+        ),
+        {"type": "api-request-blob", "isMeta": True, "message": {"content": words}},
+        {
+            "type": "attachment",
+            "attachment": {"type": "queued_command", "prompt": words},
+        },
+        _kit_prompt("10:01:03", words),
+        _reply("10:01:04", "m1", _text(words)),
+        _reply("10:01:05", "m2", _text(_SLEEP_TEXT)),
+    ]
+    agg = _cut_run(tmp_path / "quoted", monkeypatch, quoting, agents={"a": quoting})
+    none = {"cuts": 0, "sleeps": 0, "replies": []}
+    assert _cut_of(agg) == none
+    assert _cut_of(agg, "subAgents") == none
+    real = [*quoting, _stop("10:01:06", _SLEEP_TEXT), _cut("10:01:07")]
+    agg = _cut_run(tmp_path / "control", monkeypatch, real, agents={"a": real})
+    for thread in ("main", "subAgents"):
+        counted = _cut_of(agg, thread)
+        assert (counted["cuts"], counted["sleeps"]) == (1, 1), thread
+
+
+@pytest.mark.parametrize(
+    ("text", "error", "kind"),
+    [
+        ("Not logged in", "authentication_failed", "access-error"),
+        (
+            "Your organization has disabled access",
+            "oauth_org_not_allowed",
+            "access-error",
+        ),
+        ("Your account is on hold", "account_on_hold", "access-error"),
+        ("Could not load credentials", "cloud_credential_error", "access-error"),
+        (_SIGN_IN_TEXT, "invalid_request", "access-error"),
+        ("Nothing was sent: the prompt is too long", "invalid_request", None),
+        ("API Error: Connection lost mid-response.", "server_error", None),
+        ("API Error", {"type": "authentication_failed"}, None),
+    ],
+)
+def test_an_access_error_is_a_cause_and_another_api_error_is_none(
+    tmp_path, monkeypatch, text, error, kind
+):
+    """The error code says sign-in, organisation, account or cloud credentials; the refusal to go
+    on under another sign-in carries the general code invalid_request, so its text says it. An API
+    error of another kind is no cause, and a code that is no string does not stop the run."""
+    rows = [
+        _reply("10:01:00", "m1", _text("ok")),
+        _cut("10:02:00"),
+        _stop("10:03:00", text, error=error),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    (reply,) = _cut_of(agg)["replies"]
+    assert reply["nearestCause"] == (kind and {"kind": kind, "seconds": 60})
+    near = agg["stats"]["cutReplies"]["all"]["nextTo"]
+    assert near == (_near(access_error=1) if kind else _near(none=1))
+
+
+def test_a_cut_whose_time_cannot_be_read_is_next_to_no_known_thing(
+    tmp_path, monkeypatch
+):
+    """A cut without a time has no distance to a cause: it is counted under noTime, not among the
+    cuts that stand next to none."""
+    rows = [
+        _reply("10:01:00", "m1", _text("ok")),
+        _stop("10:01:30", _SLEEP_TEXT),
+        _cut("10:02:00", timestamp=None),
+        _reply("10:03:00", "m2", _text("ok")),
+        _cut("10:04:00"),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    first, second = _cut_of(agg)["replies"]
+    assert (first["time"], first["nearestCause"]) == (None, None)
+    assert second["nearestCause"] == {"kind": "sleep", "seconds": -150}
+    assert agg["stats"]["cutReplies"]["main"]["nextTo"] == _near(sleep=1, noTime=1)
+
+
+def _cut_fork_store(tmp_path, with_source=True):
+    """A source session with a reply, a sleep and a cut on its main thread and in helper `a`, and a
+    fork of it: the main thread's copies are marked with forkedFrom, the helper's still name the
+    source. The fork then goes on by itself on both threads and is cut there a minute later."""
+    lost = [
+        {**_reply("10:01:00", "m1", _text("lost")), "uuid": "c1"},
+        {**_stop("10:02:00", _SLEEP_TEXT), "uuid": "c2"},
+        {**_cut("10:03:00"), "uuid": "c3"},
+    ]
+    main = [{**_kit_prompt("10:00:00"), "uuid": "c0"}, *lost]
+    helper = _of_session(
+        _FORK_SOURCE,
+        {**_A_TASK, "uuid": "h0"},
+        *[{**row, "uuid": f"h-{row['uuid']}"} for row in lost],
+    )
+    own = [
+        {**_kit_prompt("10:03:10", "go on"), "uuid": "o0"},
+        {**_reply("10:03:20", "m2", _text("lost it")), "uuid": "o1"},
+        {**_cut("10:04:00"), "uuid": "o2"},
+    ]
+    went_on = _of_session(_FORK, *[{**row, "uuid": f"h-{row['uuid']}"} for row in own])
+    copies = [
+        {
+            **row,
+            "uuid": f"f-{row['uuid']}",
+            "forkedFrom": {"sessionId": _FORK_SOURCE, "messageUuid": row["uuid"]},
+        }
+        for row in main
+    ]
+    if with_source:
+        _kit_store(tmp_path, main, {"a": helper}, sid=_FORK_SOURCE)
+    return _kit_store(tmp_path, [*copies, *own], {"a": [*helper, *went_on]}, sid=_FORK)
+
+
+def test_a_fork_does_not_count_the_cuts_and_sleeps_it_copied(tmp_path, monkeypatch):
+    """Beside its source the fork counts its own cut alone, on each thread, and that cut still
+    names the copied sleep 2 minutes before it, which stands on its thread; the run holds each cut
+    and each sleep once. Alone in the run the fork keeps its copies, as every other count does."""
+    agg = _run(
+        _cut_fork_store(tmp_path / "both"), tmp_path / "both" / "out", monkeypatch
+    )
+    for thread in ("main", "subAgents"):
+        source = _cut_of(agg, thread, _FORK_SOURCE)
+        assert (source["cuts"], source["sleeps"]) == (1, 1), thread
+        fork = _cut_of(agg, thread, _FORK)
+        assert (fork["cuts"], fork["sleeps"]) == (1, 0), thread
+        (reply,) = fork["replies"]
+        assert reply["kept"] == {"text": 7}, thread
+        assert reply["nearestCause"] == {"kind": "sleep", "seconds": -120}, thread
+    total = agg["stats"]["cutReplies"]["all"]
+    assert (total["cuts"], total["sleeps"]) == (4, 2)
+    alone = _cut_fork_store(tmp_path / "alone", with_source=False)
+    agg = _run(alone, tmp_path / "alone" / "out", monkeypatch)
+    for thread in ("main", "subAgents"):
+        fork = _cut_of(agg, thread, _FORK)
+        assert (fork["cuts"], fork["sleeps"]) == (2, 1), thread
+
+
+def test_the_schema_page_names_every_key_of_the_cut_replies(tmp_path, monkeypatch):
+    """The keys the run writes, per session, per cut and in the totals, stand in the block of the
+    page's own section, and the check fires at a planted copy that lacks one."""
+    rows = [
+        _reply("10:01:00", "m1", _text("ok")),
+        _stop("10:01:30", _SLEEP_TEXT),
+        _cut("10:02:00"),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    stats = agg["stats"]["cutReplies"]
+    assert set(stats) == {"nextToSeconds", "main", "subAgents", "all"}
+    (reply,) = _cut_of(agg)["replies"]
+    keys = {
+        *stats,
+        *stats["all"],
+        *stats["all"]["nextTo"],
+        *_cut_of(agg),
+        *reply,
+        *reply["nearestCause"],
+        "thinking",
+        "text",
+        "toolCall",
+    }
+    doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
+    heading = "### `sessions[].cutReplies`"
+    assert _keys_missing_from_block(doc, heading, sorted(keys)) == []
+    planted = doc.replace('"nearestCause":', '"cause":')
+    assert _keys_missing_from_block(planted, heading, sorted(keys)) == ["nearestCause"]
+    assert (
+        '"cutReplies":'
+        in doc[doc.index("### `stats`") : doc.index("### `errorTaxonomy`")]
+    )

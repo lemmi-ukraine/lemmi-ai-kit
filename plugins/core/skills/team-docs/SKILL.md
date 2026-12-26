@@ -55,7 +55,9 @@ git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 ```
 
 When that prints nothing, or a branch that `git -C "<service>" rev-parse --verify --quiet "<main>"` does not find, the service counts as
-not checked: say which of the two, and give the member the commands that the first list of step 8 prints for that service. Read only services that the status in step 1 calls `present`, or `present`
+not checked: say which of the two, and give the member these commands, to run in that service's folder, in this order:
+`git remote set-branches --add origin "*"` (only if the clone is bare or follows one branch), then `git fetch origin`, then
+`git remote set-head origin --auto`. Read only services that the status in step 1 calls `present`, or `present`
 with another remote or none: in an empty folder git would answer for the team project around it. One that the status finds in a
 folder of another name counts as not checked until the member renames that folder. **In a monorepo** the status lists no
 service: each service folder that the team map names counts, and its `<main>` is the team project's.

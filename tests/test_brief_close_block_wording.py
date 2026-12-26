@@ -487,6 +487,7 @@ def test_the_marker_check_prints_true_only_for_a_file_holding_the_placeholder(
     assert unbracketed_own_line is True
 
 
+@pytest.mark.whole_surface
 def test_no_file_under_plugins_or_tests_names_the_old_host_rules_path() -> None:
     """The path is one project's, so no shipped file and no test holds it whole. The surface is
     checked by name: the worker preamble, the contract, the template and this test are all in
