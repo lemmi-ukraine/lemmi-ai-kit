@@ -28,6 +28,7 @@ Windows, macOS and Linux where the originals only ever ran on one:
 from __future__ import annotations
 
 import hashlib
+import itertools
 import os
 import re
 import subprocess
@@ -4710,94 +4711,111 @@ def ends_section(line: SourceLine) -> bool:
     return not line.fenced and line.text.startswith(_SECTION_ENDS)
 
 
-def _heading_may_be_hidden(document: Document, first: int, last: int) -> bool:
-    """Whether the heading of the lines below the closed code block at lines `first` to `last`
-    may stand inside a block, because this block's closing fence or an earlier one's is missing.
-
-    Read upwards from the closing fence, as far as the last heading outside a block. A `# `
-    line below the block's last opening fence is a comment in the block that is shown.
-    """
+def _last_fence_shown(document: Document, first: int, last: int) -> int | None:
+    """The last line of the closed code block at lines `first` to `last` that reads as another
+    block's opening fence, or None for a block that shows none."""
     opening, closing = (document.lines[n - 1].text for n in (first, last))
-    above_a_fence = False
-    for line in reversed(document.lines[: last - 1]):
-        if ends_section(line):
-            break
-        if above_a_fence:
-            if line.text.startswith(_SECTION_ENDS):
-                return True
-            continue
-        alone = parse_document(document.path, f"{opening}\n{line.text}\n{closing}")
-        above_a_fence = not readable_lines(alone)
-    return False
-
-
-def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
-    """The numbers of the lines whose skill names are not judged, and one note for each code
-    block they come from.
-
-    A block that never closes hides every line below it. A block that shows the opening fence
-    of another one closes where Markdown closes it, and what stands below it is judged. The
-    block itself is not, because a block whose own closing fence is missing reads the same: it
-    runs on to the next block's. When the heading of the lines below it may be hidden in a
-    block, they are not judged either, up to the next heading. A closed block that shows such
-    a line reads the same; a longer fence around it settles which of the two it is.
-    """
-    total = len(document.lines)
-    unjudged: set[int] = set()
-    notes: list[str] = []
-    for fence in fences(document):
-        first, last = fence.open_line, fence.close_line or total
-        block = "\n".join(line.text for line in document.lines[first - 1 : last])
+    for line in reversed(document.lines[first : last - 1]):
         # Read on its own, so `spec_tables` stays the one place that knows a doubtful block.
-        if readable_lines(parse_document(document.path, block)):
-            continue
-        where = f"the code block at line {first}"
-        if fence.close_line is None:
-            why = f"{where} is not closed, so no skill named from there on is judged"
-        else:
-            if _heading_may_be_hidden(document, first, last):
-                below = (n.number for n in document.lines[last:] if ends_section(n))
-                last = next(below, total + 1) - 1
-            why = (
-                f"{where} holds another block's opening fence: its own closing fence is "
-                "missing, or it needs a longer fence around it; no skill named in lines "
-                f"{first} to {last} is judged"
-            )
-        notes.append(why)
-        unjudged.update(range(first, last + 1))
-    return frozenset(unjudged), notes
+        alone = parse_document(document.path, f"{opening}\n{line.text}\n{closing}")
+        if not readable_lines(alone):
+            return line.number
+    return None
+
+
+def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | None:
+    """The first and last line of the stretch in which code cannot be told from text, with one
+    cause for each doubtful code block in it: a block that never closes, or a closed one that
+    shows the opening fence of another block. None for a file with no such block.
+
+    The one rule for a file with such a block: a finding is made only if it holds whichever of
+    the doubtful lines are code. So a name listed in this stretch is no ghost, and
+    `_registration_findings` calls a skill not listed only when no item could list it.
+
+    A fence without a language opens a block or closes one: after a missing closing fence, or an
+    example that closes too early, code and text trade places at each fence, until a doubtful
+    block shows it. So the stretch runs from the first doubtful block to the last. It reaches up,
+    over each block that a fence without a language opens, to the nearest one opened with a
+    language, and down to the next heading when a line in it may be the heading of what stands
+    below. A `# ` line below the last opening fence shown is a comment in the block shown.
+
+    Two such faults in one file can hide each other, and a lost opening fence leaves code above
+    the stretch: a name in that code still reads as listed. Where all fences pair up, no block
+    is doubtful, and the file is read as Markdown shows it.
+    """
+    blocks = fences(document)
+    causes: list[str] = []
+    top = last = shown = 0
+    for index, block in enumerate(blocks):
+        why = "is not closed"
+        if block.close_line is not None:
+            opening = _last_fence_shown(document, block.open_line, block.close_line)
+            if opening is None:
+                continue
+            why = "holds another block's opening fence: its own closing fence is missing, or "
+            why += "it needs a longer fence around it"
+            shown = opening
+        if not causes:
+            top = index
+        last = block.close_line or len(document.lines)
+        causes.append(f"the code block at line {block.open_line} {why}")
+    if not causes:
+        return None
+    while top and not blocks[top].info:
+        top -= 1
+    first = blocks[top].open_line
+    if any(n.text.startswith(_SECTION_ENDS) for n in document.lines[first - 1 : shown]):
+        below = (n.number for n in document.lines[last:] if ends_section(n))
+        last = next(below, len(document.lines) + 1) - 1
+    return first, last, tuple(causes)
+
+
+def _listed_name(line: SourceLine) -> tuple[str, str] | None:
+    """The skill a list item names, as its plugin (empty for a bare name) and its name; None for
+    any other line. Both listed forms are accepted, because a scaffolded index writes
+    user-invocable plugin skills as `/plugin:name` and the rest as a bare name."""
+    item = line.text.lstrip()
+    if not item.startswith("- "):
+        return None
+    token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
+    # `/plugin-name:skill-name` -- the skill is the part after the colon.
+    plugin, _, name = token.rpartition(":")
+    return (plugin, name) if SKILL_NAME_RE.match(name) else None
+
+
+def _is_skills_heading(line: SourceLine) -> bool:
+    return line.text.startswith("## ") and line.text.strip().lower() == "## skills"
 
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     """Skills listed in CLAUDE.md's `## Skills` section, each as the plugin its line names
-    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md.
+    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md. An item where code
+    cannot be told from text (`_doubtful_lines`) is left out.
 
     Scoped structurally rather than by grepping the whole file: a content grep also matches
-    files that merely *mention* a skill name. Both listed forms are accepted, because a
-    scaffolded index writes user-invocable plugin skills as `/plugin:name` and the rest as
-    a bare name.
+    files that merely *mention* a skill name.
     """
     if not path.is_file():
         return None
     names: set[tuple[str, str]] = set()
     in_section = False
     document = parse_document(path, read_text(path))
-    unjudged, _ = _unjudged_lines(document)
+    first, last, _ = _doubtful_lines(document) or (0, 0, ())
     for line in document.lines:
-        if line.number in unjudged:
+        if first <= line.number <= last:
             continue
         if ends_section(line):
-            in_section = line.text.strip().lower() == "## skills"
-            continue
-        item = line.text.lstrip()
-        if not in_section or not item.startswith("- "):
-            continue
-        token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
-        # `/plugin-name:skill-name` -- the skill is the part after the colon.
-        plugin, _, name = token.rpartition(":")
-        if SKILL_NAME_RE.match(name):
-            names.add((plugin, name))
+            in_section = _is_skills_heading(line)
+        elif in_section and (listed := _listed_name(line)):
+            names.add(listed)
     return names
+
+
+def _names_an_item_could_list(document: Document) -> frozenset[str]:
+    """The name of each list item below a `## Skills` line, whether either is code or not: no
+    reading of the file's fences lists any other name."""
+    below = itertools.dropwhile(lambda n: not _is_skills_heading(n), document.lines)
+    return frozenset(listed[1] for line in below if (listed := _listed_name(line)))
 
 
 def skill_folders(skills_dir: Path) -> list[Path]:
@@ -5009,6 +5027,9 @@ def _registration_findings(
     catalog: a scaffolded index lists both, so checking only the directory would report
     every plugin skill as a ghost. That is the substantive difference from upstream, whose
     skills all live in one directory.
+
+    In a file with a doubtful code block each finding holds whichever of the doubtful lines are
+    code (`_doubtful_lines`), and a NOTE says what is not judged.
     """
     if claude_md is None:
         return []
@@ -5023,12 +5044,20 @@ def _registration_findings(
         ]
     findings: list[AuditFinding] = []
     document = parse_document(claude_md, read_text(claude_md))
-    unjudged, notes = _unjudged_lines(document)
-    findings += [AuditFinding("NOTE", claude_md.name, note) for note in notes]
-    unread = [line for line in document.lines if line.number in unjudged]
-    for name in sorted(on_disk - {name for _, name in listed}):
-        if any(name in line.text for line in unread):
-            continue
+    missing = on_disk - {name for _, name in listed}
+    doubt = _doubtful_lines(document)
+    if doubt is not None:
+        first, last, causes = doubt
+        note = f"{'; '.join(causes)}. No list item in lines {first} to {last} is judged"
+        unknown = missing & _names_an_item_could_list(document)
+        if unknown:
+            note += (
+                ", nor is whether these skills on disk are listed, since an item names each: "
+                + ", ".join(sorted(unknown))
+            )
+        findings.append(AuditFinding("NOTE", claude_md.name, note))
+        missing -= unknown
+    for name in sorted(missing):
         findings.append(
             AuditFinding(
                 "MAJOR",

@@ -3953,7 +3953,7 @@ def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
 ) -> None:
     """The block closes where Markdown closes it, on the first bare fence, so below it a
     listed skill that exists nowhere is a ghost and a skill on disk with no item is "NOT
-    listed". One NOTE names the lines whose names are not judged."""
+    listed". One NOTE names the lines whose items are not judged."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     _skill(skills, "unlisted")
@@ -3966,7 +3966,94 @@ def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
     ]
     (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
     assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
-    assert f"no skill named in lines {lines} is judged" in note.message
+    assert note.message.endswith(f". No list item in lines {lines} is judged")
+
+
+_SHOWS_A_BLOCK = "```markdown\nRun it:\n```bash\nmake\n```\n```\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "lines", "majors", "unknown"),
+    [
+        pytest.param(
+            f"{_SHOWS_A_BLOCK}\n## Skills\n\n- `own-skill` does x\n\n## Commands\n\n"
+            "```\nmake test\n```\n\nNotes.\n",
+            "3 to 20",
+            ["unlisted"],
+            "own-skill",
+            id="the-example-hides-the-list",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_SHOWS_A_BLOCK}\nSome words.\n\n"
+            "```\n- checkout\n```\n",
+            "7 to 18",
+            ["unlisted"],
+            "",
+            id="the-example-turns-a-plain-block-into-text",
+        ),
+        pytest.param(
+            "## Skills\n\n```markdown\n```sh\nmake\n```\n# Title\n\n- own-skill\n- checkout\n",
+            "5 to 8",
+            ["unlisted"],
+            "own-skill",
+            id="a-heading-of-the-example-stands-outside-it",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```\n```sh\nmake\n```\n- checkout\n```\n\n"
+            "## Tests\n\n```\n```sh\nmake\n```\n```\n",
+            "7 to 20",
+            ["unlisted"],
+            "",
+            id="two-examples",
+        ),
+        pytest.param(
+            "```sh\nrun unlisted\n\n## Skills\n\n- own-skill\n\n## Commands\n\n"
+            "```\nmake\n```\n\n```sh\nmake\n```\n",
+            "3 to 18",
+            ["unlisted"],
+            "own-skill",
+            id="a-missing-fence-hides-the-list-above-the-doubtful-block",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```sh\nmake\n\n## Commands\n\n"
+            "```\n- checkout\n```\n\n## Notes\n\n```sh\nmake\n```\n",
+            "7 to 20",
+            ["unlisted"],
+            "",
+            id="a-missing-fence-turns-a-plain-block-above-it-into-text",
+        ),
+        pytest.param(
+            "## Notes\n\n- own-skill is slow\n\n## Skills\n\n- long-gone\n\n"
+            "```sh\nrun unlisted\n",
+            "11 to 12",
+            ["own-skill", "unlisted", "long-gone"],
+            "",
+            id="an-item-above-the-heading-lists-nothing",
+        ),
+    ],
+)
+def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_code(
+    tmp_path: Path, body: str, lines: str, majors: list[str], unknown: str
+) -> None:
+    """Behind a block that shows another one inside the same fence, or that lacks its closing
+    fence, code reads as text and text as code. `own-skill` is listed in each of these files but
+    the last, and `checkout` stands only in code, so neither is reported there; `unlisted`, which
+    no item names, always is. One NOTE says which lines are not judged and names each skill on
+    disk whose listing is not judged."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    _skill(skills, "unlisted")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == majors
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    says = f". No list item in lines {lines} is judged"
+    if unknown:
+        says += ", nor is whether these skills on disk are listed, since an item names "
+        says += f"each: {unknown}"
+    assert note.message.endswith(says), note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
