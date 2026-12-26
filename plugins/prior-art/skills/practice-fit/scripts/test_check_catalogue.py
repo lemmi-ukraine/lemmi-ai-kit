@@ -996,6 +996,15 @@ def test_the_coverage_count_names_its_denominator_and_the_clause_is_resolved(
         "r8",
         "r8; ran:",
         "r8; ran: ...",
+        # A mark that nobody filled in, or that says that nothing ran.
+        "r8; ran: <what was run, and what it showed>",
+        "r8; `ran: <a dry run>`",
+        "r8; ran: not run",
+        "r8; **ran:** Not run, a rule an agent reads",
+        "r8; ran: n/a",
+        "r8; ran: None.",
+        "r8; ran: nothing",
+        "r8; ran: nothing was run; confirmed by: docs/k.md:4",
         "r8; the gate was not run on every host",
         "r8, not run",
     ],
@@ -1024,6 +1033,10 @@ def test_a_have_or_better_row_that_does_not_say_whether_anybody_ran_it_is_a_prob
             "run: 1, not run: 0",
         ),
         ("r8; ran: a dry run; it named 3 files", "run: 1, not run: 0"),
+        # What the run showed may begin with such a word.
+        ("r8; ran: none of the hooks fired, exit 0", "run: 1, not run: 0"),
+        ("r8; ran: nothing was written by a dry run", "run: 1, not run: 0"),
+        ("r8; ran: not running it as root, 3 files", "run: 1, not run: 0"),
         # Both marks: the row still holds something nobody ran.
         ("r8; ran: the first layout; not run", "run: 0, not run: 1"),
     ],

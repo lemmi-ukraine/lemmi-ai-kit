@@ -490,6 +490,9 @@ COVERS_EXAMPLE = "covers: <kit citation> <the surface it handles>"
 NOT_RUN = "not run"
 RAN = "ran:"
 RUN_MARK_TRIM = " \t*_`."
+# What follows `ran:` where nobody ran anything: a placeholder, or a text that says so. The word
+# alone, since a run can show that "none of the hooks fired".
+RAN_NOTHING = re.compile(r"<|not run\b|(?:none|nothing|nothing was run|n/a)\Z")
 QUOTE_OPEN = 'quote:"'
 QUOTE_CLOSE = '"'
 MAX_QUOTE_WORDS = 25
@@ -1843,13 +1846,14 @@ def searched_phrasings(cell: str) -> list[str] | None:
 
 def run_mark(reason: str) -> str | None:
     """What a Reason says of running the target's mechanism: NOT_RUN, RAN, or None for neither.
-    One that holds both is NOT_RUN: a part of it is still only read."""
+    One that holds both is NOT_RUN: a part of it is still only read. A `ran:` that names no run is
+    neither."""
     parts = [p.strip(RUN_MARK_TRIM).casefold() for p in seen_text(reason).split(";")]
     if NOT_RUN in parts:
         return NOT_RUN
+    runs = [p[len(RAN) :].strip(RUN_MARK_TRIM) for p in parts if p.startswith(RAN)]
     told = any(
-        part.startswith(RAN) and any(char.isalnum() for char in part[len(RAN) :])
-        for part in parts
+        any(map(str.isalnum, run)) and not RAN_NOTHING.match(run) for run in runs
     )
     return RAN if told else None
 
