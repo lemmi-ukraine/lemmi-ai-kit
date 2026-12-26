@@ -2699,6 +2699,110 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize(
+    ("work", "typed", "named"),
+    [
+        ("removed", "sub/x.py", "sub/x.py"),
+        ("removed", "sub", "sub/x.py"),
+        ("removed below", "sub/deep", "sub/deep/p.py"),
+        ("changed", "sub/x.py", "sub/x.py"),
+        ("added", "sub/n.py", "sub/n.py"),
+    ],
+)
+def test_staged_work_outside_a_sparse_checkout_is_a_no(
+    tmp_path: Path, form: str, work: str, typed: str, named: str
+) -> None:
+    """A sparse index holds a folder outside the checkout as one entry, and git status, asked for a
+    file or a folder in it, listed nothing of what was staged there: a `yes`. The run leaves the index
+    as it was, with no lock. Control: with the work committed the name is clean, or matches nothing."""
+    root = _team_repo(tmp_path / "repo")
+    (root / "e").mkdir()
+    (root / "sub" / "deep").mkdir(parents=True)
+    for name in ("e/a.py", "sub/x.py", "sub/y.py", "sub/deep/p.py", "sub/deep/q.py"):
+        (root / name).write_text(f"{name}\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "files")
+    if work.startswith("removed"):
+        _git(root, "rm", "-q", named)
+    else:
+        (root / named).write_text("2\n", encoding="utf-8", newline="\n")
+        _git(root, "add", named)
+    if not _folds(root, "e", "sub/"):
+        pytest.skip("this git has no sparse index")
+    index = root / ".git" / "index"
+    before = index.read_bytes()
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {named}; " in done.stdout, done
+    assert (index.read_bytes(), _locks(root)) == (before, [])
+
+    _git(root, "commit", "-q", "-m", "done")
+    done = _close_of(root, form, typed)
+    assert "uncommitted" not in done.stdout, done
+    if form == "alone":
+        gone = typed == named and work.startswith("removed")
+        assert done.returncode == (2 if gone else 0), done
+
+
+def _folds(root: Path, kept: str, folded: str) -> bool:
+    """Make the checkout sparse, with `kept` alone in it: whether the index holds `folded` as one."""
+    for args in (
+        ["sparse-checkout", "set", "--cone", "--sparse-index", kept],
+        ["ls-files", "--sparse"],
+    ):
+        done = subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, check=False
+        )
+    return folded in done.stdout.splitlines()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the silent git is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("typed", ["src/b.py", "src", "."])
+def test_a_removal_is_a_no_also_when_git_status_lists_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, typed: str
+) -> None:
+    """What the last commit holds and the index does not is a removal, whatever keeps git status
+    silent: here the `git` found first on PATH, which answers every status with nothing. Control: a
+    path beside it is a `yes`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "rm", "-q", "src/b.py")
+    real = shutil.which("git")
+    assert real is not None
+    silent = tmp_path / "silent"
+    silent.mkdir()
+    (silent / "git").write_text(
+        f'#!/bin/sh\ncase " $* " in *" status "*) exit 0 ;; esac\nexec "{real}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (silent / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{silent}{os.pathsep}{os.environ['PATH']}")
+    done = _close_of(root, form, typed)
+    assert "1 uncommitted task path(s): src/b.py; " in done.stdout, done
+    done = _close_of(root, form, "old/kept.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_removal_that_git_status_lists_is_named_once(
+    tmp_path: Path, form: str
+) -> None:
+    """Git status gives a staged rename as one entry when both names are task paths, and a removed
+    folder as its files."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "mv", "src/b.py", "src/c.py")
+    done = _close_of(root, form, "src/b.py", "src/c.py")
+    assert "1 uncommitted task path(s): src/b.py -> src/c.py; " in done.stdout, done
+    _git(root, "rm", "-q", "-r", "-f", "src")
+    done = _close_of(root, form, "src", "src/b.py")
+    assert "2 uncommitted task path(s): src/a.py, src/b.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 def test_a_folder_that_held_lessons_alone_is_no_yes_once_they_are_removed(
     tmp_path: Path, form: str
 ) -> None:
