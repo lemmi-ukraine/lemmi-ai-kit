@@ -55,8 +55,8 @@ USAGE (from anywhere inside the repository)
                      other change exits 2.
                      Such a list ends at a blank line behind its first line, and at a label that says
                      what to change, with its colon (`Files to modify:`, `New files:`). One with bullets
-                     ends at any other label without a bullet too (`**Tests:**`, `NOTE: ...`). An item
-                     with a colon is no such label (`- Makefile: CI reads it`, `- NOTE: shared files`).
+                     ends at any other label without a bullet too (`**Tests:**`). An item with a colon
+                     is no such label (`- Makefile: CI reads it`), and neither is a remark (`NOTE: ...`).
                      A label that is an item itself holds what is indented under it; the items beside
                      it only when nothing stands behind it or under it. `Files NOT to modify: none`
                      opens a list as well: put a blank line before what the task does change.
@@ -312,6 +312,8 @@ _NEVER = re.compile(
 _BUT = re.compile(r"\b(?:but|except|outside|other\s+than)\b", re.IGNORECASE)
 # The next label ends a list (`**Tests:** ...`); `src/a.py: ...` is a path with a note.
 _LABELLED = re.compile(rf"(?:{_SIGN}\s*)*(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
+# A remark on the list ends nothing, wherever it stands: `NOTE: CI reads them`, `**Why:** ...`.
+_REMARK = re.compile(rf"(?:{_SIGN}\s*)*[*_]*(?:notes?|why|reasons?)[*_]*:", re.IGNORECASE)
 # A word and a colon begin a line of the list too, as in `- Makefile: CI reads it` or `- NOTE: shared
 # files`. So an item, or a line of a list without bullets, ends it only when it says what to change.
 _TO_CHANGE = re.compile(
@@ -738,6 +740,8 @@ def _forbidding(lines: list[str]) -> list[tuple[bool, set[int], int | None]]:
             under = True
         elif not text:
             under = under and lone  # a blank line right below the label
+        elif _REMARK.match(text):
+            below = under
         else:
             bare = text[begins.end() :] if begins else text
             other = _TO_CHANGE.match(bare) or (bulleted and begins is None)

@@ -1831,7 +1831,7 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["Files NOT to modify:", "- Makefile: CI reads it", "- src/app.py: it stays"],
         ["**Files NOT to modify:**", "- Reader module: `src/app.py`"],
         ["**Files NOT to modify:**", "- **Reader:** `src/app.py`"],
-        ["Files NOT to modify:", "1. NOTE: shared files", "2. src/app.py"],
+        ["Files NOT to modify:", "1. src/user.py", "2. NOTE: shared", "3. src/app.py"],
         ["- Don't touch:", "- Makefile: CI reads it", "- src/app.py: it stays"],
         ["- Do not touch:", "- Never edit: `src/user.py`", "- src/app.py: it stays"],
         ["Files NOT to modify:", "- Shared:", "- src/app.py: it stays"],
@@ -1841,6 +1841,8 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["Files NOT to modify:", "Makefile: CI reads it", "src/app.py: it stays"],
         ["Files NOT to modify:", "**Why:** CI reads them", "- src/app.py: it stays"],
         ["Files NOT to modify:", "Shared:", "src/app.py: it stays"],
+        ["Do not touch:", "- src/user.py", "**Note:** CI, too", "- src/app.py: no"],
+        ["- Do not touch:", "  - src/user.py", "NOTE: CI, too", "  - src/app.py: no"],
         # Emphasis on a word of the label, or a sign before it, changes no word of it.
         ["Files **NOT** to modify: `src/app.py`"],
         ["Files **NOT** to modify:", "- src/app.py: it stays"],
