@@ -43,6 +43,20 @@ def test_scaffold_places_project_owned_files_only(
     assert report.count("skipped-exists", "skipped-seed") == 0
 
 
+def test_the_python_section_the_pages_name_is_in_the_seeded_file(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """kit-setup takes this section out of a project without Python, by the heading it names."""
+    scaffold.scaffold(tmp_path, manifest)
+    seeded = (tmp_path / "AGENTS.md").read_text(encoding="utf-8").splitlines()
+    root = Path(__file__).resolve().parents[1]
+    for page in ("plugins/core/skills/kit-setup/SKILL.md", "docs/adoption-guide.md"):
+        text = (root / page).read_text(encoding="utf-8")
+        named = re.findall(r"`(#+ Python rules[^`]*)`", text)
+        assert named, f"{page} names no such section"
+        assert [seeded.count(heading) for heading in named] == [1] * len(named), page
+
+
 def test_claude_md_lists_full_catalog_with_plugin_namespace(
     manifest: Manifest,
 ) -> None:

@@ -684,8 +684,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   applies it: `project_doc_max_bytes = 65536`, or the sum the command prints when that is larger, in
   the top folder's `.codex/config.toml`, once for the repository. Never shorten the seeded file for
   it: a Claude Code session started in the folder may not load the top one.
-- **A session at the repository's top** reads a file in a service folder before it creates one
-  there, since that folder's own `AGENTS.md` loads only in a session started at or below it.
+- **A session at the repository's top** reads a service folder's `AGENTS.md` before it creates a file
+  there: Claude Code loads that folder's rules only once the session reads, writes or edits a file in
+  it, and Codex only in a session started at or below it.
 - **Known limit.** To `service-index`, a parent-layout team project whose root declares service
   folders (a `workspaces` key, a `go.work`) reads as a monorepo until its first service is cloned
   beside it. The `status` action of `team-project` still prints its clone plan, since its map holds
@@ -725,7 +726,7 @@ writer's. So a write never takes one member's clone state for the team's:
   the old layout it comes back with the next write.
 - **A merge conflict** in the map file stops the lookup, the write and `spec-check` with exit 2,
   naming its lines and the recovery: keep the version the team pushed,
-  `git checkout origin/<default branch> -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
+  `git checkout "origin/<default branch>" -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
   alike, then run the write again, read its dry run, redo any cell you had edited by hand,
   `git add` it and finish the merge or rebase. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
@@ -762,7 +763,7 @@ commands write in the checkout itself and not in a worktree, and no block is eve
 2. Run the six steps here as always. Their writes stay uncommitted.
 3. Go on with [Publish](team-project.md#publish), A2: its table, then the new branch, which takes the written files along, `preflight`,
    the commit by path, `preflight` again and the push of that branch. The lead opens the pull request.
-4. After the push, `git switch <default branch>` brings the checkout back. The change reaches everybody, the lead too, with the merge
+4. After the push, `git switch "<default branch>"` brings the checkout back. The change reaches everybody, the lead too, with the merge
    and a pull; in the specs layout each member then also renews the workspace folder's `CLAUDE.md`
    (Join, step 7, in [team-project.md](team-project.md)).
 
@@ -793,7 +794,7 @@ service the map lists:
 your clone when the line ends in `shared branch not known`. In every other case the line itself says
 which copy differs ([step 5](#5-write-the-map-file-and-the-pointer)). When no git command ends that
 reason, as with a submodule, test it by hand: copy the map file into a temporary folder at the same
-path, unpack `git archive <shared branch>` of the service beside it, give it an empty `.git` folder,
+path, unpack `git archive "<shared branch>"` of the service beside it, give it an empty `.git` folder,
 and run the lookup there: `unchanged in your clone` means that the row is right for the team. Stop
 when the branch does not resolve, because an empty export reads as a service whose files are all gone.
 

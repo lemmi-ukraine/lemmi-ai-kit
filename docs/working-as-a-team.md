@@ -351,7 +351,7 @@ branch that the service's remote named `origin` calls its default.
 before each git command that writes."** The kit writes a row from the files of a clone, so the steps
 start with a clone that holds what the shared branch holds:
 
-1. In the service, with no edits of your own: `git switch <default branch>`, then `git pull`. The
+1. In the service, with no edits of your own: `git switch "<default branch>"`, then `git pull`. The
    command without `--view` names that branch, such as `main` in `origin/main`.
 2. `git status --ignored` there must say that the branch is up to date with `origin`'s, and show no
    edit and no ignored file that the kit would read, such as a generated `openapi.yaml`. The kit
@@ -534,6 +534,10 @@ team project's
 
 In the monorepo layout there is one `.git`, so Codex reads `AGENTS.md` from the root down to the
 service folder (unverified). The kit adds no Codex hook.
+
+**In Codex, name the skill in your sentence:** *"Use lemmi-ai-kit-core:team-progress to start the
+refund task"*, or `lemmi-ai-kit-core:team-docs` for a shared doc. Your own words alone may not start
+it there ([why](../README.md#in-codex-name-the-skill-you-want), unverified).
 
 ## What an earlier kit release shows
 

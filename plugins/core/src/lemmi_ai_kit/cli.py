@@ -41,6 +41,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
   `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
+  Its `overview` target, `lint overview FILE`, never part of `lint all`, names each table row of a
+  spec's overview whose cells are not as many as its header's, with both counts: a page drops a
+  cell past the last column, so an answer or an approval in it is not seen. It writes nothing and
+  is report-only: its last line is `OVERVIEW OK` or `OVERVIEW BROKEN` with exit 0, or
+  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read or that holds no table. It
+  takes no other option than `--project`.
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, or is absent here while the tip of a branch or
@@ -214,6 +220,10 @@ from lemmi_ai_kit.manifest import (
 # The folder that holds a project's kit files. `scaffold` writes into `<target>/.ai/`, so a target
 # that is a `.ai` folder, or lies inside one, would get a second kit tree inside the first.
 _KIT_FOLDER = ".ai"
+
+# A `lint` target that is a parser choice and a branch of `_cmd_lint`, never a member of
+# `checks.LINT_TARGETS`: `lint all` runs every member of that.
+_OVERVIEW_TARGET = "overview"
 
 # The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
 _GIVEN = "_options_given"
@@ -431,7 +441,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "reads --project. The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
-            "refresh. The 'instructions' target, part of 'all', "
+            "refresh. The 'overview' target, never part of 'all', names the table rows of a "
+            "spec's overview with more or fewer cells than their header. "
+            "The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget; in a folder of a repository, such "
             "as a monorepo's service folder, together with those of the folders above it."
@@ -446,14 +458,16 @@ def _build_parser() -> argparse.ArgumentParser:
             *checks.LINT_TARGETS,
             body_lint.TARGET,
             block_check.BLOCKS_TARGET,
+            _OVERVIEW_TARGET,
         ),
         help=(
             "which data file to lint, or 'instructions' to measure the instruction file "
             "Codex loads at the root against its byte budget, or 'body' to read a pull "
             "request's text before it is posted, or 'blocks' to check that the kit's "
-            "marked blocks in AGENTS.md and CLAUDE.md are whole (report-only: exit 0 with "
-            "findings, 2 for a file it cannot read) (default: all; 'body' and 'blocks' are "
-            "never part of it)"
+            "marked blocks in AGENTS.md and CLAUDE.md are whole, or 'overview' to name the "
+            "table rows of a spec's overview with a wrong number of cells (both report-only: "
+            "exit 0 with findings, 2 for a file it cannot read) (default: all; 'body', "
+            "'blocks' and 'overview' are never part of it)"
         ),
     )
     lint_p.add_argument(
@@ -462,7 +476,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "with 'handoffs', check only this hand-off; with 'body', the file that holds "
-            "the pull request's text; write it right after the target. A relative path "
+            "the pull request's text; with 'overview', the spec's overview.md; write it "
+            "right after the target. A relative path "
             "resolves against the project root, not the working directory. With "
             "'handoffs', a README named here is checked too, and after the note's own "
             "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
@@ -1838,10 +1853,12 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         raise _UsageError(
             f"{' and '.join(body_options)} only with the 'body' target, not '{target}'"
         )
+    if target == _OVERVIEW_TARGET:
+        return _lint_overview(root, args)
     if named_file is not None and target != "handoffs":
         raise _UsageError(
             f"FILE is only valid with the 'handoffs' target, not '{target}' "
-            "(the 'body' target takes one too)"
+            "(the 'body' and 'overview' targets take one too)"
         )
     if list_commands and target != "handoffs":
         raise _UsageError("--list-commands needs the 'handoffs' target")
@@ -1954,21 +1971,7 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
         raise _UsageError(
             "the 'body' target needs a FILE: the file that holds the text"
         )
-    unused = [
-        flag
-        for flag, given in (
-            ("--since", args.since is not None),
-            ("--list-entries", args.list_entries),
-            ("--resolve-anchors", args.resolve_anchors),
-            ("--list-commands", args.list_commands),
-            ("--stand-in", bool(args.stand_in)),
-            ("--check-digests", args.check_digests),
-            ("--print-digest", args.print_digest is not None),
-        )
-        if given
-    ]
-    if unused:
-        raise _UsageError(f"{' and '.join(unused)} do not apply to the 'body' target")
+    _refuse_lint_options(args, body_lint.TARGET)
     candidate = Path(named)
     path = candidate if candidate.is_absolute() else root / candidate
     shown = checks.display_path(path, root)
@@ -1986,6 +1989,72 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
     for line in report.lines:
         print(_printable(line))
     return report.exit_code
+
+
+def _refuse_lint_options(args: argparse.Namespace, target: str) -> None:
+    """A usage error that names each option of the other lint targets given with `target`."""
+    unused = [
+        flag
+        for flag, given in (
+            ("--since", args.since is not None),
+            ("--list-entries", args.list_entries),
+            ("--resolve-anchors", args.resolve_anchors),
+            ("--list-commands", args.list_commands),
+            ("--stand-in", bool(args.stand_in)),
+            ("--check-digests", args.check_digests),
+            ("--print-digest", args.print_digest is not None),
+        )
+        if given
+    ]
+    if unused:
+        raise _UsageError(
+            f"{' and '.join(unused)} do not apply to the '{target}' target"
+        )
+
+
+def _lint_overview(root: Path, args: argparse.Namespace) -> int:
+    """`lint overview FILE`: each table row whose cells are not as many as its header's.
+
+    Report-only, with a verdict of its own for the reason `_lint_blocks` gives. A file with no
+    table is not a pass: every overview has some, so it is another file or its tables are broken."""
+    named = cast("str | None", args.file)
+    if named is None:
+        raise _UsageError("the 'overview' target needs a FILE: the spec's overview.md")
+    _refuse_lint_options(args, _OVERVIEW_TARGET)
+    # An absolute FILE replaces `root` in this join.
+    path = root / named
+    try:
+        tables = spec_tables.counted_rows(spec_tables.read_document(path).lines)
+        if not tables:
+            raise spec_tables.CouldNotMeasure(path, None, "it holds no table")
+    except spec_tables.CouldNotMeasure as error:
+        print(_printable(f"OVERVIEW NOT CHECKED: {error.render(root)}"))
+        return 2
+    where = checks.display_path(path, root)
+    broken = 0
+    for table in tables:
+        for row in table:
+            if row.cells == row.columns:
+                continue
+            broken += 1
+            if row is table[0]:
+                shows = "no table, because this is the line under the header"
+            elif row.cells > row.columns:
+                shows = f"only the first {row.columns}"
+            else:
+                shows = "the missing ones empty"
+            print(
+                _printable(
+                    f"{where}:{row.line}: NOTE: {row.cells} cell(s), its header "
+                    f"{row.columns}: a page shows {shows}"
+                )
+            )
+    rows = sum(len(table) - 1 for table in tables)
+    print(
+        f"OVERVIEW {'BROKEN' if broken else 'OK'}: {broken} finding(s), {rows} row(s) in "
+        f"{len(tables)} table(s)"
+    )
+    return 0
 
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:

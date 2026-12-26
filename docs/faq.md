@@ -18,7 +18,9 @@ and write a conventional commit message.
 Skills come in three kinds: **user-invocable** ones you type as a slash command,
 **auto-loaded** ones the agent pulls in as background knowledge when the topic comes
 up, and **internal** ones another skill calls in a pipeline. Only the first kind
-appears in your `/` menu, so that menu is always shorter than the catalog.
+appears in your `/` menu, so that menu is always shorter than the catalog. That is
+Claude Code; in Codex, ask for the skill you want by its full name, an auto-loaded one
+too ([how, and why](../README.md#in-codex-name-the-skill-you-want)).
 
 ## How is this different from a folder of prompts I copy into my repo?
 
@@ -347,20 +349,21 @@ check that `uv --version` prints 0.5.26 or newer, and start a new session.
 generated block against what detection would produce now. Where a block has been
 hand-edited it says so and asks you, per block, whether to keep, replace, or merge.
 Content outside every marked block is not touched by a refresh. In your `AGENTS.md`
-and `CLAUDE.md`, a plain `/lemmi-ai-kit-core:kit-setup` run can change two kinds of
+and `CLAUDE.md`, a plain `/lemmi-ai-kit-core:kit-setup` run can change three kinds of
 unmarked text the kit wrote, each shown as a diff and changed only on your yes: the
 placeholders left in `AGENTS.md` (a `TODO(project)` stub, the example commands, the
-empty-state line under `### Project rules`), which marked blocks replace, and the
-kit's own skill list in a `CLAUDE.md` it kept, which a marked block of the current
-skill index replaces, with any skills you added carried over.
+empty-state line under `### Project rules`), which marked blocks replace; the Python
+rules beside those placeholders, which it takes out when you confirm languages without
+Python; and the kit's own skill list in a `CLAUDE.md` it kept, which a marked block of
+the current skill index replaces, with any skills you added carried over.
 
 For a refresh, the blocks that belong to workspace mode (below) are the exception: the team map, the
 workspace overview and the provenance block in `.ai/team-map.md`, the pointer to that file in
 the parent's `AGENTS.md`, the import block that workspace mode adds to a `CLAUDE.md` you
 wrote, and the team block in that `CLAUDE.md`. Refresh leaves them unchanged and prints the
-command that regenerates the team map, the overview and the provenance block from what your
-services declare now. In `.ai/team-map.md` that command keeps each value your team put in a
-cell, though one that equals what its source declares
+command that shows what a new write of the team map, the overview and the provenance block would
+change, from what your services declare now. In `.ai/team-map.md` a write keeps each value your
+team put in a cell, though one that equals what its source declares
 becomes the kit's, and a value of the kit's follows its source; with the table still in
 `AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
 not read, it keeps every value and only fills empty cells. A service whose source files read

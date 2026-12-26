@@ -420,8 +420,8 @@ you did.
    - `profile` must be one of the values in `PROFILES` in
      [`plugins/core/src/lemmi_ai_kit/manifest.py`](plugins/core/src/lemmi_ai_kit/manifest.py)
      — a closed tuple. Read it rather than guessing; the set changes. It is
-     validated, so a wrong value fails the suite. `pack_for_profile()` maps the
-     profile to its native pack; the six current profiles map one-to-one.
+     validated, so a wrong value fails the suite. A profile is the name of the
+     pack that ships the skill, so `pack_for_profile()` needs no edit.
      `for_profiles()` is only a catalog filter, not a plugin installer or selector.
    - `invocation` is `user` (a slash command), `auto` (loaded as background
      reference) or `internal` (called by another skill, not by a person).
