@@ -180,6 +180,9 @@ Worth knowing, none of it a vulnerability report:
      `team-project where`. These run only a few of git's commands that read,
      chosen and set so that they start none of the programs such settings can
      name, and with git's own fetching of missing objects turned off.
+     `team-project preflight` can start one kind of them, a content filter such as
+     git-lfs's: git asks it about a file whose size or time changed, as
+     `git status` does.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than
