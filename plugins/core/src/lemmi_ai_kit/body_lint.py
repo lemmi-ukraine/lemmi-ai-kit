@@ -90,12 +90,15 @@ how many lines were read, how many sat inside code fences and in indented code, 
 inline code spans the first class skipped on the other lines, so a fence that is never closed
 shows as the rest of the body counted as code.
 
-Git is started only through `find_program`, as every program a shipped module starts is.
+Git is started only through `find_program`, as every program a shipped module starts is, and without
+the variables that name another repository (`checks.git_environment`): a hook's `GIT_DIR` does not
+choose the list. A work tree whose git folder only `GIT_DIR` names is read as a part of the
+repository around it, or as no clone, and a `NOT CHECKED` line then says `GIT_DIR is set and is not
+used`; a list the repository around it has is read without that word.
 """
 
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import unicodedata
@@ -105,6 +108,7 @@ from html import unescape
 from itertools import groupby
 from pathlib import Path
 
+from lemmi_ai_kit.checks import git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 
 TARGET = "body"
@@ -573,7 +577,7 @@ def _git_common_dir(root: Path) -> Path:
             cwd=root,
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -589,7 +593,7 @@ def _git_common_dir(root: Path) -> Path:
     if done.returncode != 0 or not answer:
         raise _GitUnavailable(
             f"git rev-parse --git-common-dir gave no folder (exit {done.returncode}), "
-            "so this is not a clone it can read"
+            f"so this is not a clone it can read{unused_git_dir()}"
         )
     folder = Path(answer)
     return (folder if folder.is_absolute() else root / folder).resolve()
@@ -621,7 +625,7 @@ def read_names(root: Path) -> Names:
     try:
         text = path.read_bytes().decode("utf-8-sig")
     except (FileNotFoundError, NotADirectoryError):
-        return Names((), shown, False, True, f"no list at {shown}")
+        return Names((), shown, False, True, f"no list at {shown}{unused_git_dir()}")
     except UnicodeDecodeError:
         return Names((), shown, False, False, f"the list at {shown} is not UTF-8 text")
     except OSError as error:

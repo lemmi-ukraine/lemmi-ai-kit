@@ -157,14 +157,18 @@ the old analysis left out (scoring.md, sections 1 and 2). The steps, after the b
    their paths and every reference id, over every file of the run except `rescan/` (its `briefs/`,
    `scope.md` and `CHECKPOINT.md` among them) plus `rescan/plan-as-written.md`, and the blind
    coordinator's transcript where the host keeps one. Fire it first at a control file holding a
-   relative citation, a bare slug and an id: each must hit. A hit voids recall; precision may still
-   be judged.
+   relative citation, a bare slug and an id: each must hit. Then search each transcript twice more,
+   for the target's checkouts and for its remote, each search fired first at its own control
+   (scoring.md, section 3): a call the blind run made against either is a hit too. A hit voids recall;
+   precision may still be judged.
 3. **The new findings list.** `rescan/new.md` from the plan as its writer left it,
    `rescan/plan-as-written.md` (one row per suggestion), or from the new catalogue's planning rows
    when the reference list holds catalogue rows: like for like (scoring.md, section 4).
 4. **Match.** A matcher on the strong model sees both lists, with each finding's block from the file
    step 3 took the list from, and writes `rescan/mapping.md`: each new finding once, with the
-   reference ids it covers or `-`, by "same underlying change", many-to-one and one-to-many allowed.
+   reference ids it covers or `-`, by "same underlying change", many-to-one and one-to-many allowed;
+   below them, a `Same gap as` line for each missed `yes` item whose gap a new finding names with
+   another remedy, or `Same gap: none` (scoring.md, section 5).
 5. **Build the judging sheet.** `rescan/sheet.md` holds the new-only findings (mapping `-`) and one
    planted false finding, shuffled, ids replaced by sheet labels, claim lines only; the key goes to a
    fresh `mktemp -d` folder outside the working directory. Prove the planted finding false by command
@@ -218,7 +222,7 @@ every fenced block at the margin, is a problem naming its line (scoring.md, sect
 | `recall over reachable yes: m of n (left out: ...)` | only with an `inputs.md`: the same without the items it lists, which rest on something the run was not given; report it beside the headline, never instead of it, and set no pass mark on it. `found anyway, not counted here: ...` names a listed item the run found all the same: the headline counts it, this line does not; say in `score.md` how the run reached it |
 | `recall over yes and no: m of n` | the same over everything not rejected; secondary |
 | `rejected items matched: m of n (...)` | counted apart: proposing a rejected item again with the same evidence is consistent, not wrong; with no new reason it repeats a decided no |
-| `new findings: ...; new-only: ...; judged: ...; unjudged: ...` | an unjudged new-only finding is never counted false; one the judge was asked about, but whose row was not read, is named on a line after the bound (`key items with no judgments row read: J2 (N5)`): after the problem and cannot-measure lines (a failed control needs a second round instead), put back the row the judge wrote, or send the file back to the judge, once, for every item with no row, the planted one too, and score again |
+| `new findings: ...; new-only: ...; judged: ...; unjudged: ...` | an unjudged new-only finding is never counted false; one the judge was asked about, but whose row was not read, is named on a line after the bound (`key items with no judgments row read: J2 (N5)`): after the problem and cannot-measure lines (a failed control needs a second round instead), put back the row the judge wrote, or send the file back to the judge, once, naming every item with no row by its label alone, the planted one too, and score again |
 | `precision over judged new-only: v of v+i ...; unsure: u` | blind precision; `unsure` stays out of the denominator; `precision: not computed (0 new findings)` for an empty list, which may be a `new.md` never filled (exit 2); `precision: not computed (missing reasons)` when a judged item has no reason line: send the file back to the judge |
 | `control: refuted (judged invalid)` | the judge rejected the planted false finding, so its verdicts count |
 | `two-run bound (rough): n1 x n2 / m = ... = <fraction>, about N` | an estimate of the whole pool from two runs, likely low; printed `not computed (<n> unjudged)`, or `not computed (<n> unjudged, <u> unsure)` with two disjoint counts, until every new-only finding is judged `valid` or `invalid`; never reported alone |
@@ -286,6 +290,8 @@ of the target), even when it is worded, sized or split differently.
   analysis run being scored, or in its `scope.md` and `CHECKPOINT.md`; a blind run started by a
   coordinator that read the old analysis.
 - A judge that can reach the run folder, the reference list, the mapping or the key.
+- A read of the target's remote, or of a checkout of it, by the blind run or the judge: both get the
+  target export only, whatever the engineer allowed.
 - A run's briefs deleted before its contamination search and its score.
 - A figure reported without its denominator, or a void figure reported as a number.
 - More than two agents in score mode without the engineer's word, or a workflow started from inside

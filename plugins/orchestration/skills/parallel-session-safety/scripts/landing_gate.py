@@ -533,6 +533,22 @@ def landing_commands(
     ]
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the
+    last value silently, so a second --repo would decide, unseen, which tree is checked."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=NOTICE)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -540,14 +556,22 @@ def _parser() -> argparse.ArgumentParser:
         "check", help="check one patch before its landing commit"
     )
     check.add_argument(
-        "--repo", type=Path, required=True, help="the shared working tree"
+        "--repo", type=Path, action=_Once, required=True, help="the shared working tree"
     )
     check.add_argument(
-        "--parent", required=True, help="the full id of the chain's parent"
+        "--parent",
+        action=_Once,
+        required=True,
+        help="the full id of the chain's parent",
     )
-    check.add_argument("--patch", type=Path, required=True, help="the patch to land")
     check.add_argument(
-        "--tree", required=True, help="the full tree id the patch must write"
+        "--patch", type=Path, action=_Once, required=True, help="the patch to land"
+    )
+    check.add_argument(
+        "--tree",
+        action=_Once,
+        required=True,
+        help="the full tree id the patch must write",
     )
     check.add_argument(
         "--allow",
@@ -557,7 +581,10 @@ def _parser() -> argparse.ArgumentParser:
         help="a status line that may be there; repeat it for each line",
     )
     check.add_argument(
-        "--paths", type=Path, help="a file listing the paths, one per line"
+        "--paths",
+        type=Path,
+        action=_Once,
+        help="a file listing the paths, one per line",
     )
     return parser
 

@@ -38,7 +38,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import date, timedelta
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -281,7 +281,7 @@ _NOT_ROOT = pytest.mark.skipif(
 
 
 def _run_as_script(
-    stdin: bytes, project: Path | None, script: Path = _HOOK
+    stdin: bytes, project: Path | None, script: Path = _HOOK, timeout: float = 60
 ) -> "subprocess.CompletedProcess[bytes]":
     """The real contract, as the harness runs it: a process that reads stdin and prints JSON.
     `script` is the hook's file, or a copy of it in an installed layout."""
@@ -297,7 +297,7 @@ def _run_as_script(
         capture_output=True,
         env=env,
         cwd=project,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -420,7 +420,7 @@ def test_only_a_path_that_is_not_there_means_off_and_any_other_failure_is_unusab
     `NotADirectoryError` on POSIX), so the answer is pinned for each error and not for the platform."""
     load_switch = cast(Callable[[str], tuple[bool, list[str]]], _hook().load_switch)
 
-    with mock.patch.object(_hook(), "open", side_effect=error, create=True):
+    with mock.patch.object(_hook(), "_kp_bytes", side_effect=error):
         enabled, problems = load_switch("anywhere")
 
     assert enabled is False
@@ -1643,6 +1643,38 @@ def test_input_the_hook_cannot_read_exits_zero_and_prints_nothing_as_a_script(
     done = _run_as_script(_UNREADABLE_INPUT[name], project)
 
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize(
+    "name",
+    [_SWITCH_NAME, "learnings.md", "learnings/alpha-task.md", "ai-changelog.md"],
+)
+def test_a_named_pipe_or_a_device_in_place_of_a_file_it_reads_does_not_hold_the_session_start(
+    name: str, tmp_path: Path
+) -> None:
+    """A hook that waits for the pipe's writer holds the session start until the host kills it, 10
+    seconds later. The pipe gets the answer a folder in its place gets, and so does a link to the
+    null device, which is no empty file. The control is the same file as a regular one, read
+    whole whatever its size."""
+    today = date.today()
+    project = _project(tmp_path, ledger=_drained(1, today=today), today=today)
+    _store(project, {"alpha-task.md": _store_text(7)})
+    path = project / ".ai" / name
+    with path.open("ab") as handle:
+        handle.write(b" " * 100_000)
+    due = _line(_run_as_script(_payload(project), project).stdout.decode("ascii"))
+    assert due in {_expected(107, 1), _expected(107, 2)}  # the day may turn over
+    path.unlink()
+    path.mkdir()
+    folder = _run_as_script(_payload(project), project).stdout
+    assert folder and due.encode("ascii") not in folder
+    path.rmdir()
+    for put in (os.mkfifo, partial(os.symlink, os.devnull)):
+        put(path)
+        done = _run_as_script(_payload(project), project, timeout=10)
+        assert (done.returncode, done.stderr, done.stdout) == (0, b"", folder)
+        path.unlink()
 
 
 def test_a_project_that_has_not_switched_it_on_prints_nothing_as_a_script(

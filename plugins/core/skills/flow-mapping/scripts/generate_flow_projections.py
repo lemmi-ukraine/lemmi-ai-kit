@@ -19,6 +19,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from flow_support import Once
+
 if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
 
@@ -816,17 +818,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("document", type=Path, help="a docs/flows/*.md flow document")
     parser.add_argument(
         "--section",
+        action=Once,
         type=SectionName,
         choices=list(SectionName),
-        default=SectionName.ALL,
     )
     parser.add_argument(
         "--certify", action="store_true", help="compare instead of emit"
     )
-    parser.add_argument("--project-root", type=Path, default=REPO_ROOT)
-    parser.add_argument("--code-root", type=Path)
+    parser.add_argument("--project-root", type=Path, action=Once)
+    parser.add_argument("--code-root", type=Path, action=Once)
     parser.add_argument(
         "--languages",
+        action=Once,
         metavar="LANGUAGE[,LANGUAGE...]",
         help=(
             "read the code with these parsers only, as validate_flow_map.py's --languages "
@@ -845,6 +848,11 @@ def configure(project_root: Path, code_root: Path | None = None) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # Set here: a default in add_argument would read to Once as a first value.
+    if args.section is None:
+        args.section = SectionName.ALL
+    if args.project_root is None:
+        args.project_root = REPO_ROOT
     configure(
         args.project_root,
         (args.project_root / args.code_root)

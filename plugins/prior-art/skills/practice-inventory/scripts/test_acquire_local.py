@@ -1159,6 +1159,54 @@ LIMIT = 3
     assert ".Codex is a host's user-level folder" in refused.done.stderr
 
 
+def test_every_rules_file_below_the_users_folder_counts_as_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The home folder is a repository of its own, so its project scope lists the same files. Two
+    # folders side by side: a walk that forgets what waits beside the one it enters misses the other,
+    # in whatever order the system lists them.
+    home = tmp_path / "home"
+    beasts = {
+        ".codex/rules/default.rules": "zebra",
+        ".codex/rules/one/default.rules": "kudu",
+        ".codex/rules/two/default.rules": "okapi",
+    }
+    for path, beast in beasts.items():
+        _put(home / path, f'prefix_rule(pattern = ["{beast}-tool"])\n')
+    _git("init", "-q", str(home))
+    _own_home(monkeypatch, home)
+
+    run = _acquire("project", home, tmp_path / "t")
+
+    _ok(run)
+    counts = "1 rule: 1 allow, 0 prompt, 0 forbidden, 0 other"
+    for path, beast in beasts.items():
+        rows = {(kind, word, d) for kind, word, file, d in run.rows if file == path}
+        assert rows == {("command rules", "-", counts)}, path
+        assert not [text for text in _written(run) if beast in text], path
+
+
+def test_a_backup_copy_of_the_users_rules_is_listed_and_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _own_home(monkeypatch, home)
+    backups = {".codex/rules/default.rules.bak", ".codex/rules/team/old.rules~"}
+    for path in backups:
+        _put(home / path, 'prefix_rule(pattern = ["okapi-tool"])\n')
+    # No rules file under its suffix: not listed.
+    _put(home / ".codex/rules/AGENTS.md.bak", "# Notes\n")
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    assert run.lines("listed.txt") == run.lines("settings.txt") == backups
+    counts = "1 rule: 1 allow, 0 prompt, 0 forbidden, 0 other"
+    assert run.rows == {("command rules", "-", path, counts) for path in backups}
+    assert not [text for text in _written(run) if "okapi" in text]
+
+
 # The printed line passes an empty `HOME` when the shell has none, which Python reads as `/`.
 @pytest.mark.parametrize("home", ["~", ""])
 def test_a_home_folder_that_cannot_be_found_stops_the_run(
@@ -3271,6 +3319,79 @@ def test_more_credential_shapes_are_found_by_content(tmp_path: Path) -> None:
     ):
         assert skipped[f"h/{path}"].startswith("holds a "), path
     assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
+
+
+def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_prefix(
+    tmp_path: Path,
+) -> None:
+    """The prefixes and lengths each vendor states, read on 2026-12-25 and, for Shopify, 12-26.
+
+    - DigitalOcean: https://docs.digitalocean.com/notes/2022/api-token-format/ gives the three
+      prefixes; the examples of https://docs.digitalocean.com/reference/api/oauth/ have 64
+      characters after one.
+    - Shopify: https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens
+      gives `at` and `pa`, and `authenticate-standalone-apps` beside it `rt`. Two changelog entries
+      of 2020 give `ca` and `ss`, and 38 characters with the prefix; their pages are gone, so read
+      web.archive.org/web/2025/https://shopify.dev/changelog/ with
+      `length-of-the-shopify-access-token-is-increasing` or `app-secret-key-length-has-increased`.
+      https://shopify.dev/docs/storefronts/themes/tools/cli/environments shows `tka`, a Theme Access
+      password. Shopify's own secret scanner names these six and `sb` and `ua` (issued while an app
+      is in development), at least 16 characters after each: `secret-rules.ts` in
+      https://github.com/Shopify/cli. The 16 count here for the four with no stated length. Its
+      `redact.ts` adds `atkn_`, an Identity access token, which can hold dots; one user counted 69
+      characters (topic 19876 of community.shopify.dev).
+      Left out, because no page or code of Shopify that was found gives their form: the Partner API,
+      Marketplace and Merchant tokens that GitHub's secret scanning lists, and the tokens of the
+      Customer Account API. A token from before 2020 has no prefix.
+    - SendGrid: https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys shows
+      the prefix and two parts, the first of them the key's ID; the pages beside it show an ID of 22
+      characters; article 44146758703387 of support.sendgrid.com: "always 69 characters long".
+    """
+    harness = tmp_path / "h"
+    notes = harness / "skills/notes"
+    run_of = "a1B2c3D4" * 8
+    tokens = {
+        **{kind: f"{kind}_v1_{run_of}" for kind in ("dop", "doo", "dor")},
+        **{
+            f"shop-{kind}": f"shp{kind}_{run_of[:32]}"
+            for kind in ("at", "ca", "pa", "rt", "sb", "ss", "tka", "ua")
+        },
+        **{
+            f"shop-short-{kind}": f"shp{kind}_{run_of[:16]}"
+            for kind in ("rt", "sb", "tka", "ua")
+        },
+        "shop-identity": f"atkn_2.{run_of[:40]}-_~+.{run_of[:17]}",
+        "sendgrid": "S" + f"G.{run_of[:20]}-_.{run_of[:41]}_-",
+    }
+    assert {len(token) for token in tokens.values()} == {22, 23, 38, 39, 69, 71}
+    for name, token in tokens.items():
+        _put(notes / f"{name}.md", f"# Deploy\n\nDeploy with {token} now.\n")
+        _put(notes / f"{name}-{token}.md", "A step.\n")
+    # A control: the prefixes in prose, the vendors' short examples and names of the same shape.
+    words = """The prefixes: dop_v1_, doo_v1_, dor_v1_; shpat_, shpca_, shppa_, shprt_, shpsb_, shpss_, shptka_, shpua_; atkn_; SG.
+An example: shppa_12345678910, shptka_123456, SG.xxxxxxxx.yyyyyyyy, dop_v1_example, atkn_2.example.
+A job: shpat_refresh_every_hour_in_the_background, dop_v1_to_dop_v2_migration_of_every_client.
+A class: SG.CustomerMessaging.NotificationDeliveryReceiptHandler, one of its methods,
+SG.CustomerMessaging.NotificationDeliveryReceiptHandler.handle_receipt, or a longer one,
+SG.CustomerMessaging.Notifications.Delivery.Receipts.Handlers.DefaultHandlerFactory.
+"""
+    _put(notes / "plain.md", words)
+
+    run = _acquire("harness", harness, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    skipped = run.skipped()
+    for name, token in tokens.items():
+        assert (
+            skipped.get(f"h/skills/notes/{name}.md")
+            == "holds a token of a known shape (line 3)"
+        ), name
+        assert not [text for text in _written(run) if token in text], name
+    in_names = [why for why in skipped.values() if "known shape in its name" in why]
+    assert len(in_names) == len(tokens), skipped
+    assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
+    assert (run.copy / "skills/notes/plain.md").read_text(encoding="utf-8") == words
 
 
 def test_a_hidden_token_is_found_and_a_copied_credential_line_is_warned_by_line(

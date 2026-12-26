@@ -195,8 +195,9 @@ Every structure check, plus:
 Exit 2 takes precedence over exit 1. Its conditions:
 
 - C1. The invocation is wrong: no report path, no mode or an unknown one, `--export` missing in
-  gate mode or given in structure mode, `--export` naming the report itself, or `--hash` given with
-  another option or a report.
+  gate mode or given in structure mode, `--export` naming the report itself, `--hash` given with
+  another option or a report, or an option that takes a value given twice, whose last value would
+  otherwise win silently.
 - C2. The report cannot be read: it is missing, is not a file, or is not UTF-8. With `--hash`, the
   file it names cannot be read.
 - C3. The vocabulary file is broken: it is missing or not JSON, whether `--vocabulary` or the

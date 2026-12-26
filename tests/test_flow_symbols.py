@@ -19,6 +19,8 @@ The cases, in the order of their conditions:
 - `verify_no_code_change.py` names a non-Python file NOT CHECKED and exits 2;
 - a byte-order mark at the start of a Python file is no code: neither that script nor the index
   rejects the file;
+- a warning of Python's parser or tokenizer about the project's code is neither shown nor a
+  rejection, and a file the parser rejects is still reported;
 - a toy parser handed to `validate()` is used by the unchanged checks, each of the interface's two
   exceptions enters `not_checked`, and a finding is flagged only where the index answered no;
 - a rejected Python file is named NOT CHECKED, or in a note when no finding needed it;
@@ -644,6 +646,49 @@ def test_a_byte_order_mark_is_no_code_to_the_change_check_and_to_the_index(
     index = code_index.CodeIndex.build(repo / "src", display_root=repo)
     assert index.not_checked == []
     assert index.locate("ledger.Ledger.post") == [("src/ledger.py", 3, "method")]
+
+
+# Valid Python with two invalid escapes, a SyntaxWarning that prints by default from Python 3.12 on
+# and a DeprecationWarning before: the parser warns about both, and from 3.12 on the tokenizer warns
+# too, about the one before a brace of an f-string.
+WARNED = "src/ledger/warned.py"
+WARNED_SOURCE = 'DIGITS = "\\d+"\n\n\nclass Warned:\n    def run(self):\n        return f"\\{DIGITS}"\n'
+
+
+@pytest.mark.parametrize("filters", ["always", "error"])
+def test_pythons_warnings_on_the_projects_code_are_neither_shown_nor_a_rejection(
+    installation: tuple[Path, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    filters: str,
+) -> None:
+    """Such a warning reads `<unknown>:1:`, quotes the code and names no file. With every warning
+    shown, or every one an error, the file is read as any other: both scripts print nothing of it,
+    and a file the parser rejects is still reported by its path."""
+    installed, _project = installation
+    with pytest.warns(Warning, match="invalid escape sequence"):
+        ast.parse(WARNED_SOURCE)
+    shutil.copytree(SYMBOLS / "python", tmp_path / "repo")
+    repo = committed_repository(tmp_path, {WARNED: WARNED_SOURCE})
+    monkeypatch.setenv("PYTHONWARNINGS", filters)
+
+    def check() -> subprocess.CompletedProcess[str]:
+        script = installed / "scripts/verify_no_code_change.py"
+        return run(script, repo, "HEAD", WARNED)
+
+    same = check()
+    assert (same.returncode, same.stderr) == (0, ""), same.stdout + same.stderr
+    read = validator_run(installed, repo, POST_ENTRY)
+    assert (read.returncode, read.stdout, read.stderr) == (0, "", "")
+
+    broken = WARNED_SOURCE.replace("run(self)", "run(self")
+    (repo / WARNED).write_text(broken, encoding="utf-8", newline="\n")
+    rejected = check()
+    assert (rejected.returncode, rejected.stderr) == (1, ""), rejected.stdout
+    assert f"PARSE-ERROR    {WARNED}: " in rejected.stdout
+    unread = validator_run(installed, repo, POST_ENTRY)
+    assert (unread.returncode, unread.stderr) == (0, ""), unread.stdout
+    assert unread.stdout.startswith(f"note: not checked {WARNED}:"), unread.stdout
 
 
 # --- C-514, C-515, C-518: a toy parser through the unchanged checks --------------------------

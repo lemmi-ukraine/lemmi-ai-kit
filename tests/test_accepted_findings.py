@@ -2149,6 +2149,7 @@ MIN_MARKDOWN_FILES = 200
 MIN_PRINTED_COMMANDS = 100
 
 
+@pytest.mark.whole_surface
 def test_no_printed_command_of_a_shipped_skill_writes_the_file() -> None:
     """accepted-findings-baseline#TC-30: the planted positive first; then every markdown file
     under `plugins/`, walked with no git, with the counts of files and printed commands scanned
