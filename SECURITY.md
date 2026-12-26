@@ -144,8 +144,8 @@ Worth knowing, none of it a vulnerability report:
    every edit and shell call is blocked instead), and the skills' scripts do not
    start. Run `uv --version` and update. Up to release 1.3.0 the hooks, the
    server and the skill scripts used `uv run`: a project could make them run a
-   program of its own. Release 1.4.0 is the first with this fix: update to it,
-   or for a pinned install follow
+   program of its own. Release 1.4.0 is the first with this fix: update to it or
+   a later release, or for a pinned install follow
    [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
    What can still run a project's program:
    - **Your agent itself.** A folder you trust, or one where your agent asks no

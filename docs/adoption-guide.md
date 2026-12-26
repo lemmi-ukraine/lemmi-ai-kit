@@ -1149,7 +1149,7 @@ reported that the existing pack was already installed. On Codex,
 `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core. Native plugin
 controls also manage each pack's enabled state.
 
-**Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python
+**Updating to 1.4.0 or later.** Releases up to 1.3.0 let a project choose the Python
 that runs Core's hooks, its file-search server and the skills' scripts; item 5
 of [SECURITY.md's "If you install this kit"](../SECURITY.md#if-you-install-this-kit)
 says what changed and what can still run a project's program. When you update,
