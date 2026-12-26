@@ -197,7 +197,8 @@ candidates: do not compare the two.}
 window built by the v4 extractor says so, because that window's counts move against this one.
 Since v6 the kit gate's move text behind the hook-error prefix counts as `environment`, not
 `runtime-exit`, and sub-agent hook denials have a count of their own; a report that compares with a
-window built by v5 says so.}
+window built by v5 says so. Since v16 the gate's other refusals count there too, no longer as
+`test-failure` or `runtime-exit`; a report that compares with a window built by v15 says so.}
 
 {The Knowledge use row needs v7: a window built by v6 has no such counts, so write "not measured"
 there, never 0. A session whose home reads are not counted adds its reason to the cell and none of

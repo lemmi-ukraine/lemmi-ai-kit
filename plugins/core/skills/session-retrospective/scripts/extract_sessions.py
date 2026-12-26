@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -114,6 +114,9 @@ SCHEMA_VERSION = 15
 # reads of each skill's SKILL.md by the skill's name, and it MOVES counts of a session that started
 # in a folder above the run's project: that project is then the root its reads are measured
 # against, no longer the folder above it (_home_root).
+# v16 renames and removes no key, and SCHEMA_KEYS gains none. It adds a shape to every
+# environmentShapes for each refusal of the kit's shell-prefix gate but the one it had, and it
+# MOVES their counts to `environment`, from `test-failure` and `runtime-exit` (GATE_DENIAL_ANCHORS).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -802,9 +805,9 @@ DOTNET_BUILD_SIGNATURES = (
 )
 
 # The `environment` category: a call the harness or a hook refused or stopped, which is no measure
-# of the agent: give the rule a home, not an agent-quality count. Three shapes, each named by text
+# of the agent: give the rule a home, not an agent-quality count. Each shape is named by text
 # the harness or the kit's own hook writes, and only where that text OPENS an error record (after
-# leading whitespace and the harness's own <tool_use_error> tag, and for cd-denial also right after
+# leading whitespace and the harness's own <tool_use_error> tag, and for the hook's also right after
 # the harness's hook-error prefix): the same words quoted inside a failed command, a log or a
 # workflow's failure list keep their ordinary class, and a result that is not an error is data.
 # Nothing else moves: a failed shell call opens with "Exit code N" whoever failed, so that opening
@@ -819,21 +822,29 @@ DOTNET_BUILD_SIGNATURES = (
 #   * usage-limit: the harness's limit sentence ("You've hit your 5-hour limit", "... session
 #     limit"). It stops a turn as an assistant record marked isApiErrorMessage (is_usage_limit_stop),
 #     and it is the shape too when it opens an error tool result.
-#   * cd-denial: the kit shell-prefix gate (hooks/gate_shell_prefix.py) denies a move by returning
-#     its MOVE text as the whole reason. CD_DENIAL_ANCHOR is that text's opening, and a test loads
-#     the hook by path and holds the two equal. It is read at the opening and right after the
-#     harness's hook-error prefix (HOOK_DENIAL_RE): the gate denies by JSON, and a JSON denial has
-#     come back in both forms, bare in the store measured here and behind the prefix in every
-#     denial of a consumer project's store (2026-11). Another hook's wording is not encoded here,
-#     and the other two shapes are not read behind the prefix.
-ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", "cd-denial")
+#   * the refusals of the kit shell-prefix gate (hooks/gate_shell_prefix.py), which returns one of
+#     its texts as the whole reason; each text asks for something else, so each is a shape.
+#     GATE_DENIAL_ANCHORS holds the opening of each, and a test loads the hook by path and holds
+#     the two equal. They are read at the opening and right after the harness's hook-error prefix
+#     (HOOK_DENIAL_RE): the gate denies by JSON, and a JSON denial has come back in both forms,
+#     bare in the store measured here and behind the prefix in every denial of a consumer
+#     project's store (2026-11). Another hook's wording is not encoded here, and the other two
+#     shapes are not read behind the prefix.
+GATE_DENIAL_ANCHORS = {
+    "cd-denial": "Do not move the shell's working directory",
+    "shadow-denial": "Do not redefine, alias or replace cd",
+    "assign-denial": "Drop the leading variable assignment",
+    "modifier-denial": "Put braces around the name",
+    "status-denial": "Read the result of the command itself, not of the pipeline",
+    "pipestatus-denial": "zsh has no PIPESTATUS",
+}
+ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", *GATE_DENIAL_ANCHORS)
 TOOL_USE_ERROR_TAG = "<tool_use_error>"
 SLEEP_DENIAL_RE = re.compile(
     r"Blocked: (?:(?:sleep|Start-Sleep) \S+ followed by\b"
     r"|standalone (?:sleep|Start-Sleep) \S+\.)"
 )
 USAGE_LIMIT_RE = re.compile(r"You['\u2019]ve hit your (?:[\w-]+ ){0,2}limit\b")
-CD_DENIAL_ANCHOR = "Do not move the shell's working directory"
 # The label a usage-limit stop's sample carries where a tool result's carries its tool.
 API_ERROR_SOURCE = "api-error"
 
@@ -847,9 +858,9 @@ def _opening(text):
 
 
 def environment_shape(origin, is_error, text):
-    """The environment shape of one tool result ('sleep-denial', 'usage-limit', 'cd-denial'),
-    or None. Only an error result has one; the sleep and cd shapes only from a shell tool, and
-    the cd shape at the opening or right after the harness's hook-error prefix."""
+    """The environment shape of one tool result (one of ENVIRONMENT_SHAPES), or None. Only an
+    error result has one; every shape but the usage limit only from a shell tool, and the gate's
+    (GATE_DENIAL_ANCHORS) at the opening or right after the harness's hook-error prefix."""
     if not is_error:
         return None
     head = _opening(text)
@@ -859,8 +870,10 @@ def environment_shape(origin, is_error, text):
         if SLEEP_DENIAL_RE.match(head):
             return "sleep-denial"
         hook = HOOK_DENIAL_RE.match(head)
-        if head[hook.end() if hook else 0 :].startswith(CD_DENIAL_ANCHOR):
-            return "cd-denial"
+        reason = head[hook.end() if hook else 0 :]
+        for shape, anchor in GATE_DENIAL_ANCHORS.items():
+            if reason.startswith(anchor):
+                return shape
     return None
 
 

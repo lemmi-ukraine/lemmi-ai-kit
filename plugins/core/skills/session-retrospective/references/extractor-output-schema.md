@@ -6,7 +6,15 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **15**. v15 renames and removes no key. It adds `skillFiles` to
+`schemaVersion`: **16**. v16 renames and removes no key. It adds five shapes to every
+`environmentShapes`, one for each refusal of the kit's shell-prefix gate beside `cd-denial`:
+`shadow-denial`, `assign-denial`, `modifier-denial`, `status-denial` and `pipestatus-denial`. It
+also MOVES their counts to `environment` (§ `errorTaxonomy`, below): v15 filed the refusal of `$?`
+after a pipe as `test-failure`, because its text says "failed", and the others as `runtime-exit`.
+**A report that compares a window with one built by v15 must say so:** those two classes read
+higher there.
+
+v15 renames and removes no key. It adds `skillFiles` to
 `sessions[].knowledgeUse.homeReads`, main thread and sub-agents apart: the reads of each skill's
 `SKILL.md` by the skill's name. It also MOVES the home reads of a session that started in a folder
 above the project the run is for: they are measured against that project, where v14 counted the
@@ -142,7 +150,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -247,7 +255,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   },
   "userRejected": { "count": 1, "sessions": ["0f65932c"], "samples": ["[id/Bash] The user doesn't want to proceed…"] },
   "hookDenials":  { "count": 2, "sessions": ["0f65932c"], "samples": ["[id/Bash] PreToolUse:Bash hook error: …"] },   // v4 (additive)
-  "environmentShapes": { "sleep-denial": 2, "usage-limit": 1, "cd-denial": 0 }   // v5 — the environment count by shape, main thread; every shape listed
+  "environmentShapes": { "sleep-denial": 2, "usage-limit": 1, "cd-denial": 0, … }   // v5 — the environment count by shape, main thread; every shape listed
 }
 ```
 - **`userRejected` is a SEPARATE bucket** — permission denials are *friction*, not agent mistakes.
@@ -275,8 +283,8 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   first built on). Nothing else in the bare form's record names a hook (the harness's
   `toolDenialKind` stamp is shared with don't-ask mode, built-in safety checks and protected
   paths), so that form is NOT counted and the count is a floor. The kit's own shell-prefix gate is
-  read under `environment` (`cd-denial`) in both forms, and in the prefixed one it is counted here
-  as well. Sub-agent denials are counted the same way, in `sessions[].subAgents.hookDenials` and
+  read under `environment` in both forms, and in the prefixed one it is counted here as well.
+  Sub-agent denials are counted the same way, in `sessions[].subAgents.hookDenials` and
   `subAgentErrorTaxonomy.hookDenials` (v6), and keep their ordinary category there too.
 - Category definitions:
   | Category | Meaning |
@@ -288,7 +296,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   | `skill-blocked` | Skill tool result errored (e.g. `disable-model-invocation`) |
   | `runtime-exit` | Shell non-zero exit, other |
   | `tool-error` | Any other non-shell tool with `is_error` — the non-shell catch-all |
-  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of three shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); `cd-denial`, the kit shell-prefix gate's own MOVE text (`CD_DENIAL_ANCHOR`, which a test holds equal to the hook's text; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
+  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of these shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); and one for each refusal of the kit's shell-prefix gate, known by the opening of its text (`GATE_DENIAL_ANCHORS`, which a test holds equal to the hook's texts; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `): `cd-denial` (a move of the working directory) and, since v16, `shadow-denial` (`cd` redefined), `assign-denial` (a leading variable assignment), `modifier-denial` (`$name:path` in zsh), `status-denial` (`$?` after a pipe) and `pipestatus-denial` (`PIPESTATUS` in zsh). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
   | `other` | Reserved/forward-compat bucket — always emitted, currently always 0; `classify_error()` never returns it (catch-alls are `tool-error` for non-shell, `runtime-exit` for shell) |
 
   Shell errors are tested `build-compile` **before** `test-failure` (a result matching both
@@ -328,7 +336,7 @@ before v3.
   "agentsWithErrors": 12,     // sub-agents with >=1 classified error
   "transcriptsEmitted": 31,   // redacted sub-agent transcripts written under sessions/sub/
   "hookDenials": 9,           // v6 — sub-agent results a PreToolUse hook blocked (see errorTaxonomy.hookDenials), counted beside byCategory, which still holds them; NOT capped
-  "environmentShapes": { "sleep-denial": 4, "usage-limit": 6, "cd-denial": 0 }   // v5 — the sub-agents' environment count by shape; every shape listed
+  "environmentShapes": { "sleep-denial": 4, "usage-limit": 6, "cd-denial": 0, … }   // v5 — the sub-agents' environment count by shape; every shape listed
 }
 ```
 Samples carry an `[id/sub]` provenance tag so a sub-agent finding traces to its parent session. A
