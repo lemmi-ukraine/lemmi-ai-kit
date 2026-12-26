@@ -641,6 +641,7 @@ def _read(
     surface.repositories = len(scan.repositories)
     surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)
+    service_index.services_are_here(workspace_folder, block, rows, scan)
     if spec is not None:
         read_spec = _read_spec(workspace_folder, spec, flows, surface)
         return Context(workspace_folder, block, rows, scan, read_spec)

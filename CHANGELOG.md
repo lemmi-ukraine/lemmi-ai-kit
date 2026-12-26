@@ -228,6 +228,39 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: Given the specs repository, the map lookup and the spec check name the folder above; a lookup that finds no row says when your copy of the map is behind
+- **What:** where the map stands in a specs repository and the services lie beside it, `team-map` and `spec-check` given
+  that repository now say that the services sit in the folder above and that this is the folder to give. The lookup
+  still prints its rows; `spec-check` exits 2, in place of 1 with one finding for each service. `team-map --service` for
+  a service with no row prints a second line when the map on the team project's shared branch, as last fetched, holds a
+  change that your copy lacks, or when the two cannot be compared. A map that somebody shared with conflict marks in it is
+  called unreadable there, with no command for your own whole copy.
+- **Why:** every service was called missing although all were cloned, and "no row" was read as "not in the team's map"
+  when the row stood there already.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `spec_check.py`, `team_view.py`, `cli.py`, their tests,
+  `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, kit-setup's `references/workspace-mode.md`,
+  spec-driven-dev's `references/multi-service.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** the lookup before work on a service, `spec-check` over a workspace
+- **Adopter action:** if a script or a CI job gives `spec-check` the specs repository, give it the folder above, which
+  holds the services too
+
+### INFRA-ADDED: `team-map --view` prints the lead's table: each service's owner, last change, values, freshness and clone
+- **What:** one new option of `team-map`. It prints the name of the team folder, five counts (services, without an
+  owner, changed, not measured, not cloned here) and one row per service: its owner, the day and commit of the last
+  change of its row, how many of its values the kit read and how many a person or an agent typed, whether the map still
+  agrees with the service's shared branch, and whether this machine holds a clone, with the day that branch was last
+  fetched. Below the table it names the same day for the team project, and says when your copy of the map is behind the
+  shared branch. What could not be measured has words of its own and a line with the reason. It writes nothing, contacts
+  no server and gives no score. The team guide has a section for the lead: what to ask the agent, what each word means
+  and what to do next.
+- **Why:** the question "which of our services need me?" took three commands joined by hand, and no command said when a
+  service's row last changed or how many services have no owner: on two measured workspaces, 6 of 6 rows.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` (new), `cli.py`, `service_index.py`, `team_project.py` and
+  `shared_branch.py`, `tests/test_team_view.py` (new), `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`,
+  kit-setup's `references/workspace-mode.md`, `SECURITY.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** a lead's look at the team's services; the lookup and the checks without the option print as before
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map, your clone or the team's shared branch
 - **What:** `team-map` and `spec-check` compare a service with the map twice: your clone, as before, and the shared
   branch, the one the remote `origin` calls its default, as your machine last fetched it. The line reads `unchanged,

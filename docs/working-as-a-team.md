@@ -278,6 +278,100 @@ Each member writes the map from their own clones, so the map must not follow one
   services, the agent works from that description, and proposes its owners and callers for the map
   instead of asking you for them.
 
+### Which services need me? (the lead)
+
+Pull the team project, then ask your agent: **"Run the kit's `team-map --view` command for this team
+folder and show me all it prints."** The command,
+`team-map --workspace "<absolute team folder>" --view`, changes nothing and contacts no server:
+
+```text
+team folder: shop
+services: 6; without an owner: 1; changed: 1; not measured: 2; not cloned here: 1
+
+for the whole team                                                   this machine only
+Service   Owner       Last change          Values                    Freshness     Cloned, fetched
+--------  ----------  -------------------  ------------------------  ------------  ---------------
+billing   Team Blue   2026-11-05 cff6737a  3 read, 2 typed, 1 empty  unchanged     yes, 2026-06-25
+catalog   Team Red    2026-11-12 f0c3b908  3 read, 1 typed, 2 empty  changed       yes, 2026-12-08
+orders    Team Red    2026-11-19 b13d8a18  3 read, 3 typed, 1 empty  only yours    yes, 2026-12-08
+payments  Team Blue   2026-12-02 cdab7df3  3 read, 1 typed, 2 empty  not measured  no
+search    -           2026-11-03 e5275eec  3 read, 0 typed, 3 empty  not measured  yes
+shipping  Team Green  not committed yet    3 read, 1 typed, 2 empty  unchanged     yes, 2026-12-07
+
+read from .ai/team-map.md, as your copy of the team project holds it (last fetched: 2026-12-08)
+An old day is no fault. Freshness is as old as your last git fetch in each service.
+Freshness says nothing about typed values: only a person can tell whether they still hold.
+Why a service is not unchanged: team-map --workspace <this folder> prints a line for each service
+```
+
+**The left part comes from your copy of the team project.** The line `read from` ends with the day you
+last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
+again. A further line says when the copy is behind what you fetched: then pull too. When that line says
+that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
+history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read as
+`origin/main` holds it, somebody shared a damaged map: your own copy is whole, so do not pull before the person who
+shared it has repaired it. The left part is the same for everyone only
+when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
+you have not pushed, are yours alone. `history cut`, `no history`
+and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
+other clones reads other words there. It compares the map with each service's *shared branch*, the
+branch that the service's remote named `origin` calls its default.
+
+| You read | It means | Next step |
+|---|---|---|
+| Owner `-` | the map names no owner. Any other text, `none` or `TBD` too, counts as an owner | agree on one, write it into the row in `.ai/team-map.md`, and send that change to the team (step 5 below) |
+| a day and a commit | the last commit that changed this row; a change of spaces only does not count; a new column counts for every row | who and why: `git show <commit>` in the team project |
+| `not committed yet` | the row differs from your last commit, or is in no commit | send the change to the team (step 5 below), or drop the edit |
+| `history cut` | your copy holds a part of the history only, and the row is older than that part | `git fetch --unshallow` in the team project |
+| `no history` | the team folder is no git repository | open the team's own clone of the team project |
+| Last change `not known` | git could not give the day; a line below the table says why | the other columns still hold. In place of a link, commit the file itself; when git cannot read something, a new clone of the team project often helps |
+| `3 read, 1 typed, 2 empty` | three values were read from the service's files, one was written by a person or an agent, two cells are empty | check the typed ones by hand when the service changes. A value was read when, in the map file, a line that begins with `kit` under the service's name holds the same value |
+| Values `not known` | nothing records where a value came from: the map was written by an older kit, stands in `AGENTS.md`, or its record is damaged | the next write of the map into its own file adds the record; when it stops at a damaged one, it says what to repair |
+| `unchanged` | the map agrees with the service's shared branch, as your machine last fetched it | none, if the day in the last column is recent enough for you; if not, run `git fetch origin`, then `git remote set-head origin --auto` in that service and look again; without the second, the row stays compared with the old branch after your team has moved its default branch on the host |
+| `changed` | the shared branch differs from the map | pull the team project first: a teammate may have updated the row already. Then in that service run `git fetch origin`, then `git remote set-head origin --auto`, and look again. If it stays, follow the steps below the table |
+| `only yours` | your clone differs from the map, the shared branch does not | none, and write nothing: the row still matches the shared branch |
+| `not measured` | the kit could not compare: no clone here, a shared branch git does not know here, or no record in the map. Neither good nor bad | the same command without `--view` says why, in one line for each service |
+| `yes, 2026-06-25` | the service is cloned here, and the day is the last fetch of its shared branch: Freshness knows nothing newer | fetch when you need a newer answer |
+| `yes, not noted` | cloned here, and git wrote down no such fetch, as in a clone just made | none; the next `git fetch origin` there sets the day |
+| `yes` alone | cloned here, and the kit read no shared branch: the services lie in a monorepo, this one has no `origin`, or something else stopped it | none; when it is neither of the first two, run the same command without `--view`: the line it prints for that service gives the reason |
+| `no` in the last column | the kit found no clone under this name directly in the team folder. One may still be on your machine, for example in a folder below, behind a link, under a name with other capitals, or under another name when the row has no clone URL or the service has two rows. It says nothing about your teammates | none, unless you need the code; then look for such a clone before you make one |
+| `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it |
+| `not known` in the last column | the kit could not list the services on your machine, or the command was given the specs repository and the services lie in the folder above it; a line below the table says which | follow that line |
+
+**When a service stays `changed`,** its row may be out of date. Your agent can bring it up to date; ask:
+**"`<service>` stays `changed` in the lead's view. Follow the steps of the team guide for it, and ask me
+before each git command that writes."** The kit writes a row from the files of a clone, so the steps
+start with a clone that holds what the shared branch holds:
+
+1. In the service, with no edits of your own: `git switch <default branch>`, then `git pull`. The
+   command without `--view` names that branch, such as `main` in `origin/main`.
+2. `git status --ignored` there must say that the branch is up to date with `origin`'s, and show no
+   edit and no ignored file that the kit would read, such as a generated `openapi.yaml`. The kit
+   writes what this clone holds into the whole team's map. Move such a file away first; with a commit
+   of your own that is not pushed, leave the update to a teammate.
+3. Commit any other edit of the map first, so that this write can be taken back alone. Then write the
+   map with `--accept "<service>"` ([Writing the team map](#writing-the-team-map)). Without `--accept`
+   the row stays as it was.
+4. Look at the view again before you commit: the service must read `unchanged` now. If it still reads
+   `changed`, a teammate may have pushed in the meantime: start once more from step 1. If it stays, the
+   clone held something the shared branch does not; if it reads `not measured`, a file that the kit
+   cannot read, which the command without `--view` names. In both cases take the write back, with
+   `git restore .ai/team-map.md` in the team project, and leave the update to a teammate.
+5. Look at the difference, commit it in the team project and push: by a pull request once the team project
+   is on its host. Your teammates see the new row when that is merged and they have pulled.
+
+A monorepo, and a service with no remote named `origin`, have no shared branch to compare with. There
+`unchanged` and `changed` speak of the files on your machine: skip the fetch, look at the files, then
+write. In a fork, and in a team that works on another branch than the default one, `changed` can stay
+although the row is right: look at your team's own branch, and do not write the map for that word
+alone.
+
+**What the view cannot see.** A change your machine has not fetched, however old the fetch is. A change
+in a file the kit does not read, the code included. Whether a typed value is still true. Whether an
+owner is still the owner. Whether a clone under the right name is the right repository: `team-project
+status` compares the addresses. What your teammates have cloned. It gives no score, and it compares no
+people.
+
 ## Tasks, the progress page and shared docs
 
 They lie in the team project, the one repository that every member has: a task is a file in `tasks/`, the

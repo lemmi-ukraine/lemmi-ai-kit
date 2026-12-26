@@ -152,7 +152,7 @@ def read(top: Path, shown: Path) -> Branch | NotKnown | None:
             return NotKnown(NOT_WHOLE.format(branch=name), here)
         day = last_fetch(top, default.name)
     except _GitFailed as failed:
-        line = _without_absolute_paths(failed.line, top, shown)
+        line = without_absolute_paths(failed.line, top, shown)
         return NotKnown(GIT_REFUSED.format(line=line), here)
     except UnicodeError:
         return NotKnown(NAME_NOT_HELD, here)
@@ -170,7 +170,7 @@ def _standing(top: Path) -> str:
     return "" if name == "HEAD" else name.removeprefix("refs/heads/")
 
 
-def _without_absolute_paths(line: str, top: Path, shown: Path) -> str:
+def without_absolute_paths(line: str, top: Path, shown: Path) -> str:
     """`line`, which git printed, with the folder `top` written as `shown`, and any other absolute
     path, such as that of a settings file git cannot read, as its last part."""
     for folder in (Path(os.path.realpath(top)), top):

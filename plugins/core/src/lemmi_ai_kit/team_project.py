@@ -1116,7 +1116,9 @@ def _held_elsewhere(
     return found
 
 
-def _judged(folder: Path, rows: Sequence[spec_tables.TeamMapRow]) -> list[Service]:
+def judge_services(
+    folder: Path, rows: Sequence[spec_tables.TeamMapRow]
+) -> list[Service]:
     """Each row's service. Two or more rows that name one folder, case folded, are all refused:
     no row can tell which clone that folder should hold. A missing service whose clone is there
     under another name gets that name and no clone command, which would make a second copy."""
@@ -1475,7 +1477,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         ):
             return _monorepo_status(release, tracked, compose)
         judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
-        services = _judged(folder, judged)
+        services = judge_services(folder, judged)
     except CouldNotMeasure as problem:
         release = release_check(project)
         return Outcome(
