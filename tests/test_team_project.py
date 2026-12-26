@@ -3595,6 +3595,22 @@ def test_an_import_below_what_the_first_line_opens_counts(
     assert import_lines(cli(capsys, "status", specs)) == present
 
 
+def test_parent_claude_writes_both_blocks_below_front_matter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A member's own `CLAUDE.md` opens with front matter and holds no import. Both blocks go below
+    it, so it stays front matter, and `status` finds the import where Claude Code reads it."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    own = "---\nowner: me\n---\n"
+    write(claude, f"{own}\n# My folder\n")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    text = claude.read_text(encoding="utf-8")
+    assert text.startswith(f"{own}\n# My folder\n\n<!-- lemmi-ai-kit:begin "), text
+    run = cli(capsys, "status", specs)
+    assert import_lines(run) == [f"rules import: present in {claude}"], run.out
+
+
 def test_a_broken_import_block_stops_only_the_write_that_must_add_the_import(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3864,11 +3880,13 @@ def test_a_specs_folder_no_import_can_name_is_said_by_status_and_parent_claude(
         ("# My folder\n\n", "<pre>\nmy notes\n\n"),
         ("", "[ci]: https://example.test/ci.svg\n\n# My folder\n\n"),
         ("", "---\n# ------\n---\n# My folder\n\n"),
+        ("---\nowner: me\n---\n# My folder\n\n", "<pre>\nmy notes\n\n"),
     ],
     ids=[
         "a tag still open",
         "a link definition above the title",
         "dashes in front matter",
+        "a tag still open below front matter",
     ],
 )
 def test_no_import_is_added_where_claude_code_would_not_read_it(
@@ -3878,8 +3896,9 @@ def test_no_import_is_added_where_claude_code_would_not_read_it(
     team block stands below a `<pre>` nothing closes, so an import right above it would not be
     loaded, or right under a title that is not the first line, below something whose end is not
     certain. `parent-claude --write` adds none, says why and how to move the blocks, and changes
-    no byte; `status` prints the same line. The blocks moved as it says, to the first line or
-    under a title that is the first line, the write adds the import."""
+    no byte; `status` prints the same line. The blocks moved as it says, right below the front
+    matter and the title the file opens with, or to its first line where they would stand below
+    something unclear there, the write adds the import."""
     workspace_folder, specs = specs_team(tmp_path)
     claude = workspace_folder / "CLAUDE.md"
     assert parent_claude(capsys, specs, "--write").code == 0
@@ -3891,7 +3910,10 @@ def test_no_import_is_added_where_claude_code_would_not_read_it(
     assert claude.read_bytes() == before
     (said,) = import_lines(first)
     assert said.startswith(f"rules import: missing in {claude}: "), said
-    assert "to the first line" in said, said
+    assert (
+        "to the top of the file, right below the front matter and the title it opens with, or to "
+        "its first line where that is not enough" in said
+    ), said
     assert import_lines(cli(capsys, "status", specs)) == [said]
     write(claude, f"{title}{block}\n{above}")
     assert parent_claude(capsys, specs, "--write").code == 0

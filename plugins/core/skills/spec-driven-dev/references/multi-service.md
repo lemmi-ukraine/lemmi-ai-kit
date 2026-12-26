@@ -133,7 +133,7 @@ service's name in front; a name printed with a `?` is not the real one, which
 person and offer the update (kit-setup's [workspace
 mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no ignored source file.
+date, with no edit and no untracked or ignored source file.
 
 - At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
   ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
