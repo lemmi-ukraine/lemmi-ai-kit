@@ -158,6 +158,9 @@ optional:
 | `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
 
+Before you add a key, update the kit for everyone who shares the file: a hook that does not know a key
+(1.4.0 or older for `deny_misread_shell`) warns on each call and judges nothing, the `cd` rule included.
+
 Each option names the spelling it governs, so a project that wants no relative moves sets both
 `deny_relative_cd` and `deny_set_location`. A lax project is `{"enabled": true}`: a relative `cd`
 stays allowed. A strict project allows a `cd` into one named folder, followed by `&&` and a build
