@@ -724,6 +724,29 @@ def test_an_absolute_root_in_a_closed_folder_is_told_as_the_relative_one(
 
 
 @_needs_a_closed_path
+@pytest.mark.parametrize("beside", [[], ["src"], ["closed"]])
+def test_a_root_git_refuses_ends_no_run_when_a_folder_is_closed(
+    tmp_path: Path, beside: list[str]
+) -> None:
+    """Such a root may lead anywhere, the closed folder too, and git is asked for it all the same."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "x.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    (repo / "closed").chmod(0)
+    try:
+        run = _run(repo, "--roots", *beside, ":(bad)src")
+    finally:
+        (repo / "closed").chmod(0o755)
+    assert (run.result.returncode, run.result.stderr) == (2, ""), run.lines
+    told = _not_checked(run)
+    assert len(told) == 2 and told[0].endswith(": closed/"), told
+    assert told[1] in _section(run, 3) and " --roots :(bad)src (" in told[1], told
+    assert ("  UNKNOWN\tsrc/user.py\t2 hit(s)" in run.lines) == (beside == ["src"])
+
+
+@_needs_a_closed_path
 @pytest.mark.parametrize("base", ["HEAD", "HEAD~1"])
 @pytest.mark.parametrize(
     "entries", [["closed/"], ["closed/new.py", "closed/old.py"], ["closed/old.py"]]

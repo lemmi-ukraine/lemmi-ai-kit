@@ -1573,11 +1573,12 @@ def main(argv: list[str] | None = None) -> int:
     for folder in args.roots:
         at = _from_root(root, Path(folder)).as_posix()
         try:
+            # Git is asked before `hides`, which a root that git refuses can satisfy too.
             held = (
                 folder == "."
                 or _other_repository(root, folder)
-                or report.hides(at)
                 or _scope(root, [folder])
+                or report.hides(at)
             )
         except _GitError as exc:
             report.fail(
