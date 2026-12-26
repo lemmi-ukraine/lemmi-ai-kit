@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -947,6 +948,45 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
     said = said_of(run, team, "CLAUDE.md", "skills")
     assert [told in line for line in said if told] == ([True] if told else []), said
     assert bool(said) == bool(told), said
+
+
+@pytest.mark.parametrize(
+    ("packs", "listed", "told"),
+    [
+        (None, ("core",), []),
+        ('["core"]', ("core",), []),
+        ('["core", "python"]', ("core",), []),
+        ('["core", "python"]', ("core", "python"), []),
+        ('["python"]', ("core", "python"), []),
+        ('["core"]', ("core", "python"), ["another text"]),
+        (None, ("core", "python"), ["another text"]),
+    ],
+)
+def test_the_index_of_core_alone_or_of_the_teams_packs_is_the_kits_too(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    packs: str | None,
+    listed: tuple[str, ...],
+    told: list[str],
+) -> None:
+    """The copy that runs here lies in a whole checkout, so its own index names every pack's skills.
+    An installed Core lies alone and prints Core's, which is what most teams have in the block."""
+    manifest = load_manifest()
+    skills = tuple(entry for entry in manifest.skills if entry.pack in listed)
+    block = scaffold.render_skills_index(replace(manifest, skills=skills))
+    assert block != INDEX
+    team = made(root, "parent")
+    write(team.project / "CLAUDE.md", OWN_CLAUDE + block)
+    if packs is not None:
+        write(
+            team.project / team_project.TEAM_KIT_FILE,
+            f'release = "1.4.0"\npacks = {packs}\n',
+        )
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert ["another text" for line in said if "another text" in line] == told, said
+    assert len(said) == len(told), said
 
 
 @pytest.mark.parametrize("link", [os.symlink, os.link], ids=["symbolic", "hard"])

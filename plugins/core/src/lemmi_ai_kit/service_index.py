@@ -6469,13 +6469,29 @@ def _kit_texts(prepared: _Prepared) -> list[str]:
     return lines
 
 
+def _skills_indexes(tracked: Path) -> set[str]:
+    """The skills index of the installed kit in each form a team may rightly hold: with the packs
+    that lie beside this copy, which are all in a whole checkout; with Core alone, as an installed
+    Core prints it; and with Core and the packs of the team's kit file."""
+    manifest = load_manifest()
+    beside = {entry.pack for entry in manifest.skills}
+    teams = team_project.read_team_kit(tracked).packs or ()
+    indexes: set[str] = set()
+    for packs in (beside, {"core"}, {"core", *teams}):
+        skills = tuple(e for e in manifest.registry.skills if e.pack in packs)
+        text = scaffold.render_claude_md(replace(manifest, skills=skills))
+        indexes.add(scaffold.skills_section(text))
+    return indexes
+
+
 def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     """How the `CLAUDE.md` at `path` differs from the skills index of the installed kit; empty when it
-    holds that index, in the marked block or, as the scaffold seeds it, without markers, and when there
-    is no such file, which the scaffold names, or it is one file with `AGENTS.md`, where kit-setup
-    offers no index. A link to another file is read, through the guard, as a file of its own is. The
-    text between the markers is compared and not the version in the first, as a refresh does it;
-    whether another text is an older one is not known, so it is not said."""
+    holds that index in one of its forms (`_skills_indexes`), in the marked block or, as the scaffold
+    seeds it, without markers, and when there is no such file, which the scaffold names, or it is one
+    file with `AGENTS.md`, where kit-setup offers no index. A link to another file is read, through
+    the guard, as a file of its own is. The text between the markers is compared and not the version
+    in the first, as a refresh does it; whether another text is an older one is not known, so it is
+    not said."""
     if _same_folder(str(path), tracked / RULES_FILE):
         return ""
     data = _current(root, path)
@@ -6486,9 +6502,9 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     except UnicodeDecodeError:
         raise CouldNotMeasure(path, None, "it is not UTF-8 text") from None
     document = parse_document(path, text)
-    index = scaffold.skills_section(scaffold.render_claude_md(load_manifest()))
+    indexes = _skills_indexes(tracked)
     blocks = workspace.blocks_in(document, scaffold.SKILLS_INDEX)
-    if any("\n".join(line.text for line in block.body) == index for block in blocks):
+    if any("\n".join(line.text for line in block.body) in indexes for block in blocks):
         return ""
     if blocks:
         return (
@@ -6496,7 +6512,7 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
             "kit-setup's refresh shows the difference"
         )
     whole = "\n".join(("", *(line.text for line in document.lines), ""))
-    if f"\n{index}\n" in whole:
+    if any(f"\n{index}\n" in whole for index in indexes):
         return ""
     return (
         f"no {scaffold.SKILLS_INDEX} block, and not the skills index of the installed kit; "
