@@ -1179,11 +1179,14 @@ def judge_services(
 
 def _with_own_folder(folder: Path, service: Service) -> Service:
     """`service` of the services folder `folder`, its line saying so when the place for a
-    session's lessons and usage is in it, by the rule those writes follow."""
+    session's lessons and usage is an `.ai/` folder of its own, by the rule those writes follow. A
+    service without one is its own place too while no team map counts beside it, as when the main
+    checkout of a linked worktree has none: the line on the team block names that cause."""
     path = folder / service.name
     try:
         if (
             service.state is not ServiceState.PRESENT
+            or not checks.marks_a_project(path / workspace.KIT_FOLDER)
             or workspace.resolve_kit_project(path).path != path.resolve()
         ):
             return service
