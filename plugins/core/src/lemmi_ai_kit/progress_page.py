@@ -10,7 +10,8 @@ comparison is printed in place of the page. Four rules hold:
    So is a task whose spec has a `tasks.md` that `board` cannot read, but that task counts. A file
    without a header is counted as such and is no error; one whose header is not at its top is named in
    a note. The files in folders below `tasks/` are not read, and are counted when there are any, on
-   disk without those that git ignores. No team map, no `tasks/`, or no commit: nothing is built,
+   disk without those that git ignores. Such a folder that is not readable is named, and that count
+   says that it is incomplete: exit 1. No team map, no `tasks/`, or no commit: nothing is built,
    exit 2.
 2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
    a file it was built from is another one in that commit, or is in none. With `--ref` it is built
@@ -95,17 +96,28 @@ def _files(count: int) -> str:
     return "1 file" if count == 1 else f"{count} files"
 
 
-def _in_folders(files: Files) -> str:
-    return f"In folders below `{TASKS}/`, so not read: {_files(len(files.below))}"
-
-
-def _problems(files: Files) -> list[Finding]:
-    return [problem for found in files.unreadable.values() for problem in found]
+def _in_folders(files: Files) -> list[str]:
+    """What is said about the files in folders below `tasks/`; nothing when there is none."""
+    if not files.below and not files.unlisted:
+        return []
+    said = f"In folders below `{TASKS}/`, so not read: {_files(len(files.below))}"
+    if bad := len(files.unlisted):
+        folders = "1 folder" if bad == 1 else f"{bad} folders"
+        said += f". This count is incomplete: {folders} not readable"
+    return [said]
 
 
 def _lines(found: Iterable[Finding]) -> list[str]:
     """What is said about files of `tasks/`, on the page and on the error output alike."""
     return [placed(f"{TASKS}/{each.file}", each.line, each.text) for each in found]
+
+
+def _not_readable(files: Files) -> list[str]:
+    """Each problem of a file directly in `tasks/`, then each folder below it that is not readable."""
+    in_files = (each for found in files.unreadable.values() for each in found)
+    folders = files.unlisted.items()
+    named = (placed(f"{TASKS}/{name}", None, why) for name, why in folders)
+    return [*_lines(in_files), *named]
 
 
 def _is_listed(task: TeamTask, day: date) -> bool:
@@ -232,8 +244,8 @@ def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
         f"Without a header, so not counted: {_files(files.without_header)}.",
         "",
     ]
-    if files.below:
-        lines += [f"{_in_folders(files)}.", ""]
+    for said in _in_folders(files):
+        lines += [f"{said}.", ""]
     if len(open_rows) > GROUPS:
         lines += _by_service(open_rows, files.services)
     elif len(open_rows) > ONE_TABLE:
@@ -241,9 +253,8 @@ def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
     elif open_rows:
         columns = (*_OPEN_COLUMNS[:2], "Status", *_OPEN_COLUMNS[2:])
         lines += ["## Open tasks", "", *_task_table(open_rows, columns)]
-    if files.unreadable:
-        named = [f"- {line}" for line in _lines(_problems(files))]
-        lines += ["## Not readable", "", *named, ""]
+    if named := _not_readable(files):
+        lines += ["## Not readable", "", *(f"- {line}" for line in named), ""]
     if closed_rows:
         summary = f"Closed in the last {CLOSED_DAYS} days: {len(closed_rows)}"
         lines += ["<details>", f"<summary>{summary}</summary>", ""]
@@ -270,11 +281,11 @@ def _said(files: Files, day: date, notes: Iterable[str] = ()) -> list[str]:
         if task.closed is not None and (task.closed - day).days > 1
     ]
     return [
-        *(f"problem: {line}" for line in [*_lines(_problems(files)), *in_specs]),
+        *(f"problem: {line}" for line in [*_not_readable(files), *in_specs]),
         *(f"note: {line}" for line in [*_lines(files.notes), *to_come, *notes]),
         f"tasks read: {len(files.tasks)}, without a header: {files.without_header}, "
         f"not readable: {len(files.unreadable)}",
-        *([_in_folders(files)] if files.below else []),
+        *_in_folders(files),
     ]
 
 
@@ -376,7 +387,8 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:
         return not_built(problem, folder, ref is not None, said)
-    faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
+    in_a_spec = any(spec.problems for spec in files.specs.values())
+    faulty = files.unreadable or files.unlisted or in_a_spec
     return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)
 
 
