@@ -6324,6 +6324,10 @@ def assert_stops_at_the_teams_line(
         assert snapshot(tmp_path) == before
 
 
+# The kit's own form of the line, for a second specs repository that the team wrote down by hand.
+MOBILE_LOCATION = (
+    "Spec location: the specs repository `mobile-specs`, `mobile-specs/.specs/`"
+)
 # A line of the team's own in the block that holds the table, by where it stands: the line it stands
 # before, or None for the block's end marker, and the lines planted there.
 IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
@@ -6335,6 +6339,12 @@ IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
         HEADER_ROW.removesuffix(" |"),
         (f"{PARENT_LOCATION} {TEAM_NOTE}", ""),
     ),
+    "a second Spec location": (
+        HEADER_ROW.removesuffix(" |"),
+        (MOBILE_LOCATION, ""),
+    ),
+    "another Spec location above the kit's": (PARENT_LOCATION, (MOBILE_LOCATION,)),
+    "the kit's Spec location again": (None, ("", PARENT_LOCATION)),
 }
 
 

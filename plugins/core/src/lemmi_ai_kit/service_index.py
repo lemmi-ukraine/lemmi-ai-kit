@@ -107,7 +107,7 @@ the merge is fill-only for every service, and called without the block's records
 from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
 row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
-part of the table, its heading or its Spec location line, as the kit writes them, is the team's,
+part of the table, its heading or its one Spec location line, as the kit writes them, is the team's,
 and a write composes the block anew: the run stops at it, its dry run too, for the team to move
 it out of the block.
 
@@ -5297,8 +5297,9 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
+    location = spec_location(folder, tracked)
     for block in (found.map_file, found.old_table):
-        if block is None or (line := _text_beside_table(block)) is None:
+        if block is None or (line := _text_beside_table(block, location)) is None:
             continue
         # The way back removes the map file, so below the block the text would go with it.
         goes = in_agents_md and block.in_map_file
@@ -5341,22 +5342,36 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
     )
 
 
-def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
+def _own_location(block: workspace.MarkedBlock, location: str) -> int | None:
+    """The number of the one `Spec location:` line of `block` that is the kit's: the one that says
+    `location`, this run's, else the first in the kit's form, as after a rename of the specs
+    repository. Any other is the team's, such as one that names a second specs repository."""
+    found = {
+        line.text.strip(): line.number
+        for line in reversed(block.body)
+        if SPEC_LOCATION_RE.fullmatch(line.text.strip())
+    }
+    return found.get(location, min(found.values(), default=None))
+
+
+def _text_beside_table(block: workspace.MarkedBlock, location: str) -> int | None:
     """The number of the first line of the `team-map` block `block` that the team wrote beside the
     table, which a write would drop: none of the lines the kit has ever put there, a blank one, the
-    heading, the Spec location line and the table's. None when there is none."""
+    heading, its one Spec location line (`_own_location`) and the table's. None when there is
+    none."""
     where = f"the {workspace.TEAM_MAP} block"
     table = read_table(
         block.path, where, block.begin_line, block.body, TEAM_MAP_COLUMNS
     )
     inside = range(table.line, table.line + 2 + len(table.rows))
+    own = _own_location(block, location)
     return next(
         (
             line.number
             for line in block.body
             if line.number not in inside
-            and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
-            and not SPEC_LOCATION_RE.fullmatch(text)
+            and line.number != own
+            and line.text.strip() not in ("", TEAM_MAP_HEADING)
         ),
         None,
     )
