@@ -1774,85 +1774,135 @@ def test_a_plan_line_of_any_form_that_names_an_unchanged_file_is_not_checked(
     assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
 
 
+_FORBIDDEN = "changed, though the plan says not to modify: "
+
+
 @pytest.mark.parametrize(
-    "text",
+    "lines",
     [
-        "- **Files NOT to modify**: `src/user.py`, `src/app.py`",
-        "- **Files NOT to modify:** the guide; `src/app.py`",
-        "- **Files NOT to modify**: `src/user.py` (read only),\n  `src/app.py`, every test",
-        "**Files NOT to modify:** `src/user.py` (read only) and\n`src/app.py`.",
-        "**Not to modify, and why:** `src/app.py`",
-        "Files not to touch: src/app.py",
-        "3. [x] Do not edit: `src/app.py`",
-        "**Files NOT to modify**\n\n| File | Why |\n|---|---|\n| `src/app.py` | - |",
-        "Files NOT to modify:\n- src/user.py\n\n- src/app.py",
-        "- **Do not modify:**\n  - the guide;\n\n  - src/app.py",
-        "Do not edit:\nsrc/app.py",
-        "### 10.3 Files NOT to Modify\n\n| `src/user.py` | - |\n\nand `src/app.py`",
-        "## Files NOT to change (every task)\n\n- src/app.py",
+        ["- **Files NOT to modify**: `src/user.py`, `src/app.py`"],
+        ["- **Files NOT to modify:** the guide; `src/app.py`"],
+        [
+            "- **Files NOT to modify**: `src/user.py` (read only),",
+            "  `src/app.py`, all",
+        ],
+        ["**Files NOT to modify:** `src/user.py` (read only) and", "`src/app.py`."],
+        ["**Not to modify, and why:** `src/app.py`"],
+        ["Files not to touch: src/app.py"],
+        ["__Files not to change:__ __init__.py, src/app.py"],
+        ["3. [x] Do not edit: `src/app.py`"],
+        [
+            "**Files NOT to modify**",
+            "",
+            "| File | Why |",
+            "|---|---|",
+            "| `src/app.py` | - |",
+        ],
+        ["Files NOT to modify:", "- src/user.py: its API stays", "- src/app.py"],
+        ["- **Do not modify:**", "  - the guide;", "  - src/app.py"],
+        ["Do not edit:", "src/app.py"],
+        [
+            "### 10.3 Files NOT to Modify",
+            "",
+            "| `src/user.py` | - |",
+            "",
+            "and `src/app.py`",
+        ],
+        ["## Files NOT to change (every task)", "", "- src/app.py"],
+        ["| Files NOT to modify | Why |", "|---|---|", "| src/app.py | - |"],
+        [
+            "| Files to modify | Files NOT to modify |",
+            "|---|---|",
+            "| src/user.py | src/app.py |",
+        ],
     ],
 )
-def test_a_file_that_the_plan_leaves_alone_is_outside_the_plan(
-    tmp_path: Path, text: str
+def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
+    tmp_path: Path, lines: list[str]
 ) -> None:
-    """Such a list counted as planned, which hid the very change that the plan forbids."""
+    """It counted as the plan's own work, so the very change that the plan forbids passed."""
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
-    alone = _run(repo, "--plan", str(_plan_file(tmp_path, text)))
+    alone = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
     assert (alone.result.returncode, _covers_none(alone)) == (2, True), alone.lines
-    run = _run(
-        repo, "--plan", str(_plan_file(tmp_path, "- src/new_feature.py\n", text))
+    beside = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- src/new_feature.py", "", *lines))
     )
-    assert run.result.returncode == 0, run.lines
-    assert _listed(run) == {"src/new_feature.py"}, run.lines
-    lines = [x for x in text.splitlines() if x[:1] != "#" and re.search(r"\w", x)]
-    told = [x for x in _section(run, 2) if x.startswith(f"plan: {len(lines)} line(s) ")]
-    assert len(told) == 1, run.lines
-    assert f"({len(lines)} of them: not to be modified)" in told[0], told
+    planned_too = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- `src/app.py`", "", *lines))
+    )
+    assert beside.result.returncode == planned_too.result.returncode == 0
+    assert _listed(beside) == set(_BOTH), beside.lines
+    for run in (alone, beside, planned_too):
+        assert "src/app.py" in _listed(run), run.lines
+        assert _FORBIDDEN + "src/app.py" in _section(run, 2), run.lines
 
 
 @pytest.mark.parametrize(
-    "text",
+    "lines",
     [
-        "- **Files NOT to modify**: `src/user.py`\n- `src/app.py`",
-        "- Files NOT to modify:\n  - src/user.py\n- src/app.py",
-        "- **Files NOT to modify**: `src/user.py`\nsrc/app.py",
-        "Files NOT to modify:\n- src/user.py\nFiles to modify:\n- src/app.py",
-        "**Files NOT to modify:** `src/user.py`\n\n`src/app.py` takes a name",
-        "**Files NOT to modify:** `src/user.py`\n- src/app.py",
-        "### Files NOT to modify\n- src/user.py\n### Files to modify\n- src/app.py",
-        "Files NOT to modify:\n- src/user.py\n## Files to modify\n- src/app.py",
-        "# Do not edit: made by a script\nsrc/app.py",
-        "`src/app.py` is not changed by hand, the generator writes it",
-        "- Do not edit `src/app.py` by hand, run the generator",
-        "- The task promises\n  not to change what `src/app.py` prints",
+        ["- **Files NOT to modify**: `src/user.py`", "- `src/app.py`"],
+        ["- **Files NOT to modify**: `src/user.py`", "src/app.py"],
+        ["- Files NOT to modify:", "  - src/user.py", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "Files to modify:", "- src/app.py"],
+        ["**Files NOT to modify:** `src/user.py`", "**Tests:** `src/app.py`"],
+        ["**Files NOT to modify:** `src/user.py`", "", "`src/app.py` takes a name"],
+        ["### Files NOT to modify", "- src/user.py", "### Files", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "## Files to modify", "- src/app.py"],
+        ["| Files NOT to modify |", "| src/user.py |", "", "| src/app.py |"],
+        ["# Do not edit: made by a script", "src/app.py"],
+        ["`src/app.py` is not changed by hand, the generator writes it"],
+        ["- Do not edit `src/app.py` by hand, run the generator"],
+        ["- The task promises", "  not to change what `src/app.py` prints"],
     ],
 )
-def test_a_file_that_the_plan_does_not_clearly_leave_alone_is_in_the_plan(
-    tmp_path: Path, text: str
+def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
+    tmp_path: Path, lines: list[str]
 ) -> None:
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
-    run = _run(repo, "--plan", str(_plan_file(tmp_path, text)))
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
     assert run.result.returncode == 0, run.lines
     assert _listed(run) == {"src/app.py"}, run.lines
+    assert not [line for line in run.lines if line.startswith(_FORBIDDEN)], run.lines
 
 
-def test_a_plan_that_leaves_a_file_alone_is_not_checked_where_it_was_not_before(
-    tmp_path: Path,
-) -> None:
-    """The near miss: left out of the plan, the line would take its own path out of three checks."""
+def test_a_mark_that_goes_too_far_hides_no_file(tmp_path: Path) -> None:
+    """`anything outside src/` forbids nothing in it, which no reader of lines can tell."""
     repo = _base_repo(tmp_path / "repo")
     _do_task(repo)
-    _git(repo, "init", "-q", "inner")
-    left = "- **Files NOT to modify**: `{}`"
-    empty = _plan_file(tmp_path, "- src/to_come.py", left.format("src/user.py"))
-    run = _run(repo, "--plan", str(empty))
-    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
-    inner = _plan_file(tmp_path, "- src/app.py", left.format("inner/a.py"))
-    run = _run(repo, "--plan", str(inner))
-    assert run.result.returncode == 2, run.lines
-    assert any("repository of its own" in x and "inner/" in x for x in run.lines)
+    text = "- **Files NOT to modify**: anything outside `src/`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/app.py", text)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(_BOTH), run.lines
+    assert _FORBIDDEN + ", ".join(_BOTH) in run.lines, run.lines
+
+
+def test_a_file_that_the_plan_says_not_to_modify_excuses_no_empty_plan(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    for lines in (
+        ["Files NOT to modify: src/to_come.py"],
+        ["- src/to_come.py", "- **Files NOT to modify**: `src/user.py`"],
+    ):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+        assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+        assert not [line for line in run.lines if line.startswith(_FORBIDDEN)]
+
+
+@pytest.mark.parametrize("name", ["Foo.bar", "os.path", "Next.js", "release/1.2.x"])
+def test_a_name_that_only_looks_like_a_path_does_not_hide_the_one_behind_it(
+    tmp_path: Path, name: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    line = f"- Rename `{name}` in `src/app.py`, as `src/user.py` has it"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    assert f"in plan, not changed (1): {name}" in run.lines, run.lines
 
 
 def test_a_name_that_git_has_is_a_path_whatever_it_looks_like(tmp_path: Path) -> None:
@@ -1981,6 +2031,34 @@ def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
             continue
         assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
         assert told[0].endswith(f": {entry} for {git_has}"), run.lines
+
+
+@_needs_links
+def test_a_plan_path_that_a_link_leads_out_of_the_repository_says_what_to_do(
+    tmp_path: Path,
+) -> None:
+    """Git lists nothing there. Each of the two ways out that the line prints ends in an answer."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    there = _base_repo(tmp_path / "specs repo")
+    _write(there / "docs" / "guide.md", "another guide\n")
+    (repo / "specs").symlink_to(there / "docs")
+    alone = _run(repo, "--plan", str(_plan_file(tmp_path, "- specs/guide.md")))
+    told = [
+        x for x in alone.lines if "run this script in that repository, or take" in x
+    ]
+    assert alone.result.returncode == 2, alone.lines
+    assert told == _not_checked(alone) and told[0].endswith(": specs/guide.md")
+    beside = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- specs/guide.md", "- src/app.py"))
+    )
+    assert beside.result.returncode == 0, beside.lines
+    assert [
+        x.removeprefix("NOTE: ") for x in beside.lines if "that repository" in x
+    ] == [x.removeprefix("NOT CHECKED: ") for x in told]
+    in_it = _run(there, "--plan", str(_plan_file(tmp_path, "- docs/guide.md")))
+    without = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/app.py")))
+    assert in_it.result.returncode == without.result.returncode == 0, in_it.lines
 
 
 def test_another_spelling_of_a_path_that_the_plan_names_right_too_is_a_note(
