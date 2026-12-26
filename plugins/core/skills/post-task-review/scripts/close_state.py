@@ -76,17 +76,16 @@ as 2 changes when `git mv` renames it and both names are given.
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
 
-Git runs in a session of its own. The limit, Ctrl-C, SIGTERM and SIGHUP end it with what it started
-there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
+Git runs in a session of its own. The limit, Ctrl-C, SIGTERM, SIGHUP and SIGQUIT end it with what it
+started there, such as a fetch's ssh: with SIGTERM, at which git removes its lock files, and then with
 SIGKILL, as soon as nothing holds git's output any more, at the latest after 5 seconds. So the
 script ends up to 5 seconds later while git removes many locks, or while a program lets SIGTERM pass
 or holds the output from a session of its own. A program that went to one, such as an ssh master
 connection, runs on. As after a Ctrl-C on `git fetch` itself, the one lock that git is making in
 that moment can stay. A fetch that writes more refs than git can clean up in the 5 seconds (above
 about 50,000 where it was measured, fewer on a slower disk) can leave thousands, and the next fetch
-stops at them. SIGKILL and SIGQUIT end no git, also when they are sent to the script's whole process
-group: a fetch goes on without it. A signal that comes in the moment in which git starts can leave
-one running too.
+stops at them. SIGKILL ends no git, also when it is sent to the script's whole process group: a fetch
+goes on without it.
 
 THE SCRATCH NOTE
 ----------------
@@ -232,7 +231,6 @@ from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from types import FrameType
-from typing import NoReturn
 
 FETCH_SECONDS = 30
 # How long git, and what it started, may take to end by themselves before they are killed: git needs
@@ -319,6 +317,24 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+class Starting:
+    """Keeps a signal that comes while git starts, until `git` holds the process. Raised before that,
+    the signal would end the run and leave git, with what it starts, to nobody."""
+
+    def __init__(self) -> None:
+        self.now = False
+        self.kept: list[int] = []
+
+    def done(self) -> None:
+        """Git is held, or did not start: end the run now if a signal came."""
+        self.now = False
+        if self.kept:
+            stop_run(self.kept.pop(0), None)
+
+
+STARTING = Starting()
+
+
 def git(
     root: Path,
     *args: str,
@@ -344,6 +360,7 @@ def git(
         )
     if index is not None:
         env["GIT_INDEX_FILE"] = index
+    STARTING.now = True
     try:
         with subprocess.Popen(
             [find_program("git"), "-c", "index.sparse=false", "-c", "core.fsmonitor=", *args],
@@ -358,6 +375,7 @@ def git(
             start_new_session=True,
         ) as started:
             try:
+                STARTING.done()
                 output, errors = started.communicate(given, timeout=timeout)
             except BaseException:  # the time is up, or a signal
                 end_group(started)
@@ -365,6 +383,8 @@ def git(
                 raise
     except FileNotFoundError as exc:
         raise Unmeasured("git is not installed") from exc
+    finally:
+        STARTING.done()
     return subprocess.CompletedProcess(
         started.args, started.returncode, output, errors
     )
@@ -2222,19 +2242,26 @@ def report(args: argparse.Namespace) -> int:
     return 0
 
 
-def stop_run(signum: int, frame: FrameType | None) -> NoReturn:
-    """Ends the run at a SIGTERM or SIGHUP as an exception does, so that `git` ends what it started:
-    in a session of its own, no signal to this script's process group reaches it. Both are ignored
-    from here on, because a second one, as GNU `timeout` sends, could cut that short."""
+def stop_run(signum: int, frame: FrameType | None) -> None:
+    """Ends the run at a signal as an exception does, so that `git` ends what it started: in a session
+    of its own, no signal to this script's process group reaches it. While git starts, the signal is
+    kept (`Starting`). Ctrl-C raises what Python raises for it. At any other signal these three are
+    ignored from here on, because a second one, as GNU `timeout` sends, could cut the end short."""
     del frame
-    for each in (signal.SIGTERM, signal.SIGHUP):
+    if STARTING.now:
+        STARTING.kept.append(signum)
+        return
+    if signum == signal.SIGINT:
+        raise KeyboardInterrupt
+    for each in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
         signal.signal(each, signal.SIG_IGN)
     raise SystemExit(128 + signum)
 
 
 if __name__ == "__main__":
     if sys.platform != "win32":
-        for number in (signal.SIGTERM, signal.SIGHUP):
-            if signal.getsignal(number) == signal.SIG_DFL:  # `nohup` has SIGHUP ignored
+        plain = (signal.SIG_DFL, signal.default_int_handler)
+        for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+            if signal.getsignal(number) in plain:  # `nohup` has SIGHUP ignored
                 signal.signal(number, stop_run)
     sys.exit(main())

@@ -3611,7 +3611,7 @@ def test_a_status_cut_short_leaves_no_lock(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"])
 def test_a_fetch_cut_short_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
 ) -> None:
@@ -3761,7 +3761,7 @@ def test_a_signal_in_the_wait_after_the_limit_ends_the_run(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"])
 def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
     """A fetch locks every ref that it writes, and git asks a hook before it writes them: a hook
     that waits holds the fetch there. git ended by SIGKILL left the locks behind, and no later fetch
@@ -3800,16 +3800,96 @@ def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
     _git(root, "fetch", "-q")
 
 
+# Starts git again and again, and sends one signal at the first line that Python runs of the start,
+# then at the second, and so on, up to the wait for git's output. It prints each way a start ended.
+_AT_EACH_LINE = """
+import os, runpy, signal, sys, time
+module = runpy.run_path(sys.argv[1])
+number = getattr(signal, sys.argv[2])
+waited, ends = False, []
+def trace(frame, event, arg):
+    global left, waited
+    code = frame.f_code
+    if code.co_name != "git" and os.path.basename(code.co_filename) != "subprocess.py":
+        return None
+    if event == "line":
+        left -= 1
+        waited = code.co_name == "communicate"
+        if waited or not left:
+            sys.settrace(None)
+            while waited and not os.path.getsize(sys.argv[4]):
+                time.sleep(0.01)
+            signal.raise_signal(number)
+    return trace
+for moment in range(1, 1000):
+    left = moment
+    signal.signal(number, module["stop_run"])
+    try:
+        sys.settrace(trace)
+        module["git"](sys.argv[3], "fetch")
+    except BaseException as end:
+        ends.append(repr(end))
+    sys.settrace(None)
+    if waited:
+        break
+print(waited, moment, len(ends), *sorted(set(ends)))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a shell script")
+@pytest.mark.parametrize(
+    ("end", "raised"),
+    [("SIGINT", "KeyboardInterrupt()"), ("SIGTERM", "SystemExit(143)")],
+)
+def test_a_signal_while_git_starts_leaves_nothing_running(
+    tmp_path: Path, end: str, raised: str
+) -> None:
+    """Between the moment in which git runs and the one in which the script holds its process, a signal
+    ended the script alone, and a fetch ran on. The `git` found first on PATH writes its number and
+    waits. The first moments are before git runs, and at the last, once that number is there, the
+    script waits for its output."""
+    stand_in, started = tmp_path / "first" / "git", tmp_path / "started"
+    started.touch()
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f"#!/bin/sh\necho $$ >> '{started}'\nexec sleep 100\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    stand_in.chmod(0o755)
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", _AT_EACH_LINE, str(_SCRIPT), end]
+        + [str(tmp_path), str(started)],
+        env={"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=100,
+    )
+    time.sleep(1)  # one that was left behind has written its number by then
+    waiting = [int(pid) for pid in started.read_text("utf-8").split()]
+    left = _alive(waiting)
+    for pid in left:
+        with suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert done.returncode == 0, done
+    waited, moments, ended, *how = done.stdout.split()
+    assert (left, waited, ended, how) == ([], "True", moments, [raised]), done
+    assert int(moments) > 50, done  # else the start was not seen line by line
+
+
 def _closing(root: Path, limit: int | None, wait: int = 1) -> subprocess.Popen[str]:
     """The close of `task.py` in `root` with its fetch, started and not waited for; `limit` stands
     in for the fetch's 30 seconds, and then `wait` for the 5 seconds after the first signal.
 
-    A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
-    test run there passes that on: the runner sets each back to what a plain start has."""
+    A shell starts a background job with SIGINT and SIGQUIT ignored, and `nohup` does so with SIGHUP.
+    A test run there passes that on: the runner sets each back to what a plain start has."""
     runner = (
         "import runpy, signal, sys; "
         "signal.signal(signal.SIGINT, signal.default_int_handler); "
         "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
+        "signal.signal(signal.SIGQUIT, signal.SIG_DFL); "
     )
     if limit is None:
         runner += "runpy.run_path(sys.argv.pop(1), run_name='__main__')"
@@ -3915,15 +3995,20 @@ def test_a_file_monitor_does_not_answer_for_git(tmp_path: Path, form: str) -> No
 def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
     """GNU `timeout` sends its signal to the script and then to its whole group: a second one that
     raised between the first and the end of git's group left the ssh running, or the script waiting
-    for it. A SIGHUP that the caller has ignored, as `nohup` does, stays ignored."""
+    for it. A SIGHUP that the caller has ignored, as `nohup` does, stays ignored, and so does a SIGQUIT,
+    as in a background job of a shell. A SIGINT that is not ignored is the script's to answer."""
     runner = (
         "import runpy, signal, sys\n"
         "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
-        "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "ignored = signal.SIGHUP, signal.SIGQUIT\n"
+        "for each in ignored:\n"
+        "    signal.signal(each, signal.SIG_IGN)\n"
         "try:\n"
         "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
         "except SystemExit:\n"
-        "    print('SIGHUP', signal.getsignal(signal.SIGHUP).name)\n"
+        "    print(signal.getsignal(signal.SIGINT).__name__)\n"
+        "    print(*{signal.getsignal(each).name for each in ignored})\n"
         "try:\n"
         "    signal.raise_signal(signal.SIGTERM)\n"
         "except SystemExit as first:\n"
@@ -3938,7 +4023,7 @@ def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
         check=False,
         timeout=60,
     )
-    assert done.stdout.endswith("\nSIGHUP SIG_IGN\nended once 143\n"), done
+    assert done.stdout.endswith("\nstop_run\nSIG_IGN\nended once 143\n"), done
 
 
 def _alive(pids: list[int]) -> list[int]:
