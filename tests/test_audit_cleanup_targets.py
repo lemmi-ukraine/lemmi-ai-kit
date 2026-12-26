@@ -1797,6 +1797,47 @@ def test_census_counts_the_files_of_an_archive_and_flags_no_cache(
     assert len(result.stdout.splitlines()) < 20, out
 
 
+def test_census_flags_a_cache_folder_that_is_itself_the_target(
+    consumer: Consumer,
+) -> None:
+    """Only a cache below the target flags nothing. Its files here are ignored and nowhere else."""
+    _write(consumer.repo, ".gitignore", "node_modules/\n")
+    _write(consumer.repo, "node_modules/lib/index.js", "x\n")
+
+    result = _audit(consumer, "census", "--root", "node_modules")
+
+    assert result.returncode == 0, _both(result)
+    rows = _rows(result, "node_modules")
+    assert rows == {"lib": ["0", "0", "1", _NO_HISTORY]}, _both(result)
+
+
+def test_census_flags_a_file_in_a_cache_folder_that_git_does_not_ignore(
+    consumer: Consumer,
+) -> None:
+    """Git would show it as new work, so it is no cache."""
+    _write(consumer.repo, ".specs/a/spec.md", "tracked\n")
+    _commit(consumer.repo, "a spec")
+    _write(consumer.repo, ".specs/a/node_modules/lib/patch.js", "by hand\n")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    assert result.returncode == 0, _both(result)
+    rows = _rows(result, ".specs")
+    assert rows["a"] == ["1", "1", "0", "MIXED - dir-level checks lie here"], _both(
+        result
+    )
+    assert "cache files" not in result.stdout, _both(result)
+
+
+def test_census_of_a_whole_project_does_not_name_the_project_itself(
+    consumer: Consumer,
+) -> None:
+    """A control, green before too: the project's own `.git` lies at the target, not below it."""
+    result = _audit(consumer, "census", "--root", ".")
+
+    assert result.returncode == 0, _both(result)
+
+
 def test_census_by_a_path_that_goes_up_and_down_claims_no_file(
     consumer: Consumer,
 ) -> None:
