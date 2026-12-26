@@ -493,13 +493,13 @@ What goes in, and why:
 - every count the plan will quote, and every cell a reader whose control failed set;
 - one planted false claim shaped like the others.
 
-A list longer than one checker's share (about 45 claims) keeps every coverage claim, every `adopt`,
-`adapt` and `conflict: ` claim, the counts and the failed readers' cells whole, and samples the other
-kit citations and the source citations evenly across the areas; the sample's size and how it was
-drawn go into the plan's method and limits. `claims.md` comes back as `| No. | Claim | Verdict |
-Command | What the cited lines say |`, the verdict `confirmed`, `partly` or `refuted`. A coverage claim
-judged `partly` (another surface does the job without the mechanism) turns its row `partial`, the
-Reason naming that surface, when you apply the verdicts in phase 5 step 4.
+A list longer than one checker's share (about 45 claims) samples, evenly across the areas, only the
+source citations and the kit citations a bullet above samples already, and keeps every other claim
+whole; the sample's size and how it was drawn go into the plan's method and limits. `claims.md` comes
+back as `| No. | Claim | Verdict | Command | What the cited lines say |`, the verdict `confirmed`,
+`partly` or `refuted`. A coverage claim judged `partly` (another surface does the job without the
+mechanism) turns its row `partial`, the Reason naming that surface, when you apply the verdicts in
+phase 5 step 4.
 
 **The `met` lessons (phase 6).** A `met:` cell in the plan's Lessons table claims coverage too, but the
 writer maps the lessons only after the claim check. Before phase 7, settle each `met:` cell's
@@ -643,11 +643,11 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    `<folder>/bindings.md#<name>` (`project`, `user` or `user/project`, as
    [area-protocol.md](../../practice-inventory/references/area-protocol.md), section 11, says), and
    one whose name was redacted (Name `-`, its Detail not `in <path>`), or whose name another row of the
-   same `bindings.md` also has, as `<folder>/bindings.md:<line> (<name>)`, the name as printed,
-   so a row resting on that line has an item to come from (briefs.md, the pilot and the writer). A
-   `frontmatter` row of `bindings.md` is no item: it lists by name only the frontmatter keys the copy
-   dropped from a file, which belongs to that file's own item. The
-   pilot and the readers read hooks, MCP servers and command rules only in
+   same `bindings.md` also has, as `<folder>/bindings.md:<line> (<name>, <file>)`, the Name and File
+   cells as printed, so a row resting on that line has an item to come from (briefs.md, the pilot and
+   the writer) and the plan shows which file to change. A `frontmatter` row of `bindings.md` is no
+   item: it lists by name only the frontmatter keys the copy dropped from a file, which belongs to that
+   file's own item. The pilot and the readers read hooks, MCP servers and command rules only in
    `bindings.md`. The readers mark a row whose
    mechanism contradicts a kit rule that loads in the same sessions with a Reason starting
    `conflict: `, judged against the kit's skills and the instruction-file templates Core's kit-setup
@@ -866,7 +866,7 @@ no path, and never learns that path.
 | The host's usage-limit message, or a rate-limit error, mid-wave | The wave stops and finished files stand. Write the reset time as the next wake condition; after it, resume as the next section says |
 | A worker returned nothing, or no file | "No result", never "found nothing": check its output file and checkpoint, then relaunch it under the rules of the next section |
 | A worker's write was refused | It returns the text: save it to its output path yourself, set its state to `saved`, then run the checker where the phase says |
-| The host refused a printed command (a permission denial; for the environment check, no `checked:` line and no `stopped:` line) | The run stops there; never run the line in another form to get past the refusal, the `python3` form for a missing `uv` included. Tell the engineer: in a headless don't-ask permission mode the host refused an earlier form of the script lines whatever its allow rules held, and the auto mode ran that form with an `--allowedTools` list of the commands the lines start (on Claude Code `claude -p --permission-mode auto`); the current form has run only in the pack's tests, in neither mode. The engineer, never you, starts the run again in the auto mode with such a list, or resumes it there if its run folder exists ("Resuming a stopped run") |
+| The host refused a printed command, yours or an agent's (a permission denial; for the environment check, no `checked:` line and no `stopped:` line) | The run stops there; never run the line in another form to get past the refusal, the `python3` form for a missing `uv` included. Tell the engineer: in a headless don't-ask permission mode the host refused an earlier form of the script lines whatever its allow rules held, and the auto mode ran that form with an `--allowedTools` list of the commands the lines start (on Claude Code `claude -p --permission-mode auto`); the current form has run only in the pack's tests, in neither mode. The engineer, never you, starts the run again in the auto mode with such a list, or resumes it there if its run folder exists ("Resuming a stopped run") |
 | The checker exits 2 | Read what it could not read (the table header, a header pin, a root, an onboarding table) and fix that; never take it as a pass |
 | The checker still exits 1 on an area file after its problems went back once | Record the area as unread, with the problems, in `scope.md` and the plan's method and limits |
 | A pilot, reader or writer was stopped | Relaunch only that agent from its checkpoint: the pilot does not re-read finished surfaces, and no agent but the writer rereads the area files |
@@ -911,31 +911,28 @@ source has no folder to check.
 
 1. Read `CHECKPOINT.md`: the phase done, the agents table, the temporary folders. Re-check each by
    command: every output file named in the table exists, and its checkpoint section's state; every
-   temporary folder still exists, and a repository source's clone (`<tmp>/src`, `<tmp>` the folder the
-   table's source clone row names, less a trailing `/src`) counts as missing unless
-   `git -C "<tmp>/src" rev-parse HEAD` prints `scope.md`'s `Source pin` and
-   `git -C "<tmp>/src" status --porcelain` exits 0 and prints nothing, or exactly the lines
-   `CHECKPOINT.md` records for that clone once it was finished (source-kinds.md, section 2), since a
-   stop during its checkout can leave the pin with some or none of its files, and a clone whose object
-   files are gone prints nothing and exits 128; and every agent row's rendered brief is on disk (`ls
-   "<run>/briefs/"`).
+   agent row's rendered brief is on disk (`ls "<run>/briefs/"`); every temporary folder still exists;
+   and the source is whole, as source-kinds.md checks it: a repository's clone in section 2 ("Whole, or
+   cloned again"; `<tmp>` is the folder the table's source clone row names, less a trailing `/src`), a
+   local folder's copy in section 3 ("The snapshot pin"). A source that is not whole counts as missing.
 2. Rewrite your running line with the resume time, then repeat the one-run check and the deletion of a
    stopped run's copy ("Phase 1") before anything starts.
-3. A missing temporary folder is made again: the source re-acquired at the same pin and scanned again
-   (a clone that counts as missing is first moved aside in its folder,
-   `mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`, then cloned again into
-   `<tmp>/src`, so every rendered brief's absolute path still holds; the moved folder goes with the
-   temp area), the target exported again at its pin (a blind run never does this: it stops and asks
-   for the scoring coordinator to put the export back at the same path). Clone once a resume, and
-   never judge the new clone by its status lines, because some whole clones always print some
-   (source-kinds.md, section 2): write them into `CHECKPOINT.md` in place of the old clone's, so the
-   next resume keeps the new one. A key or facts folder that is gone takes its control with it:
-   write a new planted claim before the agent it tests runs again.
+3. A missing temporary folder is made again at the same path, so every rendered brief's absolute path
+   still holds: the source re-acquired at the same pin as source-kinds.md says, an unfinished one moved
+   aside first, and scanned again; the target exported again at its pin. Run a checkout's export line
+   ("Phase 1", "The target export") again over an export that is still there too: a stop part way
+   leaves a folder that looks whole, and the line fills in what it lacks. A target pinned by snapshot
+   is checked by that pin, as a local folder's copy is. A blind run never exports the target: when its
+   export is gone, it stops and asks for the scoring coordinator to put it back at the same path. A key
+   or facts folder that is gone takes its control with it: write a new planted claim before the agent
+   it tests runs again.
 4. Relaunch only the agents whose output file is missing or whose checkpoint is not done, each from its
    rendered brief, adding one line: "Continue from the checkpoint in your output file; do not redo
-   finished items." Add one to its launches. A row that reads `running` while its brief is not on
-   disk was never started: render the brief, launch it as "Phases 3 to 6" says, and write in the
-   row that the earlier launch left no brief, so the count of launches is read with that note.
+   finished items." An agent whose rows are judged again because the source folder changed
+   (source-kinds.md, "The snapshot pin") is relaunched too, its line naming them. Add one to its
+   launches. A row that reads `running` while its brief is not on disk was never started: render the
+   brief, launch it as "Phases 3 to 6" says, and write in the row that the earlier launch left no
+   brief, so the count of launches is read with that note.
 5. An agent whose checkpoint shows no new progress since its last launch and that has stopped twice is
    not launched again: set its state to `unread` and report its part unread.
 6. After a usage limit, wait for the reset the host announced; that time is the next wake condition.

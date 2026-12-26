@@ -4,7 +4,8 @@ The listing, copy and names-only reading of a local folder are one program, acqu
 whose own tests run the printed command (test_acquire_local.py). What stays here are the other
 printed commands that touch a team's configuration or the temporary folder: the template filter
 that rewrites a copy, the snapshot pin that lists its files' digests, the deletion of a copy a
-stopped run left, the environment check, and the line that compares a resumed onboarding session's
+stopped run left, the line that tells a whole repository clone from one a stop left unfinished, the
+environment check, and the line that compares a resumed onboarding session's
 folder with the one the run recorded (printed in prior-art-review's run-protocol.md, in this
 pack); plus a check over every
 printed line that no git command runs in a copy, in a local source, or on a local folder's
@@ -578,6 +579,79 @@ def _shells() -> list[str]:
     return [
         shell for shell in ("/bin/sh", "/bin/bash", "/bin/zsh") if Path(shell).exists()
     ]
+
+
+def _repository(folder: Path, names: tuple[str, str]) -> str:
+    """A repository of one commit that holds `names`, written through the index because a disk that
+    ignores letter case cannot hold two names that differ only in case; the commit's id."""
+
+    def git(*arguments: str, given: str = "") -> str:
+        done = subprocess.run(
+            ["git", "-C", str(folder), *arguments], input=given, capture_output=True, text=True,
+            check=True,
+        )  # fmt: skip
+        return done.stdout.strip()
+
+    folder.mkdir()
+    git("init", "-q")
+    for name in names:
+        blob = git("hash-object", "-w", "--stdin", given=f"text of {name}\n")
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    git(*who, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")
+    return git("rev-parse", "HEAD")
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(
+    "names", [("a.txt", "b.txt"), ("Name.txt", "name.txt")], ids=["plain", "case"]
+)
+def test_only_a_whole_clone_passes_the_resumes_check(
+    tmp_path: Path, names: tuple[str, str]
+) -> None:
+    """The printed clone block, then the line a resume runs on that clone: exit 0 only while the
+    clone is as its checkout left it, also for one that always prints a status line (`case`, on a
+    disk that ignores letter case)."""
+    pin = _repository(tmp_path / "up", names)
+    clone = _FENCE.findall(_KINDS.read_text(encoding="utf-8").partition("## 2. ")[2])[0]
+    assert clone.startswith("git clone "), clone
+    for shell in _shells():
+        tmp = tmp_path / Path(shell).name / "a t"
+        tmp.mkdir(parents=True)
+
+        def run(script: str, shell: str = shell, tmp: Path = tmp) -> int:
+            for name, value in (
+                ("<tmp>", str(tmp)),
+                ("<repository URL>", str(tmp_path / "up")),
+                ("<pin>", pin),
+            ):
+                script = script.replace(name, value)
+            return _run(shell, script, tmp_path, dict(os.environ)).returncode
+
+        whole = _fence("a whole clone")
+        assert run(clone) == 0, shell
+        recorded = (tmp / "src-status.txt").read_text(encoding="utf-8")
+        assert bool(recorded) == (names[0] == "Name.txt" and _case_blind(tmp_path))
+        assert [run(whole), run(whole)] == [0, 0], shell
+        # Its object files gone: git prints nothing, as over a clean clone, and exits 128.
+        objects = tmp / "src" / ".git" / "objects"
+        objects.rename(tmp / "objects")
+        objects.mkdir()
+        assert run(whole) != 0, shell
+        objects.rmdir()
+        (tmp / "objects").rename(objects)
+        assert run(whole) == 0, shell
+        (tmp / "src" / names[0]).unlink()
+        assert run(whole) != 0, shell
+        # Stopped before its checkout, the finished clone's record still beside it.
+        (tmp / "src").rename(tmp / "src-stopped-1")
+        assert run(clone.splitlines()[0]) == 0, shell
+        assert run(whole) != 0, shell
+        # Whole, and no record of it.
+        (tmp / "src").rename(tmp / "src-stopped-2")
+        assert run(clone) == 0, shell
+        (tmp / "src-status.txt").unlink()
+        assert run(whole) != 0, shell
 
 
 def _team_with_an_active_venv(

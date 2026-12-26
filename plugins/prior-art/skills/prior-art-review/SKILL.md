@@ -251,8 +251,8 @@ holds what came of that question; `CHECKPOINT.md` has the running line.
    unread and goes into `scope.md`, and a skipped agent-config file is given to no agent; files left
    out on purpose (binaries) go through the scanner's explicit exclude list, which it prints.
 4. Record in `scope.md` the surfaces left unread (binaries, vendored code, generated files), each with
-   a reason, and in `CHECKPOINT.md` the paths of the temporary folders made so far and a repository
-   clone's status lines (source-kinds.md, section 2), which a resume reads.
+   a reason, and in `CHECKPOINT.md` the paths of the temporary folders made so far, which a resume
+   reads.
 
 Exit check: the scan's last line printed a number of files above 0; every hit, skipped and excluded
 file, the source pin, the licence and the copy rule are in `scope.md`; nothing in the source ran.

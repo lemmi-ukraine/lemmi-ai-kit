@@ -106,14 +106,10 @@ session was started in, whatever folder the session or a sub-agent reports as it
 `<tmp>` and read only there, never in place. If no such folder can be made, stop and say so.
 
 The operating system may empty its temporary area at a restart. A run that outlives one
-acquires the source again at the same pin and checks the pin before any reader resumes; a clone
-that is still there is moved aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`) and cloned
-again into `<tmp>/src` unless `git -C "<tmp>/src" rev-parse HEAD` prints the pin and
-`git -C "<tmp>/src" status --porcelain` exits 0 and prints nothing, or exactly the lines
-`CHECKPOINT.md` records for that clone once it was finished (section 2), since a stop during its
-checkout can leave the pin with some or none of its files, and a clone whose object files are gone
-prints nothing and exits 128: every path a reader was given still holds. Keep the folder until the
-close's last read: a clone deleted early leaves claims that can no longer be checked.
+acquires the source again at the same pin and checks the pin before any reader resumes; a clone or
+a copy that is still there serves only when it is whole (section 2, "Whole, or cloned again";
+section 3, "The snapshot pin"). Keep the folder until the close's last read: a clone deleted early
+leaves claims that can no longer be checked.
 
 ## 2. Repository
 
@@ -124,7 +120,7 @@ git -C "<tmp>/src" checkout --detach "<pin>"
 git -C "<tmp>/src" rev-parse HEAD
 git -C "<tmp>/src" rev-parse --is-shallow-repository
 git -C "<tmp>/src" fsck --no-progress
-git -C "<tmp>/src" status --porcelain
+git -C "<tmp>/src" status --porcelain > "<tmp>/src-status.txt"
 ```
 
 - **History is evidence:** clone it whole, never `--depth`; the lessons the source learned
@@ -133,12 +129,19 @@ git -C "<tmp>/src" status --porcelain
   command prints. Record it whole in `scope.md`; a catalogue cites at least 7 hex characters.
   In a release window the pins come from the release tags (rescan-compare's
   `references/delta.md`, "A release window").
-- **The finished clone's status lines:** once the checkout has exited 0, append every line the last
-  command prints to the run's `CHECKPOINT.md`, or write there that it printed none, so a resume can
-  tell this clone from one a stop left unfinished (section 1). Some whole clones always print some:
-  on a disk that ignores case, two names that differ only in case (` M <path>`), or a file and a
-  folder that do (` D <path>`); on macOS, a name in decomposed Unicode (`?? <path>`); anywhere, line
-  endings that disagree with `.gitattributes` (` M <path>`).
+- **Whole, or cloned again:** run the last command only once the checkout has exited 0. A stop
+  during a checkout can leave the pin with some or none of its files, so a resume uses a clone only
+  when `git -C "<tmp>/src" rev-parse HEAD` prints the pin and this line exits 0:
+
+```sh
+# a whole clone
+git -C "<tmp>/src" status --porcelain > "<tmp>/src-status-now.txt" && cmp "<tmp>/src-status.txt" "<tmp>/src-status-now.txt"
+```
+
+  Else move it aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`) and run
+  this section's first block again: every path a reader was given still holds. The two files are
+  compared, never read: some whole clones always print status lines (two names that differ only in
+  case on a disk that ignores case, line endings that disagree with `.gitattributes`).
 - **The three `-c` settings** go into the clone's own configuration, so every later git command
   in it obeys them: `core.symlinks=false` checks a symlink out as a small file holding its
   target path, so no link points a reader outside the source; an empty `core.fsmonitor` and a
@@ -365,12 +368,15 @@ machine and in any locale. Record the date.
 list stays there when `<tmp>` is deleted, so a later rescan can tell which files changed
 (rescan-compare's `references/delta.md`, section 2). A resume with a pin in `scope.md` puts `<tmp>`
 in place of `<run>`. If it prints the same pin, the list stays as it is, and a missing one stays
-missing. Another pin over a copy that was still there may only mean that the system's clean-up took
-files from it: move `<tmp>/src` and `<tmp>/lists` aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`,
-and `lists` the same way), since the program refuses a folder that holds files, make the copy again as
-phase 2 did, its hidden-text scan included, and pin that one. If a copy just made prints another pin,
-the folder changed: delete the run's `harness-files.sha256`, since its rows may now rest on two states
-of the folder, leave the pin as it is, and say so before any reader resumes.
+missing. A copy with no pin in `scope.md` is unfinished, and another pin over a copy that was still
+there may only mean that the system's clean-up took files from it: move `<tmp>/src` and `<tmp>/lists`
+aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`, and `lists` the same way), since the program
+refuses a folder that holds files, make the copy again as phase 2 did, its hidden-text scan included,
+and pin that one. If a copy just made prints another pin, the folder changed: `diff` the run's
+`harness-files.sha256` with the new one, then delete the run's, since its rows may now rest on two
+states of the folder, leave the pin as it is, and say so before any reader resumes. A row already
+judged that cites a file the two lists differ on is judged again and passes the later phases again;
+every other row stands.
 For a target pinned by snapshot (practice-fit's `target-index.md`), keep no list:
 end the first line with `| shasum -a 256` in place of `> "<run>/harness-files.sha256"` and leave
 out the second.
