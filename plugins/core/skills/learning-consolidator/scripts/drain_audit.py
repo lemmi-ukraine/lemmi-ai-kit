@@ -192,6 +192,10 @@ NEVER_A_LANDING_SITE = (
     "improvement-hypotheses.md",
 )
 
+# Settings that point git at another repository or index. A git hook hands them to every program it
+# starts and they win over `-C`, so no git here gets one: each names the project it reads.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
 # Tokens too generic to prove a landing.
 STOP = {
     "true", "false", "none", "null", "if", "for", "the", "and", "not", "status",
@@ -610,6 +614,11 @@ def unaudited_heading_rows(fenced: Sequence[FencedHeading]) -> list[str]:
     ]
 
 
+def git_environment() -> dict[str, str]:
+    """This process's environment without the settings that name another repository (`PINNED`)."""
+    return {name: value for name, value in os.environ.items() if name not in PINNED}
+
+
 def committed_store_files(root: Path, ref: str) -> list[str] | None:
     """The store files `ref` holds (top-level `*.md` of `.ai/learnings/` but `README.md`), as
     `git ls-tree` names them, or None when git could not list the folder at that ref."""
@@ -630,6 +639,7 @@ def committed_store_files(root: Path, ref: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(),
         )
     except OSError:
         return None
@@ -742,6 +752,7 @@ def _git_diff(root: Path, *args: str) -> str | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(),
         )
     except OSError:
         return None
@@ -799,6 +810,7 @@ def _git_ls_files(root: Path, *args: str) -> list[str] | None:
             text=True,
             encoding="utf-8",
             errors="ignore",
+            env=git_environment(),
         )
     except OSError:
         return None

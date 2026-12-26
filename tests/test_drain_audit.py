@@ -1431,6 +1431,101 @@ def test_an_untracked_home_is_listed_and_counted_nowhere(repo: _Repo) -> None:
     assert _outside(staged.stdout, "untracked") == [], staged.stdout
 
 
+def _with_each_kind_of_home(repo: _Repo) -> tuple[str, str]:
+    """A one-file snapshot and the ref to audit it against, in a project where every git call of a
+    run has an answer to get wrong: one home staged, one untracked, and no store at the ref."""
+    _stage(repo, "docs/home.md", "The new rule names `omicron_widget_token` once.\n")
+    _leave_untracked(repo, "docs/new-home.md", "Names `rho_widget_token` once.\n")
+    snapshot = _snapshot(
+        repo,
+        _entry("omicron", "the lesson is about `omicron_widget_token`"),
+        _entry("rho", "the lesson is about `rho_widget_token`"),
+    )
+    return str(snapshot), repo.base
+
+
+def _stranger(parent: Path) -> Path:
+    """Another repository, with one commit and no file in common with the project."""
+    root = parent / "stranger"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    (root / "theirs.txt").write_text("one\n", encoding="utf-8")
+    _git(root, "add", "theirs.txt")
+    _git(root, "commit", "-q", "-m", "theirs")
+    return root
+
+
+@pytest.mark.parametrize("form", ["plain", "all", "path", "linked-worktree"])
+def test_a_commit_hook_of_another_repository_changes_no_line_of_the_report(
+    repo: _Repo, tmp_path: Path, form: str
+) -> None:
+    """Git hands a hook the committing repository's own index, and in a linked worktree its git
+    folder, and both win over the folder git is told to run in. Red before the fix but for
+    `plain`, the control, whose index is given as a relative path: with another repository's index
+    every staged home read as a `[LOSS?]` row and as an untracked file, and with its git folder the
+    run exited 2. Each form is a real commit that runs a real hook."""
+    arguments = _with_each_kind_of_home(repo)
+    alone = _run(repo, *arguments)
+    assert alone.returncode == 1, alone.stdout + alone.stderr
+    assert _lost_titles(alone.stdout) == {_title("rho")}, alone.stdout
+    assert _outside(alone.stdout, "untracked") == ["docs/new-home.md"], alone.stdout
+
+    stranger = _stranger(tmp_path)
+    if form == "linked-worktree":
+        linked = tmp_path / "linked"
+        _git(stranger, "worktree", "add", "-q", "-b", "linked", str(linked))
+        stranger = linked
+    (stranger / "theirs.txt").write_text("two\n", encoding="utf-8")
+    if form == "plain":
+        _git(stranger, "add", "theirs.txt")
+    said = tmp_path / "said.txt"
+    hook = tmp_path / "hooks" / "pre-commit"
+    hook.parent.mkdir()
+    command = [Path(sys.executable).as_posix(), "-B", repo.script.as_posix()]
+    hook.write_text(
+        "#!/bin/sh\n"
+        f"{shlex.join([*command, *arguments])} > {shlex.quote(said.as_posix())}\n"
+        f'echo "exit $? in a hook" >> {shlex.quote(said.as_posix())}\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+    what = {"plain": (), "path": ("--", "theirs.txt")}.get(form, ("-a",))
+    hooks = f"core.hooksPath={hook.parent.as_posix()}"
+    _git(stranger, "-c", hooks, "commit", "-q", "-m", "run the hook", *what)
+
+    assert said.read_text(encoding="utf-8") == f"{alone.stdout}exit 1 in a hook\n"
+
+
+@pytest.mark.parametrize(
+    ("variable", "named"),
+    [
+        ("GIT_DIR", ".git"),
+        ("GIT_COMMON_DIR", ".git"),
+        ("GIT_WORK_TREE", "."),
+        ("GIT_INDEX_FILE", ".git/index"),
+    ],
+)
+def test_no_variable_that_names_another_repository_changes_the_report(
+    repo: _Repo,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    named: str,
+) -> None:
+    """Each variable alone, because a hook sets only some of them. Red before the fix, each."""
+    arguments = _with_each_kind_of_home(repo)
+    stranger = _stranger(tmp_path)
+    alone = _run(repo, *arguments)
+    assert alone.returncode == 1, alone.stdout + alone.stderr
+
+    monkeypatch.setenv(variable, str(stranger / named))
+    done = _run(repo, *arguments)
+
+    assert (done.returncode, done.stdout) == (1, alone.stdout), done.stderr
+
+
 def test_an_ignored_home_is_named_on_its_own_line_and_counted_nowhere(
     repo: _Repo,
 ) -> None:
