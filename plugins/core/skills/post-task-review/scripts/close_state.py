@@ -60,12 +60,14 @@ ignores case, that rename is no change. A deleted file given in other letters st
 A file that the last commit holds and the index does not is a removal that is not committed, also
 when git status lists nothing for it. Git runs with its file monitor off, so it looks at each file
 itself, and with its sparse index off: such an index holds a folder outside a sparse checkout as one
-entry, and status, asked for a file in it, names no staged change. Status is silent too about a file marked `--skip-worktree` or `--assume-unchanged`, and
-`ignoreSubmodules` can hide a submodule whose folder is gone. So git compares these once more, by an
-index in a temporary folder that holds them with no mark, and one that differs is uncommitted. So is
-a task path that is gone from the disk while the index holds it, also an `.ai` that held lessons
-alone. What a sparse checkout merely leaves out of the folder is no change, and neither is a conflict
-of a merge that was resolved as "ours": that file is as the last commit has it.
+entry, and status, asked for a file in it, names no staged change. Status is silent too about a file
+marked `--skip-worktree` or `--assume-unchanged`, and `ignoreSubmodules` can hide a submodule whose
+folder is gone. So git compares these once more, by an index in a temporary folder that holds them
+with no mark, and one that differs is uncommitted, named with "(git is told to skip it)", because
+status will not show it. Uncommitted too is a task path that is gone from the disk while the index
+holds it, also an `.ai` that held lessons alone. What a sparse checkout merely leaves out of the
+folder is no change, and neither is a conflict of a merge that was resolved as "ours": that file is
+as the last commit has it.
 
 Known limits. The line is silent, as status is, about a file mode with `core.fileMode` off, about any
 other change of a submodule with `ignore = all`, and about a changed file outside a sparse checkout
@@ -462,9 +464,10 @@ def classify_paths(
     of 2026-12-03 fired it). What the last commit alone holds was removed and is not committed, and
     `report` counts it, whether status lists it or not; a folder of which it holds lessons alone is
     unmatched, because they never count. Ignored: present, and git ignores it (`.specs/` and
-    `tasks/` here, by ruling): git can never commit it, so it is named in the notes, where it used to
-    refuse the whole line. Measurable: every path that is not unmatched, ignored ones included, because git status
-    still lists a staged change of an ignored path and never lists an untracked ignored file."""
+    `tasks/` here, by ruling): git can never commit it, so it is named in the notes, where it used
+    to refuse the whole line. Measurable: every path that is not unmatched, ignored ones included,
+    because git status still lists a staged change of an ignored path and never lists an untracked
+    ignored file."""
     unmatched: list[str] = []
     ignored: list[str] = []
     measurable: list[str] = []
@@ -1718,11 +1721,11 @@ def unlisted_changes(
     still holds something at it, such as an `.ai` that held lessons alone."""
     records = expected_on_disk(folder, index, paths, ceiling)
     gone = set(held.split("\0")) - {record_path(each) for each in index.split("\0")}
-    silent = [*gone, *passed_over(folder, records, ceiling)]
+    skipped = set(passed_over(folder, records, ceiling))
     given = {side for entry in dirty for side in (entry, *entry.split(" -> "))}
     found = sorted(
         name
-        for name in silent
+        for name in (*gone, *skipped)
         if name not in given
         and within(name, paths)
         and name not in (LEGACY, STORE)
@@ -1734,7 +1737,7 @@ def unlisted_changes(
         listed_there = any(names_path(entry, path) for entry in (*dirty, *found))
         if not listed_there and any(within(record_path(each), [path]) for each in records):
             found.append(path)
-    return found
+    return [f"{each} (git is told to skip it)" if each in skipped else each for each in found]
 
 
 class Spelling:

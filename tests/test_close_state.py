@@ -2846,7 +2846,8 @@ def test_what_a_sparse_checkout_leaves_out_is_no_change(
     if not _knows_sparse_rules(root):
         pytest.skip("this git cannot say what a sparse checkout leaves out")
     done = _close_of(root, form, "old")
-    assert "1 uncommitted task path(s): old/kept.py; " in done.stdout, done
+    named = "1 uncommitted task path(s): old/kept.py (git is told to skip it); "
+    assert named in done.stdout, done
 
 
 def _knows_sparse_rules(root: Path) -> bool:
@@ -2890,7 +2891,8 @@ def test_a_file_that_git_was_told_not_to_look_at_is_compared(
     deleted = _close_of(root, form, typed)
     for done in (edited, deleted):
         assert done.stdout.startswith("Safe to close: no - "), done
-        assert "1 uncommitted task path(s): src/b.py; " in done.stdout, done
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, done
         assert "matches nothing" not in done.stdout, done
     assert (_files(root / ".git"), ran.exists()) == (before, False)
 
@@ -2923,7 +2925,8 @@ def test_a_deleted_submodule_is_a_no_whatever_hides_it(
     for typed in ("sub", "."):
         done = _close_of(root, form, typed)
         assert done.stdout.startswith("Safe to close: no - "), (typed, done)
-        assert "1 uncommitted task path(s): sub; " in done.stdout, (typed, done)
+        named = "1 uncommitted task path(s): sub (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
 
 
 @pytest.mark.usefixtures("isolated_git")
