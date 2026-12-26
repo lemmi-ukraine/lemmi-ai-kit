@@ -1870,14 +1870,12 @@ def group_state(
     ceiling = os.path.dirname(real)
     try:
         held = held_paths(folder, ceiling)
-        if held.returncode != 0:
-            return [f"{name}: state unknown: {first_error_line(held)}"], []
-        removed = removed_names(folder, held.stdout, ceiling)
-    except Unmeasured as exc:
-        return [f"{name}: could not measure: {exc}"], []
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git ls-files passed its limit"], []
+    if held.returncode != 0:
+        return [f"{name}: state unknown: {first_error_line(held)}"], []
     try:
+        removed = removed_names(folder, held.stdout, ceiling)
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
         status = group_status(folder, ceiling, asked if task_paths else paths)
