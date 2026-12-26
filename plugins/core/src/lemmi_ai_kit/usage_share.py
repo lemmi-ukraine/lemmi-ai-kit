@@ -71,6 +71,7 @@ from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 
+from lemmi_ai_kit.checks import git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.usage_ledger import (
     GIT_TIMEOUT_SECONDS,
@@ -216,6 +217,7 @@ def tracked_problem(repository: Path, relative: str) -> str | None:
         done = subprocess.run(
             [find_program("git"), "check-ignore", "-q", "--", path],
             cwd=repository,
+            env=git_environment(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -237,7 +239,10 @@ def tracked_problem(repository: Path, relative: str) -> str | None:
         return None
     if done.returncode == 0:
         return f"git ignores the new file; let it track {_TRACK} there"
-    return f"git could not say whether it tracks {_TRACK} there (it exited {done.returncode})"
+    return (
+        f"git could not say whether it tracks {_TRACK} there (it exited {done.returncode})"
+        + unused_git_dir()
+    )
 
 
 def folder_problem(repository: Path, month: str) -> str | None:

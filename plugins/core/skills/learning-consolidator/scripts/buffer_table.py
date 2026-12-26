@@ -67,7 +67,7 @@ Exit codes, as in `drain_audit.py`:
        fence that never closes (it hides every heading after it in its file). It is not an error,
        and it is not a clean table either
     2  input the run could not read: no store, a store with no entry, a store file that cannot be
-       read or is not UTF-8 (a folder where a file is expected included), a file where the folder
+       read or is not UTF-8 (a folder or a named pipe in a file's place included), a file where the folder
        `.ai/learnings/` should be or a folder it cannot list, a symbolic link that names nothing
        at any of those paths, a duplicate key, a decisions file
        that is unreadable or holds a row it cannot use, or a bad option. It names the path and
@@ -120,6 +120,8 @@ OLD_DECISION_KEY = "line"
 REPEATS_FIELD = "Repeats"
 
 GIT_TIMEOUT_SECONDS = 120
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 # The shapes `lint learnings` reads: any level-3 heading (it ends the entry above it), an entry
 # heading (a level-3 heading that opens with `[`), a section heading, a fence marker, an entry's
@@ -289,6 +291,14 @@ class Lines:
     git: tuple[int, ...]
 
 
+def file_bytes(path: Path) -> bytes:
+    """The file's bytes. Anything but a regular file, or a link to one, is never opened and raises
+    an `OSError`: opening a named pipe would wait for a writer."""
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(errno.EINVAL, "not a regular file")
+    return path.read_bytes()
+
+
 def read_lines(path: Path) -> Lines:
     """The file's lines as the lint reads them (`read_text`, then `newline_lines`), each with
     its line number in git.
@@ -299,7 +309,7 @@ def read_lines(path: Path) -> Lines:
     inventory's. The `line` column is the inventory's line; `committed` reads `git blame` at
     each line's git number.
     """
-    text = path.read_bytes().decode("utf-8-sig")
+    text = file_bytes(path).decode("utf-8-sig")
     lines: list[str] = []
     git: list[int] = []
     segments = text.split("\n")
@@ -539,6 +549,7 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
     try:
         return subprocess.run(
             [find_program("git"), "--no-optional-locks", "-C", str(root), *args],
+            env={k: v for k, v in os.environ.items() if k not in PINNED},
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -548,6 +559,12 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def unused_git_dir() -> str:
+    """What an answer adds when a `GIT_DIR` was left out: it may name the project's own git folder,
+    which cannot be told from a hook of another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
 def _first_line(text: str) -> str:
@@ -637,7 +654,7 @@ def read_decisions(path: Path) -> tuple[list[Decision], list[str]]:
     decisions: list[Decision] = []
     problems: list[str] = []
     for number, raw in enumerate(
-        path.read_bytes().decode("utf-8-sig").split("\n"), start=1
+        file_bytes(path).decode("utf-8-sig").split("\n"), start=1
     ):
         if not raw.strip():
             continue
@@ -885,6 +902,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"committed: {states.count('yes')} yes, {states.count('no')} no, "
         f"{states.count('unknown')} unknown"
+        f"{unused_git_dir() if states.count('yes') < len(states) else ''}"
     )
     flagged = False
     for reason, paths in unknown.items():

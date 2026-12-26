@@ -113,7 +113,10 @@ def find_program(name: str) -> str:
 
 
 def _git(*args: str) -> bytes:
-    """The stdout of `git <args>`, byte for byte. Any failure raises, naming the command."""
+    """The stdout of `git <args>`, byte for byte. Any failure raises, naming the command.
+
+    A `GIT_DIR` or `GIT_INDEX_FILE` in the environment is kept on purpose: the checkout that follows
+    in the same shell obeys it too, and the backup must be of the repository that checkout moves."""
     try:
         done = subprocess.run(
             [find_program("git"), *args], capture_output=True, check=False

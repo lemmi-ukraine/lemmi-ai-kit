@@ -202,6 +202,12 @@ def test_comment_checker_detects_executable_change_and_missing_file(
     assert expression.returncode == 1 and "CODE-CHANGED" in expression.stdout
     missing = run(tool, project, "HEAD", "absent.py")
     assert missing.returncode == 1 and "MISSING-AT-REF" in missing.stdout
+    if hasattr(os, "mkfifo"):
+        # Opening a named pipe for reading waits for a writer: a run that does ends at the timeout.
+        module.unlink()
+        os.mkfifo(module)
+        pipe = run(tool, project, "HEAD", "mod.py")
+        assert pipe.returncode == 1 and "not a regular file" in pipe.stdout
 
 
 def test_register_join_refuses_missing_population(
@@ -213,6 +219,28 @@ def test_register_join_refuses_missing_population(
         tool, project, "--project-root", str(project), "--join", "absent", "tasks"
     )
     assert result.returncode == 2 and "missing or empty" in result.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("place", ["flows/pipe.md", "tasks/BUG-register-flow-pipe.md"])
+def test_register_join_names_a_named_pipe_and_never_waits_on_it(
+    installation: tuple[Path, Path], place: str
+) -> None:
+    installed, project = installation
+    tool = installed / "scripts/validate_register.py"
+    corpus = project / "corpus"
+    for folder in ("flows", "tasks"):
+        (corpus / folder).mkdir(parents=True)
+    (corpus / "flows/a.md").write_text(
+        "# A\n\n## Scenarios\n\n| # | verdict |\n|---|---|\n| A1 | PASS |\n",
+        encoding="utf-8",
+    )
+    os.mkfifo(corpus / place)
+    result = run(
+        tool, project, "--project-root", str(corpus), "--join", "flows", "tasks"
+    )
+    assert result.returncode == 2
+    assert f"not a regular file: {(corpus / place).resolve()}" in result.stderr
 
 
 # --- seam candidates need a disposition in a register --------------------------------------

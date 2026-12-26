@@ -157,6 +157,18 @@ def test_a_journal_that_cannot_be_read_cannot_be_measured(tmp_path: Path) -> Non
     assert "could not measure" in done.stderr
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_as_the_journal_is_refused_and_never_waited_on(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    pipe = root / "journal.jsonl"
+    os.mkfifo(pipe)
+    done = _run(root, "--check", "workers", "--journal", str(pipe))
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert "cannot be read (not a regular file)" in done.stderr
+
+
 def test_a_report_that_records_no_fanout_is_not_asked_for_a_record(
     tmp_path: Path,
 ) -> None:

@@ -1,0 +1,439 @@
+"""A script that is asked about one repository answers for that one when a git hook starts it.
+
+Git hands a hook variables that name the repository being committed to, and they win over the
+folder git runs in, `git -C` included. A script or command that passes them on then reads the
+hook's repository and gives its answer for the project it was asked about: a drained lesson reads
+as uncommitted, and a ledger that git tracks reads as ignored and is written.
+
+Each case here runs the shipped script as a process, from a real `pre-commit` hook of another
+repository, and compares it with the same run outside a hook. Git makes the two kinds of hook:
+
+- `git commit -a` in a main worktree sets `GIT_INDEX_FILE` to an absolute path;
+- a commit in a linked worktree sets `GIT_DIR` too.
+
+A folder whose git folder only `GIT_DIR` names cannot be told from such a hook, so its answer
+changes, and the last two tests hold that the text then says the variable is not used. For
+`check_report.py` and the share no such folder is a repository, with the variable or without.
+
+`cite-check`, `lint body`, `lint instructions`, `publish-check` and `review_weight.py` have tests
+of their own for this, each beside the rest of its command's.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+_CORE_SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
+_FLOW_SCRIPTS = _CORE_SKILLS / "flow-mapping" / "scripts"
+_RETROSPECTIVE = _CORE_SKILLS / "session-retrospective" / "scripts"
+_TIMEOUT_SECONDS = 120
+_DATE = "2031-02-20"
+_LESSON = "# Learnings\n\n## Pitfalls\n\n### [2031-02-19] {title}\n- **Entity**: none\n"
+_NOT_USED = "GIT_DIR is set and is not used"
+# What git may set for a hook to name a repository, which a run of this suite inside one inherits.
+_NAMES_A_REPOSITORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
+def _environment(host: Path, **more: str) -> dict[str, str]:
+    """This process's environment without a repository named in it, with a home and a git
+    configuration of the test's own: a global ignore file could hide what a case plants."""
+    kept = {k: v for k, v in os.environ.items() if k not in _NAMES_A_REPOSITORY}
+    host.mkdir(exist_ok=True)
+    config = host / "gitconfig"
+    excludes = host / "no-excludes"
+    excludes.write_text("", encoding="utf-8")
+    config.write_text(
+        f"[core]\n\texcludesFile = {excludes.as_posix()}\n\tautocrlf = false\n"
+        "[user]\n\tname = fixture\n\temail = fixture@example.invalid\n"
+        "[commit]\n\tgpgsign = false\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    own = {
+        "HOME": str(host),
+        "USERPROFILE": str(host),
+        "CLAUDE_CONFIG_DIR": str(host / "claude"),
+        "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    return {**kept, **own, **more}
+
+
+def _git(folder: Path, env: Mapping[str, str], *args: str) -> str:
+    done = subprocess.run(
+        ["git", *args],
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+    assert done.returncode == 0, f"git {' '.join(args)}: {done.stderr}"
+    return done.stdout.strip()
+
+
+def _write(root: Path, relative: str, text: str) -> None:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+@dataclass(frozen=True)
+class _Case:
+    """One run: what it needs in the repository it is asked about, its command there, and what the
+    right answer says. `tracked` is committed, `forced` is added to the index past an ignore rule,
+    `excluded` is a rule of the repository's own `info/exclude`, which no other one reads."""
+
+    tracked: Mapping[str, str]
+    command: Callable[[Path], list[str]]
+    says: str
+    forced: Mapping[str, str] | None = None
+    excluded: str = ""
+
+
+def _script(folder: Path, name: str, *args: str) -> list[str]:
+    return [str(folder / name), *args]
+
+
+def _lessons(root: Path) -> list[str]:
+    return ["-m", "lemmi_ai_kit", "usage", "lessons", "--project", str(root)]
+
+
+def _note_list(root: Path) -> list[str]:
+    options = ("--since", "2031-01-01", "--hook-build", "20310101000000", "--list")
+    return _script(
+        _RETROSPECTIVE, "memory_routing_join.py", *options, str(root / "notes.tsv")
+    )
+
+
+_CASES: dict[str, _Case] = {
+    "buffer_table": _Case(
+        {".ai/learnings.md": _LESSON.format(title="Asked about")},
+        lambda root: _script(
+            _CORE_SKILLS / "learning-consolidator" / "scripts",
+            "buffer_table.py",
+            *("--project", str(root), "--today", _DATE),
+        ),
+        "committed: 1 yes, 0 no, 0 unknown",
+    ),
+    "check_report": _Case(
+        {
+            ".ai/ai-changelog.md": f"# Log\n\n## {_DATE}\n\n### A session retrospective\n",
+            f".ai/retrospectives/{_DATE}-retrospective.md": "# Report\n",
+        },
+        lambda root: _script(
+            _RETROSPECTIVE,
+            "check_report.py",
+            *("--check", "durability", "--proposals-only", "--report"),
+            str(root / ".ai" / "retrospectives" / f"{_DATE}-retrospective.md"),
+        ),
+        "0 finding(s) -- report is complete",
+    ),
+    "memory_routing_join, an ignored list": _Case(
+        {},
+        _note_list,
+        "holds no projects folder",
+        excluded="notes.tsv",
+    ),
+    "memory_routing_join, a tracked list": _Case(
+        {".gitignore": "notes.tsv\n"},
+        _note_list,
+        "inside a repository that does not ignore it",
+        forced={"notes.tsv": "row\n"},
+    ),
+    "validate_register": _Case(
+        {"tasks/late.md": "x\n", "register.md": "See `tasks/late.md`.\n"},
+        lambda root: _script(
+            _FLOW_SCRIPTS,
+            "validate_register.py",
+            *("--project-root", str(root), "--check", "citation", "register.md"),
+        ),
+        "exit 0",
+    ),
+    "verify_no_code_change": _Case(
+        {"a.py": "a = 1\n"},
+        lambda root: _script(_FLOW_SCRIPTS, "verify_no_code_change.py", "HEAD", "a.py"),
+        "identical=1  changed=0  missing=0",
+    ),
+    "usage ledger, ignored": _Case(
+        {".ai/learnings.md": _LESSON.format(title="Asked about")},
+        _lessons,
+        "usage lessons: recorded 1, already recorded 0",
+        excluded=".ai/usage/",
+    ),
+    "usage ledger, tracked": _Case(
+        {
+            ".ai/learnings.md": _LESSON.format(title="Asked about"),
+            ".gitignore": ".ai/usage/\n",
+        },
+        _lessons,
+        "git already tracks .ai/usage/ledger.jsonl",
+        forced={".ai/usage/ledger.jsonl": ""},
+    ),
+    "usage share": _Case(
+        {
+            ".ai/learnings.md": _LESSON.format(title="Asked about"),
+            ".gitignore": ".ai/usage/\n",
+            ".ai/kit-usage.toml": "share = true\n",
+        },
+        _lessons,
+        "git ignores the new file",
+        excluded=".ai/team-usage/",
+    ),
+}
+
+
+def _asked(root: Path, env: Mapping[str, str], case: _Case) -> Path:
+    """The repository the run is asked about, as the case describes it."""
+    root.mkdir(parents=True)
+    _git(root, env, "init", "-q")
+    for relative, text in case.tracked.items():
+        _write(root, relative, text)
+    _git(root, env, "add", "-A")
+    _git(root, env, "commit", "-q", "--allow-empty", "-m", "the project")
+    for relative, text in (case.forced or {}).items():
+        _write(root, relative, text)
+        _git(root, env, "add", "-f", "--", relative)
+    if case.excluded:
+        _write(root, ".git/info/exclude", f"{case.excluded}\n")
+    return root
+
+
+def _stranger(root: Path, env: Mapping[str, str]) -> Path:
+    """Another repository, which holds other text at the paths the cases ask about."""
+    root.mkdir(parents=True)
+    _git(root, env, "init", "-q")
+    _write(root, "a.py", "a = 2\n")
+    _write(root, ".ai/learnings.md", _LESSON.format(title="A stranger's"))
+    _write(root, ".ai/ai-changelog.md", "# Log\n")
+    _git(root, env, "add", "-A")
+    _git(root, env, "commit", "-q", "-m", "the stranger")
+    return root
+
+
+def _run(case: _Case, root: Path, env: Mapping[str, str]) -> str:
+    """What the case's run prints from its own project, then its exit code."""
+    done = subprocess.run(
+        [sys.executable, "-B", *case.command(root)],
+        cwd=root,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+    return f"{done.stdout}exit {done.returncode}\n"
+
+
+def _hook_lines(case: _Case, root: Path, said: Path) -> list[str]:
+    """The same run as shell lines, its output and exit code in `said`."""
+    argv = " ".join(
+        f"'{Path(part).as_posix() if os.path.isabs(part) else part}'"
+        for part in (sys.executable, "-B", *case.command(root))
+    )
+    return [
+        f"cd '{root.as_posix()}' || exit 1",
+        f"{argv} > '{said.as_posix()}' 2>&1",
+        f"echo \"exit $?\" >> '{said.as_posix()}'",
+    ]
+
+
+def _commit_with_hook(
+    top: Path, env: Mapping[str, str], form: str, hook_lines: list[str]
+) -> list[str]:
+    """Commit in the stranger so that its `pre-commit` hook runs the lines. Returns the names of
+    the variables in `_NAMES_A_REPOSITORY` that git set for the hook. The hook ends at once when it
+    is started again: a probe that commits into the stranger starts it from inside itself, for ever."""
+    given = top.parent / "given.txt"
+    hook = top.parent / "hooks" / "pre-commit"
+    names = " ".join(_NAMES_A_REPOSITORY)
+    text = [
+        "#!/bin/sh",
+        f"[ -e '{given.as_posix()}' ] && exit 0",
+        f"for name in {names}; do",
+        f'  eval "[ -n \\"\\${{$name:-}}\\" ]" && echo "$name" >> \'{given.as_posix()}\'',
+        "done",
+        *hook_lines,
+        "exit 0",
+    ]
+    _write(hook.parent, hook.name, "\n".join(text) + "\n")
+    hook.chmod(0o755)
+    folder = top
+    if form == "linked worktree":
+        folder = top.parent / "linked"
+        _git(top, env, "worktree", "add", "-q", "-b", "linked", str(folder))
+    _write(folder, "a.py", "a = 3\n")
+    # In the stranger's own settings: `git -c` would reach every git that the hook starts.
+    _git(top, env, "config", "core.hooksPath", hook.parent.as_posix())
+    _git(folder, env, "commit", "-q", "-a", "-m", "run the hook")
+    return given.read_text(encoding="utf-8").split()
+
+
+_FORMS = {
+    "commit -a": ["GIT_INDEX_FILE"],
+    "linked worktree": ["GIT_DIR", "GIT_INDEX_FILE"],
+}
+
+
+@pytest.mark.parametrize("form", list(_FORMS))
+@pytest.mark.parametrize("name", list(_CASES))
+def test_a_hook_of_another_repository_changes_no_answer(
+    tmp_path: Path, name: str, form: str
+) -> None:
+    """The run in the hook prints what the run outside one prints, and that is the right answer
+    for the project it is asked about. A refusal may add that the hook's `GIT_DIR` is not used."""
+    case = _CASES[name]
+    env = _environment(tmp_path / "host")
+    alone = _asked(tmp_path / "alone" / "asked", env, case)
+    outside = _run(case, alone, env)
+    assert case.says in outside, outside
+
+    asked = _asked(tmp_path / "hooked" / "asked", env, case)
+    said = tmp_path / "said.txt"
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    given = _commit_with_hook(stranger, env, form, _hook_lines(case, asked, said))
+
+    assert given == _FORMS[form], "git set other variables than this form is here for"
+    inside = said.read_text(encoding="utf-8").replace(
+        str(asked.parent), str(alone.parent)
+    )
+    if "GIT_DIR" in given:
+        inside = inside.replace(f"; {_NOT_USED}", "")
+    assert inside == outside
+
+
+@pytest.mark.parametrize("name", ["buffer_table", "validate_register"])
+def test_a_project_below_the_top_is_judged_right_in_its_own_repositorys_hook(
+    tmp_path: Path, name: str
+) -> None:
+    """No other repository is needed: with the `GIT_DIR` of a linked worktree git takes the folder it
+    runs in for the top, so every path of a project below the top was looked up in the wrong place."""
+    case = _CASES[name]
+    env = _environment(tmp_path / "host")
+    top = tmp_path / "own" / "top"
+    top.mkdir(parents=True)
+    _git(top, env, "init", "-q")
+    _write(top, "a.py", "a = 1\n")
+    for relative, text in case.tracked.items():
+        _write(top, f"proj/{relative}", text)
+    _git(top, env, "add", "-A")
+    _git(top, env, "commit", "-q", "-m", "the project")
+    project = top.parent / "linked" / "proj"
+    said = tmp_path / "said.txt"
+
+    given = _commit_with_hook(
+        top, env, "linked worktree", _hook_lines(case, project, said)
+    )
+
+    assert given == _FORMS["linked worktree"]
+    inside = said.read_text(encoding="utf-8")
+    assert inside == _run(case, project, env)
+    assert case.says in inside, inside
+
+
+@pytest.mark.parametrize("form", list(_FORMS))
+def test_a_probe_project_leaves_the_repository_of_the_hook_alone(
+    tmp_path: Path, form: str
+) -> None:
+    """The flow validators run their probes in a throwaway repository, which they fill with
+    `git init`, `git add` and `git commit`. With the hook's variables passed on, those three wrote
+    into the repository of the hook: its index, or a commit on its branch."""
+    env = _environment(tmp_path / "host")
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    said = tmp_path / "said.txt"
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import subprocess, sys\n"
+        f"sys.path.insert(0, {str(_FLOW_SCRIPTS)!r})\n"
+        "import flow_support\n"
+        "with flow_support.probe_project() as project:\n"
+        "    print((project / '.git').is_dir())\n",
+        encoding="utf-8",
+    )
+    python = Path(sys.executable).as_posix()
+
+    given = _commit_with_hook(
+        stranger,
+        env,
+        form,
+        [f"'{python}' -B '{probe.as_posix()}' > '{said.as_posix()}' 2>&1"],
+    )
+
+    assert given == _FORMS[form]
+    branch = "linked" if form == "linked worktree" else "HEAD"
+    subjects = _git(stranger, env, "log", "--format=%s", branch).splitlines()
+    assert subjects == ["run the hook", "the stranger"]
+    changed = _git(stranger, env, "show", "--format=", "--name-only", branch)
+    assert changed.splitlines() == ["a.py"]
+    assert said.read_text(encoding="utf-8").split() == ["True"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "buffer_table",
+        "memory_routing_join, an ignored list",
+        "validate_register",
+        "verify_no_code_change",
+        "usage ledger, ignored",
+    ],
+)
+def test_an_answer_that_leaves_out_git_dir_says_so(tmp_path: Path, name: str) -> None:
+    """The project's own git folder stands apart and only `GIT_DIR` names it, inside another
+    checkout: that one answers, and the text says that the variable is not used. The controls are
+    the same folder without the variable, and with a `.git` file that names its git folder, where
+    the answer is the project's own and says nothing of it."""
+    case = _CASES[name]
+    env = _environment(tmp_path / "host")
+    around = tmp_path / "around"
+    around.mkdir()
+    _git(around, env, "init", "-q")
+    root = _asked(around / "asked", env, case)
+    apart = tmp_path / "apart.git"
+    (root / ".git").rename(apart)
+    named = {**env, "GIT_DIR": str(apart), "GIT_WORK_TREE": str(root)}
+
+    without = _run(case, root, env)
+    told = _run(case, root, named)
+    (root / ".git").write_text(f"gitdir: {apart.as_posix()}\n", encoding="utf-8")
+    own = _run(case, root, named)
+
+    assert case.says not in without and _NOT_USED not in without, without
+    assert _NOT_USED in told, told
+    assert told.replace(f"; {_NOT_USED}", "") == without
+    assert case.says in own and _NOT_USED not in own, own
+
+
+def test_a_refusal_for_a_bare_git_folder_names_the_git_dir_that_is_not_used(
+    tmp_path: Path,
+) -> None:
+    """A git folder kept apart is mostly a bare one. With `GIT_DIR` and `GIT_WORK_TREE` git took the
+    folder for a work tree; read through its `.git` file alone it is none, git gives no answer, and
+    the refusals of the ledger and of the share, which has a record to copy from an earlier run,
+    each name the variable. The control is the same run without the variables."""
+    case = _CASES["usage share"]
+    env = _environment(tmp_path / "host")
+    root = _asked(tmp_path / "asked", env, case)
+    assert case.says in _run(case, root, env)
+    apart = tmp_path / "apart.git"
+    (root / ".git").rename(apart)
+    (root / ".git").write_text(f"gitdir: {apart.as_posix()}\n", encoding="utf-8")
+    _git(apart, env, "config", "core.bare", "true")
+
+    without = _run(case, root, env)
+    told = _run(case, root, {**env, "GIT_DIR": str(apart), "GIT_WORK_TREE": str(root)})
+
+    assert without.count("exited 128") == 2 and _NOT_USED not in without, without
+    assert told.count(f"; {_NOT_USED}") == 2, told
+    assert told.replace(f"; {_NOT_USED}", "") == without
