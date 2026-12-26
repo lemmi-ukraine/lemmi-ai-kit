@@ -859,7 +859,11 @@ case "$*" in *"{listing}"*) {end} ;; esac
 def test_census_prints_the_remedy_git_names(consumer: Consumer) -> None:
     """git names it at the end of its text, which was cut before it. The first setting is git's own
     way to act out a repository of another user."""
-    env = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    env = {
+        "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1",
+        "GIT_CONFIG_NOSYSTEM": "1",  # a machine's own settings may trust every folder
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
 
     result = _audit(consumer, "census", "--root", ".", env=env)
 
