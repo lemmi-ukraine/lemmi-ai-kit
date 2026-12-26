@@ -53,8 +53,8 @@ that names none means the project has none.
   and the free space below which a worker stops (for example 1.5 GB); section 2 of the worker
   preamble gives the other lines>
 - Heavy runs: <"none", or the ones this worker may start (a full test suite, a whole-project type
-  check, a container stack) with the project's free-memory command and its idle and stop lines, or
-  "no memory lines"; section 2 of the worker preamble says when one may start>
+  check, a container stack) with the project's free-memory command, memory idle line and memory stop
+  line, or "no memory lines"; section 2 of the worker preamble says when one may start>
 - Scratch folder: <the one folder the worker puts scripts, fixtures, captures, logs, clones and its
   test runs' `--basetemp` folder in: its own, inside the coordinator's scratch area, git-excluded,
   and not under the OS temp folder; plus any worktree this brief lets it create. A green test run

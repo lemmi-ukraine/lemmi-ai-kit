@@ -140,18 +140,20 @@ Assume this checkout is shared and that other sessions are writing to it right n
 - **A suite or gate verdict over a tree others are editing is void.** Snapshot the changed-file
   list before and after any run you will report, and discard the result if the set changed.
 - **Read the machine's free memory before each heavy run** (a full test suite, a whole-project type
-  check, a container stack, a large git operation), with the command and the two lines from your brief
-  or the project's `AGENTS.md`. At or below the stop line start none. Below the idle line, or with no
-  lines written, start one only while no other heavy run, a peer's included, is going on the machine,
-  and never run two gates (a full suite, a type check) at once; a limit on runs at once in your brief,
-  such as a lock, comes before both. If you may not start, finish your other work, then return the run
-  as not run, with the reading.
+  check, a container stack, a large git operation), with the command, the memory idle line and the
+  memory stop line from your brief or the project's `AGENTS.md`. At or below the memory stop line
+  start none. Below the memory idle line, or with no lines written, start one only while no other
+  heavy run, a peer's included, is going on the machine, and never two gates (a full suite, a type
+  check) at once; a limit on runs at once in your brief, such as a lock, comes before both. If you
+  may not start, finish your other work, then return the run as not run, with the reading.
 - **At a time limit, end the whole process group, not only the program you started.** A limit from
-  `subprocess.run(timeout=...)` or an `alarm` before `exec` ends one process and leaves its shells and
-  test programs running (once 132 endless shells, once a script for 39 hours). On macOS and Linux put
-  `timeout -k 10 <seconds>` before the command, or start it with `start_new_session=True` and end its
-  group with `os.killpg`. Before you return, look for leftovers (`ps -Ao pid,ppid,etime,command`), read
-  each line, and stop only your own, by process id.
+  `subprocess.run(timeout=...)` or an `alarm` before `exec` leaves its shells and tests running (once
+  132 endless shells). On macOS and Linux put `timeout -s KILL <seconds>` before the command (never
+  before a git write), or use `start_new_session=True` and `os.killpg` with SIGKILL: a child can
+  ignore the default signal. Before you return, look for leftovers, whose parent id is 1 (on a Linux
+  desktop, that of the user's `systemd`), adding the other programs you ran to the pattern:
+  `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/' | cut -c1-200`. Stop only
+  your own, by process id.
 - **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
@@ -222,10 +224,9 @@ successor can pick it up if you are stopped before the report or the continuatio
   and Continue sections, or the checkpoint file it names, one line or block per finished item, newest
   last. A brief that names neither still asks for one: a notes file named for your task in the
   scratch folder your brief or host gives you, whose path your return names. Never name a checkpoint
-  like a report (report, findings, summary, analysis): a harness that refuses those names accepts
-  others. A resumer reads the newest entry first, and a file kept in sections (Status, "Not
-  done", Continue, Next) has them rewritten from what has landed at every save, so no Next item names
-  landed work.
+  like a report: a harness that refuses those names accepts others. A resumer reads the newest entry
+  first, and a file kept in sections (Status, "Not done", Continue, Next) has them rewritten from what
+  has landed at every save, so no Next item names landed work.
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
   acting, and only the work since that checkpoint is lost.
@@ -281,12 +282,11 @@ once, and a resume starts from that state.
 
 ## 5 · Size, stop and close
 
-- **Size the work first.** Size it against your context before you start. If it will not fit one
-  session, say so and split it: into sub-agents when your brief makes you a coordinator, else into
-  staged sessions with a prompt each. Set a stop line in the unit
-  your host shows you (transcript size, tool calls or tokens); your brief or the project's host
-  rules may give it. Starting values, uncalibrated defaults and not measured limits: about 5 MB of
-  transcript or about 250 tool calls.
+- **Size the work against your context before you start.** If it will not fit one session, say so and
+  split it: into sub-agents when your brief makes you a coordinator, else into staged sessions with a
+  prompt each. Set a stop line in the unit your host shows you (transcript size, tool calls or
+  tokens); your brief or the project's host rules may give it. Starting values, uncalibrated defaults
+  and not measured limits: about 5 MB of transcript or about 250 tool calls.
 - **Plan the close.** At the stop line, or at a compaction notice, start no new work: run the Close
   block of your brief and write a continuation prompt for what remains. Do not carry on through a
   compaction. A coordinator is the exception: after a compaction it re-reads its checkpoint and git,
