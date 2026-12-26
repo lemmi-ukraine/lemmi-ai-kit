@@ -101,7 +101,10 @@ def _repo(root: Path, files: dict[str, str]) -> Path:
 
 
 def _append(root: Path, relative: str, text: str) -> None:
-    with root.joinpath(*relative.split("/")).open("a", encoding="utf-8") as file:
+    """Add `text` as it is: with no `newline`, text mode writes CRLF on Windows, and the cases
+    compare the file's bytes and commit them."""
+    path = root.joinpath(*relative.split("/"))
+    with path.open("a", encoding="utf-8", newline="\n") as file:
         file.write(text)
 
 
@@ -662,7 +665,7 @@ def test_when_git_cannot_say_what_the_refs_hold_the_working_tree_decides_and_one
         assert not _held_here(root, missing)
     elif why == "a ref's commit is gone":
         ref = _run_git(root, "rev-parse", "--git-path", "refs/heads/gone")
-        (root / ref).write_text("1" * 40 + "\n", encoding="utf-8")
+        (root / ref).write_text("1" * 40 + "\n", encoding="utf-8", newline="\n")
     else:
         (tmp_path / "empty").mkdir()
         # The PATH the lookup of git reads: a folder that holds no program.
@@ -857,7 +860,7 @@ if code != 0:
     sys.exit(code)
 relative = printed.getvalue().strip()
 if len(sys.argv) > 4:
-    with (root / relative).open("a", encoding="utf-8") as file:
+    with (root / relative).open("a", encoding="utf-8", newline="\\n") as file:
         file.write(lesson)
 print(relative)
 """
@@ -947,7 +950,7 @@ def test_a_default_file_a_peer_creates_first_sends_the_pick_to_the_first_part_fi
 
     def a_peer_creates_the_default_first(path: Path) -> bool:
         if path.name == f"{_SLUG}.md":
-            path.write_text(_PEER, encoding="utf-8")
+            path.write_text(_PEER, encoding="utf-8", newline="\n")
         return real_create(path)
 
     # Replaced to prove a guard bites: the wrapper only puts the peer's file in the window
