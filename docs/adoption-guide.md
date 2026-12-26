@@ -583,13 +583,17 @@ still on an earlier one can see it and move.
 **Several members writing the map.** Any member the lead allows may run the write. Each run keeps
 what it cannot see and changes nothing silently:
 
-- **A service whose clone differs from the last write's is held.** Its row and recorded values
-  stay as they were. The dry run lists each value your clone would change, with the file and line
-  it read it from, and says why: your clone may be at another commit than the last writer's, or
-  hold uncommitted edits, or a file git ignores, such as a generated document. Check your clone with
-  `git status --ignored`; when it is at the commit the map should describe, write again with
-  `--accept <service>`, never for an ignored file. The write runs no git in a service, so this check
-  is yours.
+- **A service whose clone differs from the last write's is held.** Its row and recorded values stay
+  as they were. The dry run lists each value your clone would change, with the file and line it read
+  it from, and says why: your clone may be at another commit than the last writer's, or hold
+  uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it names
+  first, and take its steps: when it says that only your clone differs, and your whole team merges
+  into the branch it names, accept nothing. In every other case accept only if your clone stands on
+  the branch your whole team merges into, pulled, with no edit or commit of your own, and git
+  ignores none of the files named above; else accept nothing. In a monorepo the map goes to the team
+  on your branch, with the change, so accept there what the branch is to bring. The write runs no
+  git in a service, so this check is yours: `git fetch`, then `git status --ignored`, in the
+  service. To apply the values, write again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

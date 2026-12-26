@@ -181,6 +181,12 @@
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `service-index` no longer advises a member to write their own branch or an unread file into the team map
+- **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says who may accept: only a clone that stands on the branch the whole team merges into, pulled, with no edit or commit of its own and no git-ignored file among those named, and never one of which the lookup says that only it differs from that branch; in a monorepo, whose map travels with the change, it asks to accept what the branch is to bring. The steps after a change in a service no longer offer to write now from a feature branch. A file or folder that the last write could read and this run cannot is named as unread, not as edited or gone, and its service gets no `--accept` until it can be read. The writer still runs no git in a service, so only the lookup knows whether the shared branch matches the map
+- **Why:** following the printed line put a feature branch's values into the team's map, or made a service `unknown` for every member.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `docs/faq.md`, `tests/test_service_index.py`, `tests/test_writer_advice.py`, `CHANGELOG.md`, the `plugin.json` stamps
+- **Affected workflows:** kit-setup's workspace mode
+
 ### INFRA-MODIFIED: `team-project status` names what it passed over; the record of an approved clean-up is ignored
 - **What:** `status` asks the readers that sessions use, `workspace.search_team_map` and `resolve_kit_project`, and prints what stops them as `team maps: ...`, counted as left; an emptied team block counts as none; named and not counted: a committed `CLAUDE.md` with no import of the `AGENTS.md` beside it (the specs layout's own reading of an import), a present service whose place for lessons and usage is its own `.ai/`, a folder name in other letters than ASCII. A pack may be written by its plugin's name, and one value that is no name is left out alone. `consolidation-gates` joins the two lists of local folders
 - **Why:** each case ended in `status: ready`. A service with an `.ai/` of its own is the common one, and `git add .ai` took in the record of a clean-up, which is on record twice

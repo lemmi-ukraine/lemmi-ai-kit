@@ -116,7 +116,8 @@ differ, that this can mean the clone is at another commit than the last writer's
 uncommitted edits or a file git ignores, each cell accepting it would change
 (`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
-`--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
+`--accept "<service>"`, behind the lookup that says whether only this clone differs: the stamp is
+per service, so the flag names a service, never a column;
 every name a printed flag carries is in double quotes, so it runs as printed, and a name with a
 character some shell reads there gets no flag to paste (`SHELL_READS_RE`). An `--accept`
 that names no service of the map stops the run, nothing written, and one that names a service
@@ -5522,7 +5523,9 @@ def _stamp_changes(
 ) -> tuple[tuple[str, str], ...]:
     """The files whose records differ between the entry the last write recorded and this run's
     stamp of the same service, by escaped path: gone, appeared, edited (a digest that differs),
-    and a path read by one and not by the other. None when the stamps are equal."""
+    and a path read by one and not by the other. A path this run could not read, or below a
+    folder it could not list, is unread now and nothing else: what it holds is not known. None
+    when the stamps are equal."""
     now = {
         record.path: record.digest
         for record in index.stamp
@@ -5543,7 +5546,13 @@ def _stamp_changes(
         (path, UNREAD_NOW if path in unread_now else READ_NOW)
         for path in unread_now ^ set(recorded.unread)
     ]
-    return tuple(sorted(changes))
+    return tuple(
+        sorted(
+            (path, change)
+            for path, change in changes
+            if change == UNREAD_NOW or not _waits(path, unread_now)
+        )
+    )
 
 
 def _differing(
@@ -5681,18 +5690,49 @@ def _changed_file(service: str, path: str, change: str) -> str:
     return f"{service}/{name} ({change})"
 
 
-def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
-    """Per held service: why it is held, with each file whose record differs and the
-    clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`)."""
+# Who may accept a held service. No condition alone is enough: a clone that checks out a part of the
+# files meets the second sentence, and only the lookup knows that the shared branch matches the map.
+WHO_MAY_ACCEPT = (
+    "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
+    "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
+    "In every other case accept only if your clone stands on the branch your whole team merges "
+    "into, pulled, with no edit or commit of your own, and git ignores none of the files named "
+    "above; else accept nothing."
+)
+IN_A_MONOREPO = (
+    "in a monorepo the map goes to the team on your branch, with the change: look at the files "
+    "named above and accept only what your branch is to bring to the team, and no file git ignores."
+)
+KEEPS_ITS_FORM = (
+    'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
+    "references/workspace-mode.md says what a write would do for every member"
+)
+
+
+def _held_lines(
+    holds: Mapping[str, _Hold], root: Path, folders: Collection[str]
+) -> list[str]:
+    """Per held service: why it is held, with each file whose record differs and, unless each of
+    them only cannot be read now, the clone-state sentence; each value accepting it would change,
+    with the file and line read; and the flag that applies it, for a name no shell reads
+    (`SHELL_READS_RE`). The writer runs no git in a service, so only the lookup knows whether the
+    shared branch matches the map: the line sends the reader there first. Whatever the lookup says,
+    only a clone that holds the branch the team merges into, as the team has it, may change the
+    team's values, and the lookup cannot tell which branch that is: it compares the remote's
+    default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
+    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
             _changed_file(name, path, change) for path, change in hold.files
         )
+        unread = [item for item in hold.files if item[1] == UNREAD_NOW]
+        # A file that cannot be read says nothing about the clone's commit or its edits.
+        only_unread = bool(unread) and len(unread) == len(hold.files)
+        state = "" if only_unread else f"{provenance.clone_state(name)}; "
         lines.append(
             f"{name}: your clone differs from the last write's: {files}; "
-            f"{provenance.clone_state(name)}; its row and recorded values are kept"
+            f"{state}its row and recorded values are kept"
         )
         lines += [
             f"{name}: {item.column} {item.old} -> {item.new} not applied; "
@@ -5715,6 +5755,13 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             for item in hold.differences
         ]
         lines += [_filled_line(name, item, root) for item in hold.filled]
+        if unread:
+            named = ", ".join(_changed_file(name, *item) for item in unread)
+            lines.append(
+                f"{name}: {named}: make it readable, `could not read` above says why it is "
+                f"not, then run again; accept nothing before. For {KEEPS_ITS_FORM}"
+            )
+            continue
         changes = (
             hold.rewrites,
             hold.removals,
@@ -5724,10 +5771,16 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         )
         if not any(changes):
             lines.append(f"{name}: no value differs; only the stamp would change")
+        if SHELL_READS_RE.search(name):
+            lines.append(f"{name}: {SHELL_READS}")
+            continue
+        who = (
+            IN_A_MONOREPO
+            if name in folders
+            else WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
+        )
         lines.append(
-            f"{name}: {SHELL_READS}"
-            if SHELL_READS_RE.search(name)
-            else f"{name}: to apply this and record your clone's stamp, write again with "
+            f"{name}: {who} To apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
         )
     return lines
@@ -5973,7 +6026,9 @@ def run(
     # The sections of several writers stand after these, so `listed for the team` keeps its
     # place right after `kit values changed`, where every reader of the run looks for it.
     if holds:
-        lines += _section(HELD, _held_lines(holds, root))
+        repositories = prepared.scan.repositories
+        folders = {found.name for found in repositories if found.top is not None}
+        lines += _section(HELD, _held_lines(holds, root, folders))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)
     if kept:

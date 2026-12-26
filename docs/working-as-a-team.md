@@ -257,11 +257,16 @@ Each member writes the map from their own clones, so the map must not follow one
 
 - **A service you have not cloned keeps its row** and its recorded values.
 - **A held service.** When your clone of a service reads differently from what the last write
-  recorded, its row is held: kept as it is. The dry run lists each value that would change, the
-  file it read, and that your clone may be at another commit or hold edits. To apply them, write
-  again with `--accept "<service>"`, which names a service, never a column. Never accept one for a
-  file git ignores in your clone, since every other member's would then differ. A changed clone URL
-  never makes a service held, since the last write's record does not cover it: the cell is the
+  recorded, its row is held: kept as it is. The dry run lists each value that would change, the file
+  it read, and that your clone may be at another commit or hold edits. Run the lookup that the dry
+  run names first, and take its steps: when it says that only your clone differs, and your whole
+  team merges into the branch it names, accept nothing. In every other case accept only if your
+  clone stands on the branch your whole team merges into, pulled, with no edit or commit of your
+  own, and git ignores none of the files named above; else accept nothing. In a monorepo the map
+  goes to the team on your branch, with the change, so accept there what the branch is to bring.
+  With any other clone you would put an old or a private value over the team's. To apply the values,
+  write again with `--accept "<service>"`, which names a service, never a column. A changed clone
+  URL never makes a service held, since the last write's record does not cover it: the cell is the
   team's, a remote that moved is only reported as `kept as`, and once you clear the Clone URL cell
   the next write fills it with the new URL, or, while the service is held, the next write that
   accepts it.
@@ -274,8 +279,9 @@ Each member writes the map from their own clones, so the map must not follow one
   says so for each file.
 - **The map does not update itself.** When a task changes a service's API document, test command,
   owner, events or the services it calls, the agent says that the row may be out of date and offers to
-  update it, now or after the merge. The team block carries that rule into every Claude Code session,
-  and the post-task review checks it.
+  update it: after the merge, or at once from a clone that may accept, as under "A held service"
+  above, and in a monorepo. The team block carries that rule into every Claude Code session, and the
+  post-task review checks it.
 - **What you have already written counts.** When your `AGENTS.md` or `CLAUDE.md` describes the
   services, the agent works from that description, and proposes its owners and callers for the map
   instead of asking you for them.

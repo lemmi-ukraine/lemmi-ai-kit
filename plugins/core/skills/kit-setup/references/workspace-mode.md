@@ -695,9 +695,15 @@ writer's. So a write never takes one member's clone state for the team's:
   its row and recorded values stay byte for byte. The dry run lists it under
   `held, your clone differs from the last write's`, with each value accepting it would change
   (`<service>: <column> <old> -> <new> not applied` and the file and line read), or
-  `no value differs`, and the flag that applies it. Show those lines, then ask one yes per
-  service that quotes every held value, and only then write with `--accept "<service>"`. The flag
-  names a service, never a column; a name that is no service of the map is refused with exit 2.
+  `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
+  that service and take the steps its line names: when it says that only your clone differs, and
+  your whole team merges into the branch it names, accept nothing. In every other case accept only
+  if your clone stands on the branch your whole team merges into, pulled, with no edit or commit of
+  your own, and git ignores none of the files named above; else accept nothing. In a monorepo the
+  map goes to the team on your branch, with the change, so accept there what the branch is to bring.
+  To accept, show the held lines, ask one yes per service that quotes every held value, and only
+  then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
+  no service of the map is refused with exit 2.
 - **Kept.** A service with no folder on this machine keeps its row and its recorded values:
   `<service>: no <service> folder in this workspace; its row and its <n> recorded values and stamp
   are kept; clone it to check them`.
@@ -764,10 +770,12 @@ service the map lists:
 1. Run the dry run (step 2's command). It lists the service as held when a file the kit reads has
    changed, with each value a write would change. Owner, Consumes and the event interfaces are in no
    file the kit reads, so compare those cells with what the task changed yourself.
-2. Nothing differs: say so in one line. Otherwise show each old and new value and ask one question:
-   update the map now, or after the merge. Recommend after the merge when the change is still on a
-   branch, because the map describes what the team shares; in a monorepo recommend now, because the
-   map travels on the same branch.
+2. Nothing differs: say so in one line. Otherwise show each old and new value. Offer to update the
+   map now only when your clone may accept, by the rule under "Held" in [Several
+   writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
+   edit or commit of its own. On a feature branch, or in any other clone, write nothing and go to
+   step 4, because the map describes what the team shares. A monorepo is the exception: the map
+   travels on the same branch as the change, so offer it now.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge
@@ -785,8 +793,9 @@ and run the lookup there: `unchanged in your clone` means that the row is right 
 when the branch does not resolve, because an empty export reads as a service whose files are all gone.
 
 In the old layout (the table is in `AGENTS.md`) nothing is held: the dry run says `kept as` for each
-changed value, and a write without `--in-agents-md` would move the table. There, change the approved
-cells by hand in `AGENTS.md`, then write once with `--in-agents-md` so the overview follows.
+changed value, and a write without `--in-agents-md` would move the table. There, by the same rule,
+change the approved cells by hand in `AGENTS.md`, then write once with `--in-agents-md` so the
+overview follows.
 
 ## What the indexer reads
 
@@ -867,7 +876,10 @@ is reported and not written; the team accepts it by clearing the cell. A value t
 because it differed from its source stays the team's on later runs too. A service with a source
 the run could not read keeps its kit values as the kit's. If that source was readable when the map
 last recorded the service and is not now, or the reverse, the service is held as well. To update its
-values, make every source readable, then write with `--accept "<service>"`.
+values, make every source readable, then write with `--accept "<service>"`: the dry run prints no
+flag for a service while a source of it is `unread now`. When a document must keep a form the kit
+cannot read, a write with that flag records it as unread, and the lookup then says `unknown` for
+every member.
 
 ## Instruction files another tool wrote
 

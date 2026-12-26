@@ -11455,11 +11455,7 @@ def test_a_file_record_that_disagrees_with_the_class_table_stops_no_write(
     assert map_of(ws).read_bytes() != aside
     held = si(capsys, ws)
     assert held.code == 0, held.out
-    to_apply = (
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"'
-    )
-    assert to_apply in held.lines, held.out
+    assert APPLY_ORDERS in held.lines, held.out
     dry = si(capsys, ws, "--accept", "orders")
     assert dry.code == 0, dry.out
     assert "could not measure" not in dry.out
@@ -14153,6 +14149,15 @@ HELD_SECTION = "held, your clone differs from the last write's"
 KEPT_SECTION = "kept without a folder"
 STRAY_SECTION = "git folders with no row"
 NOT_IN_MAP = "not in the team map"
+# The last line of a held orders: the lookup to run first, then the flag.
+APPLY_ORDERS = (
+    'orders: first run the kit\'s `team-map` with --service "orders", and take the steps it '
+    "names: when it says that only your clone differs, and your whole team merges into the branch it "
+    "names, accept nothing. In every other case accept only if your clone stands on the branch your "
+    "whole team merges into, pulled, with no edit or commit of your own, and git ignores none of the "
+    "files named above; else accept nothing. "
+    'To apply this and record your clone\'s stamp, write again with --accept "orders"'
+)
 
 
 def section_lines(run: Run, title: str) -> list[str]:
@@ -14213,8 +14218,7 @@ def test_a_value_the_members_clone_reads_differently_is_held_and_named(
         "and recorded values are kept",
         f"orders: Produces {API1} -> {API2} not applied; "
         f"orders/openapi.yaml:{line - 2} reads {API2}",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert kit_changes(dry) == []
     run = si(capsys, ws, "--write")
@@ -14256,8 +14260,7 @@ def test_a_stamp_that_differs_with_no_value_held_names_no_value(
     held = held_lines(dry)
     assert held[1:] == [
         "orders: no value differs; only the stamp would change",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert " not applied" not in dry.out
 
@@ -14283,8 +14286,7 @@ def test_a_hold_names_the_interface_a_clone_lost_and_the_one_it_gained(
     assert rest == [
         f"orders: Produces {API1} not removed, though no source in your clone declares it",
         "orders: Produces orders-admin@v1 not added; orders/api/admin.openapi.yaml:2 reads it",
-        "orders: to apply this and record your clone's stamp, write again with "
-        '--accept "orders"',
+        APPLY_ORDERS,
     ], dry.out
     assert si(capsys, ws, "--write").code == 0
     assert map_of(ws).read_bytes() == before
