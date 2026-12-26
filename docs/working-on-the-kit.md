@@ -393,9 +393,7 @@ to a kit parser, search for an existing option's name and change every table tha
 the same patch. A new subcommand also needs its `[[commands]]` row in the registry, which
 `tests/test_registry_ids.py` checks and the marked run does not, and a new module that imports
 `find_program` moves the binding count that `tests/test_program_lookup.py` pins: name both files in
-the task or the brief. Until it carries the marker, run `tests/test_assets.py` too for a change to
-any shipped file: it scans every shipped skill file for path shapes, the marked run never includes
-it, and that search finds it only for the few names it holds.
+the task or the brief.
 
 ### What these scans refuse
 
@@ -444,8 +442,8 @@ What some of them read, and how each has failed a change:
   id. Build a forbidden shape that a test plants from two parts. A path in a fixture or an example
   is neutral, or a placeholder; the support package stands at `${CLAUDE_PLUGIN_ROOT}/src/` in
   shipped text and below `plugins/<pack>/` in this repository's documents. In a string, no key or
-  word stands with its colon right before an escaped newline (`"Rows:\n"`): `tests/test_assets.py`,
-  which the marked run leaves out, reads that as a drive-letter path.
+  word stands with its colon right before an escaped newline (`"Rows:\n"`): `tests/test_assets.py`
+  reads that as a drive-letter path.
 - A builder in a `git archive` export cannot run the marked tests that read git until the export is
   indexed: `git init` and `git add -A`, with no commit, in a scratch copy outside every repository
   are enough, because those tests list their files with `git ls-files`. Never index the tree you
@@ -702,8 +700,9 @@ These are the ways a mutation run or a planted control here read as proof while 
   runs the whole file and over-counts without failing.
   Start a suite in one part in the foreground or through the host's background option, never with `&`.
   A bash script that starts the parts with `&` needs `set -m` at its top: without it each part ignores
-  the interrupt signal, and the interrupt test in `tests/test_check_pushed.py` fails in every run:
-  three tasks met it, and one recorded it as a timing test. When a test fails in every parallel run
+  the interrupt signal, and so does each program a test starts. The interrupt test in
+  `tests/test_check_pushed.py` failed in every such run until it set the signal itself: three tasks met
+  it, and one recorded it as a timing test. When a test fails in every parallel run
   and passes alone, run it once in the foreground and once with `&` before you call it flaky. A runner
   that is not bash sets `signal.signal(signal.SIGINT, signal.default_int_handler)` before pytest
   starts. Read `df -h` first and clear each part's folder in the command that ends green: a whole run
