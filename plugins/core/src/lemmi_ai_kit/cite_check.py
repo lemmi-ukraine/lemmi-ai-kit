@@ -34,12 +34,15 @@ be measured is listed and makes the exit 2, unless a finding already makes it 1.
 line is ASCII with no control character and names paths from the project root. The document is
 data: a cited path is opened only as `workspace.guard` returns it, every git call is an argument
 list with no shell and a 10-second timeout, and a token from the document reaches git only as a
-validated commit id, as `<full id>:<path>`, or after `--`. A commit id is first resolved, once
+validated commit id or after `--`. A commit id is first resolved, once
 for each way it is written, to the commit's full id, which every read, tree listing, ref check
 and count then uses: one commit written in three lengths is classified once, read once per path
-and counted once. Each place and path is read once per run.
+and counted once. Each place and path is read once per run. Git is asked for the paths that a
+document cites at one commit together, a hundred in a call, and for a file's text once, however many
+commits hold it: two calls for each path made a run of 2,000 citations last a minute.
 The run writes nothing but the `--tasks` file, never over one that exists, and leaves none when it fails,
-or says so when the system will not let it take back a partial one.
+or says so when the system will not let it take back a partial one. A `--tasks` file it cannot write
+hides nothing the run found: the refusal is the first line printed, the report follows, and the exit is 2.
 
 Standard library only.
 """
@@ -52,7 +55,8 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import Enum, auto
 from pathlib import Path
@@ -524,8 +528,14 @@ def _string_content(path: Path, where: str, value: str) -> tuple[list[str], int]
     ends the text before it, as it ends a block in Markdown: the result is one text for each run
     of lines between fences. A fence that never closes, or a block that holds the opening fence
     of another, makes the document could not measure, as the Markdown reader has it, and the
-    error names the JSON path of the string. The number is that of the citations in the comments."""
+    error names the JSON path of the string. A string of one line holds no block: a fence there
+    hides nothing, and a document that keeps a text as a list of its lines has one in a string of
+    its own, so the line is read as it is, and so are the lines such a list shows between two
+    fences. The number is that of the citations in the comments."""
     inner = parse_document(path, value)
+    if len(inner.lines) == 1:
+        text, hidden = _without_comments([inner.lines[0].text])
+        return [text], hidden
     blocks = fences(inner)
     if any(block.close_line is None for block in blocks):
         raise CouldNotMeasure(
@@ -570,7 +580,7 @@ def read_claim_units(path: Path) -> ClaimUnits:
     A file named `*.json` is read as JSON and anything else as Markdown, both through the
     strict reading of `spec_tables.read_document`: could not measure when it is absent, is not
     UTF-8 text, or (Markdown) holds a code fence that never closes, or (JSON) is not JSON,
-    repeats a key, or holds a string with a code fence that never closes.
+    repeats a key, or holds a string of several lines with a code fence that never closes.
     """
     is_json = path.suffix.lower() == JSON_SUFFIX
     document = read_document(path, markdown=not is_json)
@@ -608,8 +618,7 @@ class _GitAnswer:
 def _git(folder: Path, *args: str) -> _GitAnswer:
     """One git call in `folder`: an argument list and no shell, the environment the classifier
     starts git in, so both read `folder` and nothing a hook's variables name, and a timeout. A
-    token from a document reaches git only as a validated commit id, as `<full id>:<path>`, or
-    after `--`."""
+    token from a document reaches git only as a validated commit id or after `--`."""
     try:
         done = subprocess.run(
             [find_program("git"), *args],
@@ -629,6 +638,34 @@ def _git(folder: Path, *args: str) -> _GitAnswer:
             f"git could not be started ({type(error).__name__})"
         ) from None
     return _GitAnswer(done.returncode, done.stdout or b"")
+
+
+# How many paths one `ls-tree` is asked for: a command line on Windows holds 32,767 characters.
+_PATHS_A_CALL = 100
+
+
+@dataclass(frozen=True)
+class _Entry:
+    """What a commit's tree holds at a path, as `git ls-tree` prints it: `mode` tells a link from
+    a file, `kind` a file (`blob`) from a folder, and `id` is the object's."""
+
+    mode: str
+    kind: str
+    id: str
+
+
+def _entries(folder: Path, commit: str, paths: Sequence[str]) -> dict[str, _Entry]:
+    """What `commit` holds at `paths`, each from the repository's top; a path it does not hold is
+    not in the answer."""
+    answer = _git(folder, "ls-tree", "-z", "--full-tree", commit, "--", *paths)
+    if answer.code != 0:
+        raise _GitUnavailable("git ls-tree could not read the commit")
+    found: dict[str, _Entry] = {}
+    for line in answer.out.decode("utf-8", "surrogateescape").split("\0"):
+        if line:
+            about, _, name = line.partition("\t")
+            found[name] = _Entry(*about.split())
+    return found
 
 
 class CommitState(Enum):
@@ -957,6 +994,7 @@ class Report:
     surfaces: tuple[CommitSurface, ...]
     in_comments: int = 0
     written: str | None = None
+    tasks_refused: str | None = None
 
     @property
     def findings(self) -> tuple[Finding, ...]:
@@ -1066,7 +1104,10 @@ class Report:
     def exit_code(self) -> int:
         """0 only for a run that read the document, read at least one citation and measured
         every one of them; 1 for a finding, which decides over a citation not checked; 2 for
-        anything that could not be measured."""
+        anything that could not be measured, and for a `--tasks` file that was not written,
+        whatever the run found."""
+        if self.tasks_refused is not None:
+            return 2
         match self.outcome:
             case Outcome.PASSED:
                 return 0
@@ -1223,6 +1264,12 @@ def _line_citation(citation: checks.Citation) -> tuple[str, int, int]:
     return path, first, last
 
 
+def _from_root(path: str) -> str:
+    """A cited path as git names it, below the project root: a `.` segment is dropped, as the
+    guard's lexical reading drops it."""
+    return "/".join(part for part in path.split("/") if part != ".")
+
+
 def _lines_text(count: int) -> str:
     return f"{count} line" if count == 1 else f"{count} lines"
 
@@ -1285,6 +1332,9 @@ class _Run:
         self._names: dict[str, frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
         self._tracked: dict[tuple[str, ...], list[str] | None] = {}
+        self._cited: dict[tuple[_Repository, str], dict[str, None]] = {}
+        self._held: dict[tuple[_Repository, str], dict[str, _Entry]] = {}
+        self._blobs: dict[tuple[_Repository, str], _Read] = {}
         self.at = at
         self.at_problem: Problem | None = None
         self.at_place: _Place | None = None
@@ -1318,6 +1368,19 @@ class _Run:
 
     def repositories(self) -> tuple[_Repository, ...]:
         return (self.project, *self.clones.values())
+
+    def look_ahead(self, citations: Iterable[checks.Citation]) -> None:
+        """Note the paths the document cites at each commit, those that git may be asked for, so
+        that the first one read there asks for them all."""
+        for citation in citations:
+            place, path = self._place(citation), citation.path
+            if place is None or path is None:
+                continue
+            if place.repository is None or place.commit is None:
+                continue
+            if self._outside_root(path, place) is None:
+                key = (place.repository, place.commit)
+                self._cited.setdefault(key, {})[_from_root(path)] = None
 
     # -- one citation ----------------------------------------------------------------------
 
@@ -1548,34 +1611,49 @@ class _Run:
         """The cited file at `commit`, the commit's full id. Git names a path at a commit from the
         repository's top, and a cited path is from the project root, which may be a folder below
         the top: the object asked for is the root's own path in the repository and then the cited
-        path, a `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
-        gets here: it is `outside-root`, and git is not asked). Git gives a link as the text of its
-        target, which is no line of a file, so a path that is a link is not checked; a path through
-        a folder that is a link is `missing-file`, because git finds nothing there."""
-        named = "/".join(part for part in path.split("/") if part != ".")
+        path (a `..` segment never gets here: it is `outside-root`, and git is not asked). Git gives
+        a link as the text of its target, which is no line of a file, so a path that is a link is
+        not checked; a path through a folder that is a link is `missing-file`, because git finds
+        nothing there. The text is asked for by the id of the entry, once for each id."""
         try:
-            named = f"{repository.prefix()}{named}"
-            entry = _git(
-                repository.folder, "ls-tree", "-z", "--full-tree", commit, "--", named
-            )
-            if entry.code != 0:
-                return _Unread(None, "git ls-tree could not read the commit")
-            if entry.out.startswith(b"120000 "):
+            entry = self._entry(repository, place.commit or commit, commit, path)
+            if entry is None or entry.kind != "blob":
+                return self._missing(place, path)
+            if entry.mode == "120000":
                 return _Unread(
                     None,
                     f"a symbolic link cannot be checked {place.phrase}: cite the file it leads to",
                 )
-            answer = _git(
-                repository.folder,
-                "cat-file",
-                "blob",
-                f"{commit}:{named}",
-            )
+            key = (repository, entry.id)
+            if key not in self._blobs:
+                answer = _git(repository.folder, "cat-file", "blob", entry.id)
+                if answer.code != 0:
+                    return _Unread(None, "git cat-file could not read the file")
+                self._blobs[key] = _decode(answer.out)
         except _GitUnavailable as error:
             return _Unread(None, str(error))
-        if answer.code != 0:
-            return self._missing(place, path)
-        return _decode(answer.out)
+        return self._blobs[key]
+
+    def _entry(
+        self, repository: _Repository, written: str, commit: str, path: str
+    ) -> _Entry | None:
+        """What `commit` holds at `path`, or `None`. The first path read at a commit brings the
+        entries of all the paths that the document cites at it, as `written` there. A path not
+        among them is asked for alone, and that answer decides: git may find a file under another
+        spelling (on macOS it composes a name it is asked for), and a call for many paths can fail
+        for one of them."""
+        prefix = repository.prefix()
+        held = self._held.setdefault((repository, commit), {})
+        ahead = [prefix + each for each in self._cited.pop((repository, written), ())]
+        for first in range(0, len(ahead), _PATHS_A_CALL):
+            with suppress(_GitUnavailable):
+                paths = ahead[first : first + _PATHS_A_CALL]
+                held.update(_entries(repository.folder, commit, paths))
+        named = prefix + _from_root(path)
+        if named not in held:
+            alone = _entries(repository.folder, commit, [named])
+            return next(iter(alone.values()), None)
+        return held[named]
 
     def _on_disk(self, path: str) -> bool:
         """Whether the working tree holds a file at `path`: the hint a citation read at `--at`
@@ -1666,20 +1744,37 @@ def check(
     maps `OWNER/REPO` to a local clone that pinned GitHub URLs of that repository are read in.
     An input that cannot be read ends the run before any check, and the report says so.
 
-    `tasks` is the file the reading tasks are written to: a flag refused before the document
-    is read (`FlagRefused`) when it exists, is the document, or has no folder. Nothing else is
-    written, and nothing at all by a run that could not read its inputs.
+    `tasks` is the file the reading tasks are written to: refused when it exists, is the
+    document, or has no folder, and when the system refuses the write. The report says so in
+    `tasks_refused` and holds all the run found. Nothing else is written, and nothing at all by a
+    run that could not read its inputs.
     """
     path = document if document.is_absolute() else root / document
-    target = None if tasks is None else _tasks_target(tasks, root, path)
+    report = _report(path, root, at, clones or {})
+    if tasks is None:
+        return report
+    try:
+        target = _tasks_target(tasks, root, path)
+        if report.unmeasured is not None:
+            return report
+        return replace(report, written=_write_tasks(report, target))
+    except FlagRefused as error:
+        return replace(report, tasks_refused=str(error))
+
+
+def _report(
+    path: Path, root: Path, at: str | None, clones: Mapping[str, Path]
+) -> Report:
+    """What `check` finds in the document at `path`; it writes nothing."""
     name = shown(path, root)
     read_at = WORKING_TREE_NAME if at is None else f"commit {at}"
     json_document = _is_json(path)
     try:
         read = read_claim_units(path)
-        run = _Run(root, at, clones or {})
+        run = _Run(root, at, clones)
     except CouldNotMeasure as error:
         return Report(name, root, error, json_document, 0, (), read_at, at, None, ())
+    run.look_ahead(citation for unit in read.units for citation in unit.citations)
     claims = tuple(
         Claim(
             unit,
@@ -1692,7 +1787,7 @@ def check(
         for repository in run.repositories()
         if (surface := repository.surface()) is not None
     )
-    report = Report(
+    return Report(
         name,
         root,
         None,
@@ -1705,7 +1800,6 @@ def check(
         surfaces,
         read.in_comments,
     )
-    return report if target is None else _write_tasks(report, target)
 
 
 # --- reading tasks --------------------------------------------------------------------------
@@ -1755,7 +1849,7 @@ _TASKS_TITLE = (
     "- Quoted lines are copied as they are, so a line that holds a credential is quoted too: keep "
     "this file out of git, and rotate a credential that reaches a tracked file.",
     "- A document that quotes dead citations as examples keeps them in a code fence or an HTML "
-    "comment, where they are not read.",
+    "comment (in JSON, within one string), where they are not read.",
 )
 _QUESTION = (
     "- Question: Do the quoted lines say what the claim says? Judge from the lines, not from "
@@ -1942,8 +2036,7 @@ def _same_place(first: Path, second: Path) -> bool:
 
 def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
     """Where `--tasks` writes, or `FlagRefused`. A reader's verdicts are never overwritten, so
-    a file that exists, the document itself and a folder that is not there are refused before
-    the document is read."""
+    a file that exists, the document itself and a folder that is not there are refused."""
     target = tasks if tasks.is_absolute() else root / tasks
     named = checks.ascii_safe(shown(target, root))
     if _same_place(target, document):
@@ -1955,15 +2048,15 @@ def _tasks_target(tasks: Path, root: Path, document: Path) -> Path:
     return target
 
 
-def _write_tasks(report: Report, target: Path) -> Report:
-    """Write the task file as UTF-8 with LF endings, by creating it: a file that appeared since
-    the check is never replaced. The text is rendered before the file exists, so a render that
-    fails leaves no file, and a write that fails takes back the file it created. A write the
-    system refuses is refused as the other `--tasks` faults are, naming the error's type and
-    not its message, which holds the absolute path. When the system refuses to take the partial
-    file back too, as a scanner that holds a new file does on Windows, the refusal says that a
-    partial file remains at that path: the next run refuses it as a file that is never replaced,
-    and a reader must not take it for a complete one."""
+def _write_tasks(report: Report, target: Path) -> str:
+    """Write the task file as UTF-8 with LF endings, by creating it, and return its name as the
+    report shows it: a file that appeared since the check is never replaced. The text is rendered
+    before the file exists, so a render that fails leaves no file, and a write that fails takes
+    back the file it created. A write the system refuses is refused as the other `--tasks` faults
+    are, naming the error's type and not its message, which holds the absolute path. When the
+    system refuses to take the partial file back too, as a scanner that holds a new file does on
+    Windows, the refusal says that a partial file remains at that path: the next run refuses it as
+    a file that is never replaced, and a reader must not take it for a complete one."""
     text = render_tasks(report)
     created = False
     try:
@@ -1989,7 +2082,7 @@ def _write_tasks(report: Report, target: Path) -> Report:
             f"written ({type(error).__name__})"
             + ("; a partial file remains at that path" if remains else "")
         ) from None
-    return replace(report, written=shown(target, report.root))
+    return shown(target, report.root)
 
 
 # --- flags ----------------------------------------------------------------------------------
@@ -1999,7 +2092,8 @@ _CLONE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 
 class FlagRefused(ValueError):
-    """A flag the run refuses before it reads the document: exit 2, `error: <what>`."""
+    """A flag the run refuses: exit 2, `error: <what>`. For a `--clone` value that is all it
+    prints; for a `--tasks` file the report follows."""
 
 
 def parse_clones(values: Sequence[str], root: Path) -> dict[str, Path]:
@@ -2091,14 +2185,16 @@ def _located_line(
 
 
 def render(report: Report) -> list[str]:
-    """The lines a run prints: the surface, the findings, what was not checked, a summary line
-    and the verdict. An input that could
+    """The lines a run prints: a `--tasks` file it refused, the surface, the findings, what was not
+    checked, a summary line and the verdict. An input that could
     not be read ends the run before any check, so it prints its own line and the verdict, and
     no finding beside them."""
+    refused = report.tasks_refused
+    lines = [] if refused is None else [f"error: {refused}"]
     if report.unmeasured is not None:
-        lines = [report.unmeasured.render(report.root), report.verdict()]
+        lines += [report.unmeasured.render(report.root), report.verdict()]
         return [_printable(line) for line in lines]
-    lines = [_first_line(report), _citations_line(report), *_pinned_lines(report)]
+    lines += [_first_line(report), _citations_line(report), *_pinned_lines(report)]
     lines.extend(
         _located_line(
             report,

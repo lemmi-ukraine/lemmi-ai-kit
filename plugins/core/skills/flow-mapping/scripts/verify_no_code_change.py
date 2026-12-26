@@ -15,6 +15,7 @@ import io
 import ntpath
 import os
 import posixpath
+import stat
 import subprocess
 import sys
 import tokenize
@@ -25,6 +26,8 @@ if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8")
 
 PYTHON_SUFFIX = ".py"
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
 def code_tokens(src: str) -> list[tuple[str, str]]:
@@ -111,6 +114,12 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+def unused_git_dir() -> str:
+    """What an answer adds when a `GIT_DIR` was left out: it may name the project's own git folder,
+    which cannot be told from a hook of another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print("usage: verify_no_code_change.py <ref> <file>...", file=sys.stderr)
@@ -125,15 +134,19 @@ def main(argv: list[str]) -> int:
             continue
         r = subprocess.run(
             [find_program("git"), "show", f"{ref}:{f}"],
+            env={k: v for k, v in os.environ.items() if k not in PINNED},
             capture_output=True,
             text=True,
             encoding="utf-8-sig",  # a byte-order mark at the start is no code
         )
         if r.returncode != 0:
-            print(f"MISSING-AT-REF {f}")
+            print(f"MISSING-AT-REF {f}{unused_git_dir()}")
             missing += 1
             continue
         try:
+            # Opening a named pipe would wait for a writer; for a missing file `stat` raises.
+            if not stat.S_ISREG(os.stat(f).st_mode):
+                raise OSError(errno.EINVAL, "not a regular file")
             # A warning of the parser or the tokenizer about the project's code names no file
             # (`<unknown>:2:`), so none is shown; code that either rejects still raises.
             with warnings.catch_warnings():

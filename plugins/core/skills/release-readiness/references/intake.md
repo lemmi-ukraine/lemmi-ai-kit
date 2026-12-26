@@ -216,9 +216,9 @@ Then send one message, and wait for the answer before assessing anything:
 7. The waiver store, the defect query and the history the signals read, or that the profile binds
    none.
 8. Where verification left traces for changes planned at the lighter levels (a note on the item, a
-   checklist with its Verified on line, a case linked to the item), since the build-time plan is
-   deleted at release ([evidence.md](evidence.md), The plan is not evidence), and where the team
-   keeps no-test labels, if it keeps any.
+   checklist with its Verified on line, a case linked to the item), since the build-time plan, kept
+   or deleted, is not evidence ([evidence.md](evidence.md), The plan is not evidence), and where the
+   team keeps no-test labels, if it keeps any.
 9. What is deliberately excluded, and why.
 10. The decider's role the standard names and who holds it, the release owner's role, the team's
     own copy of the vocabulary file if it keeps one, and the slug proposed for the spec folder,

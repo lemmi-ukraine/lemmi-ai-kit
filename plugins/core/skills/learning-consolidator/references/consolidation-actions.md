@@ -497,7 +497,7 @@ counts summed. Hand-adjudicate the difference.
 
 For each entry the script extracts its most distinctive backticked identifiers and greps every
 promotion surface: its default globs (AGENTS.md, CLAUDE.md, `docs/`, skills, the place-scoped rules
-of `.claude/rules/` at any depth, cursor rules, kiro steering, task docs, and the READMEs and Python
+of `.claude/rules/` at any depth, task docs, and the READMEs and Python
 files under `src/`), plus each `--surface <glob>`
 the run adds. Neither scan counts a file that holds or quotes the entries themselves, whatever the
 globs match: the legacy buffer (any `learnings.md`), the snapshot under audit (the path the run is

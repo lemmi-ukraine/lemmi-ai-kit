@@ -448,7 +448,7 @@ To check a returned note's Verification commands: [references/return-note-verifi
 **The review loop has three skills and none is optional:**
 
 - **`branch-diff-review`** when the work is **committed but has no PR yet** — a teammate's or an
-  agent's branch, measured against `origin/dev`. It emits a durable `tasks/TECH-*-review.md` so the
+  agent's branch, measured against its base. It emits a durable `tasks/TECH-*-review.md` so the
   findings can be routed after this session ends; `pr-review-concise`'s comment budget and posting
   gate do not apply because there is nothing to post on.
 - **`pr-review-concise`** for reviewing a layer or a stack. Depth follows the lane the planner

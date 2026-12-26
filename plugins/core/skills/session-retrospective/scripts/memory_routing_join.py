@@ -720,11 +720,23 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
+def unused_git_dir() -> str:
+    """What an answer adds when a `GIT_DIR` was left out: it may name the project's own git folder,
+    which cannot be told from a hook of another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
+
+
 def list_path_problem(path: Path, config: str) -> str | None:
     """Why the note list may not be written to `path`, or None when it may."""
     target = Path(os.path.abspath(path))
     if target.is_dir():
         return "the list path is a folder"
+    if target.exists() and not target.is_file():
+        return "the list path is not a regular file"
     if not target.parent.is_dir():
         return "the folder of the list path does not exist"
     inside = _normal(_key(str(target))) + "/"
@@ -743,6 +755,7 @@ def list_path_problem(path: Path, config: str) -> str | None:
                 "--",
                 str(target),
             ],
+            env={k: v for k, v in os.environ.items() if k not in PINNED},
             capture_output=True,
             check=False,
         )
@@ -751,8 +764,14 @@ def list_path_problem(path: Path, config: str) -> str | None:
     if done.returncode == 0:
         return None  # git reports it ignored
     if done.returncode == 1:
-        return "the list path is inside a repository that does not ignore it"
-    return "the list path is inside a repository, and git could not say whether it is ignored"
+        return (
+            "the list path is inside a repository that does not ignore it"
+            + unused_git_dir()
+        )
+    return (
+        "the list path is inside a repository, and git could not say whether it is ignored"
+        + unused_git_dir()
+    )
 
 
 def write_list(path: Path, rows: list[Row]) -> None:

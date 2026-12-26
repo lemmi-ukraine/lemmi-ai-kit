@@ -16,7 +16,7 @@ A report-only criterion is on trial. The kit's maintainers end the trial after f
 which it could fire, or on 2027-02-28, whichever comes first (starting values, not calibrated): a
 criterion whose findings were judged a real gap at least half the time takes its intended severity,
 and the rest are narrowed or retired. The counts live in the improvement-hypotheses ledger, not in a
-spec's `reviews/`, which is deleted with the spec.
+spec's `reviews/`, which may be deleted with the spec.
 
 A review of a spec older than a trial row does not count toward the five: its `overview.md` holds
 an approval event dated before the row's start date, or it has no `overview.md`. The row still

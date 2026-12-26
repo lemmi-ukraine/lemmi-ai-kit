@@ -1542,6 +1542,8 @@ def test_a_run_over_the_store_only_reads(tmp_path: Path) -> None:
 _MODE_SHAPES = frozenset(
     {"a store folder that cannot be listed", "a store file that cannot be opened"}
 )
+# Opening a named pipe for reading waits for a writer: a run that opens one ends at the timeout.
+_PIPE_SHAPES = ("a named pipe among the store files", "a named pipe as the buffer")
 _UNREADABLE_STORE: tuple[str, ...] = (
     "a file where the store folder should be",
     "a store folder that cannot be listed",
@@ -1549,6 +1551,7 @@ _UNREADABLE_STORE: tuple[str, ...] = (
     "a folder at the legacy buffer's path",
     "a store file that cannot be opened",
     "a store file that is not UTF-8",
+    *_PIPE_SHAPES,
 )
 
 
@@ -1571,6 +1574,13 @@ def _make_unreadable(name: str, root: Path) -> str:
     if name == "a folder at the legacy buffer's path":
         (root / _BUFFER).unlink()
         (root / _BUFFER).mkdir()
+        return _BUFFER
+    if name == "a named pipe among the store files":
+        os.mkfifo(store / "pipe.md")
+        return f"{_STORE}/pipe.md"
+    if name == "a named pipe as the buffer":
+        (root / _BUFFER).unlink()
+        os.mkfifo(root / _BUFFER)
         return _BUFFER
     if name == "a store file that cannot be opened":
         (root / _ALPHA).chmod(0)
@@ -1600,6 +1610,8 @@ def test_a_store_the_run_cannot_read_exits_2_naming_the_path_and_prints_no_table
     part it cannot read, or takes a file at the folder's path for no store, prints a table."""
     if name in _MODE_SHAPES and (os.name == "nt" or os.geteuid() == 0):
         pytest.skip("mode 000 does not bite here: parked, not run")
+    if name in _PIPE_SHAPES and not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes on this system")
     project = _store_project(tmp_path, _s10_files())
     try:
         path = _make_unreadable(name, project.root)
@@ -1610,6 +1622,19 @@ def test_a_store_the_run_cannot_read_exits_2_naming_the_path_and_prints_no_table
     assert f"cannot read the store at {path}: " in done.stdout, done.stdout
     assert "| key |" not in done.stdout, "a store it cannot read is never measured"
     assert "Traceback" not in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_as_the_decisions_file_is_refused_and_never_waited_on(
+    tmp_path: Path,
+) -> None:
+    project = _store_project(tmp_path, _s10_files())
+    pipe = tmp_path / "decisions.jsonl"
+    os.mkfifo(pipe)
+    done = _s10_run(project, "--decisions", str(pipe))
+    assert done.returncode == 2, _output(done)
+    assert f"could not read the decisions file {pipe}: " in done.stdout, done.stdout
+    assert "not a regular file" in done.stdout, done.stdout
 
 
 # --- drift guards: what the script copies from elsewhere ------------------------------------
@@ -1948,7 +1973,7 @@ def test_the_surface_in_numbers() -> None:
     assert len(_SURFACE) == 3 and all(path.is_file() for path in _SURFACE)
     assert len(_GENERATED) == 10 and len(_DECIDED) == 3
     assert len(_SCENARIOS) == 8 and len(_UNUSABLE) == 11
-    assert len(_UNREADABLE_STORE) == 6
+    assert len(_UNREADABLE_STORE) == 8
     assert _MODE_SHAPES.issubset(_UNREADABLE_STORE)
 
 

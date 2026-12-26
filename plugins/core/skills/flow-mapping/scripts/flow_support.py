@@ -30,6 +30,10 @@ class Once(argparse.Action):
         setattr(namespace, self.dest, values)
 
 
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
 # by the kit's own tests: a skill script imports only the standard library.
 def program_file(name: str, windows: bool) -> str:
@@ -72,9 +76,22 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+def git_environment() -> dict[str, str]:
+    """This process's environment without the variables in `PINNED`, for a git that is to read, or
+    write, the repository of the folder it runs in."""
+    return {k: v for k, v in os.environ.items() if k not in PINNED}
+
+
+def unused_git_dir() -> str:
+    """What an answer adds when a `GIT_DIR` was left out: it may name the project's own git folder,
+    which cannot be told from a hook of another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
+
+
 @contextmanager
 def probe_project():
-    """Never initialize git or write probe output inside a plugin installation."""
+    """Never initialize git or write probe output inside a plugin installation, nor in the
+    repository whose hook started the run: its variables would lead `add` and `commit` there."""
     source = Path(__file__).resolve().parent.parent / "assets/probe-project"
     with tempfile.TemporaryDirectory(prefix="flow-mapping-probes-") as directory:
         project = Path(directory)
@@ -97,6 +114,7 @@ def probe_project():
             subprocess.run(
                 [find_program("git"), *args],
                 cwd=project,
+                env=git_environment(),
                 check=True,
                 capture_output=True,
             )

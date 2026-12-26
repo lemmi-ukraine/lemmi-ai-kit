@@ -217,7 +217,7 @@ created), group them under a single `CONSOLIDATION` entry with sub-items:
 
 ```markdown
 ### CONV-MODIFIED: Clarified enum handling for AI-parsed fields
-- **What:** Added guidance to use `str(field)` instead of `.value` for enum-typed fields in AI responses
+- **What:** Added guidance to read an enum-typed field of an AI response as `Cls(field).value`, not with `str(field)`
 - **Why:** Python 3.11 changed str/Enum behavior; AI may return raw strings that bypass Pydantic coercion
 - **Files:** `AGENTS.md`
 - **Affected workflows:** None

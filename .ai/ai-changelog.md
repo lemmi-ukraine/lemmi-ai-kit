@@ -12,6 +12,228 @@
 
 ## 2026-12-26
 
+### SKILL-MODIFIED: `team-docs` puts a service's default branch into no command when a shell could run a part of its name
+- **What:** the skill reads the name of a service's default branch from the clone and writes it into its reading commands. It now takes only a name of letters, digits, `.`, `_`, `-` and `/`; a service with another name counts as "not checked", and the skill says why. Rule 2 of `team-docs` and `team-progress`, on what may go into a command, now also names the team project's own default branch, which `team-project where` checks.
+- **Why:** git allows a branch name such as `x$(id)`, and inside double quotes a shell runs the part in brackets. The team project's default branch and docs folder were checked by the program, a service's branch by nobody. Who may name the default branch of a service could so have had a command run on a member's machine. Found by reading; no such name was seen.
+- **Files:** `plugins/core/skills/team-docs/SKILL.md`, `plugins/core/skills/team-progress/SKILL.md`; the stamp in Core's two `plugin.json`.
+- **Affected workflows:** `team-docs`, when it checks facts in a service; `team-progress`, the wording only.
+- **Adopter action:** none.
+
+### SKILL-MODIFIED: in a clone of a fork, the review and planning pages read the base from the repository the pull requests go to
+- **What:**
+  - `branch-diff-review` step 1, the stacked pull request workflow page (`.ai/git-stacked-pr-workflow.md`) and `stacked-pr-planner` say that the base branch is that of the repository the pull requests go to: the parent for a contribution, `origin` for a fork that takes its own pull requests. With no remote for that repository they print a fetch by url into `refs/link/<branch>` and the command that removes the ref at the end;
+  - step 1 also says how to see that `origin` is a fork, and to ask when nothing says where the pull request goes. `parallel-session-safety` section 10, `initiative-planner`, its execution plan template and `scout-review` point to it, and `orchestrate` leaves the base to that skill;
+  - the fetch by url carries `--no-tags`, in `pr-comment-resolver` too, so the other repository's tags do not stay in your clone, and it names the branch in full, `+refs/heads/<branch>:refs/link/<branch>`, so a second run renews the ref;
+  - `scout-review` also fetches a pull request's base commit when the clone lacks it;
+  - the review report counts the base's drift with `git rev-list --count`.
+- **Why:** in a contributor's clone `origin` is the fork, whose copy of the base is often old: a branch that was three commits behind read as 0 behind, landed work was not found, and the planner's merge preview said clean where the real trunk was in conflict. Release 1.4.0 does this too. The old drift line printed 0 for a ref that was not there. The fetch that `pr-comment-resolver` got in an entry of this date, in no release yet, named the branch by its short name: where the git setting `fetch.prune` is on, its second run deleted the ref.
+- **Limits:** when `gh` cannot answer whether `origin` is a fork (another git host, not signed in), the page does not say so: ask then too. `initiative-cleanup` still reads the fork's own copy of the base branch, so in a contributor's clone landed work can be recorded as not landed.
+- **Files:** `plugins/orchestration/skills/` (`branch-diff-review/SKILL.md` and `references/findings-report-format.md`, `stacked-pr-planner/SKILL.md`, `references/layer-mechanics.md` and `references/layer-triggers.md`, `pr-comment-resolver/SKILL.md`, `parallel-session-safety/SKILL.md`, `initiative-planner/SKILL.md` and `references/execution-plan-template.md`, `scout-review/SKILL.md`, `orchestrate/SKILL.md`), `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `README.md`, `tests/test_fork_clone_pages.py` (new), `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `branch-diff-review`, `scout-review`, `stacked-pr-planner`, `pr-comment-resolver`, `parallel-session-safety`, `initiative-planner`, `orchestrate`
+
+### SKILL-MODIFIED: `stacked-pr-planner` counts changed files with accented names, and `pr-comment-resolver` removes the private ref it makes
+- **What:**
+  - `stacked-pr-planner`: the class counters, the migration and production-code triggers and the declared-file guard ask git for file names as they are (`core.quotePath=false`). The first trigger points at the counters instead of printing their command again;
+  - `pr-comment-resolver`: before the report, the skill removes `refs/link/dev`, the ref it makes when no remote has the pull request's repository, and the report says whether it is gone.
+- **Why:** git prints a name with an accent or a Cyrillic letter in quotes, so no pattern that starts at the line's beginning matched it. In a trial layer with such names the counters printed 0, 0, 1 and 0 where 1, 1, 5 and 1 was right, so a layer of mixed risk read as clean, and the guard fired on files the layer had declared. The ref left behind held a commit that the base branch had dropped, and `cite-check` passed a citation of it.
+- **Limits:** a name that holds a double quote, a backslash, a tab, a newline or another control character is still not counted, and the page says so.
+- **Files:** `plugins/orchestration/skills/stacked-pr-planner/SKILL.md` and its `references/layer-triggers.md`, `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `tests/test_stacked_pr_planner_layer_wording.py`, `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `stacked-pr-planner` and `pr-comment-resolver`
+
+### SKILL-MODIFIED: workers read free memory before a heavy run, and end every program a time limit stops
+- **What:**
+  - the worker preamble of `agent-delegate`: before a heavy run (a full test suite, a whole-project type check, a container stack, a large git operation) a worker reads the machine's free memory and compares it with the project's memory idle line and memory stop line. With no lines written, it starts one heavy run only while no other is going on the machine;
+  - at a time limit the worker ends the whole process group: `timeout -s KILL <seconds>` right before the program, behind any lock command and never before a git write, or a new session ended with `os.killpg` and SIGKILL. Before it returns it lists the leftover shells and Python programs and stops only its own: other sessions' jobs stand in that list too, and the page says how to tell a row of its own;
+  - the brief template has a `Heavy runs` line, and `limit-recovery.md` points at both and says to tell a sub-agent whose run was stopped;
+  - `limit-recovery.md`, the hand-off template and the hand-off stub take the session's id from `CLAUDE_CODE_SESSION_ID` first, and from the transcript's file name only where that is empty.
+- **Why:** the memory rule stood only on a page for the coordinator, so no worker saw it. A limit on the launcher alone leaves its test programs running (once 132 endless shells). Measured on macOS: `timeout -k` left a child that ignores the first signal alive in 2 of 3 cases, `timeout -s KILL` in none.
+- **Files:** `plugins/orchestration/skills/agent-delegate/assets/` (`worker-preamble.md`, `handoff-stub.md`), `plugins/orchestration/skills/orchestrate/references/` (`brief-template.md`, `limit-recovery.md`), `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every delegation that points a worker at the preamble, every brief written from the template, and every hand-off note
+
+### SKILL-MODIFIED: the lessons clean-up counts no editor rule file that the project does not name
+- **What:** `learning-consolidator` greps an editor's rule file (`.cursor/rules/`, `.kiro/steering/`) only when the project's `AGENTS.md` names it as a home. `drain_audit.py` no longer has `.cursor/**/*.md`, `.cursor/**/*.mdc` and `.kiro/steering/*.md` among its default globs; a run names such a home with `--surface`.
+- **Why:** a lesson that only an unused Cursor or Kiro file mentioned read as covered, or as landed with exit 0, so the clean-up removed it though no rule in use held it. Release 1.4.0 does this too.
+- **Files:** `plugins/core/skills/learning-consolidator/` (`SKILL.md`, `references/consolidation-actions.md`, `references/cross-reference-targets.md`, `scripts/drain_audit.py`), `tests/test_drain_audit.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `learning-consolidator`, and `consolidation-critic`, which runs the same audit
+
+### SKILL-MODIFIED: the plan review looks for clashes with other open plans, and a prediction says who is counted
+- **What:**
+  - `plan-critic`: Dimension 4 asks whether another unfinished plan promised to leave alone a file this one changes, and prints the search, which also reads a `.specs` folder that is a link; a clash the document does not name is Major. Dimension 5 asks to open the file a check reads before its row is accepted;
+  - `ai-improvement-tracker`: signal rule 9 asks which runs, workers or folders are counted, whether the doubtful kind is in or out, and whose judgement decides. The Risk rule no longer says that all 3 refuted predictions share one cause.
+- **Why:** a decision paper named one approved plan that its repairs change; a fresh reader found a second, whose list of files not to modify held a file and a test of one repair. Two plans gave `lint changelog`, which reads only `.ai/ai-changelog.md`, as the check of a `CHANGELOG.md` entry. 3 of the 11 undecided verdicts in the 2026-12-15 synthesis had a signal that did not say who counts or who judges.
+- **Limits:** the search lists finished plans too, and the page does not say how to tell them apart.
+- **Files:** `plugins/core/skills/plan-critic/references/review-dimensions.md`, `plugins/core/skills/ai-improvement-tracker/SKILL.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `plan-critic`, and every workflow that runs it before a plan is shown; `ai-improvement-tracker`, and the workflows that record a prediction
+
+### RULE-MODIFIED: the seeded AGENTS.md says what follows a second bare go-ahead
+- **What:** in the template a project's `AGENTS.md` is seeded from, the sentence on a bare go-ahead now also says what to do when the one question for a push, a merge or a deletion is answered by another bare go-ahead: the step is deferred. The agent leaves it undone, names it under `Left:` with the yes it waits for, and does not ask again.
+- **Why:** the sentence said that a bare go-ahead is never that yes, and to ask for it once. It did not say what follows when the answer is a second one, so a session could ask again in every reply or drop the step without a word. The Orchestration pack's dispatch gates already had the answer, but a project with Core alone never loads them.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every session in a newly seeded project that stops before a push, a merge or a deletion
+
+### SKILL-MODIFIED: the pages no longer say that a test plan is always deleted once the work ships
+- **What:** `test-planner`, `release-readiness`, `test-case-review`, `plan-critic` and the seeded `test-plan.md` and `checklist.md` templates now say that a plan, a checklist or a spec folder is kept or deleted as the team records, or may be deleted. `test-planner` links to the rule in `spec-driven-dev` and says that no record means deleted. `release-readiness` gives a reason for not reading the plan as evidence that also holds for a kept plan: it says what was planned, not what ran.
+- **Why:** what happens to a shipped spec is the team's choice, recorded as `Shipped specs: <label>`. The pages still stated the deletion as a fact, which is false for a team that keeps its specs. The default does not change.
+- **Files:** `plugins/core/skills/test-planner/SKILL.md` and its `references/artifact-levels.md`, `plugins/core/skills/release-readiness/SKILL.md` and its `references/evidence.md` and `references/intake.md`, `plugins/core/skills/test-case-review/SKILL.md`, `plugins/core/skills/plan-critic/references/finding-format.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/` (`test-plan.md`, `checklist.md`), `.ai/templates/test-plan.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `test-planner`, `release-readiness`, `test-case-review`, `plan-critic`
+
+### SKILL-MODIFIED: corrections on skill pages: the enum sample, the gh version, and a count of cases
+- **What:**
+  - `ai-changelog`: the sample of a convention change recommended `str(field)` for an enum field of an AI response. It now recommends `Cls(field).value`, as the seeded `AGENTS.md` rule does, and the matching sample of `ai-improvement-tracker` names the risk of that rule;
+  - `pr-review-concise`: the two reference pages whose `gh api` calls take `--slurp` now say that it needs gh 2.48 or later;
+  - `post-task-review`: the page on reading a gate's output said five cases in its title and its introduction, and holds seven. It now gives no count.
+- **Why:** `str()` on a member of a `str, Enum` class gives `Cls.NAME` and not the value, so the sample taught what the kit's own rule forbids. An older `gh` does not know `--slurp`, and on the posting page the read-back call comes after the review is posted, so the reader needs to know before the first call.
+- **Files:** `plugins/core/skills/ai-changelog/SKILL.md`, `plugins/core/skills/ai-improvement-tracker/SKILL.md`, `plugins/core/skills/post-task-review/references/reading-gate-output.md`, `plugins/orchestration/skills/pr-review-concise/references/` (`posting-protocol.md`, `reading-the-change.md`), `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `ai-changelog`, `ai-improvement-tracker`, `post-task-review`, `pr-review-concise`
+
+### INFRA-MODIFIED: the security page says where to report a flaw in a hook or in the bundled file search
+- **What:** the scope lists of `SECURITY.md` name more things to report here: a security flaw in a hook that a pack registers, one in the launcher of Core's bundled FFF file search, a bundled FFF binary or SHA-256 digest that differs from FFF's official release, and a known vulnerability in the bundled FFF release that a newer release fixes. Any other flaw in the FFF program itself goes to its own project, which the page links.
+- **Why:** the page described the hooks and the bundled program as code that runs on a reader's machine, but its scope lists named neither, so a person who found a flaw in one could not tell where to send it.
+- **Files:** `SECURITY.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** none
+
+### SKILL-MODIFIED: a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
+- **What:**
+  - `practice-fit`: the Reason of a `have` or `better` row holds `ran: <what was run, and what it showed>` or `not run`. The catalogue checker reports a row with neither under rule 6, and its line `have or better rows:` counts both marks. A run is of the target, never of the source, on a throwaway project;
+  - `check_catalogue.py --plan`: a citation that an underscore follows (`_see docs/a.md:99_`) is read, and so is the end of a range there. A citation directly inside underscores (`_docs/a.md:3_`) is a problem that asks for backticks, because the first underscore may belong to the file's name.
+- **Why:** one analysis that ran nothing of its target had set aside ten of fourteen real faults and gaps as rejected, postponed or already there, and most needed one run to show. The plan check passed over a single line before an underscore without a word, and read `docs/a.md:9-12_` as line 9 only, so a range past the file's end counted as resolved.
+- **Limits:** the checker cannot tell whether a run that `ran:` names took place.
+- **Files:** `plugins/prior-art/skills/practice-fit/` (`SKILL.md`, `references/verdicts.md`, `references/catalogue-format.md`, `scripts/check_catalogue.py`, `scripts/test_check_catalogue.py`), `.ai/improvement-hypotheses.md`, Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `practice-fit`, and `prior-art-review` and `rescan-compare`, which run its checker
+
+### SKILL-MODIFIED: a resumed Prior Art run checks what a stop left half made, and unclear rules of a run are settled
+- **What:**
+  - `practice-inventory` and `prior-art-review`: the clone block writes git's status to a file, on the checkout's own line, and one printed command compares it, in a new run and at a resume. A checkout that failed leaves no such file, so it is never taken for a whole clone, and it stops the run as a failed clone does. Before, the status lines were copied into `CHECKPOINT.md` by hand, and a clone that always prints some could put very many there;
+  - a resume runs a checkout's export line again over the target export, because an export that a stop cut off looked whole. A local folder's copy with no pin yet is made again;
+  - when a local source folder changed before a resume, the rows that cite a changed file are judged again and the others stand. A file that only the new list holds goes to an area not yet read, or into the unread list. At every later resume of that run all rows are judged again, because its list of the first state is gone;
+  - a claims list of more than about 45 claims samples only the source citations and the kit citations that are sampled anyway, and keeps every other claim. Two sentences disagreed on this;
+  - an agent whose command is refused never runs it in another form: it goes on, counts the point as not settled and names the command. The claim checker leaves such a claim without a verdict and returns its number, and the plan counts it as not checked. A practice whose kit status such a command leaves open gets no row and is listed as unread. A refused command that the pages print stops the run, whoever ran it;
+  - onboarding: a hook, MCP server or command rule whose name is redacted or shared is written as `project/bindings.md:3 (PreToolUse Bash, .claude/settings.json)`, with its file, so a team can tell two of one name apart;
+  - `extension-plan`: a plan says which tree it means where both trees hold a path.
+- **Why:** a made-up export that was cut off held 154 of 404 files and passed the old check, which asked only whether the folder was there. Two hooks on `PreToolUse Bash` in two files read the same in the team's table. The other points were rules that a run needs and no page gave, or that two sentences gave differently.
+- **Limits:** no real run has been resumed under the new text yet. A resume does not start an agent again that finished although one of its commands was refused, so those points stay not settled.
+- **Files:** `plugins/prior-art/skills/prior-art-review/` (`SKILL.md`, `references/run-protocol.md`, `references/briefs.md`), `plugins/prior-art/skills/practice-inventory/` (`SKILL.md`, `references/source-kinds.md`, `references/area-protocol.md`, `scripts/test_source_kinds_commands.py`), `plugins/prior-art/skills/practice-fit/references/verdicts.md`, `plugins/prior-art/skills/extension-plan/` (`SKILL.md`, `references/plan-format.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `prior-art-review` (every mode, and `--resume`), `practice-inventory`, `practice-fit`, `extension-plan`
+
+### SKILL-MODIFIED: `practice-inventory` keeps SSH2 and PuTTY private keys out of its copy
+- **What:** `acquire_local.py` also knows the first line of an SSH2 private key and of a PuTTY private key of any version. A Markdown or text file that holds one stays out of the copy and is listed with the reason "holds a private key" and the line. A public SSH2 key is still copied, and so is a text about key files that quotes no such first line.
+- **Why:** the content check knew PEM, OpenSSH and PGP keys only, and a PuTTY key was refused only by the file ending `.ppk`. Either key pasted into a Markdown file was copied for the agents of the run to read. Core's leak check already knew both shapes.
+- **Limits:** only the first line of such a key is known, so a file that holds just the lower part of one is copied. A text that quotes the first line stays out too, as it does with a PEM key.
+- **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `practice-inventory`, and `prior-art-review`, which runs it
+
+### SKILL-MODIFIED: a retrospective that nobody asked for proposes its rule changes and applies none
+- **What:** the default for unasked runs of `session-retrospective` changed. When the agent starts it by itself, or because a hook's line suggested it, the run writes its report and its records (changelog entry, lessons, usage counts), lists its top rule and skill changes (P1 and P2) as proposals, and applies none; `learning-consolidator` picks them up. A retrospective that you ask for still applies them in the session. The seeded `AGENTS.md` and this repository's own say what an unasked run writes, and the pages that read such proposals name this case.
+- **Why:** `AGENTS.md` lets an agent start a retrospective unasked because it "only writes a report", yet the skill changed rules and skills in those runs too. This narrows the default of 2026-07-02, which covered unasked runs.
+- **Limits:** the check of the run's record wants the changelog entry committed. An unasked run may not commit, so that check ends with exit 1 until somebody commits the entry. The run presents its report, says that the entry waits for a commit, and does not call itself complete.
+- **Files:** `plugins/core/skills/session-retrospective/` (`SKILL.md`, `references/report-gate.md`, `scripts/check_report.py`), `plugins/core/skills/learning-consolidator/SKILL.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `AGENTS.md`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`, `learning-consolidator`
+
+### SKILL-MODIFIED: the session report names the skills read as files, and counts home reads for the project of the run
+- **What:**
+  - the extractor of `session-retrospective` adds `skillFiles` to each thread of `sessions[].knowledgeUse.homeReads`: the reads of each skill's `SKILL.md` by a `Read`, a shell read or `git show <revision>:<path>`, under the skill's name. The digest prints them;
+  - the home reads of a session that started in a folder above the project of the run are measured against that project, no longer against the folder above it;
+  - the pages on forked sessions say that a copied record counts in the session that made it;
+  - `schemaVersion` goes from 14 to 15.
+- **Why:** a skill followed from its file is loaded by no `Skill` call, so it read as unused: in one retrospective two skills with no load had their files read in 10 sessions each. A session started in a folder with two repositories counted the READMEs of both as inside the project.
+- **Limits:**
+  - a worktree or a clone of the project that lies outside its folder counts as outside, and a shell read there is not counted;
+  - the project of the run can be another folder than the one the work was in, and that folder's own reads then count as outside: the specs repository, for a run from a service in the specs layout and a session started in the team folder; the worktree, for a run from a linked worktree inside the checkout and a session started in the checkout.
+- **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/report-template.md`, `references/run-design.md`), `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests print the new line
+
+### SKILL-MODIFIED: the session report warns when its session folder may be another directory's
+- **What:** when `extract_sessions.py` derives the session folder from the working directory, and no main session in it records that directory as the one it started in while one records another, the run prints one `WARNING` line on the error output that names the other directory. It then goes on, with the same report and exit code. Sessions that record no directory give no warning, and neither does a session folder given as an argument.
+- **Why:** Claude Code names a session folder after the project's path with `/`, `.` and `-` all as `-`, so `/w/a-b`, `/w/a.b` and `/w/a/b` share one name. A report for a directory that Claude Code never ran in read such a neighbour's sessions, ended with exit 0 and said nothing. It is a warning and not a refusal because the folder of a project that was moved looks the same.
+- **Limits:** one session that started in this directory silences the line, so no warning does not mean that all sessions are this project's. `usage sweep` still counts a neighbour's session for both folders and does not show the line.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`, and `task-learnings`, whose digest the same script writes
+
+### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
+- **What:**
+  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE`. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
+  - `drain_audit.py` keeps `GIT_INDEX_FILE` when that index lies in the git folder of the project it audits, a linked worktree's included. So in a hook of that project it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
+  - the probes of the flow validators do the same, so they no longer write into the repository whose hook started them;
+  - `pre_switch_backup.py` of `branch-switch` still obeys these variables, on purpose: the checkout that follows in the same shell obeys them too;
+  - the `usage` commands, `buffer_table.py`, `check_report.py`, `memory_routing_join.py`, `validate_register.py` and `verify_no_code_change.py` refuse a named pipe in a file's place, or count it as a file they could not read.
+- **Why:** git sets these variables for a hook, and they win over the folder git runs in. Started from a hook of another repository, `buffer_table.py` called a committed lesson uncommitted, the drain audit read every staged new home of a lesson as a loss or could not measure, `validate_register.py` called a tracked path untracked, and `usage lessons` wrote a ledger that git tracks. A probe run in a hook committed into the hook's own repository. Opening a named pipe waits for the other end for ever: `usage lessons` did not come back when one stood at `.ai/learnings.md`. Release 1.4.0 has these faults too.
+- **Limits:**
+  - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
+  - `review_core.py`, `audit_cleanup_targets.py evidence` and `learnings-file` still obey `GIT_DIR`;
+  - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
+  - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/session-retrospective/scripts/` (`check_report.py`, `memory_routing_join.py`, `test_memory_routing_join.py`), `plugins/core/src/lemmi_ai_kit/` (`usage_commands.py`, `usage_ledger.py`, `usage_report.py`, `usage_share.py`, `usage_sweep.py`), `tests/test_git_hook_environment.py` (new), `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_check_report_workers.py`, `tests/test_drain_audit.py`, `tests/test_flow_mapping.py`, `tests/test_usage_ledger.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping`, `learning-consolidator`, `consolidation-critic`, `session-retrospective`, `branch-switch` (a comment and a test only), and the `usage` commands
+
+### INFRA-MODIFIED: `cite-check` reads a pinned link to a Markdown file's source, reports its findings when a task file is refused, and asks git for less
+- **What:**
+  - a GitHub link at a commit with `?plain=1` before the `#`, which GitHub writes in a link to lines of a Markdown file, is read as any pinned link is. It was counted as "other host". A link with another query is still left to the reader;
+  - a `--tasks` file that is refused (it exists, is the document, has no folder, or cannot be written) no longer hides the rest: the error is still the first line and the exit code still 2, and the whole report follows it. Over a sound document that report ends with `CITE-CHECK PASSED`, so read the exit code or the first line, not the last one;
+  - a code fence alone in a JSON string of one line no longer makes the document "could not measure". The string is read as it is, and so are the lines between two such strings. A string of several lines with a fence that never closes still stops the run;
+  - the paths a document cites at one commit are looked up in git together, a hundred in a call, and a text that several commits hold is read once. A file that is in the commit and whose text git cannot give is "not checked"; it was reported as `missing-file`.
+- **Why:** all four are in release 1.4.0 too. A dead line in a `?plain=1` link was never found, also with a clone of the repository named. A second run on one day names the task file of the first, and then printed one error line over a document with a dead citation. A document that keeps a text as a list of its lines could not be checked at all. 2,000 pinned citations at 3 commits took 55 seconds of the 60 that a run may take; they now take 14 to 15, with 1,149 git calls where there were 4,012 (measured by turns on one Mac). The time still grows with the number of different commits a document cites.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cite_check.py`, `tests/test_checks.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `plan-critic` and `branch-diff-review`, which run `cite-check`; `lint handoffs`, which finds a hand-off's anchors with the same grammar
+
+### INFRA-MODIFIED: `publish-check` compares versions for a kit below its repository's top, and `audit-skills` takes no example for a listing
+- **What:**
+  - `publish-check --repo <folder>` now compares each pack with the commits that set its version when the folder lies below the top of its git repository, and names the changed files from that folder;
+  - `audit-skills` no longer counts a list item inside a code block under `## Skills` in `CLAUDE.md`. A skill that only an example names is reported as not listed, and the finding says that a code block names it; a made-up name in an example is no longer a ghost listing.
+- **Why:** git counts `<commit>:<path>` from the top of the repository, so for a kit below it every version read as "in no commit yet": a changed pack passed under its old version, and installed copies were told that they were up to date. A skill missing from the index passed when an example happened to name it.
+- **Limits:** a pack or kit folder that moves counts as new from the commit that moved it, as before: `publish-check` does not see a change made before the move, or in it.
+- **Files:** `plugins/core/src/lemmi_ai_kit/publish.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_publish.py`, `tests/test_checks.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** publishing a marketplace kept in a folder of a larger repository; `audit-skills` in a project whose `CLAUDE.md` has a code block under `## Skills`
+
+### INFRA-MODIFIED: `board --page` is built when a folder below `tasks/` is not readable
+- **What:** one folder below `tasks/` that is not readable no longer stops the progress page. The page is built, names the folder with its fix under "Not readable", says that the count of files in folders below `tasks/` is incomplete and that it holds uncommitted changes, and the command exits 1; the same lines go to the error output. A folder that git ignores is left out, unless it holds a tracked file.
+- **Why:** since the page counts the files in folders below `tasks/`, which no release does yet, one closed folder gave exit 2 and no page, also a folder that git ignores and that only one member has. No task is in such a folder, so the tasks and their total are whole without it.
+- **Files:** `plugins/core/src/lemmi_ai_kit/task_files.py`, `plugins/core/src/lemmi_ai_kit/progress_page.py`, `tests/test_progress_page.py`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `team-progress`, whose check of a changed task file runs `board --page --check`
+
+### INFRA-MODIFIED: `team-project preflight` accepts development addresses with an `@` behind their path
+- **What:** `preflight` no longer takes these for a URL with a password:
+  - a host that is a whole variable or an IPv6 address in brackets, with its port: `ws://$HOST:$PORT/@vite/client`, `ws://[::1]:5173/@x`. A port in a variable counts only when the variable is called `port` or its name ends in `_port`, `Port` or `PORT`;
+  - a list of database hosts whose later host has no port, when a database or a `/` and an option follow: `mongodb://h1:27017,h2/app?appName=a@b`.
+- **Why:** an `@` behind a `/` is also where a password with a `/` in it ends, so a correct line of a development set-up was refused, and the lead had to rewrite it before the team project could be published.
+- **Limits:** four shapes of a password that `preflight` refused before pass now, because each reads as one of these addresses. It is no proof that a file holds no password of these shapes:
+  - a password that begins with `$` and has such an ending before a `/`, `?` or `#`, behind a user that is a whole variable: `$SUPPORT` behind `$USER`. Behind a plain user name such as `app` it stays refused;
+  - behind any user, one that begins with digits and a comma and goes on as a host, a `/` and an option: `u:12,ab/c?d=e@`;
+  - one that reads, together with its user, as an IPv6 address in brackets: `[ab:cd]/ef@`;
+  - one in the query, behind a host and a port in variables: `$HOST:$PORT/db?password=ab@cd`. Behind a host that is written out it passed before too.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `tests/test_leak_check_dev_addresses.py` (new), Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup` when it publishes and shares a team project; `team-project preflight`
+
+### INFRA-MODIFIED: on Windows the flow check looks for uv only in PATH folders with a drive or a network share
+- **What:** `flow-mapping`'s `code_index.py` looks for uv by the folder rule that the search for git already uses. On Windows an entry of PATH such as `\tools` is no longer searched, and neither is one with an unpaired or doubled double quote.
+- **Why:** on Python 3.11 and 3.12 `\tools` counts as an absolute path on Windows, though it is read on whichever drive is current, so a `uv.cmd` in such a folder could start in place of the user's uv. The new test simulates Windows on macOS and Linux and is written to run on Windows too; no Windows run had been read when this was written.
+- **Files:** `plugins/core/skills/flow-mapping/scripts/code_index.py`, `tests/test_program_lookup.py`, `tests/test_flow_symbols.py`, `tests/test_interpreter_traps.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping` on Windows
+
+### INFRA-MODIFIED: a skill trial run of a maintainer keeps out of the temporary folder that sessions share
+- **What:** `tests/skill_trials.py prepare` gives a run, Claude Code and zsh a temporary folder inside the trial's folder. On a Mac, `denyWrite` patterns also close `/tmp/claude-<user id>`, all but the way to the trial and Claude Code's `cwd-` files. On Linux the sandbox reads no such pattern, so there the folder stays open.
+- **Why:** the commands of a run could write into other sessions' folders, another trial's among them; a rehearsal on 2026-12-25 saw such a write go through.
+- **Files:** `tests/skill_trials.py`, `tests/trial_host.py`, `tests/test_skill_trials.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the skill trials of this repository's maintainers
+
+### RULE-MODIFIED: this repository's bytecode rule no longer counts `uv run python -B` as a breach
+- **What:** in `.ai/rule-actions.json` the rule `uv-run-without-no-bytecode` has an `unless` for a `-B` among the interpreter's own options. A `-B` after `-c`, `-m` or a script's name belongs to the program, so such a command still counts.
+- **Why:** such a run writes no bytecode itself, yet it was counted: 3 of 4 samples read were of this kind.
+- **Limits:** a Python that the program starts does not get `-B`, so it can still write bytecode, and the rule does not count that.
+- **Files:** `.ai/rule-actions.json`, `tests/test_rule_actions_file.py` (new), `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the rule counts of `session-retrospective` in this repository
+
+### SKILL-MODIFIED: the close line removes git's lock files when it is cut short, and says no for a removal that is staged and not committed
+- **What:** in `post-task-review`'s `close_state.py`,
+  - on macOS and Linux, git and what it started get SIGTERM first when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP, so that git removes its lock files. SIGKILL follows as soon as nothing holds git's output any more, at the latest after 5 seconds. As a rule nobody notices a wait: git and ssh end at once. The script ends up to 5 seconds later when git has thousands of locks to remove, and when a program that git started lets SIGTERM pass, or went to a session of its own and still holds git's output. A second Ctrl-C ends that wait. A program in a session of its own, such as an ssh master connection, is not ended, as before. On Windows git alone is ended, as before;
+  - without `--repo`, its `git status` takes no lock, as with `--repo`. So a run cut short there leaves none, and a `git add` in another session does not stop at it while the close line runs;
+  - without `--repo`, a file or folder whose removal is staged and not committed is a `no` that names it, as with `--repo`. It was "task path matches nothing", exit 2, and a person who then left the name out got a `yes`;
+  - in a sparse checkout with a sparse index, work that is staged outside the checked-out folders is a `no` that names it. Git's status prints nothing there for a single file or a folder further down, and the line said `yes`;
+  - one rule holds in both forms, and the message for a path that matches nothing, the help of `--paths` and the script's description give it: name a deleted file until its removal is committed, then leave it out.
+- **Why:** git cannot remove its lock files after a SIGKILL. In every release since 1.2.0, a fetch that passed the limit while it wrote its refs could leave a lock for each of them, and the next `git fetch` then stopped with "File exists" until a person deleted them. Git's own session, new in this release, would have made the same true of a signal. A deleted file that is still named after the commit matches nothing: exit 2, or a `no` with `--repo`. With `git sparse-checkout set --sparse-index`, a staged removal in a folder that is not checked out was a `yes` for that folder.
+- **Known limits:** the one lock that git is making in the moment of the signal can stay, as after a Ctrl-C on `git fetch` itself. More can stay when a fetch writes more refs than git can clean up in 5 seconds: above about 50,000 on the Mac where it was measured, fewer on a slower disk.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `post-task-review` at every close, stop and hand-off that prints the `Safe to close:` line
+
 ### INFRA-MODIFIED: `scaffold` runs in a folder whose name the console cannot write, and five texts for a team say more plainly what is wrong or what to do
 - **What:**
   - `scaffold`, with `--dry-run` too, prints the project's path in UTF-8 whatever encoding the console or the pipe has. A command that stops at a missing folder or at a file it cannot read prints its `error:` line the same way;
@@ -43,11 +265,11 @@
 ### SKILL-MODIFIED: the close line says no for a changed file whose path is typed in other letters, and takes plain names only
 - **What:**
   - `post-task-review`'s `close_state.py` measures a task path as git spells it: `src/A.py` is measured as `src/a.py` on a disk that ignores letter case, and a slash typed after a file's name is left out;
-  - a task path is the plain name of a file or folder. One that starts with `:` is refused (exit 2, or `no` with `--repo`) unless something has exactly that name, and the message says what to write instead. `*`, `?` and `[` are letters of a name, so a quoted pattern such as `'src/*.py'`, which was measured until now, is not expanded any more: it matches nothing, which is exit 2, or `no` with `--repo`, and the message says to give the folder or to name each file, a deleted one too. The skill's page and its checklist say the same;
+  - a task path is the plain name of a file or folder. One that starts with `:` is refused (exit 2, or `no` with `--repo`) unless something has exactly that name, and the message says what to write instead. `*`, `?` and `[` are letters of a name, so a quoted pattern such as `'src/*.py'`, which was measured until now, is not expanded any more: it matches nothing, which is exit 2, or `no` with `--repo`, and the message says to give the folder or to name each file, a deleted one until its removal is committed. The skill's page and its checklist ask for plain names too;
   - an empty path stays refused, and one that goes up with `..` from a link, or from a folder that is not there, now is. One that goes out of the repository and back in, such as `../<root folder>/src/a.py`, was refused and is now measured;
   - a task path in a folder that cannot be listed is "could not measure", exit 2, or `no` with `--repo`;
   - `--slug`, and `--paths` for one repository, are refused when given twice;
-  - on macOS and Linux, what git started, such as ssh, is ended with it when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP. A SIGKILL or SIGQUIT sent to the script's process group no longer reaches a running fetch, because git now runs in a session of its own. On Windows git alone is ended, as before. On every system git no longer gets the script's own standard input.
+  - on macOS and Linux, what git started, such as ssh, is ended with it when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP. They get SIGTERM first, so that git removes its lock files, and SIGKILL at most 5 seconds later (see the entry on lock files). A SIGKILL or SIGQUIT sent to the script's process group no longer reaches a running fetch, because git now runs in a session of its own. On Windows git alone is ended, as before. On every system git no longer gets the script's own standard input.
 - **Why:** in every release since 1.2.0 the line could be `Safe to close: yes` over a changed file. On a disk that ignores letter case, as on macOS and Windows by default, `src/A.py` was found, git listed nothing for that spelling, and the answer was `yes`. The same happened with `src/a.py/`, with a file called `:x.txt`, which git read as `x.txt`, and with `:!src`, which git reads as "everything but src". A second `--paths` replaced the first, whose changed file was never measured. An untracked file in a folder that could be entered and not listed was a `yes`, and any file in a locked folder ended in a Python traceback. A fetch that timed out left its ssh running.
 - **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`, `plugins/core/skills/post-task-review/references/review-checklist.md`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `post-task-review` at every close, stop and hand-off that prints the `Safe to close:` line

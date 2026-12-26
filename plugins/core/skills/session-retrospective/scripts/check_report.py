@@ -36,8 +36,8 @@ The summary goes to STDERR, so stdout line count == finding count.
 
 PROPOSALS ONLY
 --------------
-A project that keeps P1/P2 as proposals has its retrospective register them in the changelog
-entry and apply none, so there is no applied change to make a prediction about. With
+A retrospective that nobody asked for, or any in a project that keeps P1/P2 as proposals, registers
+them in the changelog entry and applies none, so there is no applied change to make a prediction about. With
 `--proposals-only` the durability check drops the companion-hypothesis requirement and
 nothing else: the changelog entry for the date is STILL required and still has to be
 reachable from HEAD, because it is the only durable record of the proposals a later
@@ -86,6 +86,7 @@ import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from datetime import datetime
@@ -155,7 +156,11 @@ def read_text(path: Path) -> str:
     `.ai/` files may be pure CRLF on some checkouts and LF on others, and `splitlines()`
     handles both. Normalising here would make a line-ending difference invisible to any
     caller that compares this text against a git blob.
+
+    A named pipe is never opened, since that would wait for a writer: it raises an `OSError`.
     """
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(errno.EINVAL, "not a regular file")
     return path.read_bytes().decode("utf-8", errors="replace")
 
 
@@ -326,10 +331,15 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
+
+
 def _git(root: Path, args: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
         [find_program("git"), *args],
         cwd=root,
+        env={k: v for k, v in os.environ.items() if k not in PINNED},
         capture_output=True,
         text=True,
         encoding="utf-8",

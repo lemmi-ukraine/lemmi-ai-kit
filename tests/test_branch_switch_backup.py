@@ -11,6 +11,7 @@ does. The repository is built here with plain git and sets what it depends on lo
 """
 
 import hashlib
+import os
 import re
 import subprocess
 import sys
@@ -78,10 +79,13 @@ def _working_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def _backup(repo: Path) -> "subprocess.CompletedProcess[str]":
+def _backup(
+    repo: Path, env: dict[str, str] | None = None
+) -> "subprocess.CompletedProcess[str]":
     return subprocess.run(
         [sys.executable, "-B", str(_SCRIPT), _BRANCH, "--stamp", _STAMP],
         cwd=repo,
+        env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -115,6 +119,30 @@ def test_a_run_writes_every_file_under_the_git_directory_and_prints_the_folder_l
     inventory = (printed / "untracked-inventory.txt").read_text(encoding="utf-8")
     assert "untracked.txt" in inventory and "ignored.log" not in inventory
     assert "older work" in (printed / "stash-list.txt").read_text(encoding="utf-8")
+
+
+def test_the_backup_is_of_the_repository_that_a_checkout_in_the_same_shell_moves(
+    tmp_path: Path,
+) -> None:
+    """A shell that exports `GIT_DIR` and `GIT_WORK_TREE` makes every git in it, the checkout that
+    follows the backup too, work on the repository they name and not on the one around the folder.
+    That one is saved, and nothing is written into the other."""
+    named = _working_repo(tmp_path)
+    here = _init(tmp_path / "here")
+    env = {**os.environ, "GIT_DIR": str(named / ".git"), "GIT_WORK_TREE": str(named)}
+    done = _backup(here, env)
+    assert done.returncode == 0, done.stderr
+    moved = subprocess.run(
+        ["git", "checkout", "-q", "-b", "next"], cwd=here, env=env, check=False
+    )
+    assert moved.returncode == 0
+    assert _git(named, "branch", "--show-current").stdout.strip() == b"next"
+    printed = Path(done.stdout.strip().splitlines()[-1])
+    assert printed.resolve() == _folder(named).resolve()
+    assert (printed / "unstaged-tracked.patch").read_bytes() == _git(
+        named, "diff", "--binary"
+    ).stdout
+    assert not (here / ".git" / "pre-switch-backups").exists()
 
 
 def test_a_changed_binary_file_is_saved_as_a_patch_that_can_restore_it(

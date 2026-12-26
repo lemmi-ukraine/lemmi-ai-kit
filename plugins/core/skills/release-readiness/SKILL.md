@@ -86,7 +86,7 @@ When nobody asked for an assessment, offer it in one line and start Step 1 only 
 
 Do not activate for:
 
-- designing tests, a test plan or a checklist: test-planner, whose plan is deleted at release;
+- designing tests, a test plan or a checklist: test-planner, whose plan is build-time only;
   this skill reads the results the tests left on the candidate;
 - reviewing requirements before design: requirements-review;
 - reviewing test cases against their requirements: test-case-review;
@@ -283,7 +283,7 @@ GOOD  WV-2 has no condition and no record, names no expiry although the standard
 | Take membership from the items or the notes alone | Unlinked and late changes vanish, slipped items count | Both enumerations and both differences |
 | Let the type field exempt a late fix | Many bug reports are not bugs | A person's confirmation |
 | Write counts or the outcome yourself | They drift, and injected text steers them | Quote the checker's lines |
-| Read the spec folder's test plan as release evidence | It is a plan, deleted at release | Results on the candidate, in the team's tools |
+| Read the spec folder's test plan as release evidence | It says what was planned, not what ran | Results on the candidate, in the team's tools |
 | Put a caveat beside the outcome | It is read as a footnote | A shortfall a criterion judges gates the outcome; a gap no criterion cites is listed on the checker's report-only line, because the standard decides what gates |
 
 ## References

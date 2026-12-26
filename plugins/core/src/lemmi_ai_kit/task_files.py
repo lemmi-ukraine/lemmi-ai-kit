@@ -5,7 +5,8 @@ A task is a Markdown file directly in `tasks/`; one in a folder below it is only
 here: whether the team map has a service, whether one file has the slug that a task waits for, and
 blocked tasks that wait for each other. The files are read, never
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
-with what is wrong and how to fix it, and is in no other part of the answer.
+with what is wrong and how to fix it, and is in no other part of the answer. A folder below `tasks/`
+that is not readable is named in `Files.unlisted` in the same way.
 
 There is one reader. The files of a commit that it may read, and no others, are copied into a temporary
 folder and read there, the team map of that commit included, so nothing in the project changes and a
@@ -81,6 +82,7 @@ class Files:
     unreadable: Mapping[str, Sequence[Finding]]
     without_header: int
     below: tuple[str, ...]  # the Markdown files in folders below `tasks/`, not read
+    unlisted: Mapping[str, str]  # folders below `tasks/` that are not readable, and why
     notes: tuple[Finding, ...]
     specs: Mapping[str, Spec]  # for the slug of each task whose spec was asked for
 
@@ -136,10 +138,12 @@ def _is_below(path: str) -> bool:
     return folder == TASKS and "/" in name and name.casefold().endswith(".md")
 
 
-def _names_below(folder: Path) -> tuple[str, ...]:
-    """The Markdown files in the folders below the `tasks/` of `folder`, each from `tasks/` on. Nothing
-    is looked for behind a link or in a repository of its own, since a commit does not hold it."""
+def _names_below(folder: Path) -> tuple[tuple[str, ...], dict[str, str]]:
+    """The Markdown files in the folders below the `tasks/` of `folder`, and those of the folders that
+    are not readable, with the reason; each from `tasks/` on. Nothing is looked for behind a link or in
+    a repository of its own, since a commit does not hold it."""
     names: list[str] = []
+    unlisted: dict[str, str] = {}
     tasks = folder / TASKS
     ahead = [tasks]
     while ahead:
@@ -148,6 +152,8 @@ def _names_below(folder: Path) -> tuple[str, ...]:
             entries = os.listdir(within)
             if within != tasks and workspace.GIT_ENTRY in entries:
                 continue
+            # Refused when only the names may be read: a file and a folder then look alike.
+            os.lstat(os.path.join(within, "."))
             for path in (within / name for name in entries):
                 shown = path.relative_to(folder).as_posix()
                 if not workspace.is_link(path) and workspace.is_folder(path):
@@ -155,10 +161,10 @@ def _names_below(folder: Path) -> tuple[str, ...]:
                 elif _is_below(shown):
                     names.append(shown.removeprefix(f"{TASKS}/"))
         except OSError as error:
-            what = f"{code(within.relative_to(folder).as_posix())} could not be read "
-            what += f"({type(error).__name__}); to fix, make it readable"
-            raise CouldNotMeasure(folder, None, what) from None
-    return tuple(sorted(names))
+            why = f"the folder could not be read ({type(error).__name__}), so the files in it are "
+            why += "not counted; to fix, make it readable"
+            unlisted[within.relative_to(tasks).as_posix()] = why
+    return tuple(sorted(names)), dict(sorted(unlisted.items()))
 
 
 def content_of(path: Path) -> bytes | str | None:
@@ -354,13 +360,15 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
     slugs = sorted(
         {task.slug for task in tasks.values() if with_spec and with_spec(task)}
     )
+    below, unlisted = _names_below(folder)
     return Files(
         services=services,
         names=tuple(read),
         tasks=tasks,
         unreadable=dict(sorted(unreadable.items())),
         without_header=sum(found is None for found in read.values()),
-        below=_names_below(folder),
+        below=below,
+        unlisted=unlisted,
         notes=(
             *(note for found in read.values() if found for note in found.notes),
             *lower_down,
@@ -440,10 +448,26 @@ def one_form(name: str) -> str:
     return unicodedata.normalize("NFC", name)
 
 
+def _is_ignored(project: Path, path: str) -> bool:
+    """Whether git ignores `path` and tracks nothing in it. False when git does not say so."""
+    try:
+        _git(project, "check-ignore", "-q", "--", path)
+    except _GitFailed:
+        return False
+    return True
+
+
 def read_on_disk(project: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
     """`read_folder` of the team project itself. A file in a folder below `tasks/` that git ignores is
-    left out, since nobody else has it; one that is tracked all the same is not."""
+    left out, since nobody else has it; one that is tracked all the same is not. The same goes for a
+    folder that is not readable: git, asked for the files that it ignores, names none in there."""
     files = read_folder(project, with_spec)
+    unlisted = {
+        name: why
+        for name, why in files.unlisted.items()
+        if not _is_ignored(project, f"{TASKS}/{name}")
+    }
+    files = replace(files, unlisted=unlisted)
     if not files.below:
         return files
     asked = ("--others", "--ignored", "--exclude-standard", "-z", "--", TASKS)
@@ -460,8 +484,10 @@ def differs(project: Path, files: Files) -> bool:
     """Whether a file that `files` was read from, on disk, is another one than in the current commit,
     or is on one side only. git is asked, because it knows how it writes line ends. Its list of names
     is compared too: it says nothing of a file inside a repository of its own, nor of a name that this
-    disk calls equal to another. A file it is told not to look at counts as different: nobody can say
-    that it is the same."""
+    disk calls equal to another. A file it is told not to look at counts as different, and so does a
+    folder that is not readable: nobody can say that it is the same."""
+    if files.unlisted:
+        return True
 
     def leads_to(path: str) -> str | None:
         link = project / path

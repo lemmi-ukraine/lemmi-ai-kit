@@ -69,6 +69,7 @@ from lemmi_ai_kit.usage_ledger import (
     lesson_slug,
     newest_session_records,
     read_ledger,
+    require_regular_file,
 )
 from lemmi_ai_kit.usage_share import (
     _label,  # pyright: ignore[reportPrivateUsage]
@@ -405,6 +406,7 @@ def _status(output: Path) -> SweepStatus | None:
     what the sweep writes (a file that is not JSON, an unknown state or reason): one that cannot
     be trusted covers no day."""
     try:
+        require_regular_file(output / STATUS_NAME)
         raw = (output / STATUS_NAME).read_bytes()
         fields = _mapping(json.loads(raw.decode("utf-8")))
         state = RunState(fields.get("state"))

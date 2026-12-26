@@ -82,6 +82,7 @@ from lemmi_ai_kit.usage_ledger import (
     LedgerRecord,
     append_records,
     read_ledger,
+    require_regular_file,
     sessions_with_measured_record,
     slug_is_valid,
 )
@@ -233,6 +234,7 @@ def handoff_attribution(folders: Sequence[Path]) -> Attribution:
             continue
         for note in names:
             try:
+                require_regular_file(note)
                 # `utf-8-sig`: a note saved with a byte order mark keeps its first line.
                 lines = read_handoff(
                     note.read_text(encoding="utf-8-sig", errors="replace")
