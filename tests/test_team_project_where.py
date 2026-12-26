@@ -27,6 +27,7 @@ from test_git_objects import NO_MAINTENANCE
 from test_team_project import (
     NO_NETWORK,
     SPECS_LOCATION,
+    TEAM_URL,
     WORKSPACE_IGNORE,
     Run,
     bare,
@@ -79,10 +80,18 @@ class Team:
     host: Path  # the bare repository the project was cloned from
 
 
+def with_the_address_of_the_map(clone: Path, host: Path) -> Path:
+    """`clone` with the Clone URL that a map here has for `host` as the address of its `origin`, which
+    git turns back into the place of `host` on this machine."""
+    git(clone, "remote", "set-url", "origin", url(host.stem))
+    git(clone, "config", f"url.{host.parent.as_posix()}/.insteadOf", TEAM_URL)
+    return clone
+
+
 def clone(host: Path, folder: Path) -> Path:
     folder.parent.mkdir(parents=True, exist_ok=True)
     git(folder.parent, "clone", "-q", "--no-local", str(host), folder.name)
-    return folder
+    return with_the_address_of_the_map(folder, host)
 
 
 def add_submodule(repository: Path, host: Path, folder: str) -> None:
@@ -235,6 +244,95 @@ def test_every_folder_of_a_team_gives_its_team_project(
     before = snapshot(root)
     assert_found(where(capsys, root / "team" / start), answer(team))
     assert snapshot(root) == before
+
+
+NOTE = "note: the remote of api is not the Clone URL that the team map has for it: "
+UNREAD_NOTE = (
+    "note: the remote of api could not be read, and the team map has a Clone URL for it; make sure "
+    "that it belongs to this team before you change the team project"
+)
+
+
+def assert_noted(run: Run, team: Team) -> None:
+    """The team project all the same, and one note above the last line that shows no address."""
+    expected = answer(team)
+    assert (run.code, [*run.lines[:5], run.lines[-1]]) == (0, expected), run.out
+    assert len(run.lines) == 7 and run.lines[5].startswith(NOTE), run.out
+    for part in ("pass-word", "example.test", "api.git"):
+        assert part not in run.out, run.out
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+@pytest.mark.parametrize(
+    "address", ["https://octocat:pass-word@example.test/octocat/api.git", "../api.git"]
+)
+def test_a_service_whose_remote_is_not_the_one_of_the_map_gets_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, address: str
+) -> None:
+    """It can be a repository of the member's own beside a project of another team. The controls: the
+    team project itself, a service with the remote of the map, and that one written another way."""
+    team = made(root, layout)
+    api = team.services / "api"
+    fix = root / "elsewhere" / "api-fix"
+    git(api, "worktree", "add", "-q", "-b", "fix", str(fix))
+    git(api, "remote", "set-url", "origin", "git@example.test:team/api.git")
+    for folder in (api, fix):
+        assert_found(where(capsys, folder), answer(team))
+    git(api, "remote", "set-url", "origin", address)
+    for folder in (api, api / "src", fix):
+        assert_noted(where(capsys, folder), team)
+    for folder in (team.project, team.services, team.services / "web"):
+        assert_found(where(capsys, folder), answer(team))
+
+
+def test_a_service_that_is_a_submodule_with_another_remote_gets_a_note_too(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its `.git` is a file, and git says where its settings lie."""
+    team = made(root, "parent", cloned=False)
+    bare(root / "hosts", "api", {"a.md": "a\n"})
+    add_submodule(team.project, root / "hosts" / "api.git", "api")
+    assert (team.project / "api" / ".git").is_file()  # positive precondition
+    assert_noted(where(capsys, team.project / "api"), team)
+    git(team.project / "api", "remote", "set-url", "origin", url("api"))
+    assert_found(where(capsys, team.project / "api"), answer(team))
+
+
+@pytest.mark.parametrize("state", ["no remote", "no clone url"])
+def test_a_service_without_an_address_to_compare_gets_no_note(
+    root: Path, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    team = made(root, "parent")
+    api = team.project / "api"
+    if state == "no remote":
+        git(api, "remote", "remove", "origin")
+    else:
+        git(api, "remote", "set-url", "origin", "https://example.test/octocat/api.git")
+        write(team.project / MAP, map_text([("api", "-"), ("web", url("web"))]))
+    assert_found(where(capsys, api), answer(team))
+
+
+def unreadable_settings(repository: Path) -> None:
+    """A name in another encoding, which git takes, in the settings of `repository`."""
+    settings = repository / ".git" / "config"
+    settings.write_bytes(settings.read_bytes() + b"[user]\n\tname = Andr\xe9\n")
+
+
+@pytest.mark.parametrize("mapped", [True, False])
+def test_a_service_whose_remote_could_not_be_read_gets_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], mapped: bool
+) -> None:
+    """Nobody can say whose repository it is. The controls: the other service, the team project, and a
+    map without an address to compare."""
+    team = made(root, "parent")
+    unreadable_settings(team.services / "api")
+    if not mapped:
+        write(team.project / MAP, map_text([("api", "-"), ("web", url("web"))]))
+    lines = answer(team)
+    noted = [*lines[:-1], *([UNREAD_NOTE] if mapped else []), lines[-1]]
+    assert_found(where(capsys, team.services / "api"), noted)
+    for folder in (team.project, team.services / "web"):
+        assert_found(where(capsys, folder), lines)
 
 
 def test_a_folder_of_no_team_is_told_so_and_nothing_changes(
@@ -1561,6 +1659,25 @@ def test_a_root_that_declares_folders_is_no_monorepo_from_a_worktree_either(
     assert_found(where(capsys, change), answer(team, change))
 
 
+def test_a_map_with_a_clone_url_is_no_monorepo_before_the_first_clone_either(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`status` lists the same services as missing. The controls: a map without a clone URL, and one
+    with a row for a folder of the project itself, are a monorepo's as before."""
+    team = made(root, "parent", cloned=False)
+    write(team.project / "package.json", '{"workspaces": ["tools"]}\n')
+    write(team.project / "tools" / "lint.js", "lint()\n")
+    git(team.project, "add", "-f", "package.json", "tools/lint.js")
+    git(team.project, "commit", "-q", "-m", "tools")
+    assert_found(where(capsys, team.project), answer(team))
+    assert main(["team-project", "status", "--project", str(team.project)]) == 1
+    assert "api: missing" in capsys.readouterr().out.splitlines()
+    monorepo = Team("monorepo", team.project, team.services, team.host)
+    for rows in ([("tools", "-")], [("tools", "-"), ("api", url("api"))]):
+        write(team.project / MAP, map_text(rows))
+        assert_found(where(capsys, team.project), answer(monorepo))
+
+
 def before_the_map(project: Path) -> None:
     """Leave `project` on the branch `old`, whose one commit has no team files."""
     git(project, "checkout", "-q", "--orphan", "old")
@@ -1713,7 +1830,9 @@ def test_a_service_that_is_a_submodule_is_found(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     team = made(root, "parent", cloned=False)
-    add_submodule(team.project, bare(root / "hosts", "api", {"a.md": "a\n"}), "api")
+    host = bare(root / "hosts", "api", {"a.md": "a\n"})
+    add_submodule(team.project, host, "api")
+    with_the_address_of_the_map(team.services / "api", host)
     assert (team.services / "api" / ".git").is_file()  # positive precondition
     assert_found(where(capsys, team.services / "api"), answer(team))
 
@@ -1743,12 +1862,15 @@ def test_a_worktree_that_lost_its_repository_is_could_not_measure(
 def test_a_service_that_lost_its_repository_still_counts_by_its_own_name(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A worktree under the service's own name, whose repository was moved away."""
+    """A worktree under the service's own name, whose repository was moved away, its remote with it."""
     team = made(root, "parent", cloned=False)
     source = clone(bare(root / "hosts", "api", {"a.md": "a\n"}), root / "src" / "main")
     git(source, "worktree", "add", "-q", "-b", "work", str(team.services / "api"))
     source.rename(root / "src" / "moved")
-    assert_found(where(capsys, team.services / "api"), answer(team))
+    lines = answer(team)
+    assert_found(
+        where(capsys, team.services / "api"), [*lines[:-1], UNREAD_NOTE, lines[-1]]
+    )
 
 
 def test_git_runs_in_no_service_but_a_worktree(
@@ -1807,6 +1929,32 @@ def test_the_default_branch_is_the_hosts_and_not_the_one_named_main(
     held = git(team.project, "branch", "-r", "--format=%(refname:short)").split()
     assert "origin/main" in held  # positive precondition
     assert_found(where(capsys, team.project), answer(team, branch="trunk"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("x$(touch${IFS}pwned)", "a`id`", "a!b", "100%", "a/-b", "a\u200bb"),
+        *("a\u201eb", "it's", "l\u2019api"),
+    ],
+)
+def test_a_default_branch_that_a_shell_reads_as_more_is_not_shown_and_its_way_out_works(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The two skills put the printed name into their commands. The control, after the way out, has
+    letters outside ASCII and signs that mean nothing between quotes."""
+    team = made(root, "parent")
+    git(team.host, "branch", "-m", "main", name)
+    fetch_and_set_head(team.project)
+    for folder in (team.project, team.services / "api"):
+        run = where(capsys, folder)
+        assert_branch_not_known(run, team)
+        assert name not in run.out and "rename that branch" in run.lines[2], run.out
+        assert SET_HEAD in run.lines[2], run.out
+    good = "\u0433\u0456\u043b\u043a\u0430/v1.2_x-y+R&D\u02bcs;(#1),@x"
+    git(team.host, "branch", "-m", name, good)
+    fetch_and_set_head(team.project)
+    assert_found(where(capsys, team.project), answer(team, branch=good))
 
 
 def first_push(root: Path) -> Team:
@@ -1987,6 +2135,54 @@ def test_a_docs_home_that_is_no_folder_inside_the_project_is_refused(
     team = made(root, "parent", f"docs-home = {value}\n")
     for folder in (team.project, team.services / "api"):
         assert_not_measured(where(capsys, folder), "team-kit.toml", "docs-home")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("$(touch pwned)", "`touch pwned`", "${HOME}", 'the "docs"', "docs!"),
+        *("\u201cdocs", "docs\u201d", "docs\u201e", "%PATH%"),
+        # The search for an open change holds the name between single quotes.
+        *("doc'; echo X; echo '", "it's", "l\u2019\u00e9quipe", "\u2018docs"),
+        *("docs\u201a", "docs\u201b"),
+        # The bash of a Mac expands it inside "$(... "<file>")".
+        "{a,b}",
+        *("-rf", "docs/-rf", ":(exclude)docs", "docs*", "docs?", "docs [a-z]"),
+    ],
+)
+def test_a_docs_home_that_a_shell_reads_as_more_than_a_folder_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The two skills put the printed name into their commands. The refusal has a way out and does not
+    show the name, also where such a folder is there already."""
+    team = made(root, "parent", f"docs-home = {json.dumps(name)}\n")
+    for folder in (team.project, team.services / "api"):
+        run = where(capsys, folder)
+        assert_not_measured(run, "team-kit.toml", "docs-home", "rename the folder")
+        assert name not in run.out, run.out
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "docs_v1.2-final/a b",
+        # Letters apart from their accents, and scripts whose words hold marks and joiners.
+        "e\u0301quipe",
+        "\u0926\u0938\u094d\u0924\u093e\u0935\u0947\u091c\u093c",
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+        "\u30c1\u30fc\u30e0\u3000\u8cc7\u6599",
+        "2027/docs",
+        # Signs that mean nothing between quotes, in no shell, and nothing to git.
+        *("R&D", "Docs (internal)", "docs+adr", "l\u02bc\u00e9quipe", "a, b"),
+        *("docs#1", "docs@team", "docs;id", "docs|id", "docs>id", "~/docs", "a^=]"),
+        *("\U0001f4da docs", "\U0001f468\u200d\U0001f4bb docs"),
+    ],
+)
+def test_a_docs_home_with_letters_of_any_language_and_harmless_signs_is_taken(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    team = made(root, "parent", f'docs-home = "{name}"\n')
+    assert_found(where(capsys, team.project), answer(team, docs=name))
 
 
 @pytest.mark.parametrize("cloned", [True, False])

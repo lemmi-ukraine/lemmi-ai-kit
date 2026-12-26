@@ -288,7 +288,8 @@ make each change in a folder of its own, so your checkout stays as it is:
 | "which docs may be out of date" | it lists the docs whose code has changed since they were checked |
 
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
-  title and text of the pull request, and who is asked for a review. The agent merges none.
+  title and text of the pull request, and who is asked for a review. The agent merges none. "Not now" keeps the change
+  on your machine, and "cancel that" takes back one that was not sent.
 - **The first lines of a task's file say where the task stands,** and nothing else does. `PROGRESS.md` is
   built from them, so an edit by hand is lost at the next refresh. It shows the default branch as it was on
   the day it names: an open pull request is not in it.
@@ -299,6 +300,10 @@ make each change in a folder of its own, so your checkout stays as it is:
 - **A shared doc names what it was compared with:** the commit of each service and the folders it is about. "May be
   out of date" means that this code has changed since, not that the doc is wrong. A service you have not cloned is
   listed as not checked.
+- **Do you work in a fork of a service?** Make `origin` the team's repository and keep the fork as a second remote. As long as
+  `origin` is not the team map's clone URL, which an ssh alias is not either, a doc about that service is listed as not
+  checked unless your clone shows a change. When you ask from that service, the agent asks whether it is the team's before it
+  changes anything.
 - **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
   reviews the change.
 - **Without the kit** a member edits the same files on the host's web page. When the team project holds a
