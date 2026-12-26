@@ -293,7 +293,8 @@ gh pr create -R "github.com/<owner>/<repository>" --base "<default>" --head "<br
 
 It prints the address. When it fails, run the list of step 2 again before you say anything: the pull request can be open
 although the command failed. **Never create one twice.** The title and the text of a pull request that was open before stay
-as they are.
+as they are. When a commit that you add changes what it does, such as a block after a start, they say the old thing: tell the
+member so in your answer, with a title that fits, to change on the host. You change neither.
 
 **Only the pull request is missing.** The list of step 2 with `--state all` is empty: report the tool's line, say that the
 branch is on the host, and leave the worktree and its two files. In the same answer show the title again and a table with the
