@@ -318,9 +318,9 @@ branch that the service's remote named `origin` calls its default.
 
 | You read | It means | Next step |
 |---|---|---|
-| Owner `-` | the map names no owner. Any other text, `none` or `TBD` too, counts as an owner | agree on one, write it into the row in `.ai/team-map.md`, commit and push |
+| Owner `-` | the map names no owner. Any other text, `none` or `TBD` too, counts as an owner | agree on one, write it into the row in `.ai/team-map.md`, and send that change to the team (step 5 below) |
 | a day and a commit | the last commit that changed this row; a change of spaces only does not count; a new column counts for every row | who and why: `git show <commit>` in the team project |
-| `not committed yet` | the row differs from your last commit, or is in no commit | commit the map and push it, or drop the edit |
+| `not committed yet` | the row differs from your last commit, or is in no commit | send the change to the team (step 5 below), or drop the edit |
 | `history cut` | your copy holds a part of the history only, and the row is older than that part | `git fetch --unshallow` in the team project |
 | `no history` | the team folder is no git repository | open the team's own clone of the team project |
 | Last change `not known` | git could not give the day; a line below the table says why | the other columns still hold. In place of a link, commit the file itself; when git cannot read something, a new clone of the team project often helps |
@@ -356,7 +356,8 @@ start with a clone that holds what the shared branch holds:
    clone held something the shared branch does not; if it reads `not measured`, a file that the kit
    cannot read, which the command without `--view` names. In both cases take the write back, with
    `git restore .ai/team-map.md` in the team project, and leave the update to a teammate.
-5. Look at the difference, commit it in the team project and push.
+5. Look at the difference, commit it in the team project and push: by a pull request once the team project
+   is on its host. Your teammates see the new row when that is merged and they have pulled.
 
 A monorepo, and a service with no remote named `origin`, have no shared branch to compare with. There
 `unchanged` and `changed` speak of the files on your machine: skip the fetch, look at the files, then
