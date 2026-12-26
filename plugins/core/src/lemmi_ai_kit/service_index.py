@@ -4262,7 +4262,7 @@ DEFINITION_SIGN = "]:"
 NO_READABLE_PLACE = (
     "Claude Code may read no import where the kit's blocks stand in this file, most often "
     "because an HTML tag or an indented code block above them may still be open; move them "
-    "to the first line of the file, or right under the title when the title is the first line, "
+    "to the top of the file, right below its front matter and its title when it opens with them, "
     "then parent-claude --write adds it"
 )
 # The same for a specs folder with a bracket in its name (`_may_be_a_link`).

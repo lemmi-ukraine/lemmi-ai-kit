@@ -547,8 +547,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `CLAUDE.md` that is absent or a link gets the `team block` line only. Where no write can add the
   import, the line says why and what to do instead: rename a specs folder whose name no import can
   hold (such as one with `#` or `\`), put back an `AGENTS.md` or a specs folder that is not there to
-  load, or move the kit's blocks to the first line of the file, or right under the title when the
-  title is the first line.
+  load, or move the kit's blocks to the top of the file, right below its front matter and its title
+  when it opens with them.
 - **The last line:** `status: ready` (exit 0), `status: <n> left` (exit 1) or
   `status: could not measure` (exit 2).
 
