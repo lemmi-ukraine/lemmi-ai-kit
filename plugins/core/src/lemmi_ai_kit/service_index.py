@@ -314,7 +314,6 @@ from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
-    HEADING_RE,
     TEAM_MAP_COLUMNS,
     UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
@@ -4301,7 +4300,6 @@ UNSURE_RE = re.compile(
     rf"{AT_MARKS}(?:```|~~~|<[!?]|<(?:script|pre|style|textarea))", re.IGNORECASE
 )
 BRACKET_RE = re.compile(rf"{AT_MARKS}\[")
-FRONT_MATTER_RE = re.compile(r"---[ \t]*")
 # An opening line of front matter that ends in a carriage return alone, which opens none.
 CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
 MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
@@ -4556,22 +4554,6 @@ def _name_refusal(tracked: Path) -> str:
     return ""
 
 
-def _below_front_matter(lines: Sequence[str]) -> int | None:
-    """The index of the first line below the front matter, 0 when there is none. Claude Code ends
-    it at the first `---` after its opening line, wherever on a line that stands; None when that
-    is not a line of its own, or other white space follows the opening one, so where the text
-    begins is not certain."""
-    if not lines or lines[0].rstrip() != "---":
-        return 0
-    for index in range(1, len(lines)):
-        if "---" in lines[index]:
-            certain = FRONT_MATTER_RE.fullmatch(lines[0]) and FRONT_MATTER_RE.fullmatch(
-                lines[index]
-            )
-            return index + 1 if certain else None
-    return 0
-
-
 def _line_with(
     lines: Sequence[str], start: int, pattern: re.Pattern[str]
 ) -> int | None:
@@ -4606,7 +4588,7 @@ def _text_runs(lines: Sequence[str], marked: bool) -> Iterator[list[str]]:
     first line that may open a block whose end is not certain (`_end_unsure`, which `marked` is
     for), and at a fence or a comment that never closes."""
     run: list[str] = []
-    at = _below_front_matter(lines)
+    at = workspace.below_front_matter(lines)
     while at is not None and at < len(lines):
         text = lines[at]
         end: int | None = at
@@ -4769,23 +4751,22 @@ LINE_WITH_END_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 def _placed_by_a_write(document: Document, block: workspace.MarkedBlock) -> bool:
     """Whether the team block `block` stands where a write puts a new one
-    (`workspace.placed_blocks`): at the top of the file, or a blank line below the `#` title on
-    its first line or below its workspace-import block."""
+    (`workspace.placed_blocks`): at the top of the file, or a blank line below what stays above a
+    block there (`workspace.lines_above_blocks`) or below its workspace-import block."""
     begin = block.begin_line
     if begin == 1:
         return True
     if begin < 3 or document.lines[begin - 2].text.strip():
         return False
-    above = document.lines[begin - 3]
-    heading = None if above.fenced else HEADING_RE.fullmatch(above.text)
-    if above.number == 1 and heading is not None and len(heading[1]) == 1:
+    above = document.lines[begin - 3].number
+    if workspace.lines_above_blocks(document.lines) == above:
         return True
     try:
         imports = workspace.blocks_in(document, WORKSPACE_IMPORT)
     except CouldNotMeasure:
         # A write puts the team block beside no broken workspace-import block.
         return False
-    return any(found.end_line == above.number for found in imports)
+    return any(found.end_line == above for found in imports)
 
 
 def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None:

@@ -306,7 +306,7 @@ service with a source the run could not read (the merge rule, below) and for a h
 generated from the team map's rows, one line per service with what it produces and who
 consumes it, so an edit inside it is overwritten: the team's own edits belong in the team map.
 `AGENTS.md` gets the pointer where the team map block stood, or, on a first write,
-first under its title and ahead of the kit's rules, so the generic rules are what comes last if the
+first under its front matter and title, ahead of the kit's rules, so the generic rules are what comes last if the
 file is ever cut; the overview's block is taken out, and every byte outside the kit's blocks is
 kept. When step 4 was declined and `AGENTS.md` does not exist, the run creates it with a short
 header and the pointer only. The trade-off in one sentence: only the pointer loads in every

@@ -3595,6 +3595,22 @@ def test_an_import_below_what_the_first_line_opens_counts(
     assert import_lines(cli(capsys, "status", specs)) == present
 
 
+def test_parent_claude_writes_both_blocks_below_front_matter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A member's own `CLAUDE.md` opens with front matter and holds no import. Both blocks go below
+    it, so it stays front matter, and `status` finds the import where Claude Code reads it."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    own = "---\nowner: me\n---\n"
+    write(claude, f"{own}\n# My folder\n")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    text = claude.read_text(encoding="utf-8")
+    assert text.startswith(f"{own}\n# My folder\n\n<!-- lemmi-ai-kit:begin "), text
+    run = cli(capsys, "status", specs)
+    assert import_lines(run) == [f"rules import: present in {claude}"], run.out
+
+
 def test_a_broken_import_block_stops_only_the_write_that_must_add_the_import(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1593,11 +1593,11 @@ def placed_blocks(
     file. A block the file holds is replaced where it stands. A missing block goes after the
     nearest block before it in `blocks`, or else before the nearest one after it. With none of
     them in the file, they go where the first block `remove` names stood; with none of those
-    either, at the top, under the title when the first line is a `#` title. A block taken out
-    goes with the blank line before it when a blank line or the end of the file follows it, so
-    no two blank lines meet where it stood. Every other byte is kept, line endings and a byte
-    order mark included, and the new lines take the file's first line ending. A file that does
-    not exist yet is `header`, then the blocks.
+    either, at the top, below the file's front matter and its `#` title (`lines_above_blocks`).
+    A block taken out goes with the blank line before it when a blank line or the end of the file
+    follows it, so no two blank lines meet where it stood. Every other byte is kept, line endings
+    and a byte order mark included, and the new lines take the file's first line ending. A file
+    that does not exist yet is `header`, then the blocks.
 
     Could not measure, before anything is written: a git merge conflict that stops a reader of
     one of the blocks (`merge_conflict`), named before a code block it leaves open, a block with
@@ -1729,21 +1729,56 @@ def _replaced(
     return placed
 
 
+# A line that opens or ends front matter, in full.
+FRONT_MATTER_RE = re.compile(r"---[ \t]*")
+
+
+def below_front_matter(lines: Sequence[str]) -> int | None:
+    """The index of the first line below the front matter, 0 when there is none. Claude Code ends
+    it at the first `---` after its opening line, wherever on a line that stands; None when that
+    is not a line of its own, or other white space follows the opening one, so where the text
+    begins is not certain."""
+    if not lines or lines[0].rstrip() != "---":
+        return 0
+    for index in range(1, len(lines)):
+        if "---" in lines[index]:
+            certain = FRONT_MATTER_RE.fullmatch(lines[0]) and FRONT_MATTER_RE.fullmatch(
+                lines[index]
+            )
+            return index + 1 if certain else None
+    return 0
+
+
+def lines_above_blocks(lines: Sequence[SourceLine]) -> int:
+    """How many of a file's `lines` stay above the blocks a first write puts at its top: the front
+    matter, which is none once a line stands above it, and the `#` title that is the first line of
+    the file or the first text below the front matter. 0 when neither is there, or where the front
+    matter ends is not certain (`below_front_matter`)."""
+    top = below_front_matter([line.text for line in lines])
+    if top is None:
+        return 0
+    at = top
+    while top and at < len(lines) and not lines[at].text.strip():
+        at += 1
+    title = lines[at] if at < len(lines) else None
+    heading = (
+        None if title is None or title.fenced else HEADING_RE.fullmatch(title.text)
+    )
+    return at + 1 if heading is not None and len(heading[1]) == 1 else top
+
+
 def _inserted(
     lines: Sequence[_Line],
     document: Document,
     order: Sequence[str],
     new: dict[str, list[str]],
 ) -> list[_Line]:
-    """`lines` with every block at the top: under the `#` title when the first line is one,
-    else before the first line, a blank line between the blocks and after them."""
-    first = document.lines[0] if document.lines else None
-    heading = (
-        None if first is None or first.fenced else HEADING_RE.fullmatch(first.text)
-    )
-    titled = heading is not None and len(heading[1]) == 1
-    at = 1 if titled else 0
-    piece: list[str] = [""] if titled else []
+    """`lines` with every block at the top, below the lines that stay above them
+    (`lines_above_blocks`), a blank line between the blocks and around them."""
+    at = lines_above_blocks(document.lines)
+    if lines and lines[0][1] == "\r" and lines[0][0].startswith("---"):
+        at = 0  # Claude Code reads no front matter below a line that ends in a bare CR.
+    piece: list[str] = [""] if at else []
     for position, block in enumerate(order):
         if position:
             piece.append("")

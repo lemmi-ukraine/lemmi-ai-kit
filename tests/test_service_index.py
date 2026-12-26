@@ -14063,7 +14063,53 @@ WAY_BACK_FORMS = {
     "CRLF and a byte order mark": (
         b"\xef\xbb\xbf# CLAUDE.md\r\n@AGENTS.md\r\n\r\nThe team's own line.\r\n"
     ),
+    "front matter": b"---\nowner: platform\n---\n@AGENTS.md\n\nThe team's own line.\n",
+    "front matter and a title": (
+        b"---\nowner: platform\n---\n\n# CLAUDE.md\n@AGENTS.md\n\nThe team's own line.\n"
+    ),
 }
+
+
+# The top of a file that opens with front matter, and how much of it stays above the kit's block; then
+# files that only look so, whose block goes to the top as before.
+FRONT_MATTER = "---\nowner: platform\n---\n"
+TOPS = {
+    "text below it": (FRONT_MATTER, "Our own line.\n"),
+    "a title below it": (f"{FRONT_MATTER}# Ours\n", "\nOur own line.\n"),
+    "a blank line and a title below it": (
+        f"{FRONT_MATTER}\n# Ours\n",
+        "\nOur own line.\n",
+    ),
+    "nothing below it": (FRONT_MATTER, ""),
+    "no last line end": (FRONT_MATTER.removesuffix("\n"), ""),
+    "CRLF line ends": (FRONT_MATTER.replace("\n", "\r\n"), "Our own line.\r\n"),
+    "a line that never ends it": ("", "---\nOur own line.\n"),
+    "an end that is not certain": ("", "---\n# ---- ours\n---\nOur own line.\n"),
+    "bare CR line ends, which open none": ("", FRONT_MATTER.replace("\n", "\r")),
+}
+
+
+@pytest.mark.parametrize("top", list(TOPS))
+def test_a_first_write_puts_no_block_above_front_matter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], top: str
+) -> None:
+    """Front matter is front matter only on the first line of a file. The team block of a `CLAUDE.md`
+    and the pointer of an `AGENTS.md` that open with some go below it, under the title when one is the
+    first text there; every byte of the team's stays, and a second write changes nothing."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    above, below = TOPS[top]
+    files = [ws / "CLAUDE.md", ws / "AGENTS.md"]
+    for path in files:
+        write(path, (above + below).encode())
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    after = [path.read_bytes().decode() for path in files]
+    for text in after:
+        head, marker, rest = text.partition("<!-- lemmi-ai-kit:begin ")
+        assert marker and head.rstrip("\r\n") == above.rstrip("\r\n"), text
+        assert rest.endswith(below), text
+    assert si(capsys, ws, "--write").code == 0
+    assert [path.read_bytes().decode() for path in files] == after
 
 
 @pytest.mark.parametrize("form", list(WAY_BACK_FORMS))
