@@ -2247,6 +2247,26 @@ def test_a_task_path_in_another_letter_case_is_measured_as_git_spells_it(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+def test_a_folder_that_is_not_on_disk_is_measured_in_each_spelling_git_holds(
+    tmp_path: Path, form: str
+) -> None:
+    """A sparse checkout left `src` out, and git holds a deleted file of the same folder as
+    `SRC/b.py`. Neither spelling is on disk to compare, so the disk's own rule for letter case
+    decides whether the two are one folder. Control: with that file left out too, no line names it."""
+    root = _repo(tmp_path)
+    _track(root, "src/a.py", "1\n")
+    _track(root, "SRC/b.py", "1\n")
+    _git(root, "update-index", "--skip-worktree", "src/a.py")
+    named = "1 uncommitted task path(s): SRC/b.py; "
+    done = _close_of(root, form, "src")
+    assert (named in done.stdout) == _ignores_case(root), done
+    _git(root, "update-index", "--skip-worktree", "SRC/b.py")
+    done = _close_of(root, form, "src")
+    assert done.stdout.startswith("Safe to close: ") and named not in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 @pytest.mark.parametrize("held", ["src/a.py", "old/gone.py"], ids=["edited", "deleted"])
 def test_a_file_typed_with_a_slash_at_its_end_is_measured(
     tmp_path: Path, form: str, held: str
@@ -2427,12 +2447,16 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
 ) -> None:
     """A task path is a plain name, so a pattern is not expanded, whatever it would match: a changed
     file, a clean one or one of another repository. It matches nothing, as any name that nothing has,
-    and the message says to name each file."""
+    and the message says what to give. It names the deleted file, because the same pattern without
+    quotes is a `yes` over one: the shell leaves it out."""
     root = _spelled_repo(tmp_path)
     inner = _team_repo(root / "billing")
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
-    hint = " (a pattern is not expanded: name each file"
+    hint = (
+        " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
+        "without quotes the shell leaves deleted files out)"
+    )
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
         _assert_refused(done, form, f"task path matches nothing: {path}{hint}")
@@ -2508,6 +2532,22 @@ def test_an_exported_setting_never_changes_how_git_reads_a_task_path(
     for path in ("task.py", "."):
         done = _close_of(root, form, path)
         assert "1 uncommitted task path(s): task.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_an_exported_setting_that_ignores_letter_case_adds_no_other_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """With GIT_ICASE_PATHSPECS exported git lists the changed `TASK.PY` for `task.py`, which git
+    holds letter for letter and which is clean. Control: the whole folder names that file."""
+    root = _repo(tmp_path)
+    _track(root, "TASK.PY", "y = 2\n")
+    monkeypatch.setenv("GIT_ICASE_PATHSPECS", "1")
+    done = _close_of(root, form, "task.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    done = _close_of(root, form, ".")
+    assert "1 uncommitted task path(s): TASK.PY; " in done.stdout, done
 
 
 @pytest.mark.usefixtures("isolated_git")
