@@ -2562,14 +2562,17 @@ def test_an_empty_task_path_is_refused(tmp_path: Path, form: str) -> None:
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
-@pytest.mark.parametrize("path", ["link/../new.md", "gone/../src/b.py"])
+@pytest.mark.parametrize(
+    "path", ["link/../new.md", "gone/../src/b.py", "gone/../src/a.py"]
+)
 def test_a_path_that_the_disk_and_git_read_differently_is_refused(
     tmp_path: Path, form: str, path: str
 ) -> None:
     """The disk goes up from where the link leads, to `old/new.md`, a new file, and git from where
     it stands, to a name that nothing has. From a folder that is not there the disk goes nowhere.
-    Windows takes `..` away in the text, as git does, so there both paths have one reading: a name
-    that nothing has, and the clean `src/b.py`. Control: `..` from a plain folder is measured."""
+    Windows takes `..` away in the text, as git does, so there each path has one reading: a name that
+    nothing has, the clean `src/b.py` and the changed `src/a.py`. Control: `..` from a plain folder is
+    measured."""
     root = _spelled_repo(tmp_path)
     (root / "old" / "in").mkdir()
     (root / "new.md").unlink()
@@ -2581,8 +2584,10 @@ def test_a_path_that_the_disk_and_git_read_differently_is_refused(
         _assert_refused(done, form, why)
     elif path.startswith("link/"):
         _assert_refused(done, form, f"task path matches nothing: {path}")
-    else:
+    elif path.endswith("b.py"):
         assert done.stdout.startswith("Safe to close: yes - "), done
+    else:
+        assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
     done = _close_of(root, form, "src/../old/new.md")
     assert "1 uncommitted task path(s): old/new.md; " in done.stdout, done
 
