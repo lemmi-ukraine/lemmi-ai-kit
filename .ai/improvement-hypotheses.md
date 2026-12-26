@@ -19,6 +19,14 @@
 
 ## 2026-12-26
 
+### [SKILL-MODIFIED] a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
+- **Category:** Quality
+- **Hypothesis:** By making each `have` or `better` row say `ran:` or `not run`, we expect a run to find rows whose verdict was wrong, because the mark shows which verdicts rest on reading alone, so a second look starts there.
+- **Signal:** The next two Prior Art runs of this repository's maintainers on a build carrying this change, by 2027-03-31, read from each run's catalogue and its plan's method and limits: at least one row first marked `not run` changes its status after somebody ran the target's mechanism. Refuted when marked rows were run and none changed, or when both runs ran none of them; inconclusive with fewer than two runs by the date.
+- **Risk:** A reader writes `not run` on every row out of habit, and the mark says nothing.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-26 — a Prior Art verdict that the target already has a practice says whether anybody ran it, and the plan check reads a citation before an underscore
+
 ### [SKILL-MODIFIED] a retrospective that nobody asked for proposes its rule changes and applies none
 - **Category:** Consistency
 - **Hypothesis:** By sending a run that nobody asked for down the proposals path, we expect an unasked retrospective to leave every rule and skill file as it was, because the page told such a run to apply its top recommendations while `AGENTS.md` allowed it only as a report.
