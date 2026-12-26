@@ -45,6 +45,8 @@ from test_team_project_where import (
     Team,
     add_submodule,
     made,
+    unreadable_settings,
+    with_the_address_of_the_map,
 )
 
 from lemmi_ai_kit import doc_header
@@ -646,7 +648,7 @@ def test_a_repository_with_longer_ids_answers_to_a_whole_id_and_to_its_first_dig
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     team, _ = one_service(root)
-    seed, host = root / "seed" / "long", root / "long.git"
+    seed, host = root / "seed" / "long", root / "long" / "api.git"
     seed.mkdir()
     asked = ["git", "init", "-q", "-b", "main", "--object-format=sha256"]
     if subprocess.run(asked, cwd=seed, capture_output=True, check=False).returncode:
@@ -658,6 +660,7 @@ def test_a_repository_with_longer_ids_answers_to_a_whole_id_and_to_its_first_dig
     git(root, "clone", "-q", "--bare", "--no-local", str(seed), str(host))
     (team.services / "api").rename(root / "short-api")
     git(team.services, "clone", "-q", "--no-local", str(host), "api")
+    with_the_address_of_the_map(team.services / "api", host)
     write(seed / "src/pay/b.py", "other\n")
     commit(seed)
     git(seed, "push", "-q", str(host), "HEAD:main")
@@ -718,7 +721,7 @@ def again(team: Team, *options: str) -> Path:
     git(api.parent, "config", "--global", "uploadpack.allowFilter", "true")
     address = (team.host.parent / "api.git").as_uri()
     git(team.services, "clone", "-q", "--no-local", *options, address, "api")
-    return api
+    return with_the_address_of_the_map(api, team.host.parent / "api.git")
 
 
 def not_held(clone: Path) -> int:
@@ -803,7 +806,9 @@ def a_commit_whose_parent_is_lost(team: Team, base: str) -> str:
     write(api / "src" / "other.py", "x\n")
     own = commit(api)
     land(team, "api", {"src/new.py": "x\n"})
-    (api / ".git" / "objects" / base[:2] / base[2:]).unlink()
+    lost = api / ".git" / "objects" / base[:2] / base[2:]
+    lost.chmod(0o644)  # Windows deletes no file that is read-only, as git writes them
+    lost.unlink()
     return f"api {own[:7]} src/orders"
 
 
@@ -840,6 +845,7 @@ def a_worktree(team: Team) -> None:
 def a_submodule(team: Team) -> None:
     (team.services / "api").rename(team.services.parent / "kept-api")
     add_submodule(team.project, team.host.parent / "api.git", "api")
+    with_the_address_of_the_map(team.services / "api", team.host.parent / "api.git")
     assert (team.services / "api" / ".git").is_file()
 
 
@@ -858,6 +864,142 @@ def test_a_service_answers_whatever_its_folder_is(
     change(team)
     assert judged(capsys, team, f"api {base[:7]} src/orders")[1] == UNCHANGED
     assert judged(capsys, team, f"api {base[:7]} src/pay")[1] == OUTDATED
+
+
+# --- a clone whose origin is not the Clone URL in the team map ------------------------------
+
+FORK = "https://octocat:pass-word@example.test/octocat/"
+
+
+def work_in_a_fork(team: Team) -> Path:
+    """The clone of `api` as a member has it who works in a fork: `origin` is the fork, with a password in
+    its address, and `upstream` the team's repository. The bare repository of the fork."""
+    api = team.services / "api"
+    forks = team.host.parent.parent / "forks"
+    forks.mkdir()
+    fork = forks / "api.git"
+    git(forks, "clone", "-q", "--bare", str(team.host.parent / "api.git"), "api.git")
+    git(api, "config", f"url.{forks.as_posix()}/.insteadOf", FORK)
+    git(api, "remote", "rename", "origin", "upstream")
+    git(api, "remote", "add", "origin", f"{FORK}api.git")
+    fetch_origin(api)
+    return fork
+
+
+def fetch_origin(clone: Path) -> None:
+    git(clone, "fetch", "-q", "origin")
+    git(clone, "remote", "set-head", "origin", "--auto")
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_clone_of_a_fork_tells_the_changes_it_has_and_calls_nothing_unchanged(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The fork stands behind the team's repository, and has a change of its own. The control: the same
+    docs once `origin` is the team's repository."""
+    team = world(root, layout)
+    base = land(team, "api", CODE, OLD)
+    api = team.services / "api"
+    fork = work_in_a_fork(team)
+    seed, _ = seed_of(team, "api")
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    git(seed, "switch", "-q", "--detach", base)
+    write(seed / "src/stock/c.py", "other\n")
+    commit(seed)
+    git(seed, "push", "-q", str(fork), "HEAD:main")
+    git(api, "fetch", "-q", "--all")
+    put(team, "orders.md", doc(f"api {base[:7]} src/orders"))
+    put(team, "pay.md", doc(f"api {base[:7]} src/pay"))
+    put(team, "stock.md", doc(f"api {base[:7]} src/stock, src/orders"))
+
+    run = docs(capsys, "stale", team)
+    assert (run.code, counted(run, UNCHANGED)) == (0, 0), run.out
+    out = listed(run)
+    assert list(out[NOT_CHECKED]) == ["docs/orders.md", "docs/pay.md"], run.out
+    assert list(out[OUTDATED]) == ["docs/stock.md"], run.out
+    line = out[OUTDATED]["docs/stock.md"]
+    assert "`api` changed in `src/stock`" in line and "in part" in line, line
+    for told in (*out[NOT_CHECKED].values(), line, out[SERVICES]["api"]):
+        assert "`origin` " in told and "the Clone URL in the team map" in told, told
+    assert "compared with `main`" in out[SERVICES]["api"], run.out
+    alone = docs(capsys, "stale", team, "--doc", "docs/pay.md")
+    assert verdict(alone, "docs/pay.md")[0] == NOT_CHECKED, alone.out
+    for said in (run, alone):
+        for secret in ("pass-word", "example.test", "octocat/api"):
+            assert secret not in said.out + said.err, said.out
+
+    git(api, "remote", "rename", "origin", "mine")
+    git(api, "remote", "rename", "upstream", "origin")
+    fetch_origin(api)
+    after = docs(capsys, "stale", team)
+    assert names(after, OUTDATED) == ["docs/pay.md"], after.out
+    assert (counted(after, UNCHANGED), names(after, NOT_CHECKED)) == (2, [])
+    assert "Clone URL" not in after.out, after.out
+
+
+@pytest.mark.parametrize(
+    ("mapped", "origin", "told"),
+    [
+        (url("api"), "git@example.test:team/api.git", UNCHANGED),
+        (url("api"), "https://example.test/octocat/api.git", NOT_CHECKED),
+        (url("api"), "../api.git", NOT_CHECKED),
+        # A row without a Clone URL says nothing of the clone.
+        ("-", "https://example.test/octocat/api.git", UNCHANGED),
+    ],
+)
+def test_the_origin_of_a_clone_is_compared_with_the_map_as_status_does(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    mapped: str,
+    origin: str,
+    told: str,
+) -> None:
+    team, base = one_service(root)
+    write(team.project / MAP, map_text([("api", mapped)]))
+    git(team.services / "api", "remote", "set-url", "origin", origin)
+    run, section, _ = judged(capsys, team, f"api {base[:7]} src/orders")
+    assert (run.code, section) == (0, told), run.out
+    assert ("Clone URL" in run.out) == (told == NOT_CHECKED), run.out
+    main(["team-project", "status", "--project", str(team.project)])
+    status = capsys.readouterr().out.splitlines()
+    assert ("api: present, other remote" in status) == (told == NOT_CHECKED), status
+
+
+def test_a_clone_whose_origin_could_not_be_read_tells_the_changes_it_has(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git reads these settings and compares; only whose repository it is stays unknown."""
+    team, base = one_service(root)
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    unreadable_settings(team.services / "api")
+    settings = team.services / "api" / ".git" / "config"
+    _, section, line = judged(capsys, team, f"api {base[:7]} src/pay")
+    assert section == OUTDATED and "`api` changed in `src/pay`" in line, line
+    run, section, line = judged(capsys, team, f"api {base[:7]} src/orders")
+    assert (run.code, section) == (0, NOT_CHECKED), run.out
+    told = (
+        "`origin` of its clone could not be read (it is not UTF-8 text), so a change that the team "
+        f"has may be missing here; to fix, correct `{settings}`"
+    )
+    assert told in line and "fork" not in line, line
+    assert "; its `origin` could not be read" in listed(run)[SERVICES]["api"], run.out
+
+
+def test_the_clone_url_is_that_of_the_map_that_was_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With a ref the map of that commit counts, as its services do, and not the one on disk."""
+    team, base = one_service(root)
+    seed = root / "seed" / "team"
+    write(seed / "docs/one.md", doc(f"api {base[:7]} src/orders"))
+    commit(seed)
+    push(team, seed)
+    git(team.project, "pull", "-q", "--ff-only")
+    write(team.project / MAP, map_text([("api", url("moved"))]))
+    here = docs(capsys, "stale", team, "--doc", "docs/one.md")
+    there = docs(capsys, "stale", team, "--doc", "docs/one.md", "--ref", "default")
+    assert verdict(here, "docs/one.md")[0] == NOT_CHECKED, here.out
+    assert verdict(there, "docs/one.md")[0] == UNCHANGED, there.out
 
 
 # --- the covered paths ----------------------------------------------------------------------

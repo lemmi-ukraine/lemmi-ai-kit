@@ -247,6 +247,12 @@ def test_a_team_map_that_only_the_commit_has_is_a_change(
     assert run.code == 0 and UNCOMMITTED in run.out, run.err
 
 
+def as_git_links(leads_to: str) -> str:
+    """Where a link leads, as git writes it on this system. Windows does not follow a link to a folder
+    that is written with `/`."""
+    return leads_to.replace("/", os.sep)
+
+
 @pytest.mark.parametrize(
     "leads_to", [".specs/kit", "nowhere", "../.specs/other", "/.specs/other"]
 )
@@ -259,7 +265,7 @@ def test_a_linked_kit_folder_without_a_team_map_changes_nothing(
     project = team(root, {**GOOD, RULES: API_MAP, **files})
     (project / MAP).unlink()
     (project / ".ai").rmdir()
-    (project / ".ai").symlink_to(leads_to, target_is_directory=True)
+    (project / ".ai").symlink_to(as_git_links(leads_to), target_is_directory=True)
     commit(project)
     run = board(capsys, project)
     assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
@@ -478,7 +484,8 @@ def test_a_commit_whose_team_map_is_a_link_says_that_it_is_one(
     (project / MAP).unlink()
     if link == ".ai":
         (project / ".ai").rmdir()
-    (project / link).symlink_to(leads_to, target_is_directory=link == ".ai")
+    way = as_git_links(leads_to)
+    (project / link).symlink_to(way, target_is_directory=link == ".ai")
     commit(project)
     run = board(capsys, project)
     assert run.code == 0 and UNCOMMITTED not in run.out, run.err
