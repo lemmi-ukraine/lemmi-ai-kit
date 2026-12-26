@@ -66,7 +66,7 @@ private one (unverified).
 
 | The first prints | The second prints | It means |
 |---|---|---|
-| `non_fast_forward`, and `pull_request` with 1 or more; of several such lines the strictest counts | `true`, and any second word | all three are on. Who may go around them, neither read shows: see below |
+| `non_fast_forward`, and `pull_request` with 1 or more; of several such lines the strictest counts | `true`, and any second word | all three are on, unless the repository is private and on the free plan: there the reads can show this and nothing holds it, so ask the lead which plan it is. Who may go around them, neither read shows: see below |
 | `pull_request 0` | `true false` | a pull request is needed, and no approval |
 | nothing, a line is missing, or `pull_request 0` | `true true` | the older kind is on too, and these reads do not show what it holds. Look under **Settings**, **Branches** |
 | nothing, or a line is missing | `true false` | what is missing is not on; there are only other rules |

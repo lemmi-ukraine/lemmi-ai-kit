@@ -361,9 +361,9 @@ own commit and push:
    Safe to close: no - team: 1 uncommitted task path(s): .specs/orders-refunds/spec.md; orders: 1 uncommitted task path(s): AGENTS.md; team: 1 commit(s) not pushed (cached, not fetched); ...
    ```
 
-3. **Push each repository on your yes,** the services on the branches you review in pull requests.
-   Pull requests and merges in a service stay with people. Lessons may stay uncommitted; the close
-   line counts them and does not keep the session open for them.
+3. **Push each repository on your yes,** the services and the team project, once it is on its host, on
+   branches you review in pull requests. Pull requests in a service, and every merge, stay with people.
+   Lessons may stay uncommitted; the close line counts them and does not keep the session open for them.
 
 ## Move the team release
 

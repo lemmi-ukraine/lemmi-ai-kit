@@ -626,7 +626,8 @@ The rules members follow when they write the map:
 - a file git ignores in your clone, such as a generated document, counts as a source file too: never
   accept a service for one, because every other member's clone would then differ;
 - whoever merges a change to a service's declared files writes the map and accepts it;
-- commit the map on its own and push it promptly;
+- commit the map on its own and share it promptly: once the team project is on its host, on a branch
+  and by a pull request;
 - on a conflict, follow the recovery the run prints.
 
 ### When the team project is on its host already
@@ -634,9 +635,11 @@ The rules members follow when they write the map:
 A set-up run after the publish changes files that every member's agent loads, so they go in by a pull request. The
 commands write in the checkout itself and not in a worktree, and no block is ever written by hand instead:
 
-1. In the team project's checkout, `git status --porcelain` and `git branch --show-current`: on the default branch with nothing
-   changed, offer `git pull --no-rebase --ff-only` and go on after it. Otherwise say what you found and ask the lead first: an edit of
-   their own in a file that this run writes too would go into the commit with it, so they set it aside before.
+1. In the team project's checkout, `git status --porcelain` and `git branch --show-current`: on the default branch, offer
+   `git pull --no-rebase --ff-only`, also when files are changed: git refuses it when it would overwrite an edit, and then you stop and
+   say so. On another branch, say so and ask the lead first. An edit that is the reason for this run, such as a new rule in
+   `.ai/team-rules.md` or a new `release` line in `.ai/team-kit.toml`, stays and goes into the commit: without it the run changes
+   nothing. Any other edit of the lead's in a file that this run writes would go in too: name it, and they set it aside before.
 2. Run the six steps here as always. Their writes stay uncommitted.
 3. Go on with [Publish](team-project.md#publish), A2: its table, then the new branch, which takes the written files along, `preflight`,
    the commit by path, `preflight` again and the push of that branch. The lead opens the pull request.

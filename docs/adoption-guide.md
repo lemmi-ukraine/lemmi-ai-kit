@@ -574,7 +574,8 @@ what it cannot see and changes nothing silently:
 - **Every dry run prints one line per file,** `no change` or `changes`, so two members
   writing from complete clones at the same commits can see that they agree.
 
-Pull the team project before you write, commit the map on its own, and push it soon.
+Pull the team project before you write, commit the map on its own, and share it soon: once the team
+project is on its host, on a branch and by a pull request.
 
 #### One repository with several services
 
