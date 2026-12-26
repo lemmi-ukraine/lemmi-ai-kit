@@ -90,9 +90,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
   hold and refuses what must not be pushed;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
-  team block and that import in the specs layout. Read-only but for that write: it contacts no
-  remote and runs git only in the team project. Exit 0 ready, 1 something left or refused, 2
-  could not measure. See `team_project.py`.
+  team block and that import in the specs layout; `where` prints the team project that the folder
+  of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
+  services. Read-only but for that write: it contacts no remote and runs git only in the team
+  project, and for `where` in a service whose `.git` is a file (a worktree, a submodule) to find
+  its main checkout. Exit 0 ready, 1 something left or refused, or no team project found, 2 could
+  not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -101,7 +104,16 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times that names its basis, and a `may be stale` note when a newer hand-off
   of the plan exists. Read-only. Exit 0 read and sound, 1 a broken graph, 2 a file it could not
-  read (no Progress line; each line says how to fix it); see `plan_board.py`.
+  read (no Progress line; each line says how to fix it); see `plan_board.py`. With `--page`, in
+  place of the plans, one page that shows where every task of a team project stands, from the
+  headers of the files in its `tasks/`, on disk or in one commit (`--ref`). The page is printed
+  alone on stdout, or written to `PROGRESS.md` (`--write`, its only write), or left out
+  (`--check`); problems, notes and counts go to stderr. Exit 0 good, 1 a file that is not
+  readable or a spec whose tasks.md is not, 2 nothing built or not written; see
+  `progress_page.py`. With `--page --compare`, in place of the page, the tasks of the default
+  branch against the states of their pull requests, from a file an agent wrote: it writes
+  nothing and asks no git host. Exit 0 also when tasks differ, 1 a file that is not readable,
+  2 nothing compared; see `task_compare.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -151,12 +163,14 @@ from lemmi_ai_kit import (
     checks,
     cite_check,
     plan_board,
+    progress_page,
     provenance,
     publish,
     scaffold,
     service_index,
     spec_check,
     spec_tables,
+    task_files,
     team_project,
     usage_check,
     usage_commands,
@@ -811,8 +825,8 @@ def _build_parser() -> argparse.ArgumentParser:
     team_project_p = sub.add_parser(
         "team-project",
         help=(
-            "a team member's checks of a team project: release, services, first commit, and "
-            "the parent CLAUDE.md of the specs layout"
+            "a team member's checks of a team project: release, services, first commit, the "
+            "parent CLAUDE.md of the specs layout, and where the project is"
         ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
@@ -836,9 +850,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
+            "where prints, from a folder of the team project or of a service, a line each for the "
+            "team project's path, its layout (parent, specs or monorepo), its default branch, its "
+            "docs home inside it and the folder of its services. When only the default branch is "
+            "not known, that line says how to correct it and the exit code is 2. A repository "
+            "inside a service, a service folder that is a link and, while the team map is kept in "
+            "AGENTS.md, every service that is a repository of its own are not found. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
-            "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
-            "path is absolute."
+            "project, and for where in a service whose .git is a file (a worktree, a submodule) "
+            "to find its main checkout. Exit 0 ready, 1 something left or refused, or for where "
+            "no team project found, 2 could not measure. Every path is absolute."
         ),
     )
     team_project_p.add_argument(
@@ -846,14 +867,21 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=team_project.ACTIONS,
         help=(
             "status: the release, the services and the clone plan; preflight: the first "
-            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout"
+            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout; "
+            "where: the team project a folder belongs to"
         ),
     )
-    team_project_p.add_argument(
+    team_project_folder = team_project_p.add_mutually_exclusive_group(required=True)
+    team_project_folder.add_argument(
         "--project",
-        required=True,
         metavar="DIR",
         help="the team project, absolute: the repository that holds the team map",
+    )
+    team_project_folder.add_argument(
+        "--from",
+        dest="start",
+        metavar="DIR",
+        help="where only, in place of --project: any folder, absolute",
     )
     team_project_p.add_argument(
         "--write",
@@ -946,7 +974,10 @@ def _build_parser() -> argparse.ArgumentParser:
     board_p = sub.add_parser(
         "board",
         allow_abbrev=False,
-        help="how far along a plan is: the closed, ready and blocked tasks of its tasks.md files",
+        help=(
+            "how far along a plan is: the closed, ready and blocked tasks of its tasks.md files; "
+            "with --page, one page of all tasks of a team"
+        ),
         description=(
             "Reads each named tasks.md: the '### Task <id>:' or '### T<n>:' blocks under "
             "'## Task List', each with a '- **Status**:' that begins [ ] (open) or [x] (closed) "
@@ -964,13 +995,20 @@ def _build_parser() -> argparse.ArgumentParser:
             "as a number alone ('needs 3') is dropped. A hand-off of the plan newer than the "
             "file prints a 'may be stale' note. Writes nothing. Exit 0 read and sound, 1 a "
             "broken graph (a dependency that names no task, or a cycle), 2 a file it could not "
-            "read, which wins over 1."
+            "read, which wins over 1. With --page and no PLAN it reads the headers of the files "
+            "directly in the tasks/ of a team project instead and builds one page that shows "
+            "where every task stands. The page alone goes to stdout; the problems, the notes "
+            "and the counts go to stderr. Exit 0 good, 1 a file that is not readable, or a spec "
+            "whose tasks.md is not (the page is still built, and its total says when it is "
+            "incomplete), 2 nothing built or not written. With --page --compare it prints, in "
+            "place of the page, which tasks of the default branch do not fit the states of their "
+            "pull requests, and exits 0 also when some do not."
         ),
     )
     board_p.add_argument(
         "plans",
         metavar="PLAN",
-        nargs="+",
+        nargs="*",
         help=(
             "a tasks.md, or a spec folder meaning its tasks.md; several give one total, a "
             "file named twice counted once. A relative path resolves against the project "
@@ -985,7 +1023,51 @@ def _build_parser() -> argparse.ArgumentParser:
             "project root, whose .ai/handoffs/ the stale note reads when the project that "
             "holds a plan's .specs/ folder has none "
             "(default: from the working directory up, the nearest folder holding .ai/, else "
-            "the nearest holding .git; exits 2 when there is none)"
+            "the nearest holding .git; exits 2 when there is none). With --page it is required: "
+            "the absolute path of the team project"
+        ),
+    )
+    board_p.add_argument(
+        "--page",
+        action="store_true",
+        help="build the page of a team's tasks; takes no PLAN",
+    )
+    board_p.add_argument(
+        "--ref",
+        metavar="REF",
+        help=(
+            "with --page: build it from this commit or branch, not from the files on disk; "
+            f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
+        ),
+    )
+    board_p.add_argument(
+        "--write",
+        action="store_true",
+        help=(
+            f"with --page: write the page to {progress_page.PAGE} of the team project. A page "
+            "that this command did not write, or a link, is refused; one that would differ in "
+            "its commit and day alone is left as it is"
+        ),
+    )
+    board_p.add_argument(
+        "--check",
+        action="store_true",
+        help="with --page: print no page, only the problems, the notes and the counts",
+    )
+    board_p.add_argument(
+        "--date",
+        metavar="YYYY-MM-DD",
+        type=_usage_day,
+        help="with --page: the day to build the page for (default: today)",
+    )
+    board_p.add_argument(
+        "--compare",
+        metavar="FILE",
+        help=(
+            "with --page: compare the tasks of the default branch of origin, as last fetched, "
+            "with the states of their pull requests, and write nothing. FILE, an absolute path, "
+            "holds one JSON list of what 'gh pr view ADDRESS --json url,state' prints for each; "
+            "with the empty list [] the output names the addresses to read"
         ),
     )
 
@@ -3182,13 +3264,30 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
 
 def _cmd_team_project(args: argparse.Namespace) -> int:
     """Print team-project's report; only `parent-claude --write` writes, with service-index's
-    composition of the team block, which team_project cannot import."""
+    composition of the team block, which team_project cannot import. `where`'s lines go out as
+    UTF-8 bytes, as `--print-skills-index` does it, because its caller uses the paths as printed:
+    a `?` for a letter outside ASCII would name another folder."""
+    action = cast(str, args.action)
+    project = cast("str | None", args.project)
+    start = cast("str | None", args.start)
+    asked = start if action == team_project.WHERE else project
+    if asked is None:
+        given, wanted = (
+            ("--project", "--from") if start is None else ("--from", "--project")
+        )
+        raise _UsageError(f"team-project {action} takes {wanted} DIR, not {given}")
     outcome = team_project.run(
-        cast(str, args.action),
-        Path(cast(str, args.project)),
+        action,
+        Path(asked),
         service_index.parent_claude,
         write=cast(bool, args.write),
     )
+    if action == team_project.WHERE:
+        sys.stdout.flush()
+        text = "".join(f"{team_project.printed(line)}\n" for line in outcome.lines)
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+        return outcome.exit_code
     for line in outcome.lines:
         print(_printable(line))
     return outcome.exit_code
@@ -3217,13 +3316,83 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
 
 def _cmd_board(args: argparse.Namespace) -> int:
     """Print the board over the named plans; read-only. A relative PLAN is read against the
-    project root, as cite-check reads its FILE."""
+    project root, as cite-check reads its FILE. With --page, the page of a team's tasks."""
+    if cast(bool, args.page):
+        return _board_page(args)
+    given = {
+        "--ref": args.ref is not None,
+        "--write": args.write,
+        "--check": args.check,
+        "--date": args.date is not None,
+        "--compare": args.compare is not None,
+    }
+    if alone := [option for option, is_given in given.items() if is_given]:
+        raise _UsageError(
+            f"board takes {alone[0]} only with --page, as in: board --page {alone[0]} ..."
+        )
+    named = cast("list[str]", args.plans)
+    if not named:
+        raise _UsageError(
+            "board needs a PLAN, a tasks.md or a spec folder; for the page of a team's tasks "
+            "type: board --page --project DIR"
+        )
     root = _project_root(cast("str | None", args.project))
-    plans = [Path(plan) for plan in cast("list[str]", args.plans)]
+    plans = [Path(plan) for plan in named]
     report = plan_board.board(plans, root)
     for line in report.lines:
         print(_printable(line))
     return report.exit_code
+
+
+def _board_page(args: argparse.Namespace) -> int:
+    """Print or write the page of a team's tasks, or print their comparison with the pull requests.
+    What is printed is alone on stdout, so it can be saved; all else a run says goes to stderr. Both
+    are UTF-8 whatever the locale: a page in another script would be unreadable otherwise."""
+    if cast("list[str]", args.plans):
+        raise _UsageError(
+            "board --page reads the tasks/ of the team project and takes no PLAN: leave out the "
+            "PLAN, or leave out --page"
+        )
+    write, check = cast(bool, args.write), cast(bool, args.check)
+    states = cast("str | None", args.compare)
+    not_with_states = {
+        "--ref": args.ref is not None,
+        "--date": args.date is not None,
+        "--write": write,
+        "--check": check,
+    }
+    if states is not None and any(not_with_states.values()):
+        option = next(name for name, is_given in not_with_states.items() if is_given)
+        raise _UsageError(
+            f"board --page --compare takes no {option}: it reads the default branch of origin, "
+            "whatever the day, and writes nothing; type: board --page --project DIR --compare FILE"
+        )
+    if write and check:
+        raise _UsageError(
+            "board --page takes --write or --check, not both: --check writes nothing, and "
+            "--write says the same problems and counts"
+        )
+    project = cast("str | None", args.project)
+    if project is None:
+        raise _UsageError(
+            "board --page needs --project DIR, the absolute path of the team project"
+        )
+    if states is not None:
+        outcome = progress_page.compare(Path(project), Path(states))
+    else:
+        outcome = progress_page.run(
+            Path(project),
+            cast("str | None", args.ref),
+            cast("date | None", args.date) or date.today(),
+            write=write,
+            check=check,
+        )
+    said = "".join(f"{line}\n" for line in outcome.lines)
+    for stream, text in ((sys.stdout, outcome.page), (sys.stderr, said)):
+        stream.flush()
+        stream.buffer.write(text.encode("utf-8"))
+        stream.buffer.flush()
+    return outcome.exit_code
 
 
 def _print_usage(lines: list[str]) -> int:
