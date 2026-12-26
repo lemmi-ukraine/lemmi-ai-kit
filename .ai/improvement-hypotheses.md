@@ -19,6 +19,22 @@
 
 ## 2026-12-26
 
+### [SKILL-MODIFIED] a retrospective that nobody asked for proposes its rule changes and applies none
+- **Category:** Consistency
+- **Hypothesis:** By sending a run that nobody asked for down the proposals path, we expect an unasked retrospective to leave every rule and skill file as it was, because the page told such a run to apply its top recommendations while `AGENTS.md` allowed it only as a report.
+- **Signal:** The first three retrospectives in this repository's maintainers' sessions that start unasked on a Core build carrying this change, until 2027-03-31. The session that closes such a run reads its own transcript, which is deleted after 30 days, and writes the answer into the run's changelog entry: whether a rule or skill file was edited, and that P1 and P2 stand there as proposals. Confirmed when none edited such a file; refuted when one did; inconclusive with no such run by the date.
+- **Risk:** Proposals that nobody consolidates are lost, where an applied change was kept.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-26 — a retrospective that nobody asked for proposes its rule changes and applies none
+
+### [SKILL-MODIFIED] the session report names the skills read as files, and counts home reads for the project of the run
+- **Category:** Coverage
+- **Hypothesis:** By naming each skill whose `SKILL.md` a session read, we expect a retrospective to give a cause for a skill with no load that was followed from its file, because until now nothing in the extractor's output named it.
+- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none.
+- **Risk:** A read can be a review or an edit, so in a repository that maintains skills the count is high without any use.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-26 — the session report names the skills read as files, and counts home reads for the project of the run
+
 ### [INFRA-MODIFIED] a hook no longer waits on a named pipe, and the lessons guard's refusal names one more way that works
 - **Category:** Speed
 - **Hypothesis:** By naming, in the refusal of `gate_learnings_drain`, Edit or Write as the way to change another file whose text mentions the lessons, we expect fewer of the harmless refusals, as a share of all harmless ones, to follow an earlier one in the same session, because none of the three routes the text listed until now fitted that case, so nothing told the session what to do instead the next time.
