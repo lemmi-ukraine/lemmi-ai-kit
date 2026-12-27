@@ -224,7 +224,7 @@ home plus a consumer that must not miss it). Three or more means the drain scatt
 ### C5 — Self-contradiction sweep
 
 A promotion that corrects a fact must correct **every** statement of that fact in the same file and
-its siblings: search for the *old* claim as the `post-task-review` skill's `references/rule-text-review.md` says, in its section "Searching for the old wording".
+its siblings: search for the *old* claim as `references/rule-text-review.md` of the `post-task-review` skill (Core), section 'Searching for the old wording', says.
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
