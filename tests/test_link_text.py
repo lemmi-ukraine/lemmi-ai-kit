@@ -191,7 +191,13 @@ def test_a_map_from_one_kind_of_clone_is_current_in_the_other(
 
 
 @pytest.mark.parametrize(
-    "target", ["../shipping/openapi.yaml", "openapi.yaml", "a/../../shipping/x.yaml"]
+    "target",
+    [
+        "../shipping/openapi.yaml",
+        "openapi.yaml",
+        "a/../../shipping/x.yaml",
+        "ext/openapi.yaml",
+    ],
 )
 def test_a_text_that_leads_out_of_the_repository_or_to_itself_opens_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str
@@ -202,6 +208,8 @@ def test_a_text_that_leads_out_of_the_repository_or_to_itself_opens_nothing(
     billing, shipping = hosted(tmp_path, files), hosted(tmp_path, other, "shipping")
     _, texts = two_clones(tmp_path, billing, shipping)
     held_as_text(texts / "billing", files)
+    # A folder's link that the disk has and git does not: no text says where it leads.
+    put(texts / "billing", {"ext": Link("../shipping")})
 
     code, out = read(capsys, texts)
 
