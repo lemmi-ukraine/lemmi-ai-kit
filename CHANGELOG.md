@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the page on sharing a task or doc change says that its `gh pr create` has now run on GitHub as printed
+- **What:** the run status of `sharing-a-change.md` and the "Not verified" line of the adoption guide say that the command of step 7 that opens the pull request ran on GitHub as printed, on 2026-12-26. The request for a review is still marked as not run there.
+- **Why:** both pages said it had run only in another form. It has since run as printed, during a trial on 2026-12-26.
+- **Files:** `plugins/core/skills/team-progress/references/sharing-a-change.md`, `docs/adoption-guide.md`
+- **Affected workflows:** `team-progress` and `team-docs`, which share a change through this page
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: on Windows, the worker watch reads each file's time from the disk, and the compaction card finds the main worktree behind a folder link
 - **What:**
   - `watch_workers.py`, the script of `orchestrate` that reports how old each worker's last change is, asks the disk for a file's time. On Windows it took the time that the folder listing gave;
