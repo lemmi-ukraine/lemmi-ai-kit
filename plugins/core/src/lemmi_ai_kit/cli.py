@@ -923,7 +923,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
             "then lists each service of the team map as present, present in a folder of another "
             "name, present with another remote, "
-            "present but not a repository, missing, refused or with no clone URL, and prints "
+            "present without its files, present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold (on a later "
             "push with --branch it only counts them) and refuses a file under a service folder (one "

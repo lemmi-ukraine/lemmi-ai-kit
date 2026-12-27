@@ -7,6 +7,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
 - `status` compares the installed kit's release with the team's (`release_check`), then lists
   each service of the team map with one state: `present`, `present, other folder` (its clone is
   there under a name no row holds), `present, other remote` (or `present, no remote`),
+  `present, without its files` (a clone that git did not finish: `_unfinished`; the team
+  project's own clone gets a line of its own),
   `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
@@ -129,10 +131,11 @@ import os
 import re
 import shlex
 import stat
+import struct
 import tomllib
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -368,6 +371,8 @@ class ServiceState(Enum):
     OTHER_REMOTE = "present, other remote"
     # The same state as another remote, for a repository that names none: left, never touched.
     NO_REMOTE = "present, no remote"
+    # A clone that no checkout was finished in. Its folder is there, so nothing else would tell.
+    NO_FILES = "present, without its files"
     NOT_A_REPOSITORY = "present, not a repository"
     MISSING = "missing"
     REFUSED = "refused"
@@ -378,7 +383,7 @@ class ServiceState(Enum):
 @dataclass(frozen=True)
 class Service:
     """One service of the team map as `status` judges it. `detail` is the reason of a refusal
-    or of a state that could not be measured; `command` is the clone command of a missing
+    or of a state that could not be measured, or the way out of a state; `command` is the clone command of a missing
     service, empty otherwise."""
 
     name: str
@@ -669,35 +674,42 @@ def _remote_name(section: re.Match[str]) -> str | None:
     return None
 
 
-def remote_urls(path: Path, text: str) -> dict[str, str]:
-    """Each remote's first `url` in the git configuration `text` of the file `path`, by remote
-    name, a value continued on the next line read as git reads it (`_continues`). Could not
-    measure, naming the line, for a line that does not parse as git configuration or a key before
-    any section."""
-    remotes: dict[str, str] = {}
-    current: str | None = None
-    in_section = False
+def _config_entries(
+    path: Path, text: str
+) -> Iterator[tuple[re.Match[str], str, str | None]]:
+    """Each entry of the git configuration `text` of the file `path`: its section's header, its key
+    in lower case and its value as written, None for a key alone, a value continued on the next line
+    read as git reads it (`_continues`). Could not measure, naming the line, for a line that does not
+    parse as git configuration or a key before any section."""
+    section: re.Match[str] | None = None
     lines = enumerate(text.splitlines(), start=1)
     for number, line in lines:
         whole = line
         while _continues(whole):
             whole = whole[:-1] + next(lines, (0, ""))[1]
         rest = whole.strip()
-        section = _SECTION_RE.fullmatch(rest)
-        if section is not None:
-            current = _remote_name(section)
-            in_section = True
-            rest = section["rest"].strip()
+        header = _SECTION_RE.fullmatch(rest)
+        if header is not None:
+            section = header
+            rest = header["rest"].strip()
         if not rest or rest[0] in "#;":
             continue
         entry = _KEY_RE.fullmatch(rest)
-        if entry is None or not in_section:
+        if entry is None or section is None:
             raise CouldNotMeasure(
                 path, number, "a line that does not parse as git configuration"
             )
-        value = entry["value"]
-        if current is not None and entry["key"].lower() == "url" and value is not None:
-            remotes.setdefault(current, _config_value(value))
+        yield section, entry["key"].lower(), entry["value"]
+
+
+def remote_urls(path: Path, text: str) -> dict[str, str]:
+    """Each remote's first `url` in the git configuration `text` of the file `path`, by remote
+    name; could not measure as `_config_entries` is."""
+    remotes: dict[str, str] = {}
+    for section, key, value in _config_entries(path, text):
+        remote = _remote_name(section)
+        if remote is not None and key == "url" and value is not None:
+            remotes.setdefault(remote, _config_value(value))
     return remotes
 
 
@@ -709,17 +721,20 @@ def repository_remotes(repository: Path) -> dict[str, str]:
 
 
 def _remotes_in(config: Path) -> dict[str, str]:
+    return remote_urls(config, _config_text(config))
+
+
+def _config_text(config: Path) -> str:
     if not workspace.is_file(config):
         raise CouldNotMeasure(config, None, "it is not a file")
     try:
-        text = config.read_bytes().decode("utf-8")
+        return config.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         raise CouldNotMeasure(config, None, "it is not UTF-8 text") from None
     except OSError as error:
         raise CouldNotMeasure(
             config, None, f"it could not be read ({type(error).__name__})"
         ) from None
-    return remote_urls(config, text)
 
 
 def _chosen(remotes: dict[str, str]) -> str | None:
@@ -1105,8 +1120,209 @@ def compared_remote(checkout: Path, url: str) -> ServiceState:
     return _compared_remote(_remotes_in(store / "config"), url)
 
 
+# An entry of git's list of files, `index`: ten numbers (the first and the third are the times at
+# which git wrote the file, the seventh its kind), then the id, the flags and the name.
+_ENTRY_NUMBERS = struct.Struct(">10I")
+_FLAGS = struct.Struct(">H")
+_MORE_FLAGS = 0x4000
+# Of the second flags: a sparse checkout keeps the file off the disk, or `git add -N` named it.
+_LEFT_OUT = 0x6000
+_IN_CONFLICT = 0x3000
+
+
+def _never_written(
+    folder: Path, index: bytes, id_length: int
+) -> tuple[list[str], bool]:
+    """The files that git's list `index` of the clone `folder` names, that are not there and that git
+    never wrote: their entries hold no time, which git notes when it writes a file or finds it. A file
+    that was deleted keeps its time until the deletion is staged and taken back. And whether these are
+    all the files of the list that belong in the folder. Not read, and then no file is named: a list in
+    git's version 4, which a setting asks for, and one that is damaged. With `core.splitIndex` a part of
+    the list lies in a second file, which is not read: files there are missed, and whether all are
+    missing is told of the rest alone."""
+    found: list[str] = []
+    every = True
+    if index[:4] != b"DIRC" or int.from_bytes(index[4:8]) not in (2, 3):
+        return [], False
+    start = 12
+    for _ in range(int.from_bytes(index[8:12])):
+        at = start + _ENTRY_NUMBERS.size + id_length
+        if at + 2 * _FLAGS.size > len(index):
+            return [], False
+        changed, _, written, _, _, _, kind, *_ = _ENTRY_NUMBERS.unpack_from(
+            index, start
+        )
+        (flags,) = _FLAGS.unpack_from(index, at)
+        at += _FLAGS.size
+        more = 0
+        if flags & _MORE_FLAGS:
+            (more,) = _FLAGS.unpack_from(index, at)
+            at += _FLAGS.size
+        end = index.find(b"\0", at)
+        if end < 0:
+            return [], False
+        name = index[at:end].decode("utf-8", "surrogateescape")
+        start += (end - start) // 8 * 8 + 8
+        if not name or more & _LEFT_OUT or f"{kind:o}" == _GITLINK:
+            continue
+        if changed or written or flags & _IN_CONFLICT or os.path.lexists(folder / name):
+            every = False
+        else:
+            found.append(name)
+    return found, every
+
+
+def _refs_in(store: Path) -> set[bytes]:
+    """The name of every branch, tag and remote branch in the git folder `store`. No part of such a
+    name starts with a dot, as a file that a system adds to a folder does."""
+    packed = (_read(store / "packed-refs") or b"").splitlines()
+    names = {line.split(b" ", 1)[-1] for line in packed if line[:1].isalnum()}
+    for folder, _, files in os.walk(store / "refs"):
+        inside = Path(folder).relative_to(store)
+        names |= {
+            os.fsencode((inside / name).as_posix())
+            for name in files
+            if not name.startswith(".")
+        }
+    return names
+
+
+def _settings(config: Path) -> list[tuple[re.Match[str], str, str | None]]:
+    """The entries of the git configuration `config` (`_config_entries`); none when it does not read,
+    which the check of the remote names."""
+    try:
+        return list(_config_entries(config, _config_text(config)))
+    except CouldNotMeasure:
+        return []
+
+
+def _plain_settings(config: Path) -> dict[tuple[str, str], str]:
+    """The entries of `config` whose section has no subsection, by section and key, in lower case."""
+    return {
+        (section["name"].lower(), key): _config_value(value or "").lower()
+        for section, key, value in _settings(config)
+        if section["sub"] is None
+    }
+
+
+def _since_clone(store: Path) -> tuple[bool, bool]:
+    """By git's own log of `HEAD`: whether nothing touched `HEAD` since `git clone`, and whether it is
+    still at the commit that was cloned, as after `git reset` or a new branch. After a commit, a pull
+    or a plain `git stash`, a file that git's list holds with no time is mostly one a member deleted.
+    git notes no stash by path there, and in a clone made with `-b <tag>` none at all."""
+    log = (_read(store / "logs" / "HEAD") or b"").splitlines()
+    if not log or b"\tclone: from " not in log[0]:
+        return False, False
+    moves = (line.partition(b" ") for line in log[1:])
+    same = all(old and rest.startswith(old + b" ") for old, _, rest in moves)
+    return len(log) == 1, same
+
+
+# In the order to run them. No command changes a file that is there, so nothing a member changed
+# meanwhile is lost; `git read-tree` would drop what is staged, so it is for a clone without a list.
+_REPAIR_START = (
+    "run in that folder, in this order: `git config core.longpaths true` (on Windows only, where git "
+    "refuses a long path), "
+)
+_REPAIR_END = (
+    "`git checkout-index --all --quiet`, `git status`; an error that one of them prints names what "
+    "still stops it, and a file that the last one calls modified though nobody changed it was cut off: "
+    "`git restore -- <file>` writes it anew"
+)
+
+
+def _fetch_and_switch(config: Path) -> str:
+    """The commands for a clone with no branch checked out. git notes which branches to fetch only
+    after a clone has fetched them, so a clone that was killed before that may lack the setting."""
+    entries = _settings(config)
+    names = {_remote_name(section) for section, key, _ in entries if key == "url"}
+    names.discard(None)
+    remote = "origin"
+    if len(names) == 1:
+        remote = str(names.pop())
+    if not re.fullmatch(_USER, remote):
+        remote = "<remote>"
+    noted = any(
+        _remote_name(section) and ":refs/remotes/" in (value or "")
+        for section, _, value in entries
+    )
+    branches = "" if noted else f'`git remote set-branches --add {remote} "*"`, '
+    return (
+        f"{_REPAIR_START}{branches}`git fetch {remote}`, `git switch <branch>` with the branch the team "
+        "works from; an error that one of them prints names what still stops it"
+    )
+
+
+def _has_packs(store: Path) -> bool:
+    """Whether the git folder `store` holds a pack, or the part of one that a killed fetch left. A folder
+    that may not be listed raises the system's error, which stops the run: `Path.glob` gives nothing for
+    it, on some versions of Python below a closed folder too, and the clone would be called ready."""
+    try:
+        return any("pack" in name for name in os.listdir(store / "objects" / "pack"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def _unfinished(folder: Path) -> str:
+    """The way out of a clone in `folder` that git did not finish, or "" for one it did, read from its
+    `.git` with no git run. git writes its list of files, `index`, at the end of a checkout, so a clone
+    that ended with "Clone succeeded, but checkout failed" has none, nor has one made with
+    `--no-checkout` or one killed in its fetch. With the list there, `git read-tree` may have written
+    it and no file: so a file it names is looked for too (`_never_written`), as long as nothing else was
+    done in the clone (`_since_clone`), or none of them is there and `HEAD` is where the clone left it.
+    A clone of a repository with no commit lacks no file. Not seen: a clone without the list whose
+    branches git keeps in `reftable`; one that lacks a part of its files after `git add`, `git reset`,
+    `git stash`, a forced checkout or a new branch, or whose log of `HEAD` is switched off or has
+    expired; a file that was cut off; and what `_never_written` does not read. A finished new clone is
+    taken for such a one after a deletion that was staged, or stashed where git does not note it
+    (`_since_clone`), and taken back; the text names that cause."""
+    store = folder / ".git"
+    settings = _plain_settings(store / "config")
+    if settings.get(("extensions", "worktreeconfig")) == "true":
+        settings |= _plain_settings(store / "config.worktree")
+    if settings.get(("core", "bare")) == "true":
+        return ""
+    index = _read(store / "index")
+    if index is not None:
+        long_ids = settings.get(("extensions", "objectformat")) == "sha256"
+        files, every = _never_written(folder, index, 32 if long_ids else 20)
+        untouched, same_commit = _since_clone(store)
+        if not files or not (untouched or (every and same_commit)):
+            return ""
+        return (
+            f"{len(files)} of the files git lists are not there, {_named(printed(files[0]))} first: "
+            "git did not write them, or somebody deleted them here, and then leave it so; to write "
+            f"them {_REPAIR_START}{_REPAIR_END}"
+        )
+    if workspace.present(store / "reftable"):
+        return ""
+    busy = (
+        "; `.git/index.lock` is there: wait while git still works in the folder, and remove that "
+        "file when none does"
+        if workspace.present(store / "index.lock")
+        else ""
+    )
+    head = (_read(store / "HEAD") or b"").strip()
+    branch = head.removeprefix(b"ref:").strip()
+    refs = _refs_in(store)
+    if branch in refs or _OBJECT_ID_RE.fullmatch(head):
+        return (
+            f"git stopped before all of them were written; {_REPAIR_START}`git read-tree HEAD`, "
+            f"{_REPAIR_END}{busy}"
+        )
+    # git gives `HEAD` this name while a clone fetches; an older git leaves only what it fetched.
+    fetching = branch == b"refs/heads/.invalid"
+    if refs or fetching or _has_packs(store):
+        return (
+            "git stopped before it checked a branch out; wait while a git clone still runs in the "
+            "folder, then "
+            f"{_fetch_and_switch(store / 'config')}{busy}"
+        )
+    return ""
+
+
 def _present(path: Path, url: str | None) -> ServiceState:
-    """The state of a folder that is there; it reads the folder's `.git/config` and nothing
+    """The state of a folder that is there; it reads files of the folder's `.git` and nothing
     else, and runs no git in it."""
     if not workspace.is_folder(path):
         return ServiceState.NOT_A_REPOSITORY
@@ -1120,9 +1336,14 @@ def _present(path: Path, url: str | None) -> ServiceState:
             "it is a file, as a worktree's or a submodule's is, and the remote is read from a "
             ".git folder only",
         )
-    if url is None:
-        return ServiceState.PRESENT
-    return _compared_remote(repository_remotes(path), url)
+    state = (
+        ServiceState.PRESENT
+        if url is None
+        else _compared_remote(repository_remotes(path), url)
+    )
+    if state is ServiceState.PRESENT and _unfinished(path):
+        return ServiceState.NO_FILES
+    return state
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:
@@ -1154,7 +1375,9 @@ def judge_service(
     path = folder / name
     try:
         if workspace.present(path):
-            return Service(name, _present(path, url))
+            state = _present(path, url)
+            detail = _unfinished(path) if state is ServiceState.NO_FILES else ""
+            return Service(name, state, detail)
     except CouldNotMeasure as problem:
         return Service(name, ServiceState.NOT_MEASURED, _where(problem, folder))
     if url is None:
@@ -1182,9 +1405,9 @@ def _held_elsewhere(
         if entry.startswith(".") or entry.casefold() in named:
             continue
         try:
-            if (
-                not workspace.is_link(path)
-                and _present(path, url) is ServiceState.PRESENT
+            if not workspace.is_link(path) and _present(path, url) in (
+                ServiceState.PRESENT,
+                ServiceState.NO_FILES,
             ):
                 found.append(entry)
         except CouldNotMeasure:
@@ -1505,12 +1728,28 @@ def _judged_rows(
 
 
 def _monorepo_status(
-    release: ReleaseCheck, tracked: Path, compose: ComposeParentClaude
+    release: ReleaseCheck,
+    tracked: Path,
+    compose: ComposeParentClaude,
+    own_line: str | None,
 ) -> Outcome:
     """`status` in a monorepo: the release and the team block of its own `CLAUDE.md` only. Its
     service folders come with the one clone, so no service is listed and nothing is cloned."""
     team_block = _team_block_check(tracked, tracked, compose, release.state)
-    return _status_lines(release, tracked, (), team_block, services_listed=False)
+    return _status_lines(
+        release, tracked, (), team_block, services_listed=False, own_line=own_line
+    )
+
+
+def _own_clone_line(project: Path) -> str | None:
+    """The line on the clone of the team project itself, when git did not finish it. A worktree's `.git`
+    is a file, and no clone made it."""
+    if not workspace.is_folder(project / ".git"):
+        return None
+    repair = _unfinished(project)
+    if not repair:
+        return None
+    return f"team project: {ServiceState.NO_FILES.value}: {repair}"
 
 
 def _status_lines(
@@ -1520,8 +1759,11 @@ def _status_lines(
     team_block: TeamBlockCheck | None,
     services_listed: bool = True,
     maps_line: str | None = None,
+    own_line: str | None = None,
 ) -> Outcome:
     lines = [*release.lines]
+    if own_line is not None:
+        lines.append(own_line)
     if services_listed:
         lines.append(f"services in {folder}:")
     lines += [_service_line(service) for service in services]
@@ -1538,6 +1780,7 @@ def _status_lines(
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
     left += maps_line is not None
+    left += own_line is not None
     left += team_block is not None and team_block.state is TeamBlock.NOT_CURRENT
     left += team_block is not None and team_block.import_missing
     if (
@@ -1601,27 +1844,31 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
     `compose` gives the current team block, read in every layout but the parent layout with its
     map in `AGENTS.md`, which has none."""
+    own_line = None
     try:
+        own_line = _own_clone_line(project)
         block, rows = _map_rows(project)
         folder, checkout = _place_of_services(block)
         tracked = block.tracked_location
         release = release_check(tracked)
         same = workspace.same_path(folder, checkout)
         if same and _reads_as_monorepo(tracked, checkout, rows):
-            return _monorepo_status(release, tracked, compose)
+            return _monorepo_status(release, tracked, compose, own_line)
         judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
         services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]
     except CouldNotMeasure as problem:
         release = release_check(project)
-        return Outcome(
-            (*release.lines, problem.render(project), "status: could not measure"), 2
-        )
+        own = () if own_line is None else (own_line,)
+        stop = problem.render(project)
+        return Outcome((*release.lines, *own, stop, "status: could not measure"), 2)
     team_block = None
     # With some rows its own folders, its `CLAUDE.md` is checked as a monorepo's is.
     if not same or block.in_map_file or len(judged) < len(rows):
         team_block = _team_block_check(folder, checkout, compose, release.state)
     maps_line = _maps_line(folder, services)
-    outcome = _status_lines(release, folder, services, team_block, maps_line=maps_line)
+    outcome = _status_lines(
+        release, folder, services, team_block, maps_line=maps_line, own_line=own_line
+    )
     if unread is None:
         return outcome
     return Outcome((unread, *outcome.lines), outcome.exit_code)
