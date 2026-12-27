@@ -41,6 +41,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
   `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
+  Its `overview` target, `lint overview FILE`, never part of `lint all`, names each table row of a
+  spec's overview whose cells are not as many as its header's, with both counts: a page drops a
+  cell past the last column, so an answer or an approval in it is not seen. It writes nothing and
+  is report-only: its last line is `OVERVIEW OK` or `OVERVIEW BROKEN` with exit 0, or
+  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read or that holds no table. It
+  takes no other option than `--project`.
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, or is absent here while the tip of a branch or
@@ -162,7 +168,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import subprocess
 import sys
 import tomllib
 import traceback
@@ -211,11 +216,14 @@ from lemmi_ai_kit.manifest import (
     repository_root,
     skills_root,
 )
-from lemmi_ai_kit.programs import find_program
 
 # The folder that holds a project's kit files. `scaffold` writes into `<target>/.ai/`, so a target
 # that is a `.ai` folder, or lies inside one, would get a second kit tree inside the first.
 _KIT_FOLDER = ".ai"
+
+# A `lint` target that is a parser choice and a branch of `_cmd_lint`, never a member of
+# `checks.LINT_TARGETS`: `lint all` runs every member of that.
+_OVERVIEW_TARGET = "overview"
 
 # The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
 _GIVEN = "_options_given"
@@ -297,12 +305,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. The hand-off template is the exception: a copy that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -433,7 +441,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "reads --project. The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
-            "refresh. The 'instructions' target, part of 'all', "
+            "refresh. The 'overview' target, never part of 'all', names the table rows of a "
+            "spec's overview with more or fewer cells than their header. "
+            "The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget; in a folder of a repository, such "
             "as a monorepo's service folder, together with those of the folders above it."
@@ -448,14 +458,16 @@ def _build_parser() -> argparse.ArgumentParser:
             *checks.LINT_TARGETS,
             body_lint.TARGET,
             block_check.BLOCKS_TARGET,
+            _OVERVIEW_TARGET,
         ),
         help=(
             "which data file to lint, or 'instructions' to measure the instruction file "
             "Codex loads at the root against its byte budget, or 'body' to read a pull "
             "request's text before it is posted, or 'blocks' to check that the kit's "
-            "marked blocks in AGENTS.md and CLAUDE.md are whole (report-only: exit 0 with "
-            "findings, 2 for a file it cannot read) (default: all; 'body' and 'blocks' are "
-            "never part of it)"
+            "marked blocks in AGENTS.md and CLAUDE.md are whole, or 'overview' to name the "
+            "table rows of a spec's overview with a wrong number of cells (both report-only: "
+            "exit 0 with findings, 2 for a file it cannot read) (default: all; 'body', "
+            "'blocks' and 'overview' are never part of it)"
         ),
     )
     lint_p.add_argument(
@@ -464,7 +476,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "with 'handoffs', check only this hand-off; with 'body', the file that holds "
-            "the pull request's text; write it right after the target. A relative path "
+            "the pull request's text; with 'overview', the spec's overview.md; write it "
+            "right after the target. A relative path "
             "resolves against the project root, not the working directory. With "
             "'handoffs', a README named here is checked too, and after the note's own "
             "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
@@ -1840,10 +1853,12 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         raise _UsageError(
             f"{' and '.join(body_options)} only with the 'body' target, not '{target}'"
         )
+    if target == _OVERVIEW_TARGET:
+        return _lint_overview(root, args)
     if named_file is not None and target != "handoffs":
         raise _UsageError(
             f"FILE is only valid with the 'handoffs' target, not '{target}' "
-            "(the 'body' target takes one too)"
+            "(the 'body' and 'overview' targets take one too)"
         )
     if list_commands and target != "handoffs":
         raise _UsageError("--list-commands needs the 'handoffs' target")
@@ -1956,21 +1971,7 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
         raise _UsageError(
             "the 'body' target needs a FILE: the file that holds the text"
         )
-    unused = [
-        flag
-        for flag, given in (
-            ("--since", args.since is not None),
-            ("--list-entries", args.list_entries),
-            ("--resolve-anchors", args.resolve_anchors),
-            ("--list-commands", args.list_commands),
-            ("--stand-in", bool(args.stand_in)),
-            ("--check-digests", args.check_digests),
-            ("--print-digest", args.print_digest is not None),
-        )
-        if given
-    ]
-    if unused:
-        raise _UsageError(f"{' and '.join(unused)} do not apply to the 'body' target")
+    _refuse_lint_options(args, body_lint.TARGET)
     candidate = Path(named)
     path = candidate if candidate.is_absolute() else root / candidate
     shown = checks.display_path(path, root)
@@ -1988,6 +1989,72 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
     for line in report.lines:
         print(_printable(line))
     return report.exit_code
+
+
+def _refuse_lint_options(args: argparse.Namespace, target: str) -> None:
+    """A usage error that names each option of the other lint targets given with `target`."""
+    unused = [
+        flag
+        for flag, given in (
+            ("--since", args.since is not None),
+            ("--list-entries", args.list_entries),
+            ("--resolve-anchors", args.resolve_anchors),
+            ("--list-commands", args.list_commands),
+            ("--stand-in", bool(args.stand_in)),
+            ("--check-digests", args.check_digests),
+            ("--print-digest", args.print_digest is not None),
+        )
+        if given
+    ]
+    if unused:
+        raise _UsageError(
+            f"{' and '.join(unused)} do not apply to the '{target}' target"
+        )
+
+
+def _lint_overview(root: Path, args: argparse.Namespace) -> int:
+    """`lint overview FILE`: each table row whose cells are not as many as its header's.
+
+    Report-only, with a verdict of its own for the reason `_lint_blocks` gives. A file with no
+    table is not a pass: every overview has some, so it is another file or its tables are broken."""
+    named = cast("str | None", args.file)
+    if named is None:
+        raise _UsageError("the 'overview' target needs a FILE: the spec's overview.md")
+    _refuse_lint_options(args, _OVERVIEW_TARGET)
+    # An absolute FILE replaces `root` in this join.
+    path = root / named
+    try:
+        tables = spec_tables.counted_rows(spec_tables.read_document(path).lines)
+        if not tables:
+            raise spec_tables.CouldNotMeasure(path, None, "it holds no table")
+    except spec_tables.CouldNotMeasure as error:
+        print(_printable(f"OVERVIEW NOT CHECKED: {error.render(root)}"))
+        return 2
+    where = checks.display_path(path, root)
+    broken = 0
+    for table in tables:
+        for row in table:
+            if row.cells == row.columns:
+                continue
+            broken += 1
+            if row is table[0]:
+                shows = "no table, because this is the line under the header"
+            elif row.cells > row.columns:
+                shows = f"only the first {row.columns}"
+            else:
+                shows = "the missing ones empty"
+            print(
+                _printable(
+                    f"{where}:{row.line}: NOTE: {row.cells} cell(s), its header "
+                    f"{row.columns}: a page shows {shows}"
+                )
+            )
+    rows = sum(len(table) - 1 for table in tables)
+    print(
+        f"OVERVIEW {'BROKEN' if broken else 'OK'}: {broken} finding(s), {rows} row(s) in "
+        f"{len(tables)} table(s)"
+    )
+    return 0
 
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:
@@ -2070,10 +2137,6 @@ def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool)
     return 0 if failing == 0 else 1
 
 
-# How long `learnings-file` waits for `git status` before it takes the file as held.
-_GIT_STATUS_TIMEOUT_SECONDS = 10
-
-
 def _learnings_stem(task: str | None, topic: str | None, today: date) -> str:
     """The stem of the store file a session writes: its task's slug, or today's date and its
     topic for a session with no task. A usage error for both flags or neither, and for a value
@@ -2102,41 +2165,74 @@ def _create_exclusively(path: Path) -> bool:
     return True
 
 
+def _repository_top(folder: Path) -> Path | None:
+    """The nearest folder from `folder`, a resolved path, up that holds `.git`; None when none does."""
+    return next(
+        (
+            at
+            for at in (folder, *folder.parents)
+            if os.path.lexists(at / workspace.GIT_ENTRY)
+        ),
+        None,
+    )
+
+
+def _without_filters(top: Path, place: Path) -> tuple[str, ...]:
+    """The `settings` of one git call from `place`, a folder of the repository `top`, that starts no
+    content filter: each filter that git's settings name, emptied, and required no more, or git
+    would stop where it needs one. A file that git reads again, because its size or time changed,
+    then counts as changed when the filter gives it another form. Raises `_GitFailed` for a filter
+    with `=` in its name: `-c` cuts a setting at the first one, so git would start that filter
+    all the same.
+
+    The list is asked from `place` too: git takes a folder on the way up that holds what a `.git`
+    holds for the repository, and then reads the settings of that one, which `top` does not name."""
+    here = ("-C", str(place))
+    names = os.fsdecode(
+        _git(top, "config", "--list", "--name-only", "-z", settings=here)
+    )
+    filters = {
+        name.rpartition(".")[0]
+        for name in names.split("\0")
+        if name.startswith("filter.")
+    }
+    if any("=" in name for name in filters):
+        raise _GitFailed("a filter with `=` in its name cannot be switched off")
+    emptied = ("clean=", "process=", "required=false")
+    return here + tuple(
+        word
+        for name in sorted(filters)
+        for value in emptied
+        for word in ("-c", f"{name}.{value}")
+    )
+
+
 def _held(root: Path, relative: str, path: Path) -> str | None:
     """Why the default file is held, as the words that follow its path in a refusal, or None
     when it is not: it holds a change no commit holds, so writing there could mix two sessions'
     lines (modified, staged, untracked or ignored). Anything there that is no regular file, and
-    a file git cannot answer for, is held too, each with its own reason."""
+    a file git cannot answer for, is held too, each with its own reason.
+
+    The repository that holds `root` answers, whatever `GIT_DIR` names, and starts no program that
+    its settings name: a project may come with settings its user never read. So a file that a
+    content filter turns into another form is held once git has to read it again."""
     if not path.is_file():
         return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
-    unanswered = "could not be checked, because git {}, so it is taken as held"
+    unanswered = "could not be checked, because {}, so it is taken as held"
+    place = Path(os.path.realpath(root))
+    top = _repository_top(place)
+    if top is None:
+        nothing = f"no git repository holds it{checks.unused_git_dir()}"
+        return unanswered.format(nothing)
+    listing = ("--porcelain", "--untracked-files=all", "--ignored")
     try:
-        done = subprocess.run(
-            [
-                find_program("git"),
-                "--no-optional-locks",
-                "-C",
-                str(root),
-                "status",
-                "--porcelain",
-                "--untracked-files=all",
-                "--ignored",
-                "--",
-                relative,
-            ],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_GIT_STATUS_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return unanswered.format("did not answer in time")
-    except (OSError, subprocess.SubprocessError):
-        return unanswered.format("could not be run")
-    if done.returncode != 0:
-        return unanswered.format(f"status exited {done.returncode}")
-    if done.stdout.strip():
+        # From the project's own folder, so that git finds the way down to it: `root` may be typed in
+        # other letter case than the disk's, and such a path from the top matches nothing.
+        settings = _without_filters(top, place)
+        changed = _git(top, "status", *listing, "--", relative, settings=settings)
+    except _GitFailed as problem:
+        return unanswered.format(problem)
+    if changed.strip():
         return (
             "holds a change no commit holds (modified, staged, untracked or ignored), so "
             "writing there could mix two sessions' lines"
@@ -2160,10 +2256,7 @@ def _names_on_refs(folder: Path) -> frozenset[str]:
     does not hold. So a file whose name is known here is seen, and a folder that is not here is an
     answer git cannot give."""
     store = Path(os.path.realpath(folder))
-    holders = (store, *store.parents)
-    top = next(
-        (at for at in holders if os.path.lexists(at / workspace.GIT_ENTRY)), None
-    )
+    top = _repository_top(store)
     if top is None:
         return frozenset()
     names: set[bytes] = set()
@@ -2589,8 +2682,9 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
 }
 
 # The scaffold report's block for a file the run would have written through a link or
-# outside the project (`scaffold.LinkReason`). ASCII only, and every path relative to the
-# project, like every line of this report after its first.
+# outside the project, or for the CLAUDE.md that AGENTS.md is a link to
+# (`scaffold.LinkReason`). ASCII only, and every path relative to the project, like every line
+# of this report after its first.
 SKIPPED_LINKS_HEADING = (
     "skipped {count} file(s) the scaffold would have written through a link or outside "
     "the project; nothing was written to them, so resolve each by hand:"
@@ -2599,7 +2693,9 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
-    "link loop": "is under a link that loops",
+    "link loop": "is under a link that loops or a chain of links too deep",
+    "broken link": "is under a link that leads to no folder",
+    "read as AGENTS.md": "is what AGENTS.md links to, and the kit's copy would import itself",
 }
 
 # The report's four action blocks, printed right after the counts line, each only when it
@@ -2684,7 +2780,8 @@ def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
 
 
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
-    """The hand-off template, the one managed file `--force` keeps instead of overwriting.
+    """The hand-off template, the one managed file `--force` keeps because it differs; a file
+    it leaves because of a link is in the last block (`_print_skipped_links_report`).
 
     Its own blocks rather than the managed-file list, because that list promises
     `--force` overwrites what it names, and for this file it does not. The wording
@@ -2732,7 +2829,8 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
 
 
 def _print_skipped_links_report(report: scaffold.Report, prefix: str) -> None:
-    """The files the run would have written through a link or outside the project.
+    """The files the run would have written through a link or outside the project, and the
+    CLAUDE.md that AGENTS.md is a link to.
 
     The last block, printed only when it lists a file, so every other block keeps its place
     and a project with no such file gets the report it always got; only `--diff`'s part,

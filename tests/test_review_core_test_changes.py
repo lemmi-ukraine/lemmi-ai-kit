@@ -21,9 +21,9 @@ THE SURFACE, in numbers the tests assert: 10 cases over the planted repository a
 cap (read from a run with `--max-rows 1`), 8 mutations, 1 stub and 1 control. The census case
 compares the printed figures with figures derived from git.
 
-THE BOUNDARY CASES, in numbers the same test asserts: 4 git settings that must not hide a removed
-assertion, 1 (a text conversion that prints nothing) that leaves a changed test file NOT CHECKED, in
-2 kinds of file (modified, deleted); 9 token lines over 3 files and 4 comment lines over 2 files;
+THE BOUNDARY CASES, in numbers the same test asserts: 5 git settings that must not hide a removed
+assertion; a changed test file that git printed nothing for, which is NOT CHECKED, in 2 kinds of
+file (modified, deleted); 9 token lines over 3 files and 4 comment lines over 2 files;
 and one case each for the places where the reader could lose a row without a word.
 """
 
@@ -551,7 +551,7 @@ def test_the_surface_is_stated_in_numbers() -> None:
     assert len({m.name for m in _MUTATIONS}) == len(_MUTATIONS), (
         "two mutations share a name"
     )
-    assert (len(_SEEN_SHAPES), len(_UNREAD_KINDS)) == (4, 2), "the git settings differ"
+    assert (len(_SEEN_SHAPES), len(_UNREAD_KINDS)) == (5, 2), "the git settings differ"
     assert sorted(len(lines) for lines in _TOKEN_FILES.values()) == [3, 3, 5]
     assert sorted(len(lines) for lines in _COMMENT_FILES.values()) == [1, 3]
 
@@ -901,15 +901,14 @@ _SEEN_SHAPES = (
         (),
     ),
     _Shape("a -diff attribute", "*.py -diff\n", (), ()),
+    _Shape(
+        "a text conversion that prints nothing",
+        "*.py diff=blank\n",
+        (("diff.blank.textconv", "true"),),
+        (),
+    ),
 )
-# The setting that stays unread: a text conversion that prints nothing leaves no hunk at all, and
-# the stat (which does not convert) still counts the removed line.
-_BLANK = _Shape(
-    "a text conversion that prints nothing",
-    "*.py diff=blank\n",
-    (("diff.blank.textconv", "true"),),
-    (),
-)
+_PLAIN = _Shape("no setting", "", (), ())
 _UNREAD_KINDS = ("modified", "deleted")
 
 
@@ -944,20 +943,43 @@ def test_a_git_setting_that_replaces_the_diff_does_not_hide_a_removed_assertion(
     assert run.result.returncode == 0, run.result.stdout
 
 
+def _run_with_no_hunk(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> _Run:
+    """White-box, as the git failure above: no git setting empties this diff any more, and a file
+    that changes between the stat and the diff cannot be timed, so the script is imported and the
+    one call that asks for --text gets nothing from git."""
+    module = _load_script()
+    real_git = module._git  # pyright: ignore[reportPrivateUsage]
+
+    def silent(root: Path | None, *args: str, **kwargs: tuple[int, ...]) -> bytes:
+        return b"" if "--text" in args else real_git(root, *args, **kwargs)
+
+    monkeypatch.setattr(module, "_git", silent)
+    monkeypatch.chdir(repo)
+    code = module.main([])
+    return _Run(
+        repo, subprocess.CompletedProcess([], code, capsys.readouterr().out, "")
+    )
+
+
 @pytest.mark.parametrize("kind", _UNREAD_KINDS)
 def test_a_changed_test_file_git_printed_no_hunk_for_is_not_checked_and_exits_two(
-    kind: str, tmp_path: Path
+    kind: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The stat says the file lost lines and git printed nothing to read them from. The section
     names the file as NOT CHECKED and exits 2; it does not count the file as read and prints no
     row for it."""
     repo = tmp_path / "repo"
-    _shaped_repo(repo, _BLANK)
+    _shaped_repo(repo, _PLAIN)
     if kind == "deleted":
         (repo / _SHAPED_PATH).unlink()
     else:
         _write(repo / _SHAPED_PATH, _SHAPED_TASK)
-    run = _run(repo)
+    run = _run_with_no_hunk(repo, monkeypatch, capsys)
     lines = _section(run, 7)
     notes = _starting(lines, "NOT CHECKED: test changes: ")
     assert len(notes) == 1 and _SHAPED_PATH in notes[0], lines
@@ -973,17 +995,20 @@ def test_a_changed_test_file_git_printed_no_hunk_for_is_not_checked_and_exits_tw
     "case", ("a line is only added", "the removal is not in a test file")
 )
 def test_the_unread_file_check_is_quiet_when_no_test_file_lost_a_line(
-    case: str, tmp_path: Path
+    case: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The near-misses, under the same text conversion: a stat with nothing removed in a test
+    """The near-misses, with no hunk from git either: a stat with nothing removed in a test
     file is not a gap, and a removed line in a file that is not a test path is not this section's."""
     repo = tmp_path / "repo"
-    _shaped_repo(repo, _BLANK)
+    _shaped_repo(repo, _PLAIN)
     if case == "a line is only added":
         _write(repo / _SHAPED_PATH, f"{_SHAPED_BASE}    return 0\n")
     else:
         _write(repo / _OTHER_PATH, _SHAPED_TASK)
-    run = _run(repo)
+    run = _run_with_no_hunk(repo, monkeypatch, capsys)
     assert run.result.returncode == 0, run.result.stdout
     assert not _starting(run.lines, "NOT CHECKED: "), run.lines
 

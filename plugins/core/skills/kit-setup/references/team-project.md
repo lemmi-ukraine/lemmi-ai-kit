@@ -31,6 +31,9 @@ flow.
   person signs in with the git host tool's own login, which they run themselves. Never run a
   command that prints a stored token (`gh auth token`, or any `--show-token` flag), and never put a
   credential in a URL: an https address carries no user name or password.
+- **A branch name stands in double quotes in every command,** the default branch's too. With a `"`,
+  a `$` or a backtick in it, run none of them, because a shell reads those inside quotes too: stop,
+  and ask the lead for another name.
 - **Run status.** Every `git` command and every kit command on this page was run against this
   release's code, with a local bare repository standing in for the git host. A line that says "run
   on GitHub 2026-12-23" also ran there that day, with `gh` 2.106.1, for an organisation's
@@ -78,17 +81,20 @@ git remote
 
 `git remote` prints nothing when there is no remote; a name it prints means that A2 or A4 (below)
 applies. Never run `git remote -v`: a remote's address can hold a token, and that command prints it.
-Where A2 or A4 needs the address the push goes to, this prints it without its user part and without a
-query, one address a line:
+In both, this prints each address a push goes to, then the one `origin` is fetched from, without its
+user part and without a query, one address a line:
 
 ```sh
 git remote get-url --push --all origin | sed -E -e 's/.*[?#].*@.*/not shown: it can hold a password/' -e 's#^([A-Za-z][A-Za-z0-9+.-]*://)?.*@#\1#' -e 's/[?#].*//'
+git remote get-url origin | sed -E -e 's/.*[?#].*@.*/not shown: it can hold a password/' -e 's#^([A-Za-z][A-Za-z0-9+.-]*://)?.*@#\1#' -e 's/[?#].*//'
 ```
 
 When it prints `not shown`, ask the lead for the repository's owner and name, never for the address.
-When it prints more than one line, stop: `git push` sends to every one, and `preflight` compares only
-with the address `origin` is fetched from. The lead leaves one push address and fills the others
-after the publish.
+Go on only at two lines that name one repository (`https` or `ssh` makes no difference). Else stop:
+`git push` sends to every push address, and `preflight` compares only with the one `origin` is fetched
+from, so an old commit could go out unread. The lead gives `origin` one address for both, with
+`git remote remove origin`, then `git remote add origin "<address>"`, never with `set-url`, which hides
+such a commit from `preflight` (below), and fills any other after the publish.
 
 Then the file check, which writes nothing:
 
@@ -145,7 +151,7 @@ git add -A                             # only while the repository has no commit
 git commit -m "Set up the team project"
 gh repo create OWNER/NAME --private --source . --remote origin   # run on GitHub 2026-12-23
 gh repo view OWNER/NAME --json visibility                        # run on GitHub 2026-12-23, with isPrivate in the same call
-git push --no-follow-tags --no-recurse-submodules -u origin <default branch>   # run on GitHub 2026-12-23, without the two --no- options
+git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"   # run on GitHub 2026-12-23, without the two --no- options
 git ls-remote origin                                             # run on GitHub 2026-12-23
 ```
 
@@ -208,7 +214,7 @@ unverified: no git host's web interface was used):
   `. _ - / : @ % + = ,`, a `%` only before two hexadecimal digits. Refuse any other, with the reason
   and no command: a shell reads some of the other characters as a command.
 - **Step 3's table** shows, among its commands, the exact `git remote add origin "<address>"` and
-  `git push --no-follow-tags --no-recurse-submodules -u origin <default branch>` lines, with that address and that branch
+  `git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"` lines, with that address and that branch
   filled in. The one yes of step 4 covers them.
 - **Step 7** runs that `git remote add` line and creates nothing. At **step 8** the visibility the
   lead gave replaces the read-back. Steps 9 and 10 run as above; the address to report is the lead's.
@@ -233,7 +239,7 @@ go into. Before step 3's table, read the visibility with step 8's command, or, w
 host, have the lead give the one the web interface shows. Not private, and internal is not, is E3. The
 table shows that visibility, the default branch and the lines of steps 6, 9 and 10. After the yes, go on
 as for a repository these steps created, creating nothing: step 8 is the reading already made, step 9 is
-`git push --no-follow-tags --no-recurse-submodules -u origin <default branch>`, and step 10 is as above. Of the bullets below
+`git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"`, and step 10 is as above. Of the bullets below
 only those on staging apply, and only when the repository already has a commit.
 
 **It prints a line: the team files go on a new branch,** and every bullet below applies. These
@@ -243,25 +249,25 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
   approval, unverified). Without it `preflight` takes the push for a first one, and refuses it because
   of the default branch beside the new one.
 - **Then see whether the two share a history.** `git ls-remote --symref origin HEAD` names the remote's
-  default branch. When this repository has commits and `git merge-base HEAD origin/<that branch>` prints
+  default branch. When this repository has commits and `git merge-base HEAD "origin/<that branch>"` prints
   nothing, no pull request can join the two, as when the lead created the remote with a README beside a
   folder already in use: say so and stop. The lead chooses: an empty repository as the remote, or the
   team files in a clone of this one.
 - **Before step 3's table,** ask the lead for the name of a new branch, and read the existing
   repository's visibility with step 8's command, which changes nothing; the address that step 2's
-  `git remote get-url` line prints gives its owner and name. With no tool for the git host, the lead
+  `git remote get-url` lines print gives its owner and name. With no tool for the git host, the lead
   gives the visibility the web interface shows.
-- **Step 3's table** shows that visibility and, filled in, the exact `git switch -c <branch>`,
-  `git add -- <paths>`, `git commit -m "<message>"` and `git push --no-follow-tags --no-recurse-submodules -u origin <branch>`
+- **Step 3's table** shows that visibility and, filled in, the exact `git switch -c "<branch>"`,
+  `git add -- <paths>`, `git commit -m "<message>"` and `git push --no-follow-tags --no-recurse-submodules -u origin "<branch>"`
   lines, each path in double quotes. When the repository is not private, and internal is not, push
   only on a yes that names its visibility.
 - **The new branch starts at the commit checked out now,** unless the lead chose another; then the line
-  is `git switch -c <branch> <commit>`. With no commit here yet, it starts at the remote's default
-  branch: `git switch --no-track -c <branch> origin/<that branch>`. Its push also sends every commit
+  is `git switch -c "<branch>" <commit>`. With no commit here yet, it starts at the remote's default
+  branch: `git switch --no-track -c "<branch>" "origin/<that branch>"`. Its push also sends every commit
   there that `origin` does not hold: the lead's other work on the default branch or on a branch of their
   own. The table's `commits already made` row names each one, as of this clone's last fetch.
 - **Never commit or push on the default branch:** run the `git switch` line after the yes, before step 5,
-  and `git push --no-follow-tags --no-recurse-submodules -u origin <branch>` at step 9.
+  and `git push --no-follow-tags --no-recurse-submodules -u origin "<branch>"` at step 9.
 - **Steps 8 and 10 differ here.** Step 8 is the reading made before the table. When the lead's yes named
   a visibility that is not private, go on to step 9: E3 is not for this repository, so never tell the
   lead to delete it or to change its visibility. At step 10, `git ls-remote origin` shows
@@ -355,7 +361,7 @@ that read them and who approves which change. The lead switches them on; without
 when the lead says so.
 After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
 branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
-`git ls-tree origin/<default branch> -- .ai/team-map.md` prints a line once it is there; while it
+`git ls-tree "origin/<default branch>" -- .ai/team-map.md` prints a line once it is there; while it
 prints nothing, say so and print no join request.
 
 | Step | What the agent does | Codex |
@@ -541,8 +547,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `CLAUDE.md` that is absent or a link gets the `team block` line only. Where no write can add the
   import, the line says why and what to do instead: rename a specs folder whose name no import can
   hold (such as one with `#` or `\`), put back an `AGENTS.md` or a specs folder that is not there to
-  load, or move the kit's blocks to the first line of the file, or right under the title when the
-  title is the first line.
+  load, or move the kit's blocks to the top of the file, right below the front matter and the title
+  it opens with, or to its first line where that is not enough.
 - **The last line:** `status: ready` (exit 0), `status: <n> left` (exit 1) or
   `status: could not measure` (exit 2).
 
@@ -597,8 +603,8 @@ team project's `AGENTS.md` reads `rules import: missing`; step 7 shows the chang
 member's yes.
 
 **A4, the member already has a clone of the team project,** a monorepo most often. They clone nothing:
-git refuses a folder that holds files. The `git remote get-url` line of Publish, step 2, run there,
-shows whether it is the same repository. With the default branch checked out (the member switches to it,
+git refuses a folder that holds files. The `git remote get-url` lines of Publish, step 2, run there,
+show whether it is the same repository. With the default branch checked out (the member switches to it,
 never you), run `git pull --ff-only` there on their yes, then go on from step 3 with that folder.
 
 **When a step fails:**

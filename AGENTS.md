@@ -562,8 +562,9 @@ paths and nothing else" above is about sessions that write here.
   to containerise.** It ships a CLI and a skills payload: no database, no HTTP dependency,
   no provider SDK. Its tests drive the real CLI and functions against real temporary
   directories and the real `git` — the same principle (real dependencies, observable
-  outcomes) with no container needed. The pack's `test-conventions` skill auto-loads here
-  whenever the pack is enabled at user scope, and it defers to this file.
+  outcomes) with no container needed. The pack's `test-conventions` skill is written for
+  services and loaded in none of 150 threads that edited the kit's Python (2026-12-15
+  retrospective): take the rules from here. A loaded copy defers to this file.
 - **`monkeypatch` sets process state; it replaces code only for a stated reason.**
   `sys.argv`, environment variables and `sys.dont_write_bytecode` are inputs the code reads,
   so setting them is legitimate. Replacing a function is allowed only to prove a guard

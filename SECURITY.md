@@ -174,12 +174,16 @@ Worth knowing, none of it a vulnerability report:
      follows its team project's, and any other the one in the nearest folder
      above it that holds `.ai/`. That one call switches off the two ways we found
      for a program to start there, git's file monitor and the fetch of a missing
-     object. Some commands that work on a team project run git in it and in the
+     object. `learnings-file` switches off both, and every content filter.
+     Some commands that work on a team project run git in it and in the
      services that its team map lists: `team-map`, `spec-check`, `team-docs stale`,
      and, in a service whose `.git` is a file, as a linked worktree's is,
      `team-project where`. These run only a few of git's commands that read,
      chosen and set so that they start none of the programs such settings can
      name, and with git's own fetching of missing objects turned off.
+     `team-project preflight`, and `board --page` when it reads the files on disk,
+     can start one kind of them, a content filter such as git-lfs's: git asks it
+     about a file that may have changed, as `git status` does.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

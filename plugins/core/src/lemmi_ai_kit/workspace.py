@@ -77,6 +77,10 @@ from pathlib import Path
 from typing import TypeAlias, cast
 
 from lemmi_ai_kit.checks import find_project_root, marks_a_project
+from lemmi_ai_kit.git_objects import (
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
+)
 
 # `_is_row` is the line test `read_table` applies, so a block in `AGENTS.md` is a table exactly
 # when the table reader would read one there; `spec_tables.py` keeps the predicate private.
@@ -1512,22 +1516,22 @@ def kit_project(folder: Path) -> Path | None:
     return resolve_kit_project(folder).path
 
 
-# `bare = true` in a git configuration, in the forms git takes for true, the key alone included.
-_BARE_RE = re.compile(rb'(?im)^[ \t]*bare[ \t]*(?:=[ \t]*"?(?:true|yes|on|1)\b|$)')
-
-
 def _is_bare(git_folder: Path) -> bool:
-    """Whether the repository of `git_folder` is bare by its own configuration, `config.worktree`
-    included, which holds the key once worktrees have a configuration of their own. A file that is
-    absent or cannot be read says nothing."""
-    for name in ("config", "config.worktree"):
+    """Whether git takes the repository of `git_folder` for bare when it opens it: by its `config`,
+    which `config.worktree` overrules once `extensions.worktreeConfig` is on, and by no other file.
+    One that is absent, cannot be read or gives no such value says nothing."""
+
+    def says(name: str, key: str) -> bool | None:
+        asked = ("config", "--file", name, "--type=bool", "--get", key)
         try:
-            data = _bytes_within(git_folder / name, GIT_POINTER_BYTES)
-        except OSError:
-            continue
-        if data is not None and _BARE_RE.search(data) is not None:
-            return True
-    return False
+            return _git(git_folder, *asked) == b"true\n"
+        except _GitFailed:
+            return None
+
+    own = None
+    if says("config", "extensions.worktreeConfig"):
+        own = says("config.worktree", "core.bare")
+    return bool(says("config", "core.bare") if own is None else own)
 
 
 def usage_project(folder: Path) -> Path | None:
@@ -1589,11 +1593,11 @@ def placed_blocks(
     file. A block the file holds is replaced where it stands. A missing block goes after the
     nearest block before it in `blocks`, or else before the nearest one after it. With none of
     them in the file, they go where the first block `remove` names stood; with none of those
-    either, at the top, under the title when the first line is a `#` title. A block taken out
-    goes with the blank line before it when a blank line or the end of the file follows it, so
-    no two blank lines meet where it stood. Every other byte is kept, line endings and a byte
-    order mark included, and the new lines take the file's first line ending. A file that does
-    not exist yet is `header`, then the blocks.
+    either, at the top, below the file's front matter and its `#` title (`lines_above_blocks`).
+    A block taken out goes with the blank line before it when a blank line or the end of the file
+    follows it, so no two blank lines meet where it stood. Every other byte is kept, line endings
+    and a byte order mark included, and the new lines take the file's first line ending. A file
+    that does not exist yet is `header`, then the blocks.
 
     Could not measure, before anything is written: a git merge conflict that stops a reader of
     one of the blocks (`merge_conflict`), named before a code block it leaves open, a block with
@@ -1725,21 +1729,56 @@ def _replaced(
     return placed
 
 
+# A line that opens or ends front matter, in full.
+FRONT_MATTER_RE = re.compile(r"---[ \t]*")
+
+
+def below_front_matter(lines: Sequence[str]) -> int | None:
+    """The index of the first line below the front matter, 0 when there is none. Claude Code ends
+    it at the first `---` after its opening line, wherever on a line that stands; None when that
+    is not a line of its own, or other white space follows the opening one, so where the text
+    begins is not certain."""
+    if not lines or lines[0].rstrip() != "---":
+        return 0
+    for index in range(1, len(lines)):
+        if "---" in lines[index]:
+            certain = FRONT_MATTER_RE.fullmatch(lines[0]) and FRONT_MATTER_RE.fullmatch(
+                lines[index]
+            )
+            return index + 1 if certain else None
+    return 0
+
+
+def lines_above_blocks(lines: Sequence[SourceLine]) -> int:
+    """How many of a file's `lines` stay above the blocks a first write puts at its top: the front
+    matter, which is none once a line stands above it, and the `#` title that is the first line of
+    the file or the first text below the front matter. 0 when neither is there, or where the front
+    matter ends is not certain (`below_front_matter`)."""
+    top = below_front_matter([line.text for line in lines])
+    if top is None:
+        return 0
+    at = top
+    while top and at < len(lines) and not lines[at].text.strip():
+        at += 1
+    title = lines[at] if at < len(lines) else None
+    heading = (
+        None if title is None or title.fenced else HEADING_RE.fullmatch(title.text)
+    )
+    return at + 1 if heading is not None and len(heading[1]) == 1 else top
+
+
 def _inserted(
     lines: Sequence[_Line],
     document: Document,
     order: Sequence[str],
     new: dict[str, list[str]],
 ) -> list[_Line]:
-    """`lines` with every block at the top: under the `#` title when the first line is one,
-    else before the first line, a blank line between the blocks and after them."""
-    first = document.lines[0] if document.lines else None
-    heading = (
-        None if first is None or first.fenced else HEADING_RE.fullmatch(first.text)
-    )
-    titled = heading is not None and len(heading[1]) == 1
-    at = 1 if titled else 0
-    piece: list[str] = [""] if titled else []
+    """`lines` with every block at the top, below the lines that stay above them
+    (`lines_above_blocks`), a blank line between the blocks and around them."""
+    at = lines_above_blocks(document.lines)
+    if lines and lines[0][1] == "\r" and lines[0][0].startswith("---"):
+        at = 0  # Claude Code reads no front matter below a line that ends in a bare CR.
+    piece: list[str] = [""] if at else []
     for position, block in enumerate(order):
         if position:
             piece.append("")

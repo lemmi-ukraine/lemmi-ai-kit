@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 import pytest
+from reader_timing import measure_doubling, report_doubling
 from test_shared_branch import not_reading, starts_recorded
 from test_spec_check import (
     FOUR_LANGUAGE,
@@ -4303,13 +4304,9 @@ def test_a_requirement_is_read_at_the_first_line_from_the_last_answer_that_spell
     assert [(item.name, item.line) for item in index.dependencies] == expected
 
 
-def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> None:
-    """declared-event-library-sources#TC-06: a requirement written with a TOML escape is
-    spelled in no line of the file, and the search for it ran to the end of the table before
-    the search for the next began, so a table of N of them cost N squared. The time is the
-    reader's alone: the files are written before it starts. The last requirement is plain, and
-    is found at its own line after every lookup before it found nothing."""
-    count = 20_000
+def _escaped_table(ws: Path, count: int) -> Callable[[], service_index.RepositoryIndex]:
+    """A repository whose pyproject table holds `count` requirements written with a TOML
+    escape and one plain one after them, and the read of it."""
     escaped = [f'  "\\u0062ar-{number}>=1",' for number in range(count)]
     pyproject = text_of(
         "[project]",
@@ -4320,13 +4317,23 @@ def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> N
         "]",
     )
     assert '"bar-0>=1"' not in pyproject  # the plant is spelled with the escape
-    ws = tmp_path / "ws"
     write(ws / "repo" / "pyproject.toml", pyproject)
     git_init(ws / "repo")
-    start = time.perf_counter()
-    index = service_index.index_repository(
+    return lambda: service_index.index_repository(
         ws, workspace.Repository("repo", ws / "repo")
     )
+
+
+def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> None:
+    """declared-event-library-sources#TC-06: a requirement written with a TOML escape is
+    spelled in no line of the file, and the search for it ran to the end of the table before
+    the search for the next began, so a table of N of them cost N squared. The time is the
+    reader's alone: the files are written before it starts. The last requirement is plain, and
+    is found at its own line after every lookup before it found nothing."""
+    count = 20_000
+    read = _escaped_table(tmp_path / "ws", count)
+    start = time.perf_counter()
+    index = read()
     elapsed = time.perf_counter() - start
     # The bound is wide on purpose: the search this replaced took minutes on this table, so
     # 5 s still tells the two apart by a wide margin, and a slow or busy machine does not
@@ -4338,6 +4345,14 @@ def test_a_table_of_escaped_requirements_is_read_in_seconds(tmp_path: Path) -> N
     ]
     assert [item.line for item in index.dependencies] == [*([None] * count), 4 + count]
     assert index.not_read == () and index.unread == ()
+
+    report_doubling(
+        "service_index.index_repository on escaped requirements",
+        measure_doubling(
+            lambda size: _escaped_table(tmp_path / f"ws{size}", size), count
+        ),
+        5.0,
+    )
 
 
 @pytest.mark.parametrize(
@@ -6307,6 +6322,70 @@ def assert_stops_at_the_teams_line(
         assert named_lines(stop) == [note], stop
         assert not set(named_lines(stop)) & set(block), stop
         assert snapshot(tmp_path) == before
+
+
+# A line of the team's own in the block that holds the table, by where it stands: the line it stands
+# before, or None for the block's end marker, and the lines planted there.
+IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
+    "above the table": (HEADER_ROW.removesuffix(" |"), (TEAM_NOTE, "")),
+    "below the table": (None, ("", TEAM_NOTE)),
+    "in a code block below it": (None, ("```text", TEAM_NOTE, "```")),
+    "a Spec location in a code block": (None, ("```text", PARENT_LOCATION, "```")),
+    "after a Spec location": (
+        HEADER_ROW.removesuffix(" |"),
+        (f"{PARENT_LOCATION} {TEAM_NOTE}", ""),
+    ),
+}
+
+
+@pytest.mark.parametrize("place", list(IN_THE_BLOCK))
+@pytest.mark.parametrize("table", ["to be moved", "map file", "old layout", "way back"])
+def test_a_line_the_team_wrote_in_the_maps_block_stops_a_run_and_is_never_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], table: str, place: str
+) -> None:
+    """A write composes the block that holds the table anew, so a line in it that is no part of the
+    table would be gone. The dry run and the write stop with exit 2 at that line and write nothing,
+    wherever the table stands and wherever it goes. The line moved as the stop says, the write goes
+    through and the line stands where it was moved to."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    old = table in ("to be moved", "old layout")
+    path = ws / "AGENTS.md" if old else map_of(ws)
+    if old:
+        write(path, old_layout())
+    else:
+        flags = ("--tracked-location", str(tracked), "--write")
+        assert si(capsys, ws, *flags).code == 0
+    option = [IN_AGENTS_MD] if table in ("old layout", "way back") else []
+    before, planted = IN_THE_BLOCK[place]
+    lines = written(path).split("\n")
+    end = TEAM_MAP_END if before is None else before
+    at = next(at for at, line in enumerate(lines) if line.startswith(end))
+    write(path, "\n".join([*lines[:at], *planted, *lines[at:]]))
+    first = at + 1 + next(n for n, line in enumerate(planted) if line)
+    # The way back removes the map file, so there the text has to leave the file.
+    out = (
+        "out of the map file" if table == "way back" else "below the block's end marker"
+    )
+    held = snapshot(tmp_path)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *option, *flags)
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert stop_line(run) == (
+            f"could not measure: {path.relative_to(ws).as_posix()}:{first} holds text inside the "
+            "team-map block that is no part of its table, which a write would remove; move that "
+            f"text {out}, then run again"
+        )
+        assert snapshot(tmp_path) == held
+    write(path, "\n".join(lines))
+    kept = ws / "AGENTS.md" if table == "way back" else path
+    if kept == path:
+        edit(path, TEAM_MAP_END, f"{TEAM_MAP_END}\n\n{TEAM_NOTE}")
+    else:
+        write(kept, f"{written(kept)}\n{TEAM_NOTE}\n")
+    run = si(capsys, ws, *option, "--write")
+    assert run.code == 0, run.out
+    assert written(kept).count(TEAM_NOTE) == 1
 
 
 @pytest.mark.parametrize("gap", ["a blank line", "no blank line"])
@@ -13989,7 +14068,53 @@ WAY_BACK_FORMS = {
     "CRLF and a byte order mark": (
         b"\xef\xbb\xbf# CLAUDE.md\r\n@AGENTS.md\r\n\r\nThe team's own line.\r\n"
     ),
+    "front matter": b"---\nowner: platform\n---\n@AGENTS.md\n\nThe team's own line.\n",
+    "front matter and a title": (
+        b"---\nowner: platform\n---\n\n# CLAUDE.md\n@AGENTS.md\n\nThe team's own line.\n"
+    ),
 }
+
+
+# The top of a file that opens with front matter, and how much of it stays above the kit's block; then
+# files that only look so, whose block goes to the top as before.
+FRONT_MATTER = "---\nowner: platform\n---\n"
+TOPS = {
+    "text below it": (FRONT_MATTER, "Our own line.\n"),
+    "a title below it": (f"{FRONT_MATTER}# Ours\n", "\nOur own line.\n"),
+    "a blank line and a title below it": (
+        f"{FRONT_MATTER}\n# Ours\n",
+        "\nOur own line.\n",
+    ),
+    "nothing below it": (FRONT_MATTER, ""),
+    "no last line end": (FRONT_MATTER.removesuffix("\n"), ""),
+    "CRLF line ends": (FRONT_MATTER.replace("\n", "\r\n"), "Our own line.\r\n"),
+    "a line that never ends it": ("", "---\nOur own line.\n"),
+    "an end that is not certain": ("", "---\n# ---- ours\n---\nOur own line.\n"),
+    "bare CR line ends, which open none": ("", FRONT_MATTER.replace("\n", "\r")),
+}
+
+
+@pytest.mark.parametrize("top", list(TOPS))
+def test_a_first_write_puts_no_block_above_front_matter(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], top: str
+) -> None:
+    """Front matter is front matter only on the first line of a file. The team block of a `CLAUDE.md`
+    and the pointer of an `AGENTS.md` that open with some go below it, under the title when one is the
+    first text there; every byte of the team's stays, and a second write changes nothing."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    above, below = TOPS[top]
+    files = [ws / "CLAUDE.md", ws / "AGENTS.md"]
+    for path in files:
+        write(path, (above + below).encode())
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    after = [path.read_bytes().decode() for path in files]
+    for text in after:
+        head, marker, rest = text.partition("<!-- lemmi-ai-kit:begin ")
+        assert marker and head.rstrip("\r\n") == above.rstrip("\r\n"), text
+        assert rest.endswith(below), text
+    assert si(capsys, ws, "--write").code == 0
+    assert [path.read_bytes().decode() for path in files] == after
 
 
 @pytest.mark.parametrize("form", list(WAY_BACK_FORMS))
@@ -14149,13 +14274,12 @@ HELD_SECTION = "held, your clone differs from the last write's"
 KEPT_SECTION = "kept without a folder"
 STRAY_SECTION = "git folders with no row"
 NOT_IN_MAP = "not in the team map"
-# The last line of a held orders: the lookup to run first, then the flag.
+# The last line of a held orders, whose clone has no remote here: who may accept, then the flag.
+# `test_writer_advice.py` holds the text for a service with one.
 APPLY_ORDERS = (
-    'orders: first run the kit\'s `team-map` with --service "orders", and take the steps it '
-    "names: when it says that only your clone differs, and your whole team merges into the branch it "
-    "names, accept nothing. In every other case accept only if your clone stands on the branch your "
-    "whole team merges into, pulled, with no edit or commit of your own, and git ignores none of the "
-    "files named above; else accept nothing. "
+    "orders: its `.git/config` names no remote, so this clone has no shared branch to compare or pull: "
+    "if your team shares this service, accept nothing here; else look at the files named above and "
+    "accept only what the map is to say, and no file in your clone that git ignores or does not track. "
     'To apply this and record your clone\'s stamp, write again with --accept "orders"'
 )
 
@@ -14329,6 +14453,51 @@ def test_an_interface_an_older_kit_took_from_test_data_stays_until_the_team_clea
         assert run.code == 0, run.out
         assert kit_changes(run) == [], run.out
         assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+
+
+@pytest.mark.parametrize("beside", ["nothing", "a real document", "an unreadable one"])
+def test_the_line_of_test_data_says_when_nothing_else_declares_a_value_of_the_kits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], beside: str
+) -> None:
+    """orders deletes its own OpenAPI document and a copy stays below its test folder, so the map
+    keeps the interface. The copy's line says so at every run, held or accepted, until the team
+    clears the cell; a value the team typed there is its own. With another document that declares the
+    name, in a form the kit cannot write, or that cannot be read, the line says nothing."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("orders-api", "v1"))
+    says = (
+        f"; the map still holds {API1}, which only test data declares now: take it out of the cell "
+        "if the service no longer has it"
+    )
+
+    def copy_line(run: Run) -> str:
+        listed = run_section(run, LISTED_SECTION)
+        (line,) = (item for item in listed if item.startswith(f"{FIXTURE_OPENAPI}:"))
+        head, _, rest = line.partition("not written: it lies below a test folder")
+        assert head, line
+        return rest
+
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert (run.code, copy_line(run)) == (0, ""), run.out
+    (ws / ORDERS_OPENAPI).unlink()
+    other = ws / "orders" / "api" / "other.openapi.yaml"
+    if beside == "a real document":
+        write(other, _openapi("orders-api", "next one"))
+    elif beside == "an unreadable one":
+        write(other, "openapi: 3.0.3\ninfo: {title: orders-api, version: v1}\n")
+    held = si(capsys, ws)
+    accepted = si(capsys, ws, "--write", "--accept", "orders")
+    later = si(capsys, ws)
+    assert held_lines(held) and not held_lines(later)
+    expected = says if beside == "nothing" else ""
+    assert [copy_line(run) for run in (held, accepted, later)] == [expected] * 3
+    if beside != "nothing":
+        return
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, "-")
+    assert copy_line(si(capsys, ws, "--write")) == ""
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, API1)
+    assert copy_line(si(capsys, ws, "--write")) == ""
 
 
 def test_a_copy_of_the_own_document_in_test_data_does_not_keep_the_old_version(

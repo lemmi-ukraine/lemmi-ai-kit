@@ -22,7 +22,9 @@ drains empty it; no session writes to it any more.
     commit does not hold; otherwise the first part file `<slug>--2.md` to `<slug>--9.md` of which
     the same is true, so sessions of one task that each commit their lessons share one part file. A
     new file is created exclusively, so two sessions never get the same one. An untracked or ignored
-    file holds such a change, and a file git cannot answer for is taken as held. A ref is a branch
+    file holds such a change, and a file git cannot answer for is taken as held. A file that a
+    content filter, such as git-crypt's, turns into another form counts as held once git has to
+    read it again, as in a fresh clone. A ref is a branch
     (the current one too), a remote-tracking branch as last fetched, a tag, or any other ref, such
     as one under `refs/backups` or the stash. A new file under a name that another branch holds
     would stop the merge of that branch, so a session can get `<slug>--2.md` where no `<slug>.md`

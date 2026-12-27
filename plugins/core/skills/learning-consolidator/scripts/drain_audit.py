@@ -785,10 +785,12 @@ def find_program(name: str) -> str:
 
 
 def _git_diff(root: Path, *args: str) -> str | None:
-    """The output of `git diff <args>` run in `root`, or None when it could not be taken."""
+    """The output of `git diff <args>` run in `root`, or None when it could not be taken. It is git's
+    own: a diff tool or a text conversion that the user has set would print other lines."""
+    own = ("--no-ext-diff", "--no-textconv")
     try:
         proc = subprocess.run(  # noqa: S603 — fixed argv, no shell
-            [find_program("git"), "-C", str(root), "diff", *args],
+            [find_program("git"), "-C", str(root), "diff", *own, *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

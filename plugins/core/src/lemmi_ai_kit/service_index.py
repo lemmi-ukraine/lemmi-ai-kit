@@ -106,7 +106,10 @@ every service with something the run could not read. Called without the fill-onl
 the merge is fill-only for every service, and called without the block's records it starts
 from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
-row no cell of which changed keeps its line byte for byte.
+row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
+part of the table, its heading or its Spec location line, as the kit writes them, is the team's,
+and a write composes the block anew: the run stops at it, its dry run too, for the team to move
+it out of the block.
 
 **Several writers.** Each member writes the map from their own clones, so a write never takes
 a clone's state for the team's. A service whose clone's stamp (its source files and digests)
@@ -312,7 +315,6 @@ from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
-    HEADING_RE,
     TEAM_MAP_COLUMNS,
     UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
@@ -324,6 +326,7 @@ from lemmi_ai_kit.spec_tables import (
     document_of,
     parse_document,
     read_document,
+    read_table,
     read_team_map_table,
     sections,
     shown,
@@ -461,6 +464,7 @@ TEAM_MAP_BEGIN = (
     "value the team wrote) -->"
 )
 TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
+TEAM_MAP_HEADING = "## Team map"
 # The map file, `<tracked location>/.ai/team-map.md`, opens with this header; the team map and
 # the overview follow with the markers above, and the provenance block below them with its own
 # (`provenance.BEGIN`). No instruction file loads it.
@@ -541,13 +545,14 @@ class Listed:
     Produces for an interface, a GraphQL root type or a route table. `name` is the name an
     OpenAPI document or a `.proto` service declares in a form the kit cannot write. Each is None
     where it does not apply, so a construction that names only the three fields above keeps
-    working."""
+    working. `test_data` marks an interface of a file below a test folder."""
 
     path: Path
     line: int | None
     what: str
     column: str | None = None
     name: str | None = None
+    test_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -1272,14 +1277,15 @@ class _Reader:
             self.listed.append(Listed(path, line, UNPRINTABLE, PRODUCES, name))
             return
         what = f"name {name or NO_VALUE}, version {version or NO_VALUE}"
-        if self._in_test_data(path):
+        test_data = self._in_test_data(path)
+        if test_data:
             what = f"{what}, {TEST_DATA}"
             if any(_interface_name(found.value) == name for found in self.found):
                 name = None
         elif name and version and CONTRACT_REF_RE.fullmatch(f"{name}@{version}"):
             self.found.append(Found(PRODUCES, f"{name}@{version}", path, line))
             return
-        self.listed.append(Listed(path, line, what, PRODUCES, name))
+        self.listed.append(Listed(path, line, what, PRODUCES, name, test_data))
 
     def _unreadable_interface(self, path: Path, line: int | None) -> None:
         what = f"name {NO_VALUE}, version {NO_VALUE}"
@@ -4085,6 +4091,13 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
 # --- the team map, the overview and the pointer ----------------------------------------------
 
 
+# Every line `spec_location` can write, in full: with more on it, the rest is the team's.
+SPEC_LOCATION_RE = re.compile(
+    r"Spec location: the (?:workspace folder, `\.specs/`"
+    r"|specs repository `(.+)`, `\1/\.specs/`)"
+)
+
+
 def spec_location(workspace_folder: Path, tracked: Path) -> str:
     if workspace.same_path(tracked, workspace_folder):
         return "Spec location: the workspace folder, `.specs/`"
@@ -4115,7 +4128,7 @@ def team_map_block(
     body = [row.text for row in rows]
     return [
         TEAM_MAP_BEGIN,
-        "## Team map",
+        TEAM_MAP_HEADING,
         "",
         location,
         "",
@@ -4140,7 +4153,7 @@ def pointer_block(
     folder."""
     return [
         POINTER_BEGIN,
-        "## Team map",
+        TEAM_MAP_HEADING,
         "",
         location,
         "",
@@ -4249,8 +4262,8 @@ DEFINITION_SIGN = "]:"
 NO_READABLE_PLACE = (
     "Claude Code may read no import where the kit's blocks stand in this file, most often "
     "because an HTML tag or an indented code block above them may still be open; move them "
-    "to the first line of the file, or right under the title when the title is the first line, "
-    "then parent-claude --write adds it"
+    "to the top of the file, right below the front matter and the title it opens with, or to its "
+    "first line where that is not enough, then parent-claude --write adds it"
 )
 # The same for a specs folder with a bracket in its name (`_may_be_a_link`).
 NAME_MAY_BE_A_LINK = (
@@ -4295,7 +4308,6 @@ UNSURE_RE = re.compile(
     rf"{AT_MARKS}(?:```|~~~|<[!?]|<(?:script|pre|style|textarea))", re.IGNORECASE
 )
 BRACKET_RE = re.compile(rf"{AT_MARKS}\[")
-FRONT_MATTER_RE = re.compile(r"---[ \t]*")
 # An opening line of front matter that ends in a carriage return alone, which opens none.
 CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
 MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
@@ -4550,22 +4562,6 @@ def _name_refusal(tracked: Path) -> str:
     return ""
 
 
-def _below_front_matter(lines: Sequence[str]) -> int | None:
-    """The index of the first line below the front matter, 0 when there is none. Claude Code ends
-    it at the first `---` after its opening line, wherever on a line that stands; None when that
-    is not a line of its own, or other white space follows the opening one, so where the text
-    begins is not certain."""
-    if not lines or lines[0].rstrip() != "---":
-        return 0
-    for index in range(1, len(lines)):
-        if "---" in lines[index]:
-            certain = FRONT_MATTER_RE.fullmatch(lines[0]) and FRONT_MATTER_RE.fullmatch(
-                lines[index]
-            )
-            return index + 1 if certain else None
-    return 0
-
-
 def _line_with(
     lines: Sequence[str], start: int, pattern: re.Pattern[str]
 ) -> int | None:
@@ -4600,7 +4596,7 @@ def _text_runs(lines: Sequence[str], marked: bool) -> Iterator[list[str]]:
     first line that may open a block whose end is not certain (`_end_unsure`, which `marked` is
     for), and at a fence or a comment that never closes."""
     run: list[str] = []
-    at = _below_front_matter(lines)
+    at = workspace.below_front_matter(lines)
     while at is not None and at < len(lines):
         text = lines[at]
         end: int | None = at
@@ -4763,23 +4759,22 @@ LINE_WITH_END_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 def _placed_by_a_write(document: Document, block: workspace.MarkedBlock) -> bool:
     """Whether the team block `block` stands where a write puts a new one
-    (`workspace.placed_blocks`): at the top of the file, or a blank line below the `#` title on
-    its first line or below its workspace-import block."""
+    (`workspace.placed_blocks`): at the top of the file, or a blank line below what stays above a
+    block there (`workspace.lines_above_blocks`) or below its workspace-import block."""
     begin = block.begin_line
     if begin == 1:
         return True
     if begin < 3 or document.lines[begin - 2].text.strip():
         return False
-    above = document.lines[begin - 3]
-    heading = None if above.fenced else HEADING_RE.fullmatch(above.text)
-    if above.number == 1 and heading is not None and len(heading[1]) == 1:
+    above = document.lines[begin - 3].number
+    if workspace.lines_above_blocks(document.lines) == above:
         return True
     try:
         imports = workspace.blocks_in(document, WORKSPACE_IMPORT)
     except CouldNotMeasure:
         # A write puts the team block beside no broken workspace-import block.
         return False
-    return any(found.end_line == above.number for found in imports)
+    return any(found.end_line == above for found in imports)
 
 
 def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None:
@@ -5223,6 +5218,15 @@ def _located(
     return _Located(folder, tracked, found)
 
 
+def _shared_by_address(rows: Sequence[TeamMapRow]) -> set[str]:
+    """The services whose row holds a Clone URL, so a team shares them."""
+    return {
+        row.service
+        for row in rows
+        if dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY)
+    }
+
+
 def _no_services(
     folder: Path,
     tracked: Path,
@@ -5233,9 +5237,7 @@ def _no_services(
     team map, to clone a service of it; where the tracked location is the workspace folder and
     no row holds a clone URL, so it can be a monorepo, to write its list of service folders. A
     monorepo whose lists name nothing says why, an untracked declaration among them."""
-    cloned = any(
-        dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY) for row in rows
-    )
+    cloned = bool(_shared_by_address(rows))
     said = [NO_SERVICE]
     if rows and (cloned or scan.service_folders is None):
         said.append(NONE_CLONED)
@@ -5287,6 +5289,17 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
+    for block in (found.map_file, found.old_table):
+        if block is None or (line := _text_beside_table(block)) is None:
+            continue
+        # The way back removes the map file, so below the block the text would go with it.
+        goes = in_agents_md and block.in_map_file
+        where = "out of the map file" if goes else "below the block's end marker"
+        raise _Stop(
+            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
+            "block that is no part of its table, which a write would remove; move that text "
+            f"{where}, then run again"
+        )
     if not scan.repositories:
         raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(
@@ -5317,6 +5330,27 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
     return (
         f"{where}: the service {service} holds a pipe, and a line with a pipe in the pointer "
         "reads as a table; rename the service, or keep the old layout with --in-agents-md"
+    )
+
+
+def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
+    """The number of the first line of the `team-map` block `block` that the team wrote beside the
+    table, which a write would drop: none of the lines the kit has ever put there, a blank one, the
+    heading, the Spec location line and the table's. None when there is none."""
+    where = f"the {workspace.TEAM_MAP} block"
+    table = read_table(
+        block.path, where, block.begin_line, block.body, TEAM_MAP_COLUMNS
+    )
+    inside = range(table.line, table.line + 2 + len(table.rows))
+    return next(
+        (
+            line.number
+            for line in block.body
+            if line.number not in inside
+            and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
+            and (line.fenced or not SPEC_LOCATION_RE.fullmatch(text))
+        ),
+        None,
     )
 
 
@@ -5698,12 +5732,23 @@ WHO_MAY_ACCEPT = (
     "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
     "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
     "In every other case accept only if your clone stands on the branch your whole team merges "
-    "into, pulled, with no edit or commit of your own, and git ignores none of the files named "
-    "above; else accept nothing."
+    "into, pulled, with no commit of your own, and `git status --ignored` there shows neither a "
+    "file named above nor a folder that holds one; else accept nothing."
 )
 IN_A_MONOREPO = (
     "in a monorepo the map goes to the team on your branch, with the change: look at the files "
-    "named above and accept only what your branch is to bring to the team, and no file git ignores."
+    "named above and accept only what your branch is to bring to the team, and no file git ignores "
+    "in your clone."
+)
+# In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
+# above would let nobody accept. Where the map holds a Clone URL the team shares the service, and
+# this clone is not the one to accept from. A map without one, such as each map of release 1.4.0,
+# does not say whether the team shares it, so the text asks that first.
+WITH_NO_REMOTE = (
+    "its `.git/config` names no remote, so this clone has no shared branch to compare or pull: if "
+    "your team shares this service, accept nothing here; else look at the files named above and "
+    "accept only what the map is to say, and no file in your clone that git ignores or does not "
+    "track."
 )
 KEEPS_ITS_FORM = (
     'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
@@ -5711,8 +5756,20 @@ KEEPS_ITS_FORM = (
 )
 
 
+def _names_no_remote(repository: Path) -> bool:
+    """Whether the `.git/config` of `repository`, read in process, names no remote; not when it cannot
+    be read, as where `.git` is a worktree's file."""
+    try:
+        return not team_project.repository_remotes(repository)
+    except CouldNotMeasure:
+        return False
+
+
 def _held_lines(
-    holds: Mapping[str, _Hold], root: Path, folders: Collection[str]
+    holds: Mapping[str, _Hold],
+    root: Path,
+    folders: Collection[str],
+    alone: Collection[str],
 ) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and, unless each of
     them only cannot be read now, the clone-state sentence; each value accepting it would change,
@@ -5722,7 +5779,8 @@ def _held_lines(
     only a clone that holds the branch the team merges into, as the team has it, may change the
     team's values, and the lookup cannot tell which branch that is: it compares the remote's
     default one. So the line gives one text for every case (`WHO_MAY_ACCEPT`), but for a service
-    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`)."""
+    among `folders`, those of a monorepo, whose map travels with the change (`IN_A_MONOREPO`), and
+    for one among `alone`, those with no remote and no Clone URL in the map (`WITH_NO_REMOTE`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5776,11 +5834,12 @@ def _held_lines(
         if SHELL_READS_RE.search(name):
             lines.append(f"{name}: {SHELL_READS}")
             continue
-        who = (
-            IN_A_MONOREPO
-            if name in folders
-            else WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
-        )
+        if name in folders:
+            who = IN_A_MONOREPO
+        elif name in alone:
+            who = WITH_NO_REMOTE
+        else:
+            who = WHO_MAY_ACCEPT.format(flag=_flag("--service", name))
         lines.append(
             f"{name}: {who} To apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
@@ -6030,7 +6089,12 @@ def run(
     if holds:
         repositories = prepared.scan.repositories
         folders = {found.name for found in repositories if found.top is not None}
-        lines += _section(HELD, _held_lines(holds, root, folders))
+        alone = {
+            found.name
+            for found in repositories
+            if found.name in holds and _names_no_remote(found.path)
+        } - _shared_by_address(prepared.rows)
+        lines += _section(HELD, _held_lines(holds, root, folders, alone))
     lines += _nothing_held(nothing_held)
     kept = _kept_lines(prepared, merged)
     if kept:
@@ -6622,11 +6686,35 @@ def _kit_changes(merged: Merge, root: Path) -> list[str]:
     ]
 
 
+def _kept_by_test_data(item: Listed, index: RepositoryIndex, merged: Merge) -> str:
+    """What the line of the interface `item`, read below a test folder, adds when the map holds a value
+    of the kit's under its name that no other file of the service declares: the merge keeps such a
+    value, because a source still names it. Empty in every other case, and where a source of the
+    service could not be read, which may declare it."""
+    if not item.test_data or item.name is None or index.unread:
+        return ""
+    name = item.name.strip()
+    declared = {
+        other.name.strip()
+        for other in index.listed
+        if other.name is not None and not other.test_data
+    }
+    kit = merged.kit_values.get(index.repository.name, {}).get(PRODUCES, ())
+    kept = [value for value in kit if _interface_name(value) == name]
+    if not kept or name in declared:
+        return ""
+    return (
+        f"; the map still holds {', '.join(kept)}, which only test data declares now: take it out "
+        "of the cell if the service no longer has it"
+    )
+
+
 def _listings(
     indexes: Sequence[RepositoryIndex], merged: Merge, root: Path
 ) -> list[str]:
     lines = [
         f"{_where(item.path, item.line, root)}: {item.what}"
+        f"{_kept_by_test_data(item, index, merged)}"
         for index in indexes
         for item in index.listed
     ]

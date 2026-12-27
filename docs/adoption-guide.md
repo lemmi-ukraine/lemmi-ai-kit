@@ -42,6 +42,9 @@ Skills come in three kinds, and the difference matters for what you will see:
 | **Auto-loaded** | the agent pulls it in as background knowledge when the topic comes up; you never type its name | `python-conventions` |
 | **Internal** | invoked by another skill in a pipeline; hidden from your `/` menu | `plan-critic` |
 
+The table says how it works in Claude Code. In Codex, ask for the skill you want by its full name, an
+auto-loaded one too: [how, and why](../README.md#in-codex-name-the-skill-you-want).
+
 ### What you get
 
 The kit ships six native plugins ("packs"). Install one, several, or all of
@@ -541,8 +544,8 @@ again. The second one matters after your team has moved its default branch on th
 run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
 branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
 file), not on your disk, and update the map from a clone that stands on that branch:
-`git status --ignored` there shows the branch, up to date, with no edits and no ignored file that the
-kit would read, such as a generated `openapi.yaml`.
+`git status --ignored` there shows the branch, up to date, with no edits and no untracked or
+ignored file that the kit would read, such as a generated `openapi.yaml`.
 
 A file that differs is one the kit read to fill the row; a value need not have changed. In a
 service's root `AGENTS.md` or `README.md` only the command on the first `Test command:` line that
@@ -589,11 +592,13 @@ what it cannot see and changes nothing silently:
   uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it names
   first, and take its steps: when it says that only your clone differs, and your whole team merges
   into the branch it names, accept nothing. In every other case accept only if your clone stands on
-  the branch your whole team merges into, pulled, with no edit or commit of your own, and git
-  ignores none of the files named above; else accept nothing. In a monorepo the map goes to the team
-  on your branch, with the change, so accept there what the branch is to bring. The write runs no
-  git in a service, so this check is yours: `git fetch`, then `git status --ignored`, in the
-  service. To apply the values, write again with `--accept <service>`.
+  the branch your whole team merges into, pulled, with no commit of your own, and
+  `git status --ignored` there shows neither a file named above nor a folder that holds one; else
+  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
+  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
+  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  The write runs no git in a service, so this check is yours: `git fetch`, then
+  `git status --ignored`, in the service. To apply the values, write again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row
@@ -769,8 +774,9 @@ test command:
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
 keep, replace, or merge. The workspace blocks and the map file are the exception:
-refresh leaves them unchanged and prints the command that regenerates the team map,
-the overview and the provenance block.
+refresh leaves them unchanged and prints the command that shows what a new write would
+change in them. That command writes only with `--write`, and changes the row of a service
+that is [held](#several-service-repositories-workspace-mode) only with `--accept "<service>"`.
 
 ### An honest note on how the seam is enforced
 
@@ -998,12 +1004,13 @@ Then put your Go conventions in `### Project rules`, exactly as in
 [section 5](#5-the-seam--where-your-conventions-attach). That is the entire path.
 No fork, no pack, nothing published, and you keep receiving core updates.
 
-One rough edge to expect, because it is easier to delete than to be surprised by:
-the `AGENTS.md` template is the same for every language, so the file you are
-seeded with carries a `### Python rules (Python projects)` block whatever your
-project is written in. No core skill depends on it. Delete the block; it sits
-outside every marker, so `kit-setup refresh` will not put it back, and the
-scaffold will not either unless you pass `--reseed`.
+The `AGENTS.md` template is the same for every language and holds a
+`### Python rules (Python projects)` section. `kit-setup` takes it out of a new file,
+in the diff it shows you, once you have confirmed languages without Python; a team
+project keeps it, because a service may hold Python. A file that an earlier release set
+up still has the section. Delete it yourself: no core skill depends on it, and neither a
+refresh nor a later setup run puts it back. If the project takes up Python later, copy it from the
+[template](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md).
 
 #### When to author a pack instead
 
@@ -1358,8 +1365,10 @@ The manifest has no `version`, on purpose:
 ```
 
 The skill holds one company rule, for example which fields every API error returns. A `SKILL.md`
-opens with its `name` and `description` between two `---` lines, and the rule follows. The
-description tells the agent when to load it. The Skill Authoring pack's
+opens with its `name` and `description` between two `---` lines, and the rule follows. In Claude
+Code the description tells the agent when to load it. Codex by default shows its model only the
+name and location ([more](../README.md#in-codex-name-the-skill-you-want), unverified), so choose a
+name that says what the rule is about. The Skill Authoring pack's
 `/lemmi-ai-kit-skill-authoring:skill-creator` helps you write one.
 
 **In the plugin, write a company rule as a skill, not as a `CLAUDE.md`.** Claude Code does not load a

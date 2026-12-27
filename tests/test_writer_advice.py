@@ -9,7 +9,7 @@ import re
 import shlex
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -88,11 +88,29 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     assert held_lines(si(capsys, made.ws)) == []
 
 
-def accepts(advice: str, clone: Path, merges_into: str, seen: str) -> bool:
-    """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`
-    and whose lookup printed `seen`. It is read as a person reads it, each condition by itself, in
-    what git says of the clone: "pulled" is about the branch they stand on, whichever it is. A
-    condition that this reader does not know stops the case."""
+def test_the_line_of_a_held_service_with_a_remote_word_for_word(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    made = service(tmp_path, capsys)
+    on_a_feature_branch(made)
+    assert held_lines(si(capsys, made.ws))[-1] == (
+        'billing: first run the kit\'s `team-map` with --service "billing", and take the steps it '
+        "names: when it says that only your clone differs, and your whole team merges into the "
+        "branch it names, accept nothing. In every other case accept only if your clone stands on "
+        "the branch your whole team merges into, pulled, with no commit of your own, and "
+        "`git status --ignored` there shows neither a file named above nor a folder that holds one; "
+        "else accept nothing. To apply this and record your clone's stamp, write again with "
+        '--accept "billing"'
+    )
+
+
+def accepts(
+    advice: str, clone: Path, merges_into: str, seen: str, named: Sequence[str]
+) -> bool:
+    """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`,
+    whose lookup printed `seen` and whose held line names the files `named`. It is read as a person
+    reads it, each condition by itself, in what git says of the clone: "pulled" is about the branch
+    they stand on, whichever it is. A condition that this reader does not know stops the case."""
     text = " ".join(advice.split())
     if (
         "only your clone differs, and your whole team merges into the branch it names, accept "
@@ -106,16 +124,19 @@ def accepts(advice: str, clone: Path, merges_into: str, seen: str) -> bool:
     assert one_rule, advice
     status = git(clone, "status", "--porcelain", "--branch", "--ignored").splitlines()
     unpushed = git(clone, "rev-list", "HEAD", "--not", "--remotes").split()
+    shown = [line[3:] for line in status[1:]]
     holds = {
         "your clone stands on the branch your whole team merges into": git(
             clone, "branch", "--show-current"
         ).strip()
         == merges_into,
         "pulled": "behind" not in status[0],
-        "with no edit or commit of your own": not unpushed
-        and all(line.startswith("!! ") for line in status[1:]),
-        "git ignores none of the files named above": not any(
-            line.startswith("!! ") and line.endswith(OPENAPI) for line in status[1:]
+        "with no commit of your own": not unpushed,
+        "`git status --ignored` there shows neither a file named above nor a folder that holds "
+        "one": not any(
+            name == entry or (entry.endswith("/") and name.startswith(entry))
+            for name in named
+            for entry in shown
         ),
     }
     return all(holds[one] for one in re.split(r", (?:and )?", one_rule[1]))
@@ -145,6 +166,18 @@ def generated(made: Service) -> None:
     exclude = made.clone / ".git" / "info" / "exclude"
     exclude.write_text("generated.openapi.yaml\n", encoding="utf-8")
     put(made.clone, {"generated.openapi.yaml": API.format("generated-api")})
+
+
+def not_added(made: Service) -> None:
+    """The same with no rule that ignores it: git calls the document neither an edit nor ignored."""
+    pulled(made)
+    put(made.clone, {"generated.openapi.yaml": API.format("generated-api")})
+
+
+def not_added_in_a_folder(made: Service) -> None:
+    """The same in a folder that git does not know, which `git status` shows in the file's place."""
+    pulled(made)
+    put(made.clone, {f"generated/{OPENAPI}": API.format("generated-api")})
 
 
 def edited(made: Service) -> None:
@@ -191,6 +224,26 @@ def on_develop_not_pushed(made: Service) -> None:
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
 
+def advice(
+    capsys: pytest.CaptureFixture[str],
+    made: Service,
+    merges_into: str,
+    seen: str,
+    may: bool,
+) -> str:
+    """The printed line with `--accept`, once it and each page that gives the same advice are found to
+    let the member accept, or not, as `may` says."""
+    first, *_, line = held_lines(si(capsys, made.ws))
+    named = re.findall(r"billing/(\S+) \(", first)
+    assert named, first
+    pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
+    advised = [
+        accepts(one, made.clone, merges_into, seen, named) for one in (line, *pages)
+    ]
+    assert advised == [may] * 4
+    return line
+
+
 @pytest.mark.parametrize(
     ("merges_into", "map_holds", "stands", "says", "may"),
     [
@@ -212,6 +265,10 @@ def on_develop_not_pushed(made: Service) -> None:
         ("main", "older main", not_pulled, CHANGED, False),
         ("main", "older main", pulled, CHANGED, True),
         ("main", "older main", not_pushed, CHANGED, False),
+        ("main", "older main", generated, CHANGED, False),
+        ("main", "older main", not_added, CHANGED, False),
+        ("main", "older main", not_added_in_a_folder, CHANGED, False),
+        ("main", "older main", edited, CHANGED, False),
         ("develop", "older main", pulled, CHANGED, False),
         # The map holds what `develop` held when a colleague wrote it.
         ("develop", "develop", on_a_feature_branch, CHANGED, False),
@@ -249,14 +306,90 @@ def test_the_advice_lets_only_a_clone_that_holds_the_teams_own_branch_accept(
     stands(made)
     seen = said(capsys, made.ws)
     assert seen.startswith(says.value), seen
-    line = held_lines(si(capsys, made.ws))[-1]
-    pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
-    advised = [accepts(one, made.clone, merges_into, seen) for one in (line, *pages)]
-    assert advised == [may] * 4
+    line = advice(capsys, made, merges_into, seen, may)
     if may:
         written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
         team_has = "newer-api" if map_holds == "older main" else "develop-api"
         assert team_has in map_of(made.ws).read_text(encoding="utf-8")
+
+
+def test_a_clean_clone_may_take_a_value_out_that_came_from_an_ignored_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A colleague wrote the map from a clone with a generated document in it that git ignores. A
+    clone of the shared branch without that document is the one that can put the map right, and the
+    advice lets it: the file is named, but it is not in the clone."""
+    generated_name = "generated.openapi.yaml"
+    made = service(tmp_path, capsys)
+    made.push({".gitignore": f"{generated_name}\n"})
+    theirs = made.root / "colleague"
+    cloned(made, into=theirs)
+    put(theirs / made.name, {generated_name: API.format("generated-api")})
+    written(capsys, theirs)
+    shutil.copyfile(map_of(theirs), map_of(made.ws))
+    assert "generated-api@v1" in map_of(made.ws).read_text(encoding="utf-8")
+    made.fetch()
+    pulled(made)
+    seen = said(capsys, made.ws)
+    assert seen.startswith(CHANGED.value) and f"{generated_name} (gone)" in seen, seen
+    line = advice(capsys, made, "main", seen, may=True)
+    written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
+    assert "generated-api" not in map_of(made.ws).read_text(encoding="utf-8")
+    assert held_lines(si(capsys, made.ws)) == []
+
+
+def test_a_service_with_no_remote_is_not_told_to_pull(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service that lives in this clone alone has nothing to pull, and every commit in it is the
+    member's own, so the rule for a shared branch could never be met. Its line asks to look at the
+    files instead, on any branch, and each page names the case. A remote of any name brings the rule
+    back, and so does a `.git` that is a file, where the kit reads no remotes: that is unknown, not
+    none."""
+    made = service(tmp_path, capsys)
+    git(made.clone, "remote", "remove", "origin")
+    made.feature({OPENAPI: API.format("feature-api")})
+    line = held_lines(si(capsys, made.ws))[-1]
+    assert line == (
+        "billing: its `.git/config` names no remote, so this clone has no shared branch to compare or "
+        "pull: if your team shares this service, accept nothing here; else look at the files named "
+        "above and accept only what the map is to say, and no file in your clone that git ignores or "
+        "does not track. To apply this and record your clone's stamp, "
+        'write again with --accept "billing"'
+    )
+    for page in PAGES:
+        text = " ".join((ROOT / page).read_text(encoding="utf-8").split())
+        assert (
+            "For a service with no git remote and no Clone URL in the map, accept nothing if your "
+            "team shares it; else look at the files and accept what the map is to say."
+            in text
+        ), page
+    git(made.clone, "remote", "add", "elsewhere", made.host.as_uri())
+    assert "pulled" in held_lines(si(capsys, made.ws))[-1]
+    git(made.clone, "remote", "remove", "elsewhere")
+    git_folder = (made.clone / ".git").rename(made.root / "moved.git")
+    put(made.clone, {".git": f"gitdir: {git_folder}\n"})
+    assert "pulled" in held_lines(si(capsys, made.ws))[-1]
+    written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
+    assert "feature-api" in map_of(made.ws).read_text(encoding="utf-8")
+
+
+def test_a_clone_that_lost_its_remote_is_told_the_rule_for_a_shared_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map gives the service a Clone URL, so the team shares it. A clone whose remote is gone
+    cannot pull, so the line lets it accept nothing, and does not say that there is no shared
+    branch."""
+    shared = "https://git.example.com/shop/billing.git"
+    made = service(tmp_path, capsys)
+    git(made.clone, "remote", "set-url", "origin", shared)
+    written(capsys, made.ws)
+    assert shared in map_of(made.ws).read_text(encoding="utf-8")
+    git(made.clone, "remote", "remove", "origin")
+    made.feature({OPENAPI: API.format("older-api")})
+    line = held_lines(si(capsys, made.ws))[-1]
+    assert "pulled" in line and "else accept nothing" in line, line
+    assert "no shared branch" not in line, line
 
 
 def test_a_monorepos_service_may_be_accepted_on_the_branch_that_changes_it(
@@ -272,6 +405,7 @@ def test_a_monorepos_service_may_be_accepted_on_the_branch_that_changes_it(
     put(shop, {f"apps/web/{OPENAPI}": API.format("feature-api")})
     line = held_lines(si(capsys, shop))[-1]
     assert "accept only what your branch is to bring to the team" in line
+    assert "no file git ignores in your clone" in line
     assert "team-map" not in line and "accept nothing" not in line
     written(capsys, shop, *shlex.split(line[line.index("--accept") :]))
     assert "feature-api" in map_of(shop).read_text(encoding="utf-8")

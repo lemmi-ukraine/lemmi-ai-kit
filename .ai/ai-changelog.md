@@ -10,6 +10,30 @@
 
 ---
 
+## 2026-12-27
+
+### SKILL-MODIFIED: the backup before a branch switch can be restored whatever the user set for reading diffs
+- **What:** two scripts read git's own diff, not the one that the user's settings shape
+  - `branch-switch`'s `pre_switch_backup.py` writes both patches so that `git apply` can read them again, also with a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`), colour (`color.ui always`), other path prefixes (`diff.noprefix`, `diff.srcPrefix`, `diff.dstPrefix`), `diff.relative`, fewer context lines (`diff.context`, `GIT_DIFF_OPTS`), `diff.submodule log` or `diff.ignoreSubmodules all`;
+  - the backup also holds `tracked-against-head.patch`, all tracked changes in one patch against `HEAD`, and names the files that a stopped merge left unmerged on a line that starts with `UNMERGED`: only that patch restores them;
+  - `learning-consolidator`'s `drain_audit.py` passes over a diff tool and a text conversion when it looks for the lines that a drain added.
+- **Why:** the backup said "Saved" and could not be restored. In a trial with three changed files, `git apply` took none of them back when a diff tool or colour was set, because the patch held the tool's output. With a text conversion or a driver it took back one of three, and with `diff.relative`, run from a subfolder, the patch held only what lies below that folder. The audit, with a diff tool set, called a lesson that had landed a possible loss. During a merge that stopped at a conflict, git writes an unmerged file as a combined diff, and `git apply` left that file out with exit 0, in five of the six kinds of conflict tried.
+- **Limits:** a backup still holds only the names of untracked files, and from a subfolder only the names below it. Changes inside a submodule are not saved, only the commit it stands at. The patch against `HEAD` restores what the working tree held, not which side of a conflict was already added. The switch's own stash is not touched by this.
+- **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/learning-consolidator/scripts/drain_audit.py`, `tests/test_branch_switch_backup.py`, `tests/test_drain_audit.py`
+- **Affected workflows:** `branch-switch`, its mandatory backup; `learning-consolidator`, the audit after a drain
+
+### SKILL-MODIFIED: the review script reads the repository it is started in, names a closed folder behind `..`, and reads names outside ASCII
+- **What:** in `post-task-review`, `review_core.py`
+  - reads the repository of the folder it is started in, whatever git variables are set. Not passed on to git are those that name another repository or index (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and others that git lists as local to one repository) and those that change how git reads a path (`GIT_LITERAL_PATHSPECS` and three like it). When `GIT_DIR` is set, the first line says that it is not used. Variables that carry git configuration (`GIT_CONFIG...`) and `GIT_CEILING_DIRECTORIES` still count;
+  - takes a `..` out of a `--roots` path by its text, as git does. `--roots src/../lib` names a folder in `lib` that the account may not open, as `--roots lib` does; an earlier entry named that case as left out. Where a link before the `..` leads elsewhere on disk, git's reading is searched as before, and a NOT CHECKED line says so, exit 2;
+  - prints a NOT CHECKED line and exits 2 for a root that git refuses, such as `:(bad)src`, also when a folder is closed to the account;
+  - names a changed definition or value whose name starts with a letter outside ASCII, in every language it reads;
+  - reads the changes as git itself writes them, whatever the user has set. Passed over are a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`) and additional context lines (`diff.interHunkContext`, `GIT_DIFF_OPTS`). So a removed test line behind a text conversion that prints nothing is a row now; its file was NOT CHECKED, exit 2.
+- **Why:** each was a wrong or a missing answer. Started by a git hook of another repository, or with `GIT_DIR` set by hand, the script listed that repository's files and exited 0; in a hook of a linked worktree it took the folder it was started in for the top. With `GIT_LITERAL_PATHSPECS` set it searched 0 code files and said that nobody reads a changed name. A closed folder behind `src/../lib` was not named when the plan led elsewhere, exit 0. A refused root beside a closed folder ended in a traceback, exit 1. A changed signature of `über` was named nowhere. For a user with a diff tool set in git, the script derived no name at all and exited 0; with context lines set it missed some.
+- **Limits:** a name is read up to its first combining mark, so a name in a script that writes vowels as marks can be cut short; the script's output says so. A path in git's own `:` form is not checked for a link before a `..`.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`, `tests/test_review_core.py`, `tests/test_review_core_test_changes.py`, `tests/test_git_hook_environment.py`
+- **Affected workflows:** `post-task-review`, Step 0 and the steps that read the script's output
+
 ## 2026-12-26
 
 ### SKILL-MODIFIED: the review script reads the lines of a plan as people write them, and a heading no longer excuses an empty plan
@@ -29,6 +53,87 @@
 - **Why:** 200,000 `)` took 4.7 seconds, and the script's docstring said the scan is linear. A member with an older kit gets a warning on each call and no judgement at all, the `cd` rule included, and only the changelog said so.
 - **Files:** `plugins/core/hooks/gate_shell_prefix.py`, `plugins/core/README.md`, `tests/test_gate_shell_prefix.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** sessions in a project that sets the key; no other
+
+### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service
+- **What:**
+  - `service-index`, its dry run too, stops with exit 2 at text inside the team map's block that is no part of the table. It names the file and the line, says where to move the text, and writes nothing. Words added to the `Spec location:` line count too;
+  - a first write puts the kit's blocks below the front matter and the title that a `CLAUDE.md` or an `AGENTS.md` opens with, and `team-project parent-claude --write` does the same. Where the end of the front matter is not certain, they go to the top, as before. The message for a file where Claude Code may read no import, and the page about it, name the same place;
+  - the advice on who may accept a held service asks for a `git status --ignored` that shows none of the files it names. So it also covers a file that git does not track, and a clean clone may take out a value that came from an ignored file in a colleague's clone. A service with no git remote and no Clone URL in the map gets a text of its own: accept nothing if the team shares the service, else look at the files. The team guide's steps for a changed service now name the same case;
+  - when only test data still declares a value that the kit wrote into the map, the line on that document says so.
+- **Why:** a write composes the block anew, so a note the team had put beside the table was gone, with exit 0 and no word. Front matter counts only at the top of a file, so blocks above it turned it into plain text. The earlier advice let a clone write an untracked generated file into the team's map, stopped the clean clone that should take such a value out, and asked a service without a remote to pull a branch that it does not have.
+- **Limits:**
+  - the way back to the old layout (`--in-agents-md`) loses one blank line that already stood right below a file's front matter or title;
+  - the short pointer block in `AGENTS.md`, the overview and the team block are still written anew, without a look for text the team added to them: keep such text outside these blocks. A second `Spec location:` line in the kit's own form is still removed as well.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `workspace.py` there, `plugins/core/skills/kit-setup/references/workspace-mode.md` and `team-project.md`, `plugins/core/skills/spec-driven-dev/references/multi-service.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_service_index.py`, `tests/test_team_project.py`, `tests/test_writer_advice.py`
+- **Affected workflows:** `kit-setup` in workspace mode and in a team project; `spec-driven-dev`, where it offers an update of the map
+
+### INFRA-ADDED: `lint overview` names the table rows of a spec overview that a page cuts off
+- **What:** `lint overview FILE` reads every table of a spec's `overview.md` and names each row with more or fewer cells than its header, with the line and both counts. It writes nothing, is report-only (exit 0 with findings) and is never part of `lint all`. Its last line is `OVERVIEW OK`, `OVERVIEW BROKEN`, or `OVERVIEW NOT CHECKED` with exit 2 for a file it cannot read or one that holds no table. The `spec-driven-dev` page on overviews gives this command in place of its rule to count the cells by hand, and the rule covers approvals as well as answers.
+- **Why:** text typed after a row's empty last cell doubles the pipe, and a page drops every cell past the last column, so a recorded approval or answer is not seen. In 114 overviews of the kit's own work (562 tables, 4,569 rows, older copies included) the check named 38 such rows. Each one hid real text, and a second Markdown reader agreed on every row. Most date from before the hand-count rule, and nothing had pointed them out since.
+- **Limits:** a quote, a numbered line or a deeply indented line that holds a pipe and stands right under a row is counted as a row. A table inside an HTML comment, or in code indented by four spaces, is read as a table, though a page shows none there. A one-column table with a bare `---` under its header, and a table inside a quote, are not read.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_tables.py`, `cli.py` there, `plugins/core/skills/spec-driven-dev/references/overview-and-changes.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_lint_overview.py` (new)
+- **Affected workflows:** `spec-driven-dev`, when an approval or an answer is recorded in an overview
+
+### INFRA-MODIFIED: two maintainer pages, one testing rule and two slow-reader tests say what happens
+- **What:** `CONTRIBUTING.md` and `docs/working-on-the-kit.md` say that a skill's profile is its pack's own name and that `pack_for_profile()` needs no edit. `AGENTS.md` no longer says that the `test-conventions` skill loads by itself in this repository. The escaped-requirements test and the learnings-buffer test print the ratio of their time at 2n to their time at n, and warn from 3.
+- **Why:** the two pages described a mapping of six profiles that the function no longer needs. The skill loaded in none of 150 threads that edited the kit's Python (2026-12-15 retrospective). A reader with a small quadratic part passes a wide time bound: planted ones read 3.9 and 4.0 while the bounds passed.
+- **Files:** `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `tests/test_service_index.py`, `tests/test_handoff_ledger.py`
+- **Affected workflows:** maintaining the kit only
+
+### SKILL-MODIFIED: the set-up pages quote branch names, stop at a push address that differs, and leave the Python rules out of a project without Python
+- **What:**
+  - in the git commands of `kit-setup`'s publish, share and workspace pages, and of the team guide, every placeholder for a branch name stands in double quotes. A name that holds a double quote, a `$` or a backtick stops the run, and the lead is asked for another name;
+  - publish, step 2 prints each address a push goes to and the address `origin` is fetched from, without user part and query, and goes on only when they name one repository;
+  - the workspace page says when a service folder's rules load in a session started at a monorepo's top: in Claude Code once the session reads, writes or edits a file in that folder, in Codex only in a session started at or below it;
+  - `kit-setup` takes the `Python rules` section out of the `AGENTS.md` it fills when the user confirmed languages without Python. A team project keeps it, and so does a file whose section was changed;
+  - the README, the adoption guide and the FAQ say that the command a refresh prints shows what a new write would change. It writes nothing by itself.
+- **Why:** `a;id` is a valid branch name, and the printed push of such a branch ran `id`. `preflight` compares with the address `origin` is fetched from, so with another push address an older commit that nobody had read could reach another repository; a planted key did in a trial. The page said that a service's rules load only in a session started in its folder, which is wrong for Claude Code. A Go project carried 1,179 bytes of Python rules into every session until someone deleted them by hand.
+- **Limits:** the message that `service-index` prints for a merge conflict in the team map still shows its `git checkout` line without quotes.
+- **Files:** `plugins/core/skills/kit-setup/SKILL.md`, its `references/team-project.md` and `references/workspace-mode.md`, `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-as-a-team.md`, `tests/test_scaffold.py`, `tests/test_team_project_page.py`
+- **Affected workflows:** `kit-setup`, its workspace mode, and publishing, sharing and joining a team project
+
+### INFRA-MODIFIED: the pages say that in Codex a person names the skill
+- **What:** the README, the adoption guide and the FAQ say that a skill loads by itself in Claude Code. A new part of the README's Codex install, "In Codex, name the skill you want", says what to do in Codex: ask for a skill by its full name, write the Python pack's two skills once into the project's `AGENTS.md`, or bring the descriptions back with the setting that Codex's own page names. The team guide says it for the two team skills, and the part on a company's own plugin asks for a skill name that tells what the skill is for. The line on the convention skills in the `AGENTS.md` that the kit writes into a new project names Claude Code too.
+- **Why:** since Codex CLI 0.176.0 (10 December 2026) the list of skills that Codex gives its model holds by default only names and locations, no descriptions. The pages still promised for both programs that a skill loads when its topic comes up. A Codex user who trusted that got no Python conventions and no word about it.
+- **Limits:** read in Codex's documentation and source at release 0.180.0, not run. The short description of the Python pack in the plugin lists still says "conventions your agent loads".
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-as-a-team.md`, `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`
+- **Affected workflows:** every skill in Codex, the Python pack's two convention skills first
+
+### INFRA-MODIFIED: the scaffold keeps a `CLAUDE.md` that `AGENTS.md` links to, and lists the files under a broken link
+- **What:**
+  - where `AGENTS.md` is a link to `CLAUDE.md`, `scaffold` no longer writes the kit's `@AGENTS.md` into that file, with `--reseed` or on a plain run where the `CLAUDE.md` is not there yet. The file is listed as skipped, with the reason;
+  - a `.ai` folder, or a folder in it, that is a link to nothing or to a file no longer ends the run. Its files are listed as skipped, the rest is written, and the dry run says the same;
+  - the reason for a link that loops also names a chain of links too deep, and the help of `--force` and `--reseed` names the files that a link keeps from being written.
+- **Why:** both names are one file there, so `--reseed` replaced the project's rules by an import of itself. A broken link ended the run with the system's `File exists`, in part after files were written, while the dry run had promised all of them.
+- **Limits:**
+  - on a disk that ignores letter case, an `AGENTS.md` that links to a `claude.md` that is not there yet still gets the import of itself, as before; no text is lost;
+  - a team setup whose `.ai` is a broken link ends with the advice to run again with `--team-pack`, though it was given: repair the link first.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `cli.py` there, `plugins/core/skills/kit-setup/SKILL.md`, `docs/working-on-the-kit.md`, `tests/test_scaffold_links.py`
+- **Affected workflows:** `kit-setup`, in a new project and on a refresh
+
+### INFRA-MODIFIED: the team project checks tell two servers on one host name apart, and `where` names the folder to ask from
+- **What:**
+  - `team-project status`, `team-project where` and `team-docs stale` compare the port too when a clone's remote and the Clone URL in the team map have one scheme and one host name. https without a port means 443. An ssh address without one still matches any, since each machine's ssh settings can hold the port, and between https and ssh no port is compared;
+  - from a repository beside the services that the team map does not list, `where` names the team project's main checkout, the folder to ask from;
+  - a `.git` that is a link into a folder the system closes is "could not measure" on every Python version;
+  - after the host deleted the only branch and a pruning fetch, the answer names that branch, and no longer says that nothing was fetched;
+  - `SECURITY.md` says that `team-project preflight`, and `board --page` when it reads the files on disk, can start a content filter, such as git-lfs's, as `git status` does. Both did so before.
+- **Why:** a clone from a second server on one host name read as the team's own, and `team-docs stale` could call a doc unchanged over it. The filter stays on, because switching it off was measured to be worse: a pushed file that only got a new time was then judged by its raw content, and a project that was ready to push was refused.
+- **Limits:** when the main checkout of the team project stands on a commit without the team map, and another checkout beside it holds the map, `where` names the main checkout, which does not answer either.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `git_objects.py` there, `SECURITY.md`, `docs/working-on-the-kit.md`, `tests/test_team_project.py`, `tests/test_team_project_where.py`, `tests/test_shared_branch.py`
+- **Affected workflows:** `kit-setup` in a team project (`status`, `where`, `preflight`); `team-docs` and `team-progress`, which start from `where`
+
+### INFRA-MODIFIED: `learnings-file` starts no program that a project's git settings name, and git itself says whether a repository is bare
+- **What:**
+  - `learnings-file` asks git about the task's lessons file with the file monitor, every content filter and the fetch of a missing object switched off, also where the project's folder itself holds a git folder's files. The repository that holds the project answers, also when a git hook sets `GIT_DIR` for another one;
+  - the runner that several commands share for git no longer passes `GIT_CONFIG` on, because that variable hid a project's filters from the list of those to switch off;
+  - whether a repository is bare, which decides where the usage records of a linked worktree go, is read by `git config` from the files that git itself goes by, in place of a pattern of the kit's own.
+- **Why:** a project that came as an archive or a copied folder brings its `.git/config` along. When the task's lessons file was there already, `learnings-file` ran a plain `git status`, which starts the programs that this file names. A planted one started in 29 of the 100 repository layouts tried, and starts in none now. The kit's own pattern missed `[core] bare = true` on one line, a number and a file longer than 64 KiB, and took a `bare` of any other section, so usage records could go to the wrong folder.
+- **Limits:**
+  - in a project with a content filter for Markdown files, such as git-crypt's, a committed lessons file counts as held once git has to read it again, as in a fresh clone. Sessions that each ask from a fresh clone can so climb from `<slug>--2.md` to `<slug>--9.md`, and the one after that gets exit 1 and no file;
+  - the same happens, session by session, in a project that git knows only through `GIT_DIR` and `GIT_WORK_TREE`, since neither is used.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `git_objects.py` and `workspace.py` there, `SECURITY.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `plugins/core/skills/task-learnings/references/learnings-format.md`, `tests/test_learnings_file.py`, `tests/test_kit_project.py`, `tests/test_program_lookup.py`
+- **Affected workflows:** `task-learnings` and every skill that asks `learnings-file` for its path; the usage records of a linked worktree
 
 ### SKILL-MODIFIED: the clean-up gates look for readers in every repository around the project, no longer pass a target that is not there, and take no name for another
 - **What:** in the script of `initiative-cleanup`,
@@ -228,7 +333,7 @@
 - **Why:** git sets these variables for a hook, and they win over the folder git runs in. Started from a hook of another repository, `buffer_table.py` called a committed lesson uncommitted, the drain audit read every staged new home of a lesson as a loss or could not measure, `validate_register.py` called a tracked path untracked, and `usage lessons` wrote a ledger that git tracks. A probe run in a hook committed into the hook's own repository. Opening a named pipe waits for the other end for ever: `usage lessons` did not come back when one stood at `.ai/learnings.md`. Release 1.4.0 has these faults too.
 - **Limits:**
   - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
-  - `review_core.py`, `audit_cleanup_targets.py evidence` and `learnings-file` still obey `GIT_DIR`;
+  - `review_core.py` and `audit_cleanup_targets.py evidence` still obey `GIT_DIR`;
   - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same path, that checkout is asked. `buffer_table.py` then says `yes` for a lesson that the project never committed, and `validate_register.py` passes a path that the project does not track. Release 1.4.0 said no, and nothing says that `GIT_DIR` is not used;
   - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
   - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.
