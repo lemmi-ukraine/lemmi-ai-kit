@@ -198,8 +198,9 @@ three-way merge will attribute it to you.
    `uv run python -B -m lemmi_ai_kit audit-skills --fail-on major`,
    `uv run python -B -m lemmi_ai_kit publish-check`,
    `uv run python -B -m lemmi_ai_kit lint changelog`,
-   `uv run python -B -m lemmi_ai_kit lint hypotheses` and
-   `uv run python -B -m lemmi_ai_kit lint learnings`. If a vocabulary test in `test_checks.py` goes
+   `uv run python -B -m lemmi_ai_kit lint hypotheses`,
+   `uv run python -B -m lemmi_ai_kit lint learnings` and the suite again on the newest Python,
+   the last command of the list in `CONTRIBUTING.md`. If a vocabulary test in `test_checks.py` goes
    red because upstream added a changelog type or a learnings category, that is the alarm
    working — extend the constant in `plugins/core/src/lemmi_ai_kit/checks.py`. Do not loosen the test
    to keep a refresh green.

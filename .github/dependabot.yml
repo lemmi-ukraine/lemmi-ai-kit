@@ -12,8 +12,9 @@ updates:
       interval: monthly
     commit-message:
       prefix: ci
-    labels:
-      - dependencies
+    # Empty, not absent, in both blocks: without the key Dependabot creates its default
+    # labels itself, and a label that the repository lacks earns a comment on every update.
+    labels: []
 
   # The package declares ZERO runtime dependencies, asserted by
   # tests/test_content_safety.py -- so everything here is dev tooling that runs in CI
@@ -27,5 +28,4 @@ updates:
       interval: monthly
     commit-message:
       prefix: build
-    labels:
-      - dependencies
+    labels: []

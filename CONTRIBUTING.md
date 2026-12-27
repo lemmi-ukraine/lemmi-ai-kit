@@ -44,11 +44,11 @@ uv sync --dev
 
 ## The CI gates
 
-These are the gates: CI runs exactly them, in this order, on every pull request,
-and there is no `branches:` filter on the `pull_request` trigger, so your PR gets the
-full job whatever it is based on. `.github/workflows/ci.yaml` is the authority on what
-each one runs, and `tests/test_ci_gates_documented.py` fails if this list falls behind
-it. Run them locally first:
+These are the gates: CI runs exactly them, in this order, the last in a job of its own,
+on every pull request, and there is no `branches:` filter on the `pull_request` trigger,
+so your PR gets all of them whatever it is based on. `.github/workflows/ci.yaml` is the
+authority on what each one runs, and `tests/test_ci_gates_documented.py` fails if this
+list falls behind it. Run them locally first:
 
 ```bash
 uv run ruff check .            # lint
@@ -60,7 +60,13 @@ uv run python -B -m lemmi_ai_kit publish-check                  # payload matche
 uv run python -B -m lemmi_ai_kit lint changelog                 # .ai/ai-changelog.md
 uv run python -B -m lemmi_ai_kit lint hypotheses                # .ai/improvement-hypotheses.md
 uv run python -B -m lemmi_ai_kit lint learnings                 # .ai/learnings.md and .ai/learnings/
+uv run --locked --python 3.15 pytest                            # tests again, on the newest Python
 ```
+
+The last one rebuilds `.venv` on Python 3.15, and the next plain `uv run` builds it again on
+3.11: to keep yours, set `UV_PROJECT_ENVIRONMENT` to a folder outside the repository for that
+one command. It takes about as long as the first test run, so before a pull request the tests of the
+files you changed are enough; CI runs the whole suite.
 
 **A pull request that changes a pack's files restamps that pack.** `publish-check` blocks any
 pack whose payload changed since the commit that set its version, so write one new version,
@@ -152,9 +158,9 @@ because the sessions touching it ran only the tests.
 have drifted from the project they were extracted from. **A red X there does not mean
 your change broke something**, and there is nothing for you to fix.
 
-**The gates run on Linux only; a second job reports on Windows, macOS and the newest Python.**
-*Portability report* runs the suite on Windows and macOS with the same Python, and on Linux
-with Python 3.15. It cannot fail your pull request, and a cell of it can be red before your
+**The gates run on Linux only; one more job reports on Windows and macOS.**
+*Portability report* runs the suite there with the Python that the `checks` job uses. It
+cannot fail your pull request, and a cell of it can be red before your
 change: what is yours to look at is a test that fails there, passes in the `checks` job and
 touches what you changed. The review criteria below lead with whether a change works in a
 fresh repo on another OS, so read those cells, and if you ran the suite on Windows or macOS

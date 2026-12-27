@@ -119,6 +119,35 @@ jobs:
         continue-on-error: true
         run: uv run python tests/upstream_sync.py
 
+  # A gate, as `checks` is: the same suite on the newest Python, a literal raised by hand. It was
+  # a cell of the report below, and docs/working-on-the-kit.md, "The portability report", says when
+  # a cell becomes a gate. The job has no `name:`, so that its check keeps one name when the number
+  # moves. No `continue-on-error` and no `if:` here: with either, a run can pass over a failure on
+  # this Python. tests/test_ci_workflow_policy.py holds that.
+  newest-python:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history, as in `checks`: publish-check's tests walk it.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+
+      # `--python` on both commands, never UV_PYTHON: the reason stands beside the report's own
+      # commands below.
+      - name: Sync dependencies
+        run: uv sync --dev --locked --python 3.15
+
+      - name: Tests (pytest)
+        timeout-minutes: 120
+        run: uv run --locked --python 3.15 pytest
+
   # Reports and never gates: the flag on the job lets a run pass whatever a cell finds. How to
   # read a cell, and when one becomes a gate or goes away: docs/working-on-the-kit.md, "The
   # portability report".
@@ -136,8 +165,6 @@ jobs:
             python: "3.11"
           - os: macos-latest
             python: "3.11"
-          - os: ubuntu-latest
-            python: "3.15"
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
@@ -171,6 +198,6 @@ jobs:
       # `!cancelled()`: the suite still reports when the trap step above failed.
       - name: Tests (pytest)
         if: ${{ !cancelled() }}
-        # 120, not 45: most Windows runs were cut at 45 minutes, before pytest printed a verdict.
-        timeout-minutes: 120
+        # 180, not 120: on 2026-12-26 the limit cut 20 of 64 Windows runs, the worst at 88% of its tests.
+        timeout-minutes: 180
         run: uv run --locked --python ${{ matrix.python }} pytest
