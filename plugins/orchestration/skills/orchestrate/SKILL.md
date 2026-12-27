@@ -234,7 +234,7 @@ both in [references/dispatch-gates.md](references/dispatch-gates.md) §1–§2.
 ### 1. Plan first, then execute
 Decompose the goal into briefs. Present the plan — subtasks, routing, parallel groups, what you
 keep for yourself — before dispatching (run the plan-critic self-review first, per AGENTS.md).
-Keep coupled, load-bearing pieces in your own thread; parallelize only independent, bounded ones.
+Give coupled, load-bearing pieces to one worker; parallelize only independent, bounded ones.
 **What the operator waits for comes first:** a second reading, a wording pass or work for a later run
 follows it, named in one line as open (6 waits in 4 sessions stood behind work that did not change the
 result). A result they have seen and ask for goes into place at once, its known wrong points in one line,
@@ -288,8 +288,8 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request. In two
   initiatives run this way each coordinator ran 7 test runs while its sub-agents ran 224 and 118, and neither session
   compacted ([fan-out-budget.md](references/fan-out-budget.md) §4; `initiative-planner` step 3 records which slices need a session).
-  Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves is a dispatch trigger, not
-  diligence.**
+  Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves, or patching a document or page yourself after its review, is a dispatch trigger, not
+  diligence:** one worker applies the points you accepted.
 - **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
   chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
   in log files (in a wave, the full suite and the type check run after it, one at a time, and each worker runs only the tests that read what it changed: [limit-recovery](references/limit-recovery.md)); else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, its runs' exit
