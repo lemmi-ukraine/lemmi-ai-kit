@@ -10199,7 +10199,7 @@ KIT_CHANGED = "kit values changed"
 VALUES_READ = "values read"
 LISTED = "listed for the team"
 NOT_READ_SECTION = "could not read"
-HINT = "deleting the block lets the next write start over"
+HINT = provenance.REPAIR
 ORDERS_AGENTS, ORDERS_OPENAPI = (
     Path("orders", "AGENTS.md"),
     Path("orders", "openapi.yaml"),

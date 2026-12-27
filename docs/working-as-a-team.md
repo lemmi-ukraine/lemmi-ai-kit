@@ -321,12 +321,21 @@ Why a service is not unchanged: team-map --workspace <this folder> prints a line
 last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
 again. A further line says when the copy is behind what you fetched: then pull too. When that line says
 that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
-history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read as
-`origin/main` holds it, somebody shared a damaged map: your own copy is whole, so do not pull before the person who
-shared it has repaired it. The left part is the same for everyone only
-when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
-you have not pushed, are yours alone. `history cut`, `no history`
-and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
+history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read, it
+names the damaged copy, the line and what helps: follow that. Repair a damaged record by hand, with the
+command that the line prints: take only the provenance block from the printed copy (its lines from
+`lemmi-ai-kit:begin workspace-provenance` to `lemmi-ai-kit:end workspace-provenance`), because the table
+in that copy can be older than yours and lack a value that somebody typed since. In a shallow clone run
+`git fetch --unshallow` first. Deleting the record is the last way, because a service that is not cloned
+on your machine then loses its record for the whole team, and an old value counts as typed. Where it
+says that a pull would put the damaged copy over yours, do not just pull: wait until that copy is
+repaired, or merge it, repair the file by hand and share that. The line does not see a merge that is in
+progress: when you have repaired the file in one, commit the merge, then look again. When it says that
+`origin/main` holds no team map any more, ask your team before you pull: a pull can take the map out of
+your copy too.
+The left part is the same for everyone only when you have pulled and have nothing left to push: a row
+that reads `not committed yet`, and a commit you have not pushed, are yours alone. `history cut`,
+`no history` and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
 other clones reads other words there. It compares the map with each service's *shared branch*, the
 branch that the service's remote named `origin` calls its default.
 

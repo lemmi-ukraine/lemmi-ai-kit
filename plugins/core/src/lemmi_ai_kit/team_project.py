@@ -78,21 +78,24 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   a submodule holding a key or a token of a known form (`secret_forms.FORMS`); a file, or a commit's
   message or header, holding an http or
   https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and each slash may be escaped, as JSON can write it); one holding an absolute home path
+  allowed, and each slash may be escaped, as JSON can write it); one holding a password, a token or a
+  secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which the name of a file or a branch
+  is refused for too; one holding an absolute home path
   (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
   named `home` or `Users`, at any depth, on any host and in a URL of any scheme but http and https;
   a relative path or an http or https address that does so is none, though a value in the address's
   query is read by itself; in binary content a drive letter counts only before `Users`, and a
   relative path counts as an absolute one); a branch
-  whose name holds a form, on the host (`--branch`) or without that the local one; a text that goes
-  out beside the push, such as that of a pull request (`--text`), for what a file's content is
-  refused for; more than one local branch on a first push, since it sends exactly one; and a
-  detached `HEAD`, whose commits are read on either push.
+  whose name holds a form or such a value, on the host (`--branch`) or without that the local one; a
+  text that goes out beside the push, such as that of a pull request (`--text`), for what a file's
+  content is refused for; more than one local branch on a first push, since it sends exactly one; and
+  a detached `HEAD`, whose commits are read on either push.
   One file is refused once for one reason: with the line, with the oldest unpushed commit that
   holds it and how many later versions do, or none when only the index or the working tree does, and
   with a way out. No
-  line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`, and
-  `leak_check.masked_name` for the name of a file, which can hold a space).
+  line shows a value: where a name holds one, the form, or for a value in a query the name before it,
+  stands in its place (`leak_check.masked`, and `leak_check.masked_name` for the name of a file, which
+  can hold a space).
   Each run that ends in ready or refused names or counts the files of the project: a later push with
   `--branch` counts them only. It says what it looks for (`leak_check.looked_for`) and what it
   does not read (`_NOT_READ`). It names
@@ -1028,6 +1031,24 @@ def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
     return (checkout.parent if beside else checkout), checkout
 
 
+def services_at_main(
+    block: workspace.MarkedBlock, rows: Sequence[spec_tables.TeamMapRow]
+) -> tuple[Path, Path] | None:
+    """`_place_of_services` of the map `block`, whose rows are `rows`, when it stands in a linked
+    worktree; None for a map in the main checkout, and for one of a monorepo, each checkout of which
+    holds the services as folders of its own. Could not measure as `_place_of_services` is, and only
+    in a linked worktree when the map does not say where its services sit."""
+    tracked = block.tracked_location
+    if workspace.same_path(_checkout_for(tracked), tracked):
+        return None
+    folder, checkout = _place_of_services(block)
+    if workspace.same_path(folder, checkout) and _reads_as_monorepo(
+        tracked, checkout, rows
+    ):
+        return None
+    return folder, checkout
+
+
 def _checkout_for(tracked: Path) -> Path:
     """The main checkout of the team project `tracked`, or `tracked` itself where git names none, as
     for a worktree whose git folder is kept apart or is that of a submodule. Could not measure when
@@ -1417,6 +1438,19 @@ def is_monorepo(tracked: Path) -> bool:
     return _declares_in_git(tracked)
 
 
+def _reads_as_monorepo(
+    tracked: Path, checkout: Path, rows: Sequence[spec_tables.TeamMapRow]
+) -> bool:
+    """Whether the services of the map with `rows` are folders of its own checkout `tracked`, whose
+    main one is `checkout`: a monorepo (`is_monorepo`), unless a row has a clone URL, which names a
+    repository to clone and which only the lead's list outweighs."""
+    cloned = any(_clone_cell(row) is not None for row in rows)
+    if not workspace.same_path(tracked, checkout):
+        # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
+        cloned |= _has_repository(checkout, frozenset(_services_of(rows)))
+    return is_monorepo(tracked) and (not cloned or service_list_tracked(tracked))
+
+
 def _declares_in_git(tracked: Path) -> bool:
     """Whether a file git tracks in the top folder `tracked` names its service folders, the last
     question of `is_monorepo`."""
@@ -1571,16 +1605,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         tracked = block.tracked_location
         release = release_check(tracked)
         same = workspace.same_path(folder, checkout)
-        # A row with a clone URL names a repository to clone, which only the lead's list outweighs.
-        cloned = any(_clone_cell(row) is not None for row in rows)
-        if not workspace.same_path(tracked, checkout):
-            # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
-            cloned |= _has_repository(folder, frozenset(_services_of(rows)))
-        if (
-            same
-            and is_monorepo(tracked)
-            and (not cloned or service_list_tracked(tracked))
-        ):
+        if same and _reads_as_monorepo(tracked, checkout, rows):
             return _monorepo_status(release, tracked, compose)
         judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
         services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]
@@ -3022,9 +3047,10 @@ def project_branch(project: Path) -> str:
 
 
 def _team_projects_beside(repository: Path) -> list[Path]:
-    """The main checkout of each team project whose services lie in the folder around `repository`, as
-    the map of that folder itself or of a repository directly inside it says. One whose map does not
-    read is left out."""
+    """The checkout to ask of each team project whose services lie in the folder around `repository`,
+    as the map of that folder itself or of a repository directly inside it says: the main checkout, or
+    the one that holds the map where the main one stands on a commit without it. One whose map does
+    not read is left out."""
     around = repository.parent
     found: list[Path] = []
     for holder in (around, *_repositories_in(around, [])):
@@ -3033,7 +3059,7 @@ def _team_projects_beside(repository: Path) -> list[Path]:
             if block is not None:
                 folder, checkout = _place_of_services(block)
                 if workspace.same_path(folder, around):
-                    found.append(checkout)
+                    found.append(checkout if own_team_map(checkout) else holder)
     return found
 
 

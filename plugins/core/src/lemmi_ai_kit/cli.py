@@ -43,9 +43,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
   Its `overview` target, `lint overview FILE`, never part of `lint all`, names each table row of a
   spec's overview whose cells are not as many as its header's, with both counts: a page drops a
-  cell past the last column, so an answer or an approval in it is not seen. It writes nothing and
+  cell past the last column, so an answer or an approval in it is not seen. It names each run of
+  lines that start with a pipe and are in no table too: a row below a blank line, or a table that
+  lost its delimiter row. The lines of a comment are none of a table's. It writes nothing and
   is report-only: its last line is `OVERVIEW OK` or `OVERVIEW BROKEN` with exit 0, or
-  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read or that holds no table. It
+  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read, that holds no table or whose
+  comment is never closed. It
   takes no other option than `--project`.
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
@@ -442,7 +445,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'overview' target, never part of 'all', names the table rows of a "
-            "spec's overview with more or fewer cells than their header. "
+            "spec's overview with more or fewer cells than their header, or in no table. "
             "The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget; in a folder of a repository, such "
@@ -926,9 +929,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "the map names, or a repository at any depth that the .gitmodules git tracks does not "
             "name) or a local-only folder, a file "
             "whose name says that it holds keys, such as .env, a key or a token of a known form, a "
-            "URL with user information or a password and an absolute home path, each in a file, in "
-            "the message of a commit the push would send or in a text that --text names, a file or "
-            "branch name that holds such a key, more than one branch where nothing was "
+            "URL with user information or a password, a password, a token or a secret in the query of "
+            "an address, and an absolute home path, each in a file, in the message of a commit the "
+            "push would send or in a text that --text names, a file or branch name that holds such a "
+            "key or such a query, more than one branch where nothing was "
             "pushed to origin yet, and a detached HEAD on either push. Where something was pushed it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
             "changes hold, and no more. A refusal names the line and the oldest commit, never the "
@@ -2014,7 +2018,8 @@ def _refuse_lint_options(args: argparse.Namespace, target: str) -> None:
 
 
 def _lint_overview(root: Path, args: argparse.Namespace) -> int:
-    """`lint overview FILE`: each table row whose cells are not as many as its header's.
+    """`lint overview FILE`: each table row whose cells are not as many as its header's, and each run
+    of lines that start with a pipe and are in no table.
 
     Report-only, with a verdict of its own for the reason `_lint_blocks` gives. A file with no
     table is not a pass: every overview has some, so it is another file or its tables are broken."""
@@ -2025,34 +2030,37 @@ def _lint_overview(root: Path, args: argparse.Namespace) -> int:
     # An absolute FILE replaces `root` in this join.
     path = root / named
     try:
-        tables = spec_tables.counted_rows(spec_tables.read_document(path).lines)
+        lines = spec_tables.without_comments(spec_tables.read_document(path))
+        tables = spec_tables.counted_rows(lines)
         if not tables:
             raise spec_tables.CouldNotMeasure(path, None, "it holds no table")
     except spec_tables.CouldNotMeasure as error:
         print(_printable(f"OVERVIEW NOT CHECKED: {error.render(root)}"))
         return 2
     where = checks.display_path(path, root)
-    broken = 0
+    found = {
+        first: f"{count} line(s) in no table, though each starts with a pipe: a page shows them as "
+        "text; a table ends at a blank line and needs a delimiter row under its header"
+        for first, count in spec_tables.loose_rows(lines, tables)
+    }
     for table in tables:
         for row in table:
             if row.cells == row.columns:
                 continue
-            broken += 1
             if row is table[0]:
                 shows = "no table, because this is the line under the header"
             elif row.cells > row.columns:
                 shows = f"only the first {row.columns}"
             else:
                 shows = "the missing ones empty"
-            print(
-                _printable(
-                    f"{where}:{row.line}: NOTE: {row.cells} cell(s), its header "
-                    f"{row.columns}: a page shows {shows}"
-                )
+            found[row.line] = (
+                f"{row.cells} cell(s), its header {row.columns}: a page shows {shows}"
             )
+    for line, what in sorted(found.items()):
+        print(_printable(f"{where}:{line}: NOTE: {what}"))
     rows = sum(len(table) - 1 for table in tables)
     print(
-        f"OVERVIEW {'BROKEN' if broken else 'OK'}: {broken} finding(s), {rows} row(s) in "
+        f"OVERVIEW {'BROKEN' if found else 'OK'}: {len(found)} finding(s), {rows} row(s) in "
         f"{len(tables)} table(s)"
     )
     return 0
@@ -2223,36 +2231,77 @@ def _without_filters(top: Path, place: Path) -> tuple[str, ...]:
     )
 
 
-def _held(root: Path, relative: str, path: Path) -> str | None:
-    """Why the default file is held, as the words that follow its path in a refusal, or None
+def _through_a_filter(top: Path, held: Path, settings: Sequence[str]) -> bool:
+    """Whether the attributes of the file `held` give it a content filter that `settings`, of
+    `_without_filters`, switched off."""
+    told = _git(top, "check-attr", "-z", "filter", "--", held.name, settings=settings)
+    # The file's name, `filter` and the filter's name, each with a NUL behind it.
+    named = os.fsdecode(told).split("\0")[2:3]
+    return any(f"filter.{name}.clean=" in settings for name in named)
+
+
+def _held(path: Path) -> str | None:
+    """Why the store file `path` is held, as the words that follow its path in a refusal, or None
     when it is not: it holds a change no commit holds, so writing there could mix two sessions'
     lines (modified, staged, untracked or ignored). Anything there that is no regular file, and
     a file git cannot answer for, is held too, each with its own reason.
 
-    The repository that holds `root` answers, whatever `GIT_DIR` names, and starts no program that
-    its settings name: a project may come with settings its user never read. So a file that a
-    content filter turns into another form is held once git has to read it again."""
+    The repository that holds the file answers, whatever `GIT_DIR` names: behind a link, in a
+    submodule or in a repository inside the project it is another one than the project's, whose git
+    says nothing of the file. A file that is a link is held by a change of the link too. No program
+    is started that the settings of either name: a project may come with settings its user never
+    read. So a file that a content filter turns into another form is held once git has to read it
+    again, with a reason that says so and what settles it."""
     if not path.is_file():
         return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
     unanswered = "could not be checked, because {}, so it is taken as held"
-    place = Path(os.path.realpath(root))
-    top = _repository_top(place)
-    if top is None:
-        nothing = f"no git repository holds it{checks.unused_git_dir()}"
-        return unanswered.format(nothing)
     listing = ("--porcelain", "--untracked-files=all", "--ignored")
-    try:
-        # From the project's own folder, so that git finds the way down to it: `root` may be typed in
-        # other letter case than the disk's, and such a path from the top matches nothing.
-        settings = _without_filters(top, place)
-        changed = _git(top, "status", *listing, "--", relative, settings=settings)
-    except _GitFailed as problem:
-        return unanswered.format(problem)
-    if changed.strip():
-        return (
-            "holds a change no commit holds (modified, staged, untracked or ignored), so "
-            "writing there could mix two sessions' lines"
-        )
+    entry = Path(os.path.realpath(path.parent), path.name)
+    for held in dict.fromkeys((entry, Path(os.path.realpath(path)))):
+        top = _repository_top(held.parent)
+        if top is None:
+            nothing = "no git repository holds it"
+            if unused := checks.unused_git_dir():
+                nothing += (
+                    f"{unused} (if that folder is this project's, a `.git` file in the project with "
+                    "the line `gitdir: <that folder>` lets git find it; a bare one also needs "
+                    "`git config core.bare false` in it)"
+                )
+            return unanswered.format(nothing)
+        try:
+            # From the file's own folder, so that git finds the way down to it: the path may be typed
+            # in other letter case than the disk's, and such a one from the top matches nothing. The
+            # name of a link's file can be any, so git takes it for no pattern.
+            settings = _without_filters(top, held.parent)
+            name = f":(literal){held.name}"
+            changed = _git(top, "status", *listing, "--", name, settings=settings)
+            watched = _git(top, "ls-files", "-v", "--", name, settings=settings)
+            # Changed since the last `git add`, by git's account of a file it had to read again.
+            by_filter = changed.startswith(b" M") and _through_a_filter(
+                top, held, settings
+            )
+        except _GitFailed as problem:
+            return unanswered.format(problem)
+        if by_filter:
+            switched_off = (
+                "git keeps another form of it, made by a content filter, a program of git's settings "
+                "that is not started here"
+            )
+            return (
+                unanswered.format(switched_off)
+                + "; one `git status` in that repository, by a person who trusts its settings, settles "
+                "it, or names the file as changed"
+            )
+        if changed.strip():
+            return (
+                "holds a change no commit holds (modified, staged, untracked or ignored), so "
+                "writing there could mix two sessions' lines"
+            )
+        if not watched.startswith(b"H "):  # git's mark of a file whose changes it tells
+            return unanswered.format(
+                "git tells no change of it (it lies in a submodule that is not here, or is marked "
+                "skip-worktree or assume-unchanged)"
+            )
     return None
 
 
@@ -2326,7 +2375,7 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     path = folder / f"{stem}{checks.LEARNINGS_SUFFIX}"
     try:
         if path.exists() or path.is_symlink():
-            held = _held(root, default, path)
+            held = _held(path)
             if held is None:
                 return default, "", 0
             on_refs = _names_on_refs(folder)
@@ -2346,7 +2395,7 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
             relative, path = f"{folder_name}/{name}", folder / name
             if path.exists() or path.is_symlink():
-                free = _held(root, relative, path) is None
+                free = _held(path) is None
             else:
                 free = name not in on_refs and _create_exclusively(path)
             if free:
@@ -3559,14 +3608,17 @@ def _team_map_lookup(
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
-    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for the git
-    repositories one folder too deep to be services (`service_index.nested_repositories`, which
-    says what it opens; none in a monorepo, whose services are folders of the one
-    repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
-    whatever the verdicts; 1, one line, when no row names
-    `service`, and a second one when this copy of the map is behind the team's or cannot be compared
-    with it (`team_view.map_is_behind`); 2, one line, when the map cannot be read, its table has no
-    row, or two rows name `service`. Exits 1 and 2 print no freshness. Where the services or a
+    `service_index.service_scan` takes them), a line that takes back their advice to pull the team
+    project where a pull would do harm (`team_view.no_pull`), a line that says so when the services
+    were looked for at the main checkout of the team project (`team_view.services_of`), a
+    `not indexed: nested (<path>)`
+    note for the git repositories one folder too deep to be services
+    (`service_index.nested_repositories`, which says what it opens; none in a monorepo, whose
+    services are folders of the one repository), and the sentence on what freshness cannot see
+    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names `service`, and
+    a second one when this copy of the map is behind the team's or cannot be compared with it
+    (`team_view.map_is_behind`); 2, one line, when the map cannot be read, its table has no row, or
+    two rows name `service`. Exits 1 and 2 print no freshness. Where the services or a
     verdict cannot be measured, such as a monorepo's declaration no reader can read, the rows still
     print and each verdict is `unknown` with what could not be measured; any other failure is raised to
     `main`, which exits 2 on it. It writes nothing; it opens
@@ -3615,7 +3667,8 @@ def _team_map_lookup(
             names = ", ".join(dict.fromkeys(row.service for row in rows))
             absent = f"{where}: no row for the service {service}; the team map's services: {names}"
             # The row may stand in the team's map and not in this copy of it.
-            behind = team_view.map_is_behind(block, team_view.team_branch(block))
+            shared = team_view.team_branch(block)
+            behind = team_view.map_is_behind(folder, block, shared)
             return [absent, behind] if behind else [absent], 1
         if len(chosen) > 1:
             numbers = ", ".join(str(row.line) for row in chosen)
@@ -3640,18 +3693,22 @@ def _team_map_lookup(
     # a scan that cannot be made takes only the verdicts away, never the rows.
     printed = list(dict.fromkeys(row.service for row in chosen))
     try:
-        scan = service_index.service_scan(folder, block.tracked_location)
-        service_index.services_are_here(folder, block, rows, scan)
-        judged = service_index.verdicts(folder, block, printed, scan)
+        services = team_view.services_of(folder, block, rows)
+        judged = service_index.verdicts(
+            services.folder, block, printed, services.scan, map_folder=folder
+        )
         tail = [judged[name].line for name in printed]
+        if any(one.asks_for_a_pull for one in judged.values()):
+            tail += filter(None, [team_view.no_pull(folder, block)])
+        tail += filter(None, [services.note])
     except spec_tables.CouldNotMeasure as problem:
         whole = problem.path == folder
         reason = problem.what if whole else problem.render(folder)
         tail = [f"freshness {name}: unknown: {reason}" for name in printed]
     else:
         # The git repositories one folder too deep to be services, as the dry run prints them.
-        if scan.service_folders is None:
-            tail += service_index.nested_repositories(folder)
+        if services.scan.service_folders is None:
+            tail += service_index.nested_repositories(services.folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
