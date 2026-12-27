@@ -17,6 +17,7 @@ map before `.ai/team-map.md`), keeps the commit it had there.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -391,7 +392,7 @@ def _with_the_shared(
             repair = DISK_IS_WHOLE + SHARE_IT
         else:
             try:
-                mended = bool(common().fault())
+                mended = _damage(common().fault()) == _damage(fault)
             except (_GitFailed, shared_branch.NotWhole):
                 mended = False
             repair = DISK_IS_WHOLE + (SHARE_COMMIT if mended else WAIT)
@@ -417,6 +418,12 @@ def _with_the_shared(
         return not_read(f"{COMMON_COMMIT} has it", fault, repair), False
     behind = _lacks(mine, theirs, before)
     return MAP_BEHIND.format(**named) if behind else "", False
+
+
+def _damage(fault: str) -> str:
+    """The `fault` of a copy without its numbers: the same damage stands at another line once a row
+    is added above it."""
+    return re.sub(r"[0-9]+", "", fault)
 
 
 def _cause(problem: CouldNotMeasure, root: Path) -> str:

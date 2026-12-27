@@ -1253,7 +1253,8 @@ def test_a_repair_that_the_last_commit_holds_is_to_be_shared_and_not_waited_for(
         if more == "a file":
             put(both.theirs.project, {"notes.md": "Notes\n"})
         elif more == "a row":
-            both.theirs.fill("billing", Owner="Team Red")
+            # Above the record, so the damage in it stands at another line.
+            both.theirs.rewrite(lambda rows: [*rows, rows[-1]])
         if more != "nothing":
             both.push("2026-11-14")
             both.fetch()
@@ -1266,6 +1267,30 @@ def test_a_repair_that_the_last_commit_holds_is_to_be_shared_and_not_waited_for(
     git(both.mine.project, "push", "-q", "origin", "HEAD:main")
     both.fetch()
     assert both.said == []
+
+
+def test_new_damage_after_a_repair_that_both_sides_hold_is_to_be_waited_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team took the member's repair over as one new commit, so the last commit in both histories
+    is damaged still; then a teammate pushed conflict marks. A merge would bring those."""
+    both = shared_map(tmp_path, capsys)
+    whole = both.mine.map.read_text(encoding="utf-8")
+    both.theirs.map.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
+    both.push("2026-11-12")
+    both.fetch()
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
+    both.mine.commit("2026-11-13")
+    for held in (whole, conflicted(whole)):
+        both.theirs.map.write_text(held, encoding="utf-8", newline="\n")
+        both.push("2026-11-14")
+    both.fetch()
+    (line,) = both.said
+    assert "a git merge conflict, lines " in line and "share that commit" not in line
+    assert "a pull would put that copy over it: wait until" in line
+    git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
+    both.mine.printed("--view", code=2)
 
 
 def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
