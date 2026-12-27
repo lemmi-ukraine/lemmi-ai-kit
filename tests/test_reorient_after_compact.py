@@ -1129,13 +1129,10 @@ def test_the_main_worktree_is_read_from_the_two_pointer_files_alone(
     _silent(_run(wt))
 
 
-def test_a_relative_gitdir_reached_through_a_symbolic_link_leads_to_the_real_main_worktree(
-    tmp_path: Path,
-) -> None:
-    """Review row 14: the project folder is a symbolic link to a linked worktree whose `.git` file
-    names its git folder by a relative path. Its `..` leaves the worktree's real folder, as it does
-    for git, so the real main worktree's note is shown, never that of a decoy project that stands
-    where the path leads when read as text."""
+def _reached_through_a_link(tmp_path: Path) -> tuple[Path, Path]:
+    """A symbolic link to a linked worktree whose `.git` file names its git folder by a relative
+    path, and the note of its main worktree. A decoy project stands where that path leads from the
+    link's own folder."""
     real = tmp_path / "real"
     main = _project(real, "main")
     note = _note(main, "2026-01-02-card-task.md")
@@ -1150,7 +1147,16 @@ def test_a_relative_gitdir_reached_through_a_symbolic_link_leads_to_the_real_mai
     (links / "linked").symlink_to(real / "linked", target_is_directory=True)
     decoy = _project(links, "main")
     _note(decoy, "2026-01-03-card-task.md", status="**Status:** the decoy's", age=100)
-    lines = _card(_run(links / "linked"))
+    return links / "linked", note
+
+
+def test_a_relative_gitdir_reached_through_a_symbolic_link_leads_to_the_real_main_worktree(
+    tmp_path: Path,
+) -> None:
+    """Review row 14: the relative path's `..` leaves the worktree's real folder, as it does for
+    git, so the real main worktree's note is shown, never the decoy's."""
+    linked, note = _reached_through_a_link(tmp_path)
+    lines = _card(_run(linked))
     assert os.path.realpath(note) in lines[1], lines[:2]
     assert "the decoy's" not in "\n".join(lines)
 
@@ -1204,7 +1210,7 @@ seen = []
 def watch(event, args):
     if event == "open" and isinstance(args[0], (str, bytes)):
         if not os.fsdecode(args[0]).startswith(python):
-            seen.append(os.path.realpath(os.fsdecode(args[0])))
+            seen.append(os.fsdecode(args[0]))
     elif event in ("os.scandir", "os.listdir") or event.startswith(
         ("subprocess.", "os.exec", "os.fork", "os.posix_spawn", "os.spawn", "os.system")
     ):
@@ -1215,6 +1221,34 @@ sys.stderr.write(json.dumps(seen))
 """
 
 
+def _watched(
+    tmp_path: Path, project: Path, script: Path = _HOOK
+) -> tuple[bytes, list[str]]:
+    """What one run under `_WATCH` printed and what was seen of it, each path as it was opened."""
+    watch = tmp_path / "watch.py"
+    watch.write_text(_WATCH, encoding="utf-8")
+    done = _run(project, argv=[sys.executable, "-B", str(watch), str(script)])
+    assert done.returncode == 0, done.stderr[-500:]
+    return done.stdout, cast(list[str], json.loads(done.stderr))
+
+
+def test_each_path_it_opens_leads_to_the_same_file_when_read_as_text(
+    tmp_path: Path,
+) -> None:
+    """Windows takes a `..` and the name before it out of a path as text, before it looks at any
+    link; macOS and Linux follow the link first. So no path the hook opens may have a `..` behind
+    a link, or it leads to another file there and the card is lost."""
+    linked, note = _reached_through_a_link(tmp_path)
+    _, seen = _watched(tmp_path, linked)
+    opened = [path for path in seen if os.path.isabs(path)]
+    assert os.path.realpath(note) in map(os.path.realpath, opened), opened
+    assert [
+        path
+        for path in opened
+        if os.path.realpath(path) != os.path.realpath(os.path.normpath(path))
+    ] == []
+
+
 def test_switched_off_it_starts_no_process_and_reads_only_the_switch_files(
     tmp_path: Path,
 ) -> None:
@@ -1223,13 +1257,11 @@ def test_switched_off_it_starts_no_process_and_reads_only_the_switch_files(
     in a linked worktree, that, its `.git` file, the `commondir` that names and the main
     worktree's switch file. The control: the same probe sees a planted script open a file, list a
     folder and start a process."""
-    watch = tmp_path / "watch.py"
-    watch.write_text(_WATCH, encoding="utf-8")
 
     def seen(project: Path, script: Path = _HOOK) -> list[str]:
-        done = _run(project, argv=[sys.executable, "-B", str(watch), str(script)])
-        assert (done.returncode, done.stdout) == (0, b""), done.stderr[-500:]
-        return cast(list[str], json.loads(done.stderr))
+        printed, events = _watched(tmp_path, project, script)
+        assert printed == b""
+        return [os.path.realpath(e) if os.path.isabs(e) else e for e in events]
 
     plant = tmp_path / "plant.py"
     plant.write_text(
