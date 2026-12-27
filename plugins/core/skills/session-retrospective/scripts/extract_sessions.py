@@ -658,6 +658,14 @@ def _quoted_values(text, depth=_SHELL_DEPTH):
     places, at = [], 0
     while match := QUOTED_VALUE_RE.search(text, at):
         at = match.start("value")
+        if len(match["slashes"]) > 31:
+            # JSON in JSON, five times over, has 31. Each longer run would be one more search for the end of
+            # its value, to the end of the line: many of them would take minutes. So the line's rest is masked.
+            end = re.compile(r"[^\r\n]*").match(text, at).end()
+            if at < end:
+                places.append((at, end, _QUOTED_MARK))
+            at = end
+            continue
         value = match["value"]
         if not match["end"]:
             # Cut off, so nobody knows its end: to the first blank after 4 characters, and on to the last

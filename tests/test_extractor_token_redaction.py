@@ -1040,6 +1040,17 @@ def test_a_value_with_no_end_is_not_masked_into_the_next_line(times: int) -> Non
     assert _VALUE not in out and out.endswith(f"[REDACTED]{behind}"), out
 
 
+@pytest.mark.parametrize("backslashes", (31, 32, 200))
+def test_a_value_behind_many_backslashes_is_masked(backslashes: int) -> None:
+    """JSON in JSON, five times over, has 31. Behind more of them the rest of the line is masked."""
+    quote = "\\" * backslashes + '"'
+    out = _redact(f"password={quote}{_VALUE} {_SECOND}{quote} and more\nthe next line")
+    assert _VALUE not in out and _SECOND not in out, out
+    assert (" and more" in out) == (backslashes == 31)
+    assert out.endswith("\nthe next line")
+    assert _redact(f"password={quote}\nnext").endswith('"\nnext')
+
+
 @pytest.mark.parametrize(
     ("text", "masked"),
     (
@@ -1079,10 +1090,12 @@ def test_what_is_no_secret_in_quotes_is_left_alone(text: str, backslashes: str) 
         "password='\\''" * 25_000,
         "password=" + "'\\" * 100_000 + "'" * 200_000,
         "password='\\''" + "\\" * 400_000 + "'",
+        "".join("password=" + "\\" * n + "'" for n in range(600)) + "a" * 400_000,
     ),
     ids=(
         *("quotes", "escaped quotes", "backslashes", "name", "strings", "open", "tabs"),
         *("a shell's quotes", "a shell's quotes in one another", "a shell's quote"),
+        "runs of backslashes",
     ),
 )
 def test_a_long_line_of_names_and_quotes_takes_no_more_than_seconds(text: str) -> None:
