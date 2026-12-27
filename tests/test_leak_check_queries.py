@@ -73,6 +73,7 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/?password=[1]{VALUE}", id="behind brackets"),
         pytest.param(f"{HOST}/?password=.{VALUE}*", id="behind a dot"),
         pytest.param(f"{HOST}/?password=***/{VALUE}", id="behind stars and a slash"),
+        pytest.param(f"{HOST}/?password=/i.{VALUE}", id="begins with a slash"),
         pytest.param(f"sed 's/?token={VALUE}/?token=***/g'", id="taken out by sed"),
         pytest.param(f"sed 's/?token=[^&]*/?token={VALUE}/g'", id="put in by sed"),
     ],
@@ -130,6 +131,8 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         "\\?token=\\S+\\sHTTP \\?token=[^&]+/callback '\\\\?token=\\\\w+/users'",
         "sed 's/?token=[^&]*/?token=***/g' sed 's/&pwd=[^&]*/\\&pwd=REDACTED/gI'",
         "sed 's/?token=[^&]*/?token=<your token>/g' sed 's/?pwd=.*/?pwd=xxxx/2'",
+        "sed 's!?token=.*!?token=***!g' sed 's@?token=.*@?token=***@g' '~\\?token=~i'",
+        "/\\?token=/.test(url) /&token=/gi.exec(url) m{\\?token=}i",
         # Types and code.
         "function send(token?: string, password?: string): void {}",
         "type Login = { token?: string; secret?: string | null }",

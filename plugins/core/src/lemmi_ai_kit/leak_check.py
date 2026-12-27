@@ -97,15 +97,17 @@ _QUERY_RE = re.compile(
 _STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
 # How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+` and
-# `ey[A-Z]{20}`. Whatever follows is its next part or its flags, so a password that begins so is not
-# found.
+# `ey[A-Z]{20}`, or with its end, as in `/\?token=/i.test(url)`. Whatever follows is its next part or
+# its flags, so a password that begins so is not found.
 _EXPRESSION_RE = re.compile(
     r"(?:\((?:\?(?::|P?<\w{1,80}>))?)?"
-    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:[*+]|\{{[0-9])",
+    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:[*+]|\{{[0-9])"
+    r"|/[gimsuy]{0,6}\.(?:exec|test)\(",
     re.IGNORECASE,
 )
-# The flags behind what `sed` writes in the place of a value, as in `<your token>/g`.
-_FLAGS_RE = re.compile(r"/[0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
+# The flags behind what `sed` writes in the place of a value, as in `<your token>/g`, and behind the
+# signs that close an expression in other places of a `/`.
+_FLAGS_RE = re.compile(r"[/~!@}][0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
 # Where a printed line shows again what stands behind such a value: before that it can be its rest.
 _BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
 
