@@ -164,11 +164,14 @@ def repo(tmp_path: Path) -> _Repo:
     return _make_repo(tmp_path)
 
 
-def _run(repo: _Repo, *args: str) -> subprocess.CompletedProcess[str]:
+def _run(
+    repo: _Repo, *args: str, stdin: int | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run the copied script from a DIFFERENT working directory, as a subprocess."""
     return subprocess.run(
         [sys.executable, "-B", str(repo.script), *args],
         cwd=repo.root.parent,
+        stdin=stdin,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -2127,8 +2130,50 @@ def test_a_snapshot_directory_with_a_part_it_cannot_read_exits_two(
     assert done.returncode == 2, done.stdout + done.stderr
     assert "could not read the snapshot" in done.stdout, done.stdout
     assert unreadable in done.stdout.replace("\\", "/"), done.stdout
+    # A folder says so in the system's own words, never in those for a pipe or a device.
+    assert "not a regular file" not in done.stdout, done.stdout
     assert "entries scanned" not in done.stdout, done.stdout
     assert "usage:" not in done.stderr and "Traceback" not in done.stderr, done.stderr
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("part", [_LEGACY, f"{_STORE}/held.md"])
+def test_a_snapshot_part_that_is_no_regular_file_is_never_waited_on(
+    repo: _Repo, tmp_path: Path, part: str
+) -> None:
+    """`git archive` writes a link to `/dev/stdin` into the snapshot as the project holds it, and a
+    run that opened one read its own input, for ever where the caller holds it open; a named pipe
+    waits for a writer. The controls are a link to a regular file, whose entry is audited, and one
+    to the null device, which holds none."""
+    snapshot = tmp_path / "snapshot"
+    _write_tree(snapshot, _file_texts([_S10_LEGACY[0], _S10_STORE[0]]))
+    lesson = tmp_path / "lesson.md"
+    lesson.write_text(_entry("omega", "about `omega_token`"), encoding="utf-8")
+    (snapshot / part).unlink(missing_ok=True)
+    (snapshot / part).symlink_to(lesson)
+    linked = _run(repo, str(snapshot), repo.base)
+    assert _title("omega") in _lost_titles(linked.stdout), linked.stdout
+    (snapshot / part).unlink()
+    (snapshot / part).symlink_to(os.devnull)
+    empty = _run(repo, str(snapshot), repo.base)
+    assert empty.returncode == 1, empty.stdout + empty.stderr
+    assert _title("omega") not in _lost_titles(empty.stdout), empty.stdout
+
+    held_open, writer = os.pipe()
+    try:
+        for shape in ("a named pipe", "a link to the input"):
+            (snapshot / part).unlink()
+            if shape == "a named pipe":
+                os.mkfifo(snapshot / part)
+            else:
+                (snapshot / part).symlink_to("/dev/stdin")
+            done = _run(repo, str(snapshot), repo.base, stdin=held_open)
+            assert done.returncode == 2, done.stdout + done.stderr
+            said = f"could not read the snapshot {snapshot / part}: "
+            assert said in done.stdout and "not a regular file" in done.stdout, shape
+    finally:
+        os.close(held_open)
+        os.close(writer)
 
 
 def test_a_fenced_heading_and_a_heading_without_a_bracket_are_not_entries(

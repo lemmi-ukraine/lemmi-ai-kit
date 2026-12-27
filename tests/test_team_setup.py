@@ -15,6 +15,7 @@ import re
 import shlex
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -397,7 +398,7 @@ RECORD = 'write docs-home = "{home}" into .ai/team-kit.toml'
         (NO_LINE, ("--team-pack", "core"), RECORD),
         (NO_LINE, ("--team-pack", "core", "--reseed"), ""),
         (NO_LINE + 'docs-home = "{home}"\n', (), ""),
-        (None, (), "--team-pack"),
+        (None, (), "not recorded: run this again with --team-pack"),
         (None, ("--team-pack", "core"), ""),
     ],
     ids=["no line", "packs", "made again", "recorded", "no file", "new file"],
@@ -430,6 +431,60 @@ def test_a_docs_home_that_no_file_names_is_reported(
         assert (
             "not recorded" not in scaffolded(capsys, project, "--docs-home", home).out
         )
+
+
+def _broken(project: Path) -> None:
+    (project / ".ai").symlink_to(project / "gone")
+
+
+def _leads_out(project: Path) -> None:
+    (project.parent / "elsewhere").mkdir()
+    (project / ".ai").symlink_to(project.parent / "elsewhere")
+
+
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=" ".join)
+@pytest.mark.parametrize("packs", [(), ("--team-pack", "core")], ids=["", "packs"])
+@pytest.mark.parametrize("linked", [_broken, _leads_out])
+def test_a_link_that_keeps_the_team_kit_file_away_is_to_be_repaired_first(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    linked: Callable[[Path], None],
+    packs: Sequence[str],
+    dry: Sequence[str],
+) -> None:
+    """With `--team-pack` given, the run asked to be run again with `--team-pack`, and the next run
+    said the same: nothing is written through that link. The repair comes first, and the run that the
+    line names then records the docs home."""
+    project = new_project(root, "parent")
+    linked(project)
+    run = scaffolded(capsys, project, "--docs-home", "docs", *packs, *dry)
+    assert run.code == 0, run.out
+    (line,) = (line for line in run.lines if "not recorded: " in line)
+    assert "--team-pack" in line, line
+    assert "repair the link" in line.partition("--team-pack")[0], line
+    (project / ".ai").unlink()
+    again = scaffolded(
+        capsys, project, "--docs-home", "docs", "--team-pack", "core", *dry
+    )
+    assert (again.code, "not recorded" in again.out) == (0, False), again.out
+    if not dry:
+        assert team_project.read_team_kit(project).docs_home == "docs"
+
+
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=" ".join)
+def test_a_link_loop_on_the_way_to_the_team_kit_file_ends_the_run_with_one_line(
+    root: Path, capsys: pytest.CaptureFixture[str], dry: Sequence[str]
+) -> None:
+    """Nobody can tell whether that file names another docs home, so nothing is written."""
+    project = new_project(root, "parent")
+    (project / ".ai").symlink_to(".ai")
+    before = sorted(os.listdir(project))
+    run = scaffolded(capsys, project, "--docs-home", "docs", *dry)
+    assert (run.code, run.err) == (2, ""), run.out + run.err
+    (line,) = run.lines
+    assert line.startswith("error: could not measure: .ai/team-kit.toml: "), line
+    assert line.endswith("; nothing written"), line
+    assert sorted(os.listdir(project)) == before
 
 
 def _a_file(project: Path) -> None:
@@ -947,6 +1002,45 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
     said = said_of(run, team, "CLAUDE.md", "skills")
     assert [told in line for line in said if told] == ([True] if told else []), said
     assert bool(said) == bool(told), said
+
+
+@pytest.mark.parametrize(
+    ("packs", "listed", "told"),
+    [
+        (None, ("core",), []),
+        ('["core"]', ("core",), []),
+        ('["core", "python"]', ("core",), []),
+        ('["core", "python"]', ("core", "python"), []),
+        ('["python"]', ("core", "python"), []),
+        ('["core"]', ("core", "python"), ["another text"]),
+        (None, ("core", "python"), ["another text"]),
+    ],
+)
+def test_the_index_of_core_alone_or_of_the_teams_packs_is_the_kits_too(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    packs: str | None,
+    listed: tuple[str, ...],
+    told: list[str],
+) -> None:
+    """The copy that runs here lies in a whole checkout, so its own index names every pack's skills.
+    An installed Core lies alone and prints Core's, which is what most teams have in the block."""
+    manifest = load_manifest()
+    skills = tuple(entry for entry in manifest.skills if entry.pack in listed)
+    block = scaffold.render_skills_index(replace(manifest, skills=skills))
+    assert block != INDEX
+    team = made(root, "parent")
+    write(team.project / "CLAUDE.md", OWN_CLAUDE + block)
+    if packs is not None:
+        write(
+            team.project / team_project.TEAM_KIT_FILE,
+            f'release = "1.4.0"\npacks = {packs}\n',
+        )
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert ["another text" for line in said if "another text" in line] == told, said
+    assert len(said) == len(told), said
 
 
 @pytest.mark.parametrize("link", [os.symlink, os.link], ids=["symbolic", "hard"])

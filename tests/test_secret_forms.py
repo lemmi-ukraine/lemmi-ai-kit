@@ -18,6 +18,8 @@ import base64
 import codecs
 import importlib.util
 import io
+import itertools
+import json
 import random
 import re
 import sys
@@ -32,7 +34,7 @@ from typing import Any, cast
 
 import pytest
 
-from lemmi_ai_kit.leak_check import masked
+from lemmi_ai_kit.leak_check import masked, masked_name
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
@@ -40,7 +42,9 @@ from lemmi_ai_kit.secret_forms import (
     REFUSED_NAMES,
     Finding,
     SecretForm,
+    _matches,  # pyright: ignore[reportPrivateUsage]
     _tried,  # pyright: ignore[reportPrivateUsage]
+    _values,  # pyright: ignore[reportPrivateUsage]
     refused_name,
     secrets_in,
     secrets_in_name,
@@ -573,14 +577,21 @@ def test_a_key_after_a_sign_that_an_address_writes_with_a_percent_sign_is_found(
         assert found == (() if form in _GUARDED else (Finding(form, 1),)), before
 
 
+# How Markdown writes a `_`, how JSON writes that, as in a notebook, and JSON inside JSON.
+_ESCAPED = pytest.mark.parametrize(
+    "escaped", ["\\_", "\\\\_", "\\" * 4 + "_"], ids=["Markdown", "JSON", "JSON twice"]
+)
+
+
+@_ESCAPED
 @pytest.mark.parametrize(
     ("form", "kind"), [each for each in _EVERY_KIND if "_" in _KINDS[each[0]][each[1]]]
 )
 def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
-    form: str, kind: str
+    form: str, kind: str, escaped: str
 ) -> None:
     """The page shows the key as it is. No line that is printed shows it, a file's name with it too."""
-    value = _KINDS[form][kind].replace("_", "\\_")
+    value = _KINDS[form][kind].replace("_", escaped)
     for encoding in ("utf-8", "utf-16"):
         found = secrets_in(_page(f"the value is {value}, keep it").encode(encoding))
         assert Finding(form, 7) in found and not _shows(found, value)
@@ -590,6 +601,15 @@ def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
     assert not _shows(shown, value)
 
 
+def test_a_key_in_the_markdown_of_a_notebook_is_found_on_its_line() -> None:
+    value = "gh" + "p\\_" + _run(36)
+    cell = {"cell_type": "markdown", "source": ["# Settings\n", f"It is {value}.\n"]}
+    notebook = json.dumps({"cells": [cell], "nbformat": 4}, indent=1)
+    (line,) = (at for at, text in enumerate(notebook.split("\n"), 1) if "It is" in text)
+    assert secrets_in(notebook.encode()) == (Finding("GitHub token", line),)
+
+
+@_ESCAPED
 @pytest.mark.parametrize(
     "form",
     (
@@ -600,13 +620,14 @@ def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
     ),
 )
 def test_no_tail_of_a_key_is_printed_that_is_long_enough_before_its_first_underscore(
-    form: str,
+    form: str, escaped: str
 ) -> None:
     """Read as it stands, such a key ends there."""
     start, tail = _ONE_EACH[form], _run(12, "Rk4t")
     google = _ONE_EACH["Google API key"]  # it shows only in the line as it stands
-    shown = masked(f"docs/a\\_b/{start}\\_{tail}\\_{tail}.md, {google}\\_c, {start}")
-    assert shown == f"docs/a\\_b/[{form}].md, [Google API key]\\_c, [{form}]"
+    before, value = f"docs/a{escaped}b/", escaped.join((start, tail, tail))
+    shown = masked(f"{before}{value}.md, {google}{escaped}c, {start}")
+    assert shown == f"{before}[{form}].md, [Google API key]{escaped}c, [{form}]"
 
 
 def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
@@ -616,12 +637,151 @@ def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
         "gh" + "p\\_" + "x" * 36,
         "npm\\_config\\_registry",
         "\\_" * 40,
+        "C:\\_build\\sk" + "-learn\\_2\\_migration",
+        "gh[pousr]\\_[A-Za-z0-9]{36,}",
+        "$x\\_1 = \\text{hf\\_total}\\_{i}$",
+        'He said \\"npm\\_token\\"',
     ):
-        assert secrets_in(_page(text).encode()) == (), text
-        assert masked(text) == text
+        for written in (text, json.dumps(text), json.dumps(json.dumps(text))):
+            assert secrets_in(_page(written).encode()) == (), written
+            assert masked(written) == written
     # A key that ends before such an underscore is found in the text as it stands.
     google = _ONE_EACH["Google API key"]
     assert secrets_in(f"{google}\\_a".encode()) == (Finding("Google API key", 1),)
+
+
+def test_a_windows_path_in_the_field_is_no_key_as_json_writes_it() -> None:
+    """There a folder's name can begin with a `_`, and no Markdown has written the field's name."""
+    key = _run(12) + "{}" + _run(12)
+    for path in (
+        "C:" + "\\certs\\_production-eu12026\\site.pem",
+        "..\\agent7f3b2c1d9e\\_work\\1\\s\\site.pem",
+        "certs\\_0f1e2d3c4b5a6978.key",
+    ):
+        text = json.dumps({"private" + "_key": path})
+        assert secrets_in(text.encode()) == (), text
+        assert masked(text) == text
+        # The controls: a key under that name behind it, as it is and with a `\_`, and one whose field
+        # Markdown has written.
+        for field, sign in (
+            (_FIELD, "_"),
+            (_FIELD, "\\_"),
+            (_FIELD.replace("_", "\\\\_"), "\\\\_"),
+        ):
+            after = f'{text}, {field}: "{key.format(sign)}"'
+            assert {each.form for each in secrets_in(after.encode())} == {
+                FORMS[-1].name
+            }
+            assert masked(after) == f"{text}, [{FORMS[-1].name}]"
+
+
+_GOOGLE_WITH_ONE = "AIza" + _run(20) + "_" + _run(14)
+
+
+def test_a_text_that_mixes_the_spellings_is_refused_for_all_that_one_backslash_shows() -> (
+    None
+):
+    """Two values side by side, each `_` of them in a spelling of its own. Whatever is found with one
+    backslash taken from each `\\_` alone is found, on its line, and no printed line shows it. The
+    count is of the texts in which only that reading shows a value."""
+    drawn = random.Random(20261227)
+    values = [
+        *(value for kinds in _KINDS.values() for value in kinds.values()),
+        *(text for text in _HARMLESS.values() if "_" in text),
+        # The two in which one character more, or another name of the field, makes a value none.
+        *[f'{_FIELD}: "{_run(15)}_{_run(15)}_{_run(4)}"', _GOOGLE_WITH_ONE] * 20,
+    ]
+    spellings = ["_", *("\\" * count + "_" for count in (1, 1, 2, 2, 3, 4))]
+    between = ["", " ", "_", "/", '"', ", ", "\n", "\\n", "a", "C:\\\\"]
+    only_there = 0
+    for _ in range(10_000):
+        first, second = drawn.choices(values, k=2)
+        parts = [first, drawn.choice(between), second, drawn.choice(between)]
+        text = "".join(
+            drawn.choice(spellings) if sign == "_" else sign for sign in "".join(parts)
+        )
+        whole = {*_values(text)}
+        one_less = {*_values(text.replace("\\_", "_"))}
+        found = {*secrets_in(text.encode())}
+        assert whole | one_less <= found, text
+        every_less = {*_values(re.sub(r"\\+_", "_", text))}
+        only_there += not one_less <= whole | every_less
+        for line in text.split("\n"):
+            assert secrets_in(masked(line).encode()) == (), line
+    print(f"{only_there} of 10000 texts show a value to that reading only")
+    assert only_there > 20
+
+
+def test_a_key_that_only_one_backslash_less_shows_is_masked_from_its_first_to_its_last_sign() -> (
+    None
+):
+    before, value = "docs/a\\\\_b/", _GOOGLE_WITH_ONE.replace("_", "\\_")
+    shown = masked(f"{before}{value}\\\\_c.md")
+    assert shown == f"{before}[Google API key]\\\\_c.md"
+
+
+def _hidden_form_by_form(line: str) -> str:
+    """`line` with a NUL for each character that the mask hid while it knew no `\\\\_`: it looked for one
+    form after the other in what was left, as it stands and without one backslash before each `_`."""
+    before = ""
+    while line != before:
+        before = line
+        for form in FORMS:
+            kept = [at for at in range(len(line)) if not line.startswith("\\_", at)]
+            spans = [match.span() for match in _matches(form, line)]
+            for match in _matches(form, line.replace("\\_", "_")):
+                spans.append((kept[match.start()], kept[match.end() - 1] + 1))
+            for start, end in spans:
+                line = line[:start] + "\0" * (end - start) + line[end:]
+    return line
+
+
+_A_MARK = re.compile(
+    rf"\[(?:{'|'.join(re.escape(form.name) for form in FORMS)}|token)\]"
+)
+
+
+@pytest.mark.parametrize(
+    "spelling", ["_", "\\_", "\\\\_"], ids=["plain", "Markdown", "JSON"]
+)
+def test_of_two_values_side_by_side_none_hides_the_head_of_the_other(
+    spelling: str,
+) -> None:
+    """Taken out one after the other, the first took the `_eyJ` of a web token behind it along, and the
+    rest of the token was printed."""
+    a_field = f'{_FIELD}: "{_run(12)} {_run(20)}"'
+    aws, token = _ONE_EACH["AWS access key"], _ONE_EACH["JSON web token"]
+    sk, slack = "sk" + "-" + _run(20), _ONE_EACH["Slack token"]
+    values = {
+        **_ONE_EACH,
+        "a query": f"?token={_run(9)}",
+        "a field": a_field,
+        # The second of the two shows only when the first is gone, and is looked for after it, or before.
+        "two keys": aws + sk,
+        "two keys, the other way": aws + slack,
+    }
+    for (first, one), (second, other) in itertools.permutations(values.items(), 2):
+        name = f"docs/{one}_{other}.md".replace("_", spelling)
+        hidden = _hidden_form_by_form(name)
+        for shown in (masked(name), masked_name(name)):
+            # Each piece between two marks stands in the name where nothing was hidden.
+            pieces = ".+".join(map(re.escape, _A_MARK.split(shown)))
+            assert re.fullmatch(pieces, hidden, re.DOTALL), (first, second)
+
+    for form in ("GitLab token", "Google client secret"):
+        assert masked_name(f"{_ONE_EACH[form]}{spelling}{token}.md") == f"[{form}].md"
+    shown = masked_name(f"{aws}{sk}{spelling}{_run(4)}.md")
+    assert shown == "[AWS access key][key that begins with sk-].md"
+    # Two that begin at one place: the longest gives the name.
+    assert masked_name(f"a?token={token}/b.md") == "a?token=[token]"
+    # A field without its end goes on to the first `"` of the next one, but not over a key.
+    google = f"{_ONE_EACH['Google client secret']}{spelling}"
+    a_field = a_field.replace("_", spelling)
+    shown = masked_name(f"{a_field[:-1]} {google}{a_field}.md")
+    assert shown == "[private_key field in JSON].md"
+    # And it hides that one until the query before it is taken out.
+    shown = masked(f'?token={_run(9)}{_FIELD}: "{_run(9)} {a_field}')
+    assert shown == f'?token=[token] "{_run(9)} [private_key field in JSON]'
 
 
 # --- where a name ends and a key begins -------------------------------------------------------------
@@ -746,6 +906,8 @@ _MISSED: tuple[tuple[bytes, ...], ...] = (
             *(_BYTES.hex(sign) for sign in ":- "),
             *(_BYTES.hex(sign, 2) for sign in ":- "),
             _in_groups(base64.b32encode(_BYTES).decode().rstrip("=")),
+            # As JSON writes a path of Windows.
+            *(sign.join((_run(14), _run(15), _run(13))) for sign in ("\\\\_", "\\\\")),
         )
     ),
 )
@@ -896,6 +1058,8 @@ def test_a_line_of_a_million_characters_takes_no_more_than_seconds(name: str) ->
         ("", "PuTTY-User-Key-File-"),
         ("PuTTY-User-Key-File-", "7"),
         ("", "gh" + "p\\_"),
+        ("", "gh" + "p\\\\_"),
+        ("\\_", "\\"),
         ("", "%3Dsk-"),
     ],
 )

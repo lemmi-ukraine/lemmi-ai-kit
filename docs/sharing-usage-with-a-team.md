@@ -20,7 +20,11 @@ the repository can read them.
   and task (the session's id, the task's slug, its day and time, the kit and Claude Code versions,
   and counts of the kit's skills and commands, tools, shell programs, Workflow kinds and tokens), and
   one record per learnings entry (its key, its task's slug, its date and the kit ids it names). No
-  message text, no user name, and no path but a kit skill script's own `<skill>/<file>.py`.
+  message text, no user name, and no path but a kit skill script's own `<skill>/<file>.py`. But a
+  program's name can be a password, when somebody typed one where a command stands in a form the
+  masking does not know, such as alone on a line of a shell's list: so before the first share each
+  member looks over the names under `programs` in their ledger, changes a password found there and
+  deletes its line; one already shared goes as [Removing records](#removing-records) says.
 - Who can read it: everyone with access to the team repository, and its git host. The commit that
   adds a file names its author, so the file's records are tied to the member who committed it.
 - What the first share takes: each member's records of this month and the month before. Older

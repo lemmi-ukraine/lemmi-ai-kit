@@ -21,6 +21,7 @@ Windows, whose permission model differs.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
@@ -484,7 +485,69 @@ def test_a_chain_of_parent_links_too_deep_to_follow_is_skipped_as_a_loop_is(
     assert list((tmp_path / "ai").iterdir()) == []
 
 
+class _LoopOnWindows(OSError):
+    """What Windows raises for a link that loops: no `ELOOP`, but a number of its own."""
+
+    winerror = 1921
+
+
+def test_a_parent_link_that_loops_is_named_as_a_loop_where_windows_says_so(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / ".ai").mkdir()
+    _symlink("templates", tmp_path / TEMPLATES, folder=True)
+    real = os.stat
+
+    def as_windows(path: str | Path, **options: bool) -> os.stat_result:
+        try:
+            return real(path, **options)
+        except OSError as error:
+            if error.errno != errno.ELOOP:
+                raise
+            raise _LoopOnWindows(errno.EINVAL, "cannot be resolved") from None
+
+    # Replaces code, as a stand-in for a system that is not here: only the error of a loop differs.
+    monkeypatch.setattr(os, "stat", as_windows)
+    code, out = _run(tmp_path, capsys)
+
+    looped = [name for name in _planned() if name.startswith(f"{TEMPLATES}/")]
+    assert code == 0 and looped, out
+    assert _skipped_links(out) == [_item(name, LOOP) for name in looped], out
+
+
 # --- a parent link that leads to no folder ------------------------------------------------------
+
+
+@pytest.mark.parametrize("linked", [".ai", TEMPLATES])
+def test_a_folders_link_to_a_file_is_reported_where_windows_does_not_resolve_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    linked: str,
+) -> None:
+    """Windows resolves no path through a link of the folder kind that leads to a file. The base
+    ended there with the system's error, which names no link."""
+    end = tmp_path / "moved"
+    end.write_bytes(ADOPTER)
+    (tmp_path / linked).parent.mkdir(exist_ok=True)
+    _symlink(end, tmp_path / linked, folder=True)
+    real = os.path.realpath
+
+    def as_windows(path: str | Path, *, strict: bool = False) -> str:
+        if (tmp_path / linked) in Path(path).parents:
+            raise NotADirectoryError(errno.ENOTDIR, "The directory name is invalid")
+        return real(path, strict=strict)
+
+    # Replaces code, as a stand-in for a system that is not here: only such a path raises.
+    monkeypatch.setattr(os.path, "realpath", as_windows)
+    code, out = _run(tmp_path, capsys)
+
+    under = [name for name in _planned() if name.startswith(f"{linked}/")]
+    assert code == 0 and under, out
+    assert _skipped_links(out) == [_item(name, BROKEN) for name in under], out
+    assert end.read_bytes() == ADOPTER
 
 
 @pytest.mark.parametrize("linked", [".ai", TEMPLATES])
@@ -548,6 +611,31 @@ def _ignores_letter_case(folder: Path) -> bool:
         return (folder / "cASE-pROBE").exists()
     finally:
         probe.unlink()
+
+
+@pytest.mark.parametrize("flags", [(DRY_RUN,), ()])
+def test_a_file_in_the_place_of_a_folder_stops_a_run_only_where_the_run_would_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    """Behind a link that leaves the project the run writes nothing, whatever is there, so it goes
+    on. A link that stays inside is followed, and the same file there stops it."""
+    root, outside = tmp_path / "project", tmp_path / "outside"
+    for folder in (root / "kept", outside):
+        _plant(folder, "templates", OUTSIDE_BYTES)
+    _symlink(outside, root / ".ai", folder=True)
+    code, out = _run(root, capsys, *flags)
+    prefix = DRY_PREFIX if flags else ""
+    assert code == 0, out
+    assert _skipped_links(out, prefix) == [_item(r, OUTSIDE) for r in _planned_ai()]
+
+    os.unlink(root / ".ai")
+    _symlink("kept", root / ".ai", folder=True)
+    before = _tree(root)
+    code, out = _run(root, capsys, *flags)
+    assert code == 2, out
+    needed = f"error: could not measure: {TEMPLATES}: a folder is needed here. "
+    assert out.startswith(needed), out
+    assert _tree(root) == before
 
 
 def test_an_ai_folder_linked_inside_by_other_letter_case_is_followed(

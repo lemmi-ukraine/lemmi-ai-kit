@@ -996,6 +996,28 @@ def test_the_coverage_count_names_its_denominator_and_the_clause_is_resolved(
         "r8",
         "r8; ran:",
         "r8; ran: ...",
+        # A mark that nobody filled in, or that says that nothing ran.
+        "r8; ran: <what was run, and what it showed>",
+        "r8; `ran: <a dry run>`",
+        "r8; ran: not run",
+        "r8; **ran:** Not run, a rule an agent reads",
+        "r8; ran: **not run**, a rule an agent reads",
+        "r8; ran: not run: a rule an agent reads",
+        "r8; ran: not run (a rule an agent reads)",
+        "r8; ran: not run. A rule an agent reads",
+        "r8; ran: not run - a rule an agent reads",
+        "r8; ran: not run \u2014 a rule an agent reads",
+        "r8; ran: **not run** a rule an agent reads",
+        "r8; ran: not run, as root it would write",
+        "r8; ran: not run because it needs a key",
+        "r8; ran: not run since it needs a key",
+        "r8; ran: not run yet",
+        "r8; ran: not run here, it needs a key",
+        "r8; ran: not run at all",
+        "r8; ran: n/a",
+        "r8; ran: None.",
+        "r8; ran: nothing",
+        "r8; ran: nothing was run; confirmed by: docs/k.md:4",
         "r8; the gate was not run on every host",
         "r8, not run",
     ],
@@ -1024,6 +1046,26 @@ def test_a_have_or_better_row_that_does_not_say_whether_anybody_ran_it_is_a_prob
             "run: 1, not run: 0",
         ),
         ("r8; ran: a dry run; it named 3 files", "run: 1, not run: 0"),
+        # What the run showed may begin with such a word.
+        ("r8; ran: none of the hooks fired, exit 0", "run: 1, not run: 0"),
+        ("r8; ran: nothing was written by a dry run", "run: 1, not run: 0"),
+        ("r8; ran: not running it as root, 3 files", "run: 1, not run: 0"),
+        ("r8; ran: not run as root it exits 1", "run: 1, not run: 0"),
+        ("r8; ran: not run **as root** it exits 1", "run: 1, not run: 0"),
+        ("r8; ran: not run at boot it exits 1", "run: 1, not run: 0"),
+        # A path may begin with a placeholder for a folder.
+        (
+            "r8; ran: <tmp>/bin/tool --dry-run, exit 0, 3 files",
+            "run: 1, not run: 0",
+        ),
+        (
+            "r8; ran: `<kit>/scripts/check.py` on a planted row, exit 1",
+            "run: 1, not run: 0",
+        ),
+        (
+            "r8; ran: <tmp>/tool <file>",
+            "run: 1, not run: 0",
+        ),
         # Both marks: the row still holds something nobody ran.
         ("r8; ran: the first layout; not run", "run: 0, not run: 1"),
     ],
@@ -2899,6 +2941,27 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
     dashed = pc_plan(replace_with=(SCAFFOLD, SCAFFOLD.replace("-", "\u2013", 1)))
     assert "\u2013" in dashed
     assert check_pc(capsys, in_tmp, dashed, *roots).code == 0
+    # So does one with a hyphen that no line breaks at, as a web page can hold.
+    for dash in ("\u2010", "\u2011"):
+        web = pc_plan(replace_with=(SCAFFOLD, SCAFFOLD.replace("-", dash, 1)))
+        assert dash in web and check_pc(capsys, in_tmp, web, *roots).code == 0
+    # What follows the lines and is no further line changes nothing.
+    for after in (
+        ", 3 callers",
+        ", 2026-12-25",
+        ", 7f4495d",
+        ", 45% of it",
+        ", 3.5 s",
+        " - 3 callers",
+        ", line 3",
+        "-long",
+    ):
+        followed = pc_plan(replace_with=(SCAFFOLD, f"{SCAFFOLD}{after}"))
+        kept = check_pc(capsys, in_tmp, followed, *roots)
+        assert kept.code == 0 and line in kept.out, f"{after}: {kept.out}"
+    # Nor does a larger number behind a citation in backticks, the way out that the message names.
+    quoted = pc_plan(replace_with=(SCAFFOLD, f"`{SCAFFOLD}`, 500 ms"))
+    assert check_pc(capsys, in_tmp, quoted, *roots).code == 0
     # The underscore that ends an emphasis is no part of the lines before it.
     emphasis = check_pc(
         capsys, in_tmp, pc_plan(replace_with=(CI, f"_see {CI}_")), *roots
@@ -3272,6 +3335,43 @@ def test_a_shortened_plan_citation_is_a_problem_naming_the_whole_path(
             (SCAFFOLD, f"_see {SCAFFOLD.replace(':414-425', '#L414')}_"),
             0,
             "'<path>:<line>'",
+        ),
+        (
+            "a range past the end with a hyphen that no line breaks at",
+            (SCAFFOLD, SCAFFOLD.replace("414-425", "414\u2011621")),
+            0,
+            "past the end",
+        ),
+        # A further line in a form the checker does not read: only the first one would be looked up.
+        *(
+            (
+                f"a further line written {written}",
+                (SCAFFOLD, SCAFFOLD.replace("414-425", written)),
+                0,
+                f"'{SCAFFOLD.replace('414-425', written)}' writes a further line",
+            )
+            for written in (
+                "414-L9999",
+                "414\u2010l9999",
+                "414-9999x",
+                "414-425-9999",
+                "414,9999",
+                "414, 9999",
+                "414-425, 9999-10000",
+                "414, L9999",
+            )
+        ),
+        (
+            "a list of lines in brackets",
+            (SCAFFOLD, f"({SCAFFOLD}, 9999, 10000) and more"),
+            0,
+            f"'{SCAFFOLD}, 9999' writes a further line",
+        ),
+        (
+            "a number that may be no line",
+            (SCAFFOLD, f"{SCAFFOLD}, 500 ms"),
+            0,
+            "if the number is no line, put the citation alone in backticks",
         ),
         # Directly inside underscores the first one may be the file's own name: named, not guessed.
         (

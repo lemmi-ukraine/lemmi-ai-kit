@@ -1125,8 +1125,13 @@ class _MisreadScanner:
         elif kind == "open":
             self._open(piece, match.end())
         elif kind == "close":
-            self._close()
-            return match.start() + 1  # the next `)` can be text of the string around
+            # The whole run at once, or its length would cost the square; but once a string is
+            # open again, the next `)` is text of that string.
+            end = match.start()
+            while end < match.end() and not self.levels[-1].quoted:
+                self._close()
+                end += 1
+            return end
         elif kind == "heredoc" and level.arithmetic:
             return match.start() + 2
         else:

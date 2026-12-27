@@ -785,6 +785,552 @@ def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
     assert snapshot(project / "billing") == before
 
 
+def shared(tmp_path: Path) -> Path:
+    """A repository whose second file has a filter that a clone can be told to fail at."""
+    source = repository(tmp_path / "source")
+    write(source / ".gitattributes", "z.txt filter=broken\n")
+    write(source / "a.txt", "first\n")
+    write(source / "z.txt", "last\n")
+    git(source, "add", ".")
+    git(source, "commit", "-q", "-m", "two files")
+    return source
+
+
+def half_clone(source: Path, folder: Path) -> None:
+    """A clone at which git ends with "Clone succeeded, but checkout failed": here at a filter, on
+    Windows at a file name that is too long."""
+    broken = ["-c", "filter.broken.required=true", "-c", "filter.broken.smudge=false"]
+    done = subprocess.run(
+        ["git", *broken, "clone", "-q", str(source), str(folder)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "Clone succeeded, but checkout failed" in done.stderr, done.stderr
+    git(folder, "remote", "set-url", "origin", url("orders"))
+
+
+def service_line(run: Run, service: str = "orders") -> str:
+    return next(line for line in run.lines if line.startswith(f"{service}: "))
+
+
+def printed_git(line: str) -> list[list[str]]:
+    """The git commands a line of `status` names, in the order it names them."""
+    return [command.split() for command in re.findall(r"`git ([^`]+)`", line)]
+
+
+def run_git(folder: Path, *args: str) -> int:
+    done = subprocess.run(
+        ["git", *args], cwd=folder, capture_output=True, text=True, check=False
+    )
+    return done.returncode
+
+
+def test_a_clone_whose_checkout_failed_is_not_called_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git keeps such a folder, with its remote and without some or all of its files. The
+    commands of the line write what is missing and keep what a member has changed meanwhile."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    half_clone(shared(tmp_path), orders)
+    write(orders / "a.txt", "changed by the member\n")
+    before = snapshot(orders)
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    line = service_line(run)
+    assert line.startswith("orders: present, without its files: "), run.out
+    assert (
+        run.lines[-1] == "status: 2 left"
+    )  # and the team block, which `team` leaves out
+    assert clone_commands(run) == []
+    assert snapshot(orders) == before
+    commands = printed_git(line)
+    assert commands == [
+        ["config", "core.longpaths", "true"],
+        ["read-tree", "HEAD"],
+        ["checkout-index", "--all", "--quiet"],
+        ["status"],
+        ["restore", "--", "<file>"],
+    ]
+    for command in commands[
+        :-1
+    ]:  # `checkout-index` ends with 1 at a file that is there.
+        run_git(orders, *command)
+    assert (orders / "a.txt").read_text(encoding="utf-8") == "changed by the member\n"
+    assert (orders / "z.txt").read_text(encoding="utf-8") == "last\n"
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert run.lines[-1] == "status: 1 left"
+
+
+@pytest.mark.parametrize("then", ["nothing", "status"])
+def test_a_repair_that_fails_at_the_same_file_is_not_called_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], then: str
+) -> None:
+    """`read-tree` writes git's file list, so from there on the list is no sign that its files were
+    written. The cause of the first failure is still there when the member runs the commands."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    half_clone(shared(tmp_path), orders)
+    git(orders, "config", "filter.broken.required", "true")
+    git(orders, "config", "filter.broken.smudge", "false")
+    git(orders, "read-tree", "HEAD")
+    assert run_git(orders, "checkout-index", "--all", "--quiet") != 0
+    if then != "nothing":
+        run_git(orders, then)  # git notes when it wrote each file that is there
+    run = cli(capsys, "status", project)
+    line = service_line(run)
+    assert line.startswith("orders: present, without its files: "), run.out
+    assert "1 of the files git lists are not there, z.txt first" in line
+    commands = printed_git(line)
+    assert ["read-tree", "HEAD"] not in commands  # it would drop what is staged
+    git(orders, "config", "--remove-section", "filter.broken")
+    for command in commands[:-1]:
+        run_git(orders, *command)
+    assert "orders: present" in cli(capsys, "status", project).lines
+
+
+def test_a_clone_with_none_of_its_files_is_not_called_ready_after_a_reset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a reset one missing file is mostly one a member deleted, but not all of them."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", "--no-checkout", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "reset", "-q")
+    line = service_line(cli(capsys, "status", project))
+    assert "3 of the files git lists are not there, .gitattributes first" in line
+    for command in printed_git(line)[:-1]:
+        run_git(orders, *command)
+    assert "orders: present" in cli(capsys, "status", project).lines
+
+
+def test_a_path_the_system_refuses_is_a_file_not_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As on Windows with a path that is too long: a name this system cannot hold, on any system."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    source = shared(tmp_path)
+    blob = git(source, "rev-parse", "HEAD:a.txt").strip()
+    name = "n" * 300
+    git(
+        source,
+        "-c",
+        "core.longpaths=true",
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"100644,{blob},{name}",
+    )
+    git(source, "commit", "-q", "-m", "a long name")
+    run_git(tmp_path, "clone", "-q", str(source), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "read-tree", "HEAD")
+    run_git(orders, "checkout-index", "--all", "--quiet")
+    line = service_line(cli(capsys, "status", project))
+    assert line.startswith("orders: present, without its files: "), line
+    assert "1 of the files" in line
+
+
+def deleted(orders: Path) -> None:
+    (orders / "a.txt").unlink()
+
+
+def deleted_and_reset(orders: Path) -> None:
+    (orders / "a.txt").unlink()
+    git(orders, "reset", "-q")
+
+
+def deleted_and_stashed(orders: Path) -> None:
+    (orders / "a.txt").unlink()
+    git(orders, "stash", "-q")
+    git(orders, "stash", "pop", "-q")
+
+
+def deletion_staged_and_reset(orders: Path) -> None:
+    git(orders, "rm", "-q", "a.txt")
+    git(orders, "reset", "-q")
+
+
+def folder_renamed_and_reset(orders: Path) -> None:
+    write(orders / "sub" / "b.txt", "b\n")
+    git(orders, "add", ".")
+    git(orders, "commit", "-q", "-m", "a folder")
+    (orders / "sub").rename(orders / "other")
+    git(orders, "add", "-A")
+    git(orders, "reset", "-q")
+
+
+def only_file_deleted_after_a_commit(orders: Path) -> None:
+    git(orders, "rm", "-q", ".gitattributes", "z.txt")
+    git(orders, "commit", "-q", "-m", "one file")
+    git(orders, "rm", "-q", "a.txt")
+    git(orders, "restore", "--staged", "a.txt")
+
+
+def everything_left_out(orders: Path) -> None:
+    git(orders, "sparse-checkout", "set", "--no-cone", "/nothing")
+    assert not (orders / "a.txt").exists()
+    git(orders, "reset", "-q")
+
+
+def named_and_deleted(orders: Path) -> None:
+    write(orders / "n.txt", "n\n")
+    git(orders, "add", "-N", "n.txt")
+    (orders / "n.txt").unlink()
+
+
+def sparse(orders: Path) -> None:
+    write(orders / "sub" / "b.txt", "b\n")
+    git(orders, "add", ".")
+    git(orders, "commit", "-q", "-m", "a folder")
+    git(orders, "sparse-checkout", "set", "nothing")
+    git(orders, "read-tree", "HEAD")
+    git(orders, "sparse-checkout", "reapply")
+
+
+def in_conflict(orders: Path) -> None:
+    git(orders, "switch", "-q", "-c", "other")
+    git(orders, "rm", "-q", "a.txt")
+    git(orders, "commit", "-q", "-m", "without it")
+    git(orders, "switch", "-q", "-")
+    write(orders / "a.txt", "changed\n")
+    git(orders, "commit", "-q", "-am", "changed")
+    assert run_git(orders, "merge", "-q", "other") != 0
+    (orders / "a.txt").unlink()
+
+
+def unborn(orders: Path) -> None:
+    git(orders, "switch", "-q", "--orphan", "new")
+
+
+def split_list(orders: Path) -> None:
+    git(orders, "update-index", "--split-index")
+    (orders / "a.txt").unlink()
+
+
+def cut_list(orders: Path) -> None:
+    index = orders / ".git" / "index"
+    index.write_bytes(index.read_bytes()[:90])
+
+
+def empty_list(orders: Path) -> None:
+    (orders / ".git" / "index").write_bytes(b"")
+
+
+def bare_with_worktrees(orders: Path) -> None:
+    git(orders, "config", "core.bare", "true")
+    (orders / ".git" / "index").unlink()
+
+
+def bare_by_the_worktrees_file(orders: Path) -> None:
+    git(orders, "config", "extensions.worktreeConfig", "true")
+    git(orders, "config", "--unset", "core.bare")
+    git(orders, "config", "--worktree", "core.bare", "true")
+    (orders / ".git" / "index").unlink()
+
+
+def submodule_not_fetched(orders: Path) -> None:
+    head = git(orders, "rev-parse", "HEAD").strip()
+    git(orders, "update-index", "--add", "--cacheinfo", f"160000,{head},module")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        deleted,
+        deleted_and_reset,
+        deleted_and_stashed,
+        deletion_staged_and_reset,
+        folder_renamed_and_reset,
+        only_file_deleted_after_a_commit,
+        everything_left_out,
+        named_and_deleted,
+        sparse,
+        in_conflict,
+        unborn,
+        split_list,
+        cut_list,
+        empty_list,
+        bare_with_worktrees,
+        bare_by_the_worktrees_file,
+        submodule_not_fetched,
+    ],
+)
+def test_a_clone_that_was_finished_is_present_whatever_the_member_did(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    change: Callable[[Path], None],
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    change(orders)
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+
+
+def test_a_deletion_staged_and_taken_back_in_a_new_clone_is_named_as_one_of_two_causes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git leaves no sign that tells this from a file it never wrote, so the line says both."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "rm", "-q", "a.txt")
+    git(orders, "restore", "--staged", "a.txt")
+    line = service_line(cli(capsys, "status", project))
+    assert "a.txt first" in line
+    assert "or somebody deleted them here, and then leave it so" in line
+    git(orders, "commit", "-q", "-am", "without it")
+    assert "orders: present" in cli(capsys, "status", project).lines
+
+
+def test_a_list_of_a_repository_with_long_ids_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    source = tmp_path / "source"
+    git(tmp_path, "init", "-q", "--object-format=sha256", str(source))
+    write(source / "a.txt", "a\n")
+    write(source / "b.txt", "b\n")
+    git(source, "add", ".")
+    git(source, "commit", "-q", "-m", "two files")
+    git(tmp_path, "clone", "-q", str(source), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    assert "orders: present" in cli(capsys, "status", project).lines
+    (orders / ".git" / "index").unlink()
+    git(orders, "read-tree", "HEAD")
+    (orders / "b.txt").unlink()
+    line = service_line(cli(capsys, "status", project))
+    assert "1 of the files git lists are not there, b.txt first" in line, line
+
+
+def test_a_file_cut_off_by_a_killed_clone_is_found_by_the_printed_commands(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No command writes over a file that is there, a cut one included, and the check itself reads no
+    file's content: `git status`, the last command, names it, and the line says what to do then."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    half_clone(shared(tmp_path), orders)
+    write(orders / "a.txt", "fir")
+    commands = printed_git(service_line(cli(capsys, "status", project)))
+    for command in commands[:-2]:
+        run_git(orders, *command)
+    assert commands[-2:] == [["status"], ["restore", "--", "<file>"]]
+    assert git(orders, "status", "--short") == " M a.txt\n"
+    git(orders, "restore", "--", "a.txt")
+    assert (orders / "a.txt").read_text(encoding="utf-8") == "first\n"
+    assert git(orders, "status", "--short") == ""
+
+
+def killed(store: Path) -> None:
+    """What a clone killed in its fetch leaves, by git 2.54."""
+    (store / "HEAD").write_text("ref: refs/heads/.invalid\n", encoding="utf-8")
+    write(store / "objects" / "pack" / "tmp_pack_Ab12Cd", "part of a pack")
+
+
+def killed_by_an_older_git(store: Path) -> None:
+    write(store / "objects" / "pack" / "tmp_pack_Ab12Cd", "part of a pack")
+
+
+def killed_before_the_pack(store: Path) -> None:
+    (store / "HEAD").write_text("ref: refs/heads/.invalid\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("remote", ["origin", "up"])
+@pytest.mark.parametrize(
+    "kill", [killed, killed_by_an_older_git, killed_before_the_pack]
+)
+def test_a_clone_killed_in_its_fetch_is_finished_by_the_printed_commands(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    kill: Callable[[Path], None],
+    remote: str,
+) -> None:
+    """git notes which branches to fetch only later, so the clone has its address and no more."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    source = shared(tmp_path)
+    git(tmp_path, "init", "-q", str(orders))
+    git(orders, "config", f"remote.{remote}.url", url("orders"))
+    kill(orders / ".git")
+    run = cli(capsys, "status", project)
+    line = service_line(run)
+    assert line.startswith("orders: present, without its files: "), run.out
+    # A clone that is still fetching looks the same. The words name no command, so none is taken for one.
+    assert (
+        "wait while a git clone still runs in the folder, then run in that folder"
+        in line
+    )
+    assert run.code == 1
+    commands = printed_git(line)
+    assert commands == [
+        ["config", "core.longpaths", "true"],
+        ["remote", "set-branches", "--add", remote, '"*"'],
+        ["fetch", remote],
+        ["switch", "<branch>"],
+    ]
+    git(orders, "config", f"remote.{remote}.url", str(source))
+    for command in commands[:-1]:
+        git(orders, *shlex.split(" ".join(command)))
+    git(orders, "config", f"remote.{remote}.url", url("orders"))
+    # Fetched and still without a file: the state stays until a branch is checked out.
+    line = service_line(cli(capsys, "status", project))
+    assert line.startswith("orders: present, without its files: "), line
+    assert "set-branches" not in line
+    git(orders, "switch", "-q", git(source, "branch", "--show-current").strip())
+    assert "orders: present" in cli(capsys, "status", project).lines
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 does not stop root, and Windows has no such mode",
+)
+@pytest.mark.parametrize(
+    ("folder", "mode"), [("objects", 0), ("objects", 0o444), ("objects/pack", 0)]
+)
+def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str, mode: int
+) -> None:
+    """The part of a pack is all that such a clone has. The answer is one on every version of Python:
+    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too."""
+    project = ready_team(tmp_path)
+    orders = project / "orders"
+    assert cli(capsys, "status", project).lines[-1] == "status: ready"
+    killed_by_an_older_git(orders / ".git")
+    line = service_line(cli(capsys, "status", project))
+    assert line.startswith("orders: present, without its files: "), line
+    closed = orders / ".git" / folder
+    before = closed.stat().st_mode
+    closed.chmod(mode)
+    try:
+        run = cli(capsys, "status", project)
+    finally:
+        closed.chmod(before)
+    packs = (orders / ".git" / "objects" / "pack").resolve()
+    assert run.lines == [f"error: [Errno 13] Permission denied: '{packs}'"], run.out
+    assert run.code == 2, run.out
+
+
+def test_a_head_that_names_nothing_readable_stops_no_other_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders")), ("billing", url("billing"))])
+    git(
+        tmp_path,
+        "clone",
+        "-q",
+        "--no-checkout",
+        str(shared(tmp_path)),
+        str(project / "orders"),
+    )
+    git(project / "orders", "remote", "set-url", "origin", url("orders"))
+    (project / "orders" / ".git" / "HEAD").write_bytes(b"ref: \0\xff\0\n")
+    run = cli(capsys, "status", project)
+    assert service_line(run).startswith("orders: present, without its files: ")
+    assert "billing: missing" in run.lines, run.out
+
+
+def test_a_configuration_that_does_not_read_stops_no_check_of_the_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team project's own, and a service's whose row names no address: nothing compares either."""
+    project = team(tmp_path, [("orders", "-")])
+    git(project, "add", ".")
+    git(tmp_path, "clone", "-q", str(shared(tmp_path)), str(project / "orders"))
+    for folder in (project, project / "orders"):
+        with (folder / ".git" / "config").open("ab") as config:
+            config.write(b"[user]\n\tname = \xcf\xe5\n")
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert run.code == 1, run.out
+
+
+def test_a_git_that_may_still_work_there_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone holds `index.lock` while it writes the files, and leaves it when it is killed."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    half_clone(shared(tmp_path), project / "orders")
+    assert "index.lock" not in service_line(cli(capsys, "status", project))
+    write(project / "orders" / ".git" / "index.lock", "")
+    assert "index.lock" in service_line(cli(capsys, "status", project))
+
+
+@pytest.mark.parametrize("map_written", [True, False])
+def test_the_team_projects_own_clone_is_checked_the_same_way(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], map_written: bool
+) -> None:
+    """The join clones the team project first, and that clone can stop half-way too. Without the
+    map's file the answer would else be read as a team set-up nobody has merged yet."""
+    project = team(tmp_path, [])
+    git(project, "add", ".")
+    git(project, "commit", "-q", "-m", "the team files")
+    whole = cli(capsys, "status", project)
+    assert "team project: " not in whole.out
+    (project / ".git" / "index").unlink()
+    if not map_written:
+        (project / ".ai" / "team-map.md").unlink()
+    run = cli(capsys, "status", project)
+    line = next(line for line in run.lines if line.startswith("team project: "))
+    assert line.startswith("team project: present, without its files: ")
+    assert ["read-tree", "HEAD"] in printed_git(line)
+    assert run.code == (1 if map_written else 2), run.out
+    if map_written:
+        assert run.lines[-1] != whole.lines[-1]
+
+
+@pytest.mark.parametrize("head", ["branch", "packed branch", "commit"])
+def test_a_clone_without_a_checkout_is_named_wherever_its_commit_is_noted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], head: str
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", "--no-checkout", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    if head == "packed branch":
+        git(orders, "pack-refs", "--all")
+    if head == "commit":
+        git(orders, "update-ref", "--no-deref", "HEAD", "HEAD")
+    run = cli(capsys, "status", project)
+    assert any(
+        line.startswith("orders: present, without its files: ") for line in run.lines
+    ), run.out
+    assert run.code == 1
+
+
+def test_a_clone_of_a_repository_with_no_commit_lacks_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    git(tmp_path, "init", "-q", "--bare", "empty.git")
+    git(tmp_path, "clone", "-q", "empty.git", str(project / "orders"))
+    git(project / "orders", "remote", "set-url", "origin", url("orders"))
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+
+
+def test_a_half_clone_under_another_name_is_not_cloned_a_second_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    half_clone(shared(tmp_path), project / "orders-old")
+    run = cli(capsys, "status", project)
+    assert any(
+        line.startswith("orders: present, other folder: orders-old: ")
+        for line in run.lines
+    ), run.out
+    assert clone_commands(run) == []
+
+
 def test_a_row_with_no_clone_url_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -5498,7 +6044,7 @@ def test_each_run_says_what_it_looks_for(
     said = [x for x in run.lines[at:] if x.startswith("- ")]
     assert said == run.lines[at : at + len(said)], "one list"
     assert said[: len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
-    assert len(said) == len(LIMITS) + 3 and all(x.endswith(".") for x in said), run.out
+    assert len(said) == len(LIMITS) + 4 and all(x.endswith(".") for x in said), run.out
     unread = check(capsys, member, "--text", tmp_path / "absent.txt")
     assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
 

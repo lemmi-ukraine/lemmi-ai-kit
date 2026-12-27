@@ -386,6 +386,30 @@ def test_a_repository_beside_the_services_is_told_which_team_project_to_ask(
     assert str(team.project) not in alone.out, alone.out
 
 
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_the_checkout_that_holds_the_map_is_the_one_to_ask(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The main checkout of the team project stands on a commit without the map, and an extra
+    checkout beside the services holds it: the answer names that one, which answers, and never the
+    checkout that was asked. With the map back in the main checkout, that one is named again."""
+    team = made(root, layout)
+    new = repository(team.services / "billing", commit=True)
+    extra = team.services / "extra"
+    git(team.project, "worktree", "add", "-q", "-b", "change", str(extra))
+    git(team.project, "rm", "-q", MAP)
+    git(team.project, "commit", "-q", "-m", "no map")
+    named = f"own folder, which may be {extra}: "
+    for folder in (new, team.project) if layout == "specs" else (new,):
+        run = where(capsys, folder)
+        assert_no_team(run, folder.name)
+        assert named in run.lines[1], run.out
+    assert f"team project: {extra}" in where(capsys, extra).lines
+    git(team.project, "revert", "--no-edit", "HEAD")
+    run = where(capsys, new)
+    assert f"own folder, which may be {team.project}: " in run.lines[1], run.out
+
+
 def test_a_folder_that_only_holds_a_team_project_does_not_belong_to_it(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

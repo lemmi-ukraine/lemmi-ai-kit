@@ -265,9 +265,9 @@ done
 slashed branch name produces a four-segment ref.)
 
 **Then stop.** A cascade rewrites branches other sessions may be sitting on. Per
-`parallel-session-safety` §10, `sync` / `rebase` / `modify` / `merge` / `submit` and **any push** are
-**user-authorized boundary operations** — a boundary exists only when the operator confirms no
-session is mid-layer, because only the operator can see all active sessions.
+`parallel-session-safety` §10, `sync` / `rebase` / `modify` / `merge` / `submit` / `link` / `unstack`
+and **any push** are **user-authorized boundary operations** — a boundary exists only when the
+operator confirms no session is mid-layer, because only the operator can see all active sessions.
 
 Preflight and hand back:
 

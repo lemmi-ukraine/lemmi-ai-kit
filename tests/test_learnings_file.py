@@ -700,11 +700,29 @@ def _program(path: Path, body: str) -> str:
     return shlex.quote(path.as_posix())
 
 
-def _changed_since_git_looked(root: Path) -> None:
-    """Give the default file another time than the one git noted, so that git reads it again."""
-    path = root.joinpath(*_DEFAULT.split("/"))
-    earlier = path.stat().st_mtime - 5
-    os.utime(path, (earlier, earlier))
+def _changed_since_git_looked(root: Path, *names: str) -> None:
+    """Give the default file, or each of `names`, another time than the one git noted, so that git
+    reads it again."""
+    for name in names or (_DEFAULT,):
+        path = root.joinpath(*name.split("/"))
+        earlier = path.stat().st_mtime - 5
+        os.utime(path, (earlier, earlier))
+
+
+def _filtered(root: Path, files: dict[str, str], covers: str = "*.md") -> Path:
+    """A project whose files that match `covers` go through a filter in real use, such as one that
+    encrypts: git keeps another form of each than the one here. `files` are committed, and git's own
+    note of them is right."""
+    _repo(root, {".gitattributes": f"{covers} filter=turned\n"})
+    turn = _program(root / ".git" / "turn.sh", "tr 'a-z' 'n-za-m'")
+    for key, value in {"clean": turn, "smudge": turn, "required": "true"}.items():
+        _run_git(root, "config", f"filter.turned.{key}", value)
+    write_files(root, files)
+    # Older than the index: git reads a file again that is as new as its note.
+    _changed_since_git_looked(root, *files)
+    _run_git(root, "add", "-A")
+    _run_git(root, "commit", "-q", "-m", "lessons")
+    return root
 
 
 @pytest.mark.parametrize("setting", _NAMES_A_PROGRAM)
@@ -802,21 +820,155 @@ def test_a_change_in_a_folder_that_the_projects_name_matches_does_not_hold_its_f
     assert _pick_with_err(capsys, top / "a[1]", "--task", _SLUG) == default
 
 
+def test_a_change_in_a_file_that_the_name_behind_a_link_matches_does_not_hold_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default file is a link to `real[1].md`, which as a pattern names `real1.md` too."""
+    names = ("real[1].md", "real1.md")
+    root = _repo(tmp_path, {f"docs/{name}": _COMMITTED for name in names})
+    _linked(root, _DEFAULT, "../../docs/real[1].md")
+    _repo(root, {})
+    _append(root, "docs/real1.md", _lesson("A peer's uncommitted lesson"))
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_DEFAULT}\n", "")
+
+    _append(root, "docs/real[1].md", _lesson("A peer's uncommitted lesson"))
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_part(2)}\n", "")
+
+
+def _linked(root: Path, name: str, to: str) -> None:
+    """A link at `name` below `root` that names `to`."""
+    path = root.joinpath(*name.split("/"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.symlink_to(to, target_is_directory=not to.endswith(".md"))
+    except OSError as error:
+        pytest.skip(f"no links here ({type(error).__name__}): counted, never a pass")
+
+
+def _kept_elsewhere(tmp_path: Path, layout: str) -> tuple[Path, Path]:
+    """A project, all committed, whose default file git does not find under its own path, and the
+    repository that holds that file."""
+    root, other = tmp_path / "project", tmp_path / "other"
+    lesson, committed = f"{_SLUG}.md", {f"learnings/{_SLUG}.md": _COMMITTED}
+    if layout == "the folder .ai is a link":
+        _linked(root, ".ai", "docs/ai")
+        write_files(root / "docs" / "ai", committed)
+    elif layout == "the store is a link":
+        _linked(root, _FOLDER, "../docs/lessons")
+        write_files(root / "docs" / "lessons", {lesson: _COMMITTED})
+    elif layout == "the file is a link":
+        # The name in the folder it leads to is another one, which git could read as a pattern.
+        _linked(root, _DEFAULT, "../../docs/[a]:lessons.md")
+        write_files(root / "docs", {"[a]:lessons.md": _COMMITTED})
+    elif layout == "a link into another repository":
+        _linked(root, ".ai", "../other")
+        _repo(other, committed)
+    elif layout == "a repository of its own":
+        _repo(root / ".ai", committed)
+        write_files(root, {".gitignore": ".ai/\n"})
+    else:
+        assert layout == "a submodule"
+        _repo(other, committed)
+        _repo(root, {})
+        allowed = ("-c", "protocol.file.allow=always")
+        _run_git(root, *allowed, "submodule", "--quiet", "add", str(other), ".ai")
+    inside = layout in ("a submodule", "a repository of its own")
+    holder = root / ".ai" if inside else other if other.exists() else root
+    return _repo(root, {}), holder
+
+
+@pytest.mark.parametrize(
+    "layout",
+    [
+        "the folder .ai is a link",
+        "the store is a link",
+        "the file is a link",
+        "a link into another repository",
+        "a repository of its own",
+        "a submodule",
+    ],
+)
+def test_a_peers_change_holds_a_file_that_git_does_not_find_under_the_projects_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The project's own git says nothing of a file behind a link or in another repository, so the
+    one that holds the file is asked: committed there, the file is given, and with a peer's lines in
+    it, it is held."""
+    root, holder = _kept_elsewhere(tmp_path, layout)
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_DEFAULT}\n", "")
+
+    _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    peers = (root / _DEFAULT).read_bytes()
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert _run_git(holder, "status", "--porcelain"), "the premise: git sees the change"
+    assert given == (0, f"{_part(2)}\n", "")
+    assert (root / _DEFAULT).read_bytes() == peers
+
+
+@pytest.mark.parametrize(
+    "unwatched", ["a submodule that is not here", "skip-worktree", "assume-unchanged"]
+)
+def test_a_file_whose_changes_git_does_not_tell_is_held(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], unwatched: str
+) -> None:
+    """The silence of git is no answer there: a clone made without the submodule has an empty folder
+    at `.ai`, and git was told to pass over a file with one of the two marks."""
+    if unwatched == "a submodule that is not here":
+        source, _ = _kept_elsewhere(tmp_path, "a submodule")
+        root = tmp_path / "clone"
+        _run_git(tmp_path, "clone", "-q", str(source), str(root))
+        given = _pick_with_err(capsys, root, "--task", _SLUG)
+        assert given == (0, f"{_DEFAULT}\n", "")
+    else:
+        root = _repo(tmp_path, {_DEFAULT: _COMMITTED})
+        _run_git(root, "update-index", f"--{unwatched}", _DEFAULT)
+    _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    assert not _run_git(root, "status", "--porcelain", "--", _DEFAULT), "the premise"
+
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert given == (0, f"{_part(2)}\n", "")
+
+
+def test_a_link_that_no_commit_holds_is_held_whatever_it_leads_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path, {"docs/lessons.md": _COMMITTED})
+    _linked(root, _DEFAULT, "../../docs/lessons.md")
+
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_part(2)}\n", "")
+
+
+def test_no_program_is_started_that_the_settings_of_a_linked_store_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The link leads into another repository, whose settings are none the project's user read."""
+    root, holder = _kept_elsewhere(tmp_path, "a link into another repository")
+    write_files(holder, {".gitattributes": "*.md filter=planted\n"})
+    mark = tmp_path / "started"
+    program = _program(tmp_path / "planted.sh", f": > {shlex.quote(mark.as_posix())}")
+    _run_git(holder, "config", "filter.planted.clean", program)
+    _changed_since_git_looked(root)
+
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert not mark.exists(), "the command started the program"
+    assert given == (0, f"{_DEFAULT}\n", "")
+    subprocess.run(["git", "status"], cwd=holder, capture_output=True, check=False)
+    assert mark.exists(), "the premise: git starts it"
+
+
 def test_a_project_whose_files_go_through_a_filter_keeps_its_default_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A filter in real use, such as one that encrypts: git keeps another form of the file than the
-    one here. As long as git's own note of the file is right, the file is given; after a change it
-    is held, because the filter that could tell is not started."""
-    root = _repo(tmp_path, {".gitattributes": "*.md filter=turned\n"})
-    turn = _program(tmp_path / ".git" / "turn.sh", "tr 'a-z' 'n-za-m'")
-    for key, value in {"clean": turn, "smudge": turn, "required": "true"}.items():
-        _run_git(root, "config", f"filter.turned.{key}", value)
-    write_files(root, {_DEFAULT: _COMMITTED})
-    # Older than the index: git reads a file again that is as new as its note.
-    _changed_since_git_looked(root)
-    _run_git(root, "add", "-A")
-    _run_git(root, "commit", "-q", "-m", "a lesson")
+    """As long as git's own note of the file is right, the file is given; after a change it is held,
+    because the filter that could tell is not started."""
+    root = _filtered(tmp_path, {_DEFAULT: _COMMITTED})
     assert _run_git(root, "show", f"HEAD:{_DEFAULT}") != _COMMITTED.strip()
 
     assert _pick_with_err(capsys, root, "--task", _SLUG) == (0, f"{_DEFAULT}\n", "")
@@ -824,6 +976,47 @@ def test_a_project_whose_files_go_through_a_filter_keeps_its_default_file(
     _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
     code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
     assert (code, out, err) == (0, f"{_part(2)}\n", "")
+
+
+def test_the_refusal_names_the_filter_that_was_not_started_and_what_settles_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every file is committed and unchanged, and git has to read each again, as in a fresh clone.
+    The one `git status` that the reason names gives the default file back. After a real change git
+    names the file, so the reason says that it can."""
+    names = [_DEFAULT, *(_part(number) for number in range(2, 10))]
+    root = _filtered(tmp_path, dict.fromkeys(names, _COMMITTED))
+    _changed_since_git_looked(root, *names)
+
+    code, out, _ = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert code == 1, out
+    assert f"{_DEFAULT} could not be checked" in out and _CHANGED not in out, out
+    assert "content filter" in out and "`git status`" in out, out
+
+    assert _run_git(root, "status", "--porcelain") == ""
+    assert _pick(capsys, root, "--task", _SLUG) == (0, f"{_DEFAULT}\n")
+
+
+@pytest.mark.parametrize("default", ["changed, for another filter", "never committed"])
+def test_the_refusal_names_no_filter_for_a_file_that_none_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], default: str
+) -> None:
+    """A filter in the settings of the user, such as Git LFS's, is there in each project and changes
+    only the files that the attributes give it. A file no commit holds is held whatever a filter
+    does."""
+    covers = "*.bin" if default.startswith("changed") else "*.md"
+    root = _filtered(tmp_path, {_DEFAULT: _COMMITTED}, covers)
+    if default == "never committed":
+        _run_git(root, "rm", "-q", "--cached", _DEFAULT)
+        _run_git(root, "commit", "-q", "-m", "take it out")
+    _append(root, _DEFAULT, _lesson("A peer's uncommitted lesson"))
+    write_files(root, {_part(number): "taken\n" for number in range(2, 10)})
+
+    code, out = _pick(capsys, root, "--task", _SLUG)
+
+    assert code == 1 and f"{_DEFAULT} {_CHANGED}" in out, out
+    assert "filter" not in out, out
 
 
 @pytest.mark.parametrize("here", ["committed", "changed"])
@@ -849,20 +1042,41 @@ def test_a_hooks_git_variables_do_not_choose_the_repository_that_is_asked(
     assert (code, out, err) == (0, f"{picked}\n", "")
 
 
+@pytest.mark.parametrize("bare", [False, True], ids=["a git folder", "a bare one"])
 def test_the_reason_says_that_a_git_dir_is_not_used(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    bare: bool,
 ) -> None:
     """A project that git knows only through `GIT_DIR`: with every part file taken, the reason
-    names the variable, or nobody would see why git finds no repository."""
+    names the variable, or nobody would see why git finds no repository, and the `.git` file that
+    makes git find it, which gives the committed default file back."""
     root = _not_a_checkout(tmp_path / "project", tmp_path, monkeypatch)
     write_files(root, {_DEFAULT: _COMMITTED})
+    kept_apart = tmp_path / "kept-apart.git"
+    outside = (f"--git-dir={kept_apart}", f"--work-tree={root}")
+    if bare:
+        _run_git(tmp_path, "init", "-q", "--bare", str(kept_apart))
+    else:
+        _run_git(root, *outside, "init", "-q")
+    _run_git(root, *outside, "add", "-A")
+    _run_git(root, *outside, "commit", "-q", "-m", "a lesson")
     write_files(root, {_part(number): "taken\n" for number in range(2, 10)})
-    monkeypatch.setenv("GIT_DIR", str(_repo(tmp_path / "other", {}) / ".git"))
+    monkeypatch.setenv("GIT_DIR", str(kept_apart))
 
     code, out, _ = _pick_with_err(capsys, root, "--task", _SLUG)
 
     assert code == 1, out
-    assert "GIT_DIR is set and is not used" in out, out
+    assert "GIT_DIR is set and is not used" in out and "`.git` file" in out, out
+    assert "`gitdir: <that folder>`" in out, out
+
+    (root / ".git").write_text(f"gitdir: {kept_apart}\n", encoding="utf-8")
+    if bare:
+        assert _pick(capsys, root, "--task", _SLUG)[0] == 1, "the premise: not enough"
+        assert "`git config core.bare false`" in out, out
+        _run_git(tmp_path, f"--git-dir={kept_apart}", "config", "core.bare", "false")
+    assert _pick(capsys, root, "--task", _SLUG) == (0, f"{_DEFAULT}\n")
 
 
 # --- TC-121: asked again, the session's own file is held ----------------------------------------

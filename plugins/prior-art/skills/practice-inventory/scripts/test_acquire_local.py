@@ -3358,6 +3358,45 @@ A PuTTY-User-Key-File, or PuTTY-User-Key-File-<version>: <algorithm>, is a priva
     assert (run.copy / "skills/notes/plain.md").read_text(encoding="utf-8") == words
 
 
+def test_the_lower_part_of_an_ssh2_or_putty_private_key_is_found_without_its_first_line(
+    tmp_path: Path,
+) -> None:
+    """A key that was cut, as when a page shows it in two parts: the END line of the one format, and
+    the lines above and below the private part of the other (PuTTY's manual, appendix C)."""
+    harness = tmp_path / "h"
+    notes = harness / "skills/notes"
+    code = "0a1b2c3d" * 8
+    lower_lines = {
+        "ssh2": "---- END SSH2 " + "PRIVATE KEY ----",
+        "ssh2-encrypted": "> ---- END SSH2 ENCRYPTED " + "PRIVATE KEY ----",
+        "putty-lines": "Private-" + "Lines: 8",
+        "putty-mac": "    Private-" + f"MAC: {code}",
+        "putty-hash": "Private-" + f"Hash: {code[:40]}",
+    }
+    for number, (name, line) in enumerate(lower_lines.items(), 990):
+        _put(notes / f"{name}.md", f"# Sign in\n{_plant(number)}\n{line}\n")
+    # A control: the end of a public key and a text about those lines are copied.
+    words = """# Sign in
+
+---- END SSH2 PUBLIC KEY ----
+Below `Private-Lines: <number>` stands the private part, then `Private-MAC: <code>`, once
+Private-Hash: they guard the file. No-Private-Lines: 8 is another name.
+"""
+    _put(notes / "plain.md", words)
+
+    run = _acquire("harness", harness, tmp_path / "t")
+
+    _ok(run)
+    assert _leaks(run) == []
+    skipped = run.skipped()
+    for name in lower_lines:
+        assert (
+            skipped.get(f"h/skills/notes/{name}.md") == "holds a private key (line 3)"
+        ), name
+    assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
+    assert (run.copy / "skills/notes/plain.md").read_text(encoding="utf-8") == words
+
+
 def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_prefix(
     tmp_path: Path,
 ) -> None:

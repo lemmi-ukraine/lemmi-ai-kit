@@ -327,16 +327,16 @@ been fabricated before.
 
 GitHub-native stacked PRs (`gh stack`, public preview 2026-07-30) make a branch chain a **shared
 artifact**: `sync` / `rebase` / `modify` replay every branch above the changed layer, and
-`submit` / `merge` / any push change remote state. Owning layer N does NOT isolate you from a
-cascade started below N — after one, your branch points at a commit no longer in the chain, and
-everything in §6 (torn-tree verdicts) applies.
+`submit` / `merge` / `link` / `unstack` / any push change remote state. Owning layer N does NOT
+isolate you from a cascade started below N — after one, your branch points at a commit no longer in
+the chain, and everything in §6 (torn-tree verdicts) applies.
 
 - **Cascades and outward actions run only at session boundaries, user-authorized.** A boundary
   exists only when the user confirms no session is mid-layer — only the user can see all active
   sessions. A delegate session never runs `gh stack sync` / `rebase` / `modify` / `merge` /
-  `submit` or any push; it commits on its own layer branch, clean-tree only. Layer PRs open as
-  drafts at the session-end boundary — which on the interactive path means passing `--auto` or
-  setting the Draft toggle, because bare `gh stack submit` opens PRs ready for review.
+  `submit` / `link` / `unstack` or any push; it commits on its own layer branch, clean-tree only. Layer
+  PRs open as drafts at the session-end boundary — which on the interactive path means passing `--auto`
+  or setting the Draft toggle, because bare `gh stack submit` opens PRs ready for review.
 - **"No session is mid-layer" is not sufficient — check the WORKTREES too.** A peer that is
   clean, idle, and finished still blocks a cascade if it merely has an affected branch checked
   out: git refuses to move a branch another worktree holds. Verified on this repo —

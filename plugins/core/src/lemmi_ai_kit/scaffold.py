@@ -56,7 +56,8 @@ what kit-setup works on: the kit's sections, or the import of `AGENTS.md`
 (`SeedDiagnosis`). Another tool may have written the file first, and `reseed`, the
 flag the report offers for a kept seed, would overwrite it. A `CLAUDE.md` that is the
 same file as `AGENTS.md`, a symlink or a hard link, is that one file read once, so it
-is not diagnosed.
+is not diagnosed. A file that git keeps as a link and holds as text here (`link_text`) is
+told as that, never as lacking a line, wherever the link leads.
 
 No counts here on purpose. `plan()` is the authority: a number in this docstring
 goes stale the moment a template ships, which is how a downstream document came to
@@ -79,6 +80,7 @@ from lemmi_ai_kit import (
     __version__,
     checks,
     core_manifest,
+    link_text,
     team_project,
     team_setup,
     workspace,
@@ -104,13 +106,15 @@ Action = Literal[
 Kind = Literal["managed", "adaptable", "seed"]
 
 # Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
-# one, or a Windows junction, included), or a parent folder is a link that loops or that starts
+# one, or a Windows junction, included), or a link that git holds as text there (`link_text`),
+# or a parent folder is a link that loops or that starts
 # a chain of links too deep for the system, which gives the two one error, or the path
 # resolves outside the project through a parent folder that is a link, or a parent folder is a
 # link that leads to nothing or to a file, or the file there has a second name, a hard link, or
 # the path is the CLAUDE.md that AGENTS.md is a link to.
 LinkReason = Literal[
     "symbolic link",
+    "link held as text",
     "hard link",
     "outside the project",
     "link loop",
@@ -121,12 +125,15 @@ LinkReason = Literal[
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
 # diagnosis (nor has a CLAUDE.md that is a link to AGENTS.md), and a seed that is neither
-# file is not read at all.
+# file is not read at all. A file that git keeps as a link and holds as text here
+# (`link_text`) is named as that in place of what it lacks: a line added to it would become
+# part of the place the link leads to.
 SeedDiagnosis = Literal[
     "agents-md-no-kit-sections",
     "claude-md-no-agents-import",
     "agents-md-not-read",
     "claude-md-not-read",
+    "link-held-as-text",
 ]
 
 AGENTS_MD = "AGENTS.md"
@@ -518,13 +525,30 @@ def plan(
     return planned
 
 
+# Said of a file, a pipe or the like where a planned file needs a folder. It gives no advice to move
+# or delete it: the file may be a link that git wrote as text, which a commit would then take away
+# for everybody.
+_FOLDER_NEEDED = (
+    "a folder is needed here. Look at this file before you change it, because git writes a link "
+    "as a small text file in some clones"
+)
+
+
 def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
     """The docs home `given` on the command line, checked as the team kit file's is. Raises
-    `ValueError` when it cannot be used, or when that file stays and names another one."""
+    `ValueError` when it cannot be used, or when that file stays and names another one or cannot be
+    looked at, as behind a link that loops."""
     home, refused = _checked_docs_home(target, given)
     if home is None:
         raise ValueError(refused)
-    other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    try:
+        other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    except CouldNotMeasure as problem:
+        where = shown(problem.path, target)
+        raise ValueError(f"{where}: {problem.what}") from None
+    except NotADirectoryError:
+        folder = Path(team_project.TEAM_KIT_FILE).parent.as_posix()
+        raise ValueError(f"{folder}: {_FOLDER_NEEDED}") from None
     if other:
         raise ValueError(other)
     return home
@@ -551,7 +575,8 @@ def _team_places(target: Path, home: str) -> list[PlannedFile]:
 def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str:
     """What to do so that the team kit file names the docs home `home`; empty when it does, once the
     run has made `results`. A file with that line alone would keep the next run from writing the
-    release and the packs into it, so without a file the run is to make it."""
+    release and the packs into it, so without a file the run is to make it, once no link on the way
+    keeps it from that."""
     kit_file = team_project.TEAM_KIT_FILE
     made = any(
         result.relative == kit_file and result.action in ("seeded", "overwritten")
@@ -562,7 +587,42 @@ def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str
     line = _docs_home_line(home)
     if workspace.present(target / kit_file):
         return f"write {line} into {kit_file}"
-    return f"run this again with --team-pack, which writes {line} into {kit_file}"
+    again = f"run this again with --team-pack, which writes {line} into {kit_file}"
+    if _link_reason(target, kit_file) is not None:
+        return f"first repair the link in the path of {kit_file}; then {again}"
+    return again
+
+
+def _refuse_what_is_in_the_way(target: Path, planned: Sequence[PlannedFile]) -> None:
+    """Raises `ValueError` when a file of `planned` cannot be placed or read where it belongs, so
+    the run stops before its first write: something else than a folder is on the way to it, unless
+    a link there keeps the run from writing (`_link_reason`); something else than a plain file,
+    links followed, is in its place; or the file there cannot be read. A path that is no plain file
+    is never opened: a read of a named pipe that nobody writes to does not end."""
+    for item in planned:
+        path = target / item.relative
+        try:
+            for folder in Path(item.relative).parents:
+                way = target / folder
+                if (
+                    way.exists()
+                    and not way.is_dir()
+                    and _link_reason(target, item.relative) is None
+                ):
+                    raise ValueError(f"{folder.as_posix()}: {_FOLDER_NEEDED}")
+            if path.exists() and not path.is_file():
+                raise ValueError(
+                    f"{item.relative}: it is no plain file; move it or take it away"
+                )
+            with path.open("rb") as file:
+                file.read(1)
+        except OSError as error:
+            # Nothing there, or a link that loops, which `_link_reason` names, is no fault here.
+            if isinstance(error, PermissionError) or path.exists():
+                raise ValueError(
+                    f"{item.relative}: it cannot be read ({type(error).__name__}); make it "
+                    "readable or move it"
+                ) from None
 
 
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
@@ -611,12 +671,17 @@ def _written_relative(item: PlannedFile, action: Action) -> str | None:
     return None
 
 
+# ERROR_CANT_RESOLVE_FILENAME: the system cannot resolve the name of the file.
+_WINDOWS_LOOP = 1921
+
+
 def _link_reason(target: Path, relative: str) -> LinkReason | None:
     """Why the scaffold must not write `relative` in `target`, or None when it may.
 
     Asked only of a path a run would write, so a link the run leaves alone changes nothing
     in its report. In this order: the path is a link itself, dangling or not, so a
-    write would land wherever it points; a parent folder is a link that loops, or one of a
+    write would land wherever it points, or one that git holds as text (`link_text`), so a write
+    would change where it points; a parent folder is a link that loops, or one of a
     chain too deep, so the path cannot be resolved; the path resolves outside the project,
     through a parent folder that is a link (one that stays inside is followed); a parent folder
     is a link that leads to no folder, so none can be made there; a file there has a second
@@ -628,13 +693,19 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     path = target / relative
     if workspace.is_link(path):
         return "symbolic link"
+    if link_text.takes_no_write(path):
+        return "link held as text"
     try:
         os.stat(path.parent)
     except OSError as error:
-        if error.errno == errno.ELOOP:
+        # Windows has no such errno for a loop, only a number of its own.
+        if error.errno == errno.ELOOP or getattr(error, "winerror", 0) == _WINDOWS_LOOP:
             return "link loop"
-    if workspace.guard(target, relative).path is None and not _inside(path, target):
-        return "outside the project"
+    try:
+        if workspace.guard(target, relative).path is None and not _inside(path, target):
+            return "outside the project"
+    except NotADirectoryError:  # Windows, for a folder's link that leads to a file
+        return "broken link"
     folders = [target / folder for folder in Path(relative).parents]
     if any(workspace.is_link(folder) and not folder.is_dir() for folder in folders):
         return "broken link"
@@ -832,7 +903,10 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
 
     A seed the run writes, and one equal to the kit's bytes, is the kit's own file and has
     nothing to say. Nor has a CLAUDE.md that is the same file as AGENTS.md: Claude Code
-    reads that content once, and it holds no import to lack.
+    reads that content once, and it holds no import to lack. A file that git keeps as a link and
+    holds as text (`link_text`) gets the way out in place of what it lacks, since no line may be
+    added to it. That holds for the text of a link to AGENTS.md too: Claude Code reads the text there
+    and not AGENTS.md.
     """
     if action != "skipped-seed" or item.relative not in (AGENTS_MD, CLAUDE_MD):
         return None
@@ -840,10 +914,12 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
         target / CLAUDE_MD, target / AGENTS_MD
     ):
         return None
-    content = (target / item.relative).read_bytes()
-    if item.relative == AGENTS_MD:
-        return diagnose_agents_md(content)
-    return diagnose_claude_md(content)
+    path = target / item.relative
+    diagnose = diagnose_agents_md if item.relative == AGENTS_MD else diagnose_claude_md
+    lack = diagnose(path.read_bytes())
+    if lack is not None and link_text.takes_no_write(path):
+        return "link-held-as-text"
+    return lack
 
 
 def _diff_lines(content: bytes) -> list[str] | None:
@@ -899,6 +975,7 @@ def overwrite_diff(relative: str, replaced: Replaced) -> list[str]:
     return [_shown(line) for line in diff]
 
 
+@link_text.one_run()
 def scaffold(
     target: Path,
     manifest: Manifest,
@@ -918,7 +995,8 @@ def scaffold(
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
     check and before the write, on a dry run too, so they are the bytes the write replaces
-    and a linked file has none.
+    and a linked file has none. Raises `ValueError`, with nothing written, for what `plan`,
+    `_team_places` and `_refuse_what_is_in_the_way` turn away.
     """
     report = Report()
     home: str | None = None
@@ -928,6 +1006,7 @@ def scaffold(
     planned = plan(manifest, team_packs, ai_folder, home)
     if home is not None:
         planned += _team_places(target, home)
+    _refuse_what_is_in_the_way(target, planned)
     for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)

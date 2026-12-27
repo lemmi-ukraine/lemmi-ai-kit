@@ -876,7 +876,13 @@ def test_a_root_git_refuses_ends_no_run_when_a_folder_is_closed(
 @_needs_a_closed_path
 @pytest.mark.parametrize("base", ["HEAD", "HEAD~1"])
 @pytest.mark.parametrize(
-    "entries", [["closed/"], ["closed/new.py", "closed/old.py"], ["closed/old.py"]]
+    "entries",
+    [
+        ["closed/"],
+        ["closed/new.py", "closed/old.py"],
+        ["closed/old.py"],
+        ["Files NOT to modify: closed/old.py"],
+    ],
 )
 @pytest.mark.parametrize("mode", [0, 0o400])
 def test_a_plan_that_names_a_closed_folder_with_a_tracked_file_is_not_checked(
@@ -1578,6 +1584,8 @@ def test_a_plan_of_absolute_paths_alone_that_covers_no_change_is_not_checked(
         ("src/user.py", 2),
         ("ROOT/src/user.py", 2),
         ("ROOT/docs/gone.md", 2),
+        ("- `ROOT/docs/gone.md` and `docs/gone.md`", 2),
+        ("- docs/gone.md: `ROOT/docs/gone.md`", 2),
         ("ROOT/", 2),
         ("ROOT copy/src/app.py", 2),
         ("../src/app.py", 2),
@@ -1784,6 +1792,1137 @@ def test_a_plan_that_names_only_ignored_files_is_read_as_it_is(tmp_path: Path) -
     run = _run(repo, "--plan", str(_plan_file(tmp_path, "scratch/")))
     assert "!\tscratch/deliverable.md\tignored (not diffed)" in _section(run, 1)
     assert run.result.returncode == 0, run.result.stdout
+
+
+_BOTH = ("src/app.py", "src/new_feature.py")
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("1. src/app.py", _BOTH[:1]),
+        ("2) src/app.py the module", _BOTH[:1]),
+        ("- [x] src/app.py", _BOTH[:1]),
+        ("* [ ] `src/app.py` the module", _BOTH[:1]),
+        ("3. [X] src/app.py", _BOTH[:1]),
+        ("| src/app.py | new argument |", _BOTH[:1]),
+        ("| 1 | alpha | `src/app.py` | docs |", _BOTH[:1]),
+        ("| src/app.py | src/new_feature.py |", _BOTH),
+        ("src/app.py: a new argument", _BOTH[:1]),
+        ("- src/app.py: `alpha` takes `y`", _BOTH[:1]),
+        ("- `alpha` takes `y` in `src/app.py`", _BOTH[:1]),
+        ("- `feature/x` changes `src/app.py`", _BOTH[:1]),
+        ("- src/app.py:1-2", _BOTH[:1]),
+        ("- src/app.py, src/new_feature.py", _BOTH),
+        ("- (`src/app.py`) (alpha, gamma), and `src/new_feature.py`", _BOTH),
+        ("- src/app.py (called by src/new_feature.py)", _BOTH[:1]),
+        ("- src/app.py, see `src/*_feature.py`", _BOTH[1:]),
+        ("*_feature*", _BOTH[1:]),
+    ],
+)
+@pytest.mark.parametrize("top", ["", "ROOT/"])
+def test_a_plan_line_is_read_as_the_paths_it_names(
+    tmp_path: Path, line: str, read: tuple[str, ...], top: str
+) -> None:
+    """A numbered, ticked or table line was read as the path `1.`, `[x]` or `|`, which counted as a
+    file that is not there yet, so the run passed with none of the plan's files in it."""
+    repo = _base_repo(tmp_path / "my own repo")
+    _do_task(repo)
+    if top:
+        top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix() + "/"
+        line = line.replace("src/", f"{top}src/")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(read), run.lines
+    assert f"plan: {len(read)} path(s) in plan.txt" in run.lines, run.lines
+    assert "in plan, not changed (0): none" in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Files to change:",
+        "- [ ] Update the module",
+        "1. The new argument",
+        "| File | Change |",
+        "- `alpha` takes `y`",
+        "- `alpha` finds `**` in `src`",
+        "`uv run pytest tests/test_app.py` is green",
+        "| 1 | n/a | 16/16 | v1.2 |",
+        "E.g. the new module",
+        "- `feature/new-argument`, not merged",
+        "https://example.com/a.py, the page",
+        "- `-B.md`, the second half of a name",
+        "docs: the guide",
+        "- [the module](src/app.py)",
+        "- (src/app.py and its test)",
+        "`:12`, the line",
+    ],
+)
+def test_a_plan_line_that_names_no_path_excuses_no_empty_plan(
+    tmp_path: Path, line: str
+) -> None:
+    """Such a line counted as a file that is not there yet, alone and beside a mistyped path."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    for lines in ((line,), (line, f"- {top}/src/gone.py")):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+        assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+        told = [x for x in _section(run, 2) if x.startswith("plan: 1 line(s) name no ")]
+        assert len(told) == 1 and f'1 "{line}"' in told[0], run.lines
+    beside = _run(repo, "--plan", str(_plan_file(tmp_path, line, "- src/app.py")))
+    assert beside.result.returncode == 0, beside.lines
+    assert _listed(beside) == {"src/app.py"}, beside.lines
+
+
+@pytest.mark.parametrize(
+    ("line", "entry"),
+    [
+        ("1. src/gone.py", "src/gone.py"),
+        ("- [ ] `src/my new file.py`", "src/my new file.py"),
+        ("| src/gone.py | docs | n/a |", "src/gone.py"),
+        ("- Makefile", "Makefile"),
+        ("- ./newtool", "newtool"),
+        ("- newdir/", "newdir/"),
+        ("- newdir/*", "newdir/*"),
+        ("- src/newtool", "src/newtool"),
+        ("- .editorconfig", ".editorconfig"),
+        ("- ignored.txt, kept out of git", None),
+        ("- local", None),
+    ],
+)
+def test_a_plan_for_what_is_not_there_yet_is_read_as_it_is(
+    tmp_path: Path, line: str, entry: str | None
+) -> None:
+    """The near miss: a heading beside a new file's path, or a git-ignored one's, refuses no plan."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / ".git" / "info" / "exclude", "local/\n")
+    _write(repo / "local" / "notes.md", "a note\n")
+    plan = _plan_file(tmp_path, "Files to change:", "", "---", line)
+    run = _run(repo, "--plan", str(plan))
+    assert run.result.returncode == 0, run.lines
+    idle = (
+        f"in plan, not changed (1): {entry}"
+        if entry
+        else "in plan, not changed (0): none"
+    )
+    assert idle in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["1. src/user.py", "- [x] src/user.py", "| T1 | src/user.py |", ":(top)docs"],
+)
+def test_a_plan_line_of_any_form_that_names_an_unchanged_file_is_not_checked(
+    tmp_path: Path, line: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line, "src/gone.py")))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+
+
+_FORBIDDEN = "changed, though the plan says not to modify: "
+_TOLD = (
+    "NOTE: plan: a line, or a label above it, may say that a changed file is not to be modified; "
+    "check it: "
+)
+
+
+def _line_of(lines: list[str], above: int = 0) -> int:
+    """The number of the last of these lines that names src/app.py, with some lines above them."""
+    return above + max(at for at, x in enumerate(lines, 1) if "src/app.py" in x)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["- **Files NOT to modify**: `src/user.py`, `src/app.py`"],
+        ["**Not to modify, and why:** `src/app.py`"],
+        ["Files not to touch: src/app.py"],
+        ["__Files not to change:__ __init__.py, src/app.py"],
+        ["3. [x] Do not edit: `src/app.py`"],
+        ["Do not modify these files:", "- src/app.py"],
+        ["## Do not touch", "- src/app.py"],
+        ["Do not touch the following files: src/app.py"],
+        ["- Don't touch:", "- `src/user.py`", "- `src/app.py`"],
+        ["**Files to NOT modify:** `src/app.py`"],
+        ["Files NOT to modify in this task - shared:", "", "- src/app.py"],
+        [
+            "**Files NOT to modify**",
+            "",
+            "| File | Why |",
+            "|---|---|",
+            "| `src/app.py` | - |",
+        ],
+        ["Files NOT to modify:", "- src/user.py: its API stays", "- src/app.py"],
+        ["Do not edit:", "src/app.py"],
+        ["## Files NOT to change (every task)", "", "- src/app.py"],
+        ["| Files NOT to modify | Why |", "|---|---|", "| src/app.py | - |"],
+        [
+            "| Files to modify | Files NOT to modify |",
+            "|---|---|",
+            "| src/user.py | src/app.py |",
+        ],
+        ["Files NOT to modify:", "- Makefile: CI reads it", "- src/app.py: it stays"],
+        ["- Don't touch:", "- Makefile: CI reads it", "- src/app.py: it stays"],
+        ["Files NOT to modify:", "Makefile: CI reads it", "src/app.py: it stays"],
+        ["Files **NOT** to modify: `src/app.py`"],
+        ["Files **NOT** to modify:", "- src/app.py: it stays"],
+        ["### Files **not** to modify", "- src/app.py"],
+        ["Files _not_ to modify: src/app.py"],
+        ["**Files** __NOT__ **to modify:**", "- src/app.py"],
+        ["__Files to NOT modify__: src/app.py"],
+        ["Do *not* modify these *files*:", "- src/app.py"],
+        ["| Files **NOT** to modify | Why |", "|---|---|", "| src/app.py | - |"],
+        ["\U0001f6ab Files NOT to modify:", "- src/app.py: it stays"],
+        ["**Do not touch**", "- src/app.py: CI reads it"],
+        ["Do not touch", "", "- src/app.py: CI reads it"],
+        ["Do not modify these files", "- [ ] src/app.py"],
+        ["## Do not touch ##", "- src/app.py: CI reads it"],
+        ["Files that must NOT be modified:", "- src/app.py: CI reads it"],
+        ["Files NOT to be modified:", "- src/app.py: CI reads it"],
+        ["Files we do not touch:", "- src/app.py: CI reads it"],
+        ["Files that we won't change:", "- src/app.py: CI reads it"],
+        ["Please do not touch:", "- src/app.py: CI reads it"],
+        ["Do not touch any of these files:", "- src/app.py: CI reads it"],
+        ["Do not modify or delete:", "- src/app.py: CI reads it"],
+        ["Shared files NOT to modify:", "- src/app.py: CI reads it"],
+        ["Must not change:", "- src/app.py: CI reads it"],
+        ['"Files NOT to modify":', "- src/app.py: CI reads it"],
+        ["Files NOT to modify:", "", "Makefile: CI reads it", "src/app.py: it stays"],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: CI",
+            "",
+            "  It reads the name.",
+            "",
+            "- src/app.py: CI",
+        ],
+        ["- Do not touch:", "", "  - src/user.py", "", "  - src/app.py: CI"],
+        ["Files NOT to modify:", "- src/user.py", "- src/app.py"],
+        ["Files NOT to modify:", "  - src/user.py", "- src/app.py"],
+        ["Files NOT to modify: src/user.py and src/app.py"],
+        ["- **Files NOT to modify**: `src/app.py`", "- **Dependencies**: None"],
+        ["**Files NOT to modify:** `src/app.py` \u2014 CI reads it"],
+        [
+            "### Files NOT to Modify",
+            "",
+            "| File | Why |",
+            "|---|---|",
+            "| `src/app.py` | `src/user.py` reads it |",
+            "",
+            "## Approach",
+        ],
+        ["Files NOT to modify:", "- [ ] `src/user.py`", "- [x] `src/app.py`"],
+        # A list for the whole plan, then one of a task's own.
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "**Task 1**",
+            "- Never edit:",
+            "  - src/app.py",
+        ],
+        [
+            "### Files NOT to Modify",
+            "",
+            "<!-- They are shared. -->",
+            "",
+            "| File |",
+            "|---|",
+            "| src/app.py |",
+        ],
+        ["Do not touch:", "<!-- Files not to modify: shared -->", "- src/app.py"],
+        ["**Files NOT to modify:** src/user.py and `src/app.py`"],
+        ["Do not touch: src/app.py, `src/user.py`"],
+        # An item's reason, in a second line or in a sub-bullet, is no label that ends the list.
+        [
+            "**Files NOT to modify:**",
+            "- `src/user.py`: shared, the public",
+            "  code must stay unchanged",
+            "- `src/app.py`",
+        ],
+        [
+            "Files NOT to modify:",
+            "1. src/user.py: we only call it, the code itself stays",
+            "   unchanged.",
+            "2. src/app.py: shared",
+        ],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: CI",
+            "- the code of the reader stays as is",
+            "- src/app.py: CI",
+        ],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: shared, please",
+            "  do not change",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "  - the file is frozen", "- src/app.py"],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: shared, please",
+            "  do not change: `docs/guide.md` describes it",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "  **do not change**", "- src/app.py"],
+        [
+            "- **Files NOT to modify:**",
+            "  - `src/user.py`",
+            "    - must not be changed: CI reads it",
+            "    - Read-only",
+            "",
+            "  - `src/app.py`",
+        ],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "- **Task 1**",
+            "  **Files NOT to modify**",
+            "  - src/app.py",
+        ],
+    ],
+)
+def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    """A label of its own, and right behind it the path, or directly below it the items. The file counted
+    as the plan's own work, so the very change that the plan forbids passed."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    alone = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert (alone.result.returncode, _covers_none(alone)) == (2, True), alone.lines
+    assert "reword the line that forbids one" in _not_checked(alone)[0], alone.lines
+    beside = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- src/new_feature.py", "", *lines))
+    )
+    planned_too = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- `src/app.py`", "", *lines))
+    )
+    assert beside.result.returncode == planned_too.result.returncode == 0
+    assert _listed(beside) == set(_BOTH), beside.lines
+    for run, above in ((alone, 0), (beside, 2), (planned_too, 2)):
+        assert "src/app.py" in _listed(run), run.lines
+        named = f"{_FORBIDDEN}src/app.py (line {_line_of(lines, above)})"
+        assert named in _section(run, 2), run.lines
+        assert not [x for x in run.lines if x.startswith(_TOLD)], run.lines
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["Do not touch \u2014", "", "- src/app.py: CI reads it"],
+        ["Files NOT to modify \u2014", "", "- src/app.py: CI reads it"],
+        ["## Files NOT to modify", "**Tests:**", "- src/app.py: CI reads it"],
+        ["- **Files NOT to modify**: `src/user.py`", "- `src/app.py`"],
+        ["- Files NOT to modify:", "  - src/user.py", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "Files to modify:", "- src/app.py"],
+        ["**Files NOT to modify:** `src/user.py`", "**Tests:** `src/app.py`"],
+        ["### Files NOT to modify", "- src/user.py", "### Files", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "## Files to modify", "- src/app.py"],
+        ["| Files NOT to modify |", "| src/user.py |", "", "| src/app.py |"],
+        [
+            "| Files NOT to modify | Files to modify |",
+            "|---|---|",
+            "| `src/user.py` | `src/app.py` |",
+        ],
+        ["# DO NOT EDIT", "src/app.py"],
+        ["## Files NOT to modify", "- src/user.py", "## Files", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "- Files to modify: `src/app.py`"],
+        ["Files NOT to modify:", "- src/user.py", "- **New files:**", "- src/app.py"],
+        ["- Do not touch:", "- src/user.py", "- Change:", "- src/app.py"],
+        ["**Files NOT to modify:**", "- src/user.py", "**Tests:**", "- src/app.py"],
+        ["Do not touch:", "- Never edit: src/user.py", "**Tests:**", "- src/app.py"],
+        [
+            "Files NOT to modify:",
+            "These are shared.",
+            "- src/user.py",
+            "Tests: the whole file",
+            "- src/app.py",
+        ],
+        ["Files NOT to modify:", "src/user.py", "Files to modify:", "src/app.py"],
+        ["Files NOT to modify:", "src/user.py", "", "Tests:", "src/app.py"],
+        ["- Do not touch:", "  - src/user.py", "- **Tests:**", "  - src/app.py"],
+        ["- **Files NOT to modify:** \u2014", "- **Tests:** `src/app.py`"],
+        [
+            "\U0001f6ab Files **NOT** to modify:",
+            "src/user.py",
+            "\u2705 Files to modify:",
+            "src/app.py",
+        ],
+        ["**Files NOT to modify:** \u2014", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify:** -", "", "**Files:**", "- src/app.py"],
+        ["**Files NOT to modify:**", "", "**Tests:**", "- src/app.py"],
+        ["Do not touch: \u2013", "", "Steps:", "1. `src/app.py`: a name"],
+        ["Files NOT to modify: \u2014", "", "- src/app.py"],
+        ["**Files NOT to modify** none", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify** (none)", "", "- src/app.py"],
+        ["**Files NOT to modify** \u2014 none", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify** src/user.py", "", "**Tests:**", "- src/app.py"],
+        ["Files NOT to modify: none", "- src/app.py"],
+        ["Files NOT to modify:", "- none", "", "- src/app.py"],
+        ["- **Files NOT to modify:**", "  - None.", "  - src/app.py"],
+        ["Files NOT to modify:", "", "n/a", "src/app.py"],
+        ["- **Files NOT to modify:**", "- **Tests:** `src/app.py`"],
+        [
+            "## Do not touch",
+            "- src/user.py",
+            "",
+            "**Files to modify:**",
+            "- src/app.py",
+        ],
+        ["## Files NOT to modify", "- src/user.py", "### New files", "- src/app.py"],
+        ["## Files NOT to modify", "none", "- Files to modify:", "  - src/app.py"],
+        ["## Files NOT to modify", "- src/user.py", "Files changed: `src/app.py`"],
+        [
+            "## Files NOT to modify",
+            "- src/user.py",
+            "**Files to modify**",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "**Files to modify**", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "Files to modify", "src/app.py"],
+        ["Files NOT to modify:", "src/user.py", "**Tests:**", "src/app.py"],
+        ["Files NOT to modify:", "src/user.py", "Modified files:", "src/app.py"],
+        ["Do not touch:", "```", "src/user.py", "```", "Changes:", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "Files to create/modify:", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "**Tests (unit):**", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "files to modify:", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "# Files to modify", "- src/app.py"],
+        ["Files to modify (the API does not change):", "- src/app.py"],
+        ["**Refactor, behaviour must not change:**", "- src/app.py"],
+        ["## Move the reader, do not change its output", "- src/app.py"],
+        ["<!-- do not edit -->", "- src/app.py"],
+        ["Files that do not change their API:", "- src/app.py"],
+        ["1. Read the page", "   Do not touch: `src/user.py`", "2. Edit `src/app.py`"],
+        [
+            "- Read the page",
+            "  Files NOT to modify:",
+            "  - `src/user.py`",
+            "- Edit `src/app.py`",
+        ],
+        ["**Files NOT to modify:**", "**Files**", "- src/app.py"],
+        ["- Do not touch: src/user.py", "- src/app.py: add the flag"],
+        [
+            "- **Files NOT to modify**:",
+            "- **Dependencies**: None",
+            "- **Criteria**:",
+            "  - `src/app.py` works",
+        ],
+        ["- **Files NOT to modify**:", "  - src/user.py", "", "1. src/app.py"],
+        ["- `src/app.py`: used by CI", "- `src/user.py`: read-only"],
+        ["## Files NOT to modify: none", "- src/app.py"],
+        ["**Files to modify (tests unchanged):**", "- src/app.py"],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "- **Task 1**",
+            "  - Do not touch: src/user.py",
+            "  - Files to modify: `src/app.py`",
+        ],
+    ],
+)
+def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    """Some of these plans were stopped, though they name what they change under a heading, under a label
+    such as `Tests:` or in the next step."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    assert not [x for x in run.lines if x.startswith((_FORBIDDEN, _TOLD))], run.lines
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["- **Files NOT to modify:** the guide; `src/app.py`"],
+        [
+            "- **Files NOT to modify**: `src/user.py` (read only),",
+            "  `src/app.py`, all",
+        ],
+        ["**Files NOT to modify:** `src/user.py` (read only) and", "`src/app.py`."],
+        ["| Do not change | `src/app.py` |"],
+        ["- Never edit `src/user.py`, `src/app.py`"],
+        ["## Files NOT to modify", "", "### Readers", "", "- src/app.py"],
+        ["- Do not edit `src/app.py` by hand, run the generator"],
+        ["- **Do not modify:**", "  - the guide;", "  - src/app.py"],
+        [
+            "### 10.3 Files NOT to Modify",
+            "",
+            "| `src/user.py` | - |",
+            "",
+            "and `src/app.py`",
+        ],
+        ["**Files NOT to modify:**", "- **Reader:** `src/app.py`"],
+        ["Files NOT to modify:", "1. src/user.py", "2. NOTE: shared", "3. src/app.py"],
+        ["- Do not touch:", "- Never edit: `src/user.py`", "- src/app.py: it stays"],
+        ["Files NOT to modify:", "- Shared:", "- src/app.py: it stays"],
+        ["Do not touch:", "Never edit: `src/user.py`", "Reader: `src/app.py`"],
+        ["Files NOT to modify:", "**Why:** CI reads them", "- src/app.py: it stays"],
+        ["Do not touch:", "- src/user.py", "**Note:** CI, too", "- src/app.py: no"],
+        ["- Do not touch:", "  - src/user.py", "NOTE: CI, too", "  - src/app.py: no"],
+        ["Do **not** touch `src/app.py`"],
+        ["- Do not edit:", "  - Do **not** touch: `src/user.py`", "  - src/app.py"],
+        ["## Do not touch", "### Files **not** to edit", "### Rest", "- src/app.py"],
+        ["- **Do not touch**", "  - src/app.py: CI reads it"],
+        ["Do not touch", "------------", "", "- src/app.py: CI reads it"],
+        ["## Files NOT to modify", "New files: none", "", "- src/app.py: CI reads it"],
+        ["- `src/user.py`, `src/app.py` (read only)"],
+        ["1. **src/app.py** \u2014 *unchanged*"],
+        ["| `src/app.py` | do not edit |"],
+        ["Files NOT to modify:", "- src/user.py", "# readers", "- src/app.py: no"],
+        ["Files NOT to modify:", "- New files of the build stay", "- src/app.py: no"],
+        ["- **Files NOT to modify**: `src/user.py`", "src/app.py"],
+        ["**Files NOT to modify:** `src/user.py`", "", "`src/app.py` takes a name"],
+        ["`src/app.py` is not changed by hand, the generator writes it"],
+        ["- `src/app.py` keeps its name: do not touch `src/user.py`"],
+        ["- src/app.py: do not touch the public API"],
+        ["- `src/app.py` (read only the first part, then change it)"],
+        ["- `src/app.py`: API unchanged"],
+        ["- `src/app.py` (do not touch `src/user.py`)"],
+        ["- `src/user.py` (read only), `src/app.py`"],
+        ["Do not touch:", "- src/user.py", "", "- **Files:** `src/app.py`"],
+        ["- The tests do not touch the disk: `src/app.py`"],
+        ["- Never edit the generated file by hand; change `src/app.py`"],
+        ["Do not modify existing assertions: add new ones", "- src/app.py"],
+        ["Do not modify anything but `src/app.py`"],
+        ["Files NOT to modify: any file but the one `src/app.py`"],
+        ["- **Files NOT to modify**: everything outside `src/app.py`"],
+        ["Do not edit.", "- src/app.py"],
+        ["- src/user.py (do not change its API), src/app.py"],
+        ["- The new walk must not change `src/app.py` for its callers"],
+        ["1. Read the page", "2. Do not touch", "3. src/app.py"],
+        ["Must not change the output of the reader", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "1. src/app.py: a name"],
+        ["Files NOT to modify:", "- src/user.py", "", "- [ ] src/app.py: a name"],
+        ["Files NOT to modify:", "src/user.py", "", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "Two steps.", "", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "**Readers:**", "- src/app.py: no"],
+        ["Files NOT to modify:", "", "Shared with CI:", "- src/app.py: no"],
+        [
+            "**Files NOT to modify:**",
+            "- `src/user.py`",
+            "",
+            "**Notes:**",
+            "- `src/app.py` gets the flag",
+        ],
+        [
+            "**Files NOT to modify:**",
+            "- `src/user.py`",
+            "",
+            "**Why:** `src/app.py` reads it",
+        ],
+        ["- `src/app.py`: unchanged, except the import line"],
+        [
+            "| File | API | Change |",
+            "|---|---|---|",
+            "| `src/app.py` | unchanged | add the flag |",
+        ],
+        ["- `src/app.py`: do not change", "  the signature, add a flag"],
+        ["Make `src/app.py` read-only."],
+        ["`src/app.py:12-40` unchanged, a new helper below it"],
+        ["**Files NOT to modify:** shared with CI", "", "1. src/app.py: CI reads it"],
+        ["Files NOT to modify:", "- src/user.py", "# Tests", "- src/app.py"],
+        ["**Files NOT to modify:**", "", "**Approach:** the flag", "- src/app.py"],
+        ["## Files NOT to modify", "- New files: \u2014", "1. src/app.py"],
+        ["Do not touch!", "", "1. src/app.py"],
+        ["Do not touch: `src/user.py`; `src/app.py` gets the flag"],
+        ["Do not touch: src/user.py; src/app.py: add the flag"],
+        ["Do not touch: `src/app.py`'s public API"],
+        ["Do not touch:", "- src/user.py", "", "- `src/app.py` gets the flag"],
+        ["## Out of scope", "", "1. src/app.py"],
+        ["Leave alone:", "1. src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "  - src/app.py reads it"],
+        ["Files NOT to modify:", "- src/user.py, which `src/app.py` reads"],
+        ["Files NOT to modify:", "- all of src/ except `src/app.py`"],
+        ["  Files NOT to modify:", "- src/app.py"],
+        ["- Do not touch:", "  - src/user.py", "CI reads them:", "  1. src/app.py"],
+        ["Files NOT to modify:", "- src/app.py, except its docstring"],
+        ["## Files NOT to modify: the shared ones", "- src/app.py"],
+        ["Files NOT to modify, except in the tests:", "- src/app.py"],
+        ["- **Do not touch:**", "  - **Reader:** `src/app.py`"],
+        [
+            "Files NOT to modify:",
+            "src/user.py",
+            "The reader is new.",
+            "src/app.py: a name",
+        ],
+        ["Files NOT to modify:", "- src/user.py", "\t- src/app.py"],
+        ["- **Files NOT to modify**", "- src/app.py"],
+        ["- **Do not touch**", "", "1. src/user.py", "2. src/app.py: it stays"],
+        ["**Existing files NOT to modify:**", "- src/app.py: shared"],
+        ["## File NOT to modify", "", "| File |", "|---|", "| src/app.py |"],
+        ["- **Files (read-only):**", "- src/app.py"],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "The rest:",
+            "- never edit the page",
+            "- src/app.py",
+        ],
+        ["   Files NOT to modify:", "- src/user.py: CI", "- src/app.py: CI"],
+        ["Do not touch:", "- src/user.py", "  - frozen files:", "    - src/app.py"],
+        # So is a file behind such a reason, when the list stands below a label that is not clear.
+        [
+            "## Out of scope",
+            "",
+            "- src/user.py: shared, the public",
+            "  code must stay unchanged",
+            "- src/app.py",
+        ],
+        [
+            "**Existing files NOT to modify:**",
+            "- src/user.py: we only call it, it stays",
+            "  unchanged.",
+            "- src/app.py",
+        ],
+        # A second label that is not clear, and a comment, end a list that has items.
+        [
+            "- **Files NOT to modify:**",
+            "  - src/user.py",
+            "- **Reference files (read-only):**",
+            "  - src/app.py",
+        ],
+        [
+            "**Files NOT to modify:**",
+            "- src/user.py",
+            "",
+            "**Files (read-only):**",
+            "- src/app.py",
+        ],
+        ["**Files for reference only:**", "- src/app.py"],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "Existing files NOT to modify:",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "", "<!-- The work -->", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "", "<!-- -->", "", "- src/app.py"],
+    ],
+)
+def test_words_that_may_forbid_a_changed_file_decide_nothing_and_are_told(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    """A remark, a sentence, words where the paths should stand, a line behind the list: such a file is
+    the plan's work or a forbidden one, and only a person can tell. Read as forbidden, honest plans were
+    stopped; read as work without a word, a forbidden change passed unseen."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert run.result.returncode == 0, run.lines
+    assert "src/app.py" in _listed(run), run.lines
+    number = _line_of(lines)
+    told = f'{_TOLD}src/app.py (line {number} "{lines[number - 1].strip()[:60]}")'
+    assert told in _section(run, 2), run.lines
+    assert not [x for x in run.lines if x.startswith(_FORBIDDEN)], run.lines
+
+
+@pytest.mark.parametrize(
+    "settled",
+    [
+        ["- src/app.py", "", "Files NOT to modify:", "- src/user.py", "", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "## Work", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "Changes:", "src/app.py"],
+        ["- src/app.py", "- `src/app.py` keeps its name, do not change it"],
+    ],
+)
+def test_a_heading_a_field_or_a_line_that_plans_the_file_leaves_nothing_to_tell(
+    tmp_path: Path, settled: list[str]
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *settled)))
+    assert run.result.returncode == 0, run.lines
+    assert not [x for x in run.lines if x.startswith((_FORBIDDEN, _TOLD))], run.lines
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["- `src/user.py`: do **not touch** it, and never edit `src/app.py`"],
+        ["Never edit src/app.py: its API stays"],
+        ["- `src/user.py` stays, _do not_ edit `src/app.py`"],
+        ["- `src/user.py`: a name, and `src/app.py`: do not touch"],
+        ["- `src/user.py` as in `src/app.py` (for reference)"],
+        ["- Do **not** touch: the public API, and never edit src/app.py"],
+        ["| Files NOT to modify |", "|---|", "| the reader `src/app.py` |"],
+        ["**Modules NOT to modify:** src/app.py"],
+    ],
+)
+def test_a_path_that_a_sentence_forbids_is_no_work_and_is_told(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    """No line of such a plan is about the changed file, so the run stops."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    told = f"{_TOLD}src/app.py (line {_line_of(lines)} "
+    assert [x for x in run.lines if x.startswith(told)], run.lines
+
+
+@pytest.mark.parametrize("sign", ["\u2028", "\x0c", "\x0b", "\x85"])
+def test_the_number_of_a_plans_line_is_the_one_an_editor_shows(
+    tmp_path: Path, sign: str
+) -> None:
+    """Python ends a line at such a sign too, so each one made the number too high by one."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = [f"Read the page{sign}- src/user.py", "Do not touch:", "- src/app.py"]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert f"{_FORBIDDEN}src/app.py (line 3)" in run.lines, run.lines
+    assert "src/user.py" in "".join(run.lines), run.lines
+
+
+def test_one_note_tells_each_changed_file_with_its_line(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = ["- `src/` (read only)", "", "`src/app.py` is unchanged"]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    first = 'line 1 "- `src/` (read only)"'
+    told = f"{_TOLD}src/app.py ({first}), src/new_feature.py ({first})"
+    assert told in _section(run, 2), run.lines
+
+
+@pytest.mark.parametrize(
+    ("line", "other"),
+    [
+        ("modify `{0}`, not `{1}`", None),
+        ("Change `{0}` as `{1}` says", None),
+        ("- `{0}`: a walk like the one in `{1}`", None),
+        ("| {0} | mirrors {1} |", "| {0} | {1} |"),
+        ("| {0} | mirrors `{1}` |", None),
+        ("- `{0}` (files NOT to modify: `{1}`)", None),
+        ("- `src/gone.py` in `{0}`, as in `{1}`", "- `{0}`"),
+        ("- `newpkg/mod.py`, a copy of `{1}`", "- `{0}`"),
+    ],
+)
+def test_a_path_that_a_line_only_mentions_is_no_sign_of_the_plans_work(
+    tmp_path: Path, line: str, other: str | None
+) -> None:
+    """The run passed when only the file that a line mentions had changed, by another session perhaps."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = [line, *([other] if other else [])]
+    plan = _plan_file(tmp_path, *(x.format("src/user.py", "src/app.py") for x in lines))
+    run = _run(repo, "--plan", str(plan))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    if "`{1}`" in line or other == "| {0} | {1} |":
+        assert _listed(run) == {"src/app.py"}, run.lines
+        assert "but what its lines only mention" in _not_checked(run)[0], run.lines
+        assert "put the one a line is about first in it" in _not_checked(run)[0]
+    plan = _plan_file(tmp_path, *(x.format("src/app.py", "src/user.py") for x in lines))
+    run = _run(repo, "--plan", str(plan))
+    assert run.result.returncode == 0, run.lines
+
+
+@pytest.mark.parametrize(
+    ("lines", "code"),
+    [
+        (["| src/gone.py | mirrors `src/user.py` |"], 2),
+        (["- `os.path` in `src/app.py`", "- src/user.py"], 0),
+    ],
+)
+def test_a_name_that_is_no_file_of_the_line_decides_nothing(
+    tmp_path: Path, lines: list[str], code: int
+) -> None:
+    """A file still to come excuses no tracked one in the row's first backticks, which alone were read
+    before, and `os.path` does not stand for the file behind it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert run.result.returncode == code, run.lines
+
+
+def test_a_forbidden_file_in_a_planned_folder_is_named(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    text = "- **Files NOT to modify**: `src/app.py`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/", text)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(_BOTH), run.lines
+    assert _FORBIDDEN + "src/app.py (line 2)" in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        *("- {0}", "- `{0}`", "* {0}", "- **{0}**", "- {0} (shared)", "- {0} - shared"),
+        *("- {0}: shared", "- {0}, shared", "- {0}; shared", "- {0}.", "- {0}:12-40"),
+        *("1. {0}", "1. {0}: shared", "2) {0}", "- [ ] {0}", "- [x] {0}: shared"),
+    ],
+)
+@pytest.mark.parametrize("label", ["Files NOT to modify:", "- **Do not touch:**"])
+def test_a_blank_line_between_two_items_ends_no_list_of_files_not_to_modify(
+    tmp_path: Path, label: str, item: str
+) -> None:
+    """Markdown shows such items as one list. The file behind the blank line counted as the plan's work,
+    and no line named it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = [item.format("src/user.py"), "", item.format("src/app.py")]
+    plan = _plan_file(tmp_path, "- src/user.py", "", label, *lines)
+    run = _run(repo, "--plan", str(plan))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    assert _FORBIDDEN + "src/app.py (line 6)" in _section(run, 2), run.lines
+
+
+def test_a_run_of_wide_spaces_behind_a_sign_is_read_at_once(tmp_path: Path) -> None:
+    """No-break spaces pasted from a page: taken for signs as well, each one doubled the time."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    line = "\u26d4" + "\u00a0" * 60 + "src/user.py stays"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/app.py", line)))
+    assert (run.result.returncode, _listed(run)) == (0, {"src/app.py"}), run.lines
+
+
+def test_a_changed_submodule_that_the_plan_says_not_to_modify_is_named(
+    tmp_path: Path,
+) -> None:
+    """Git tells its change as one path, which no section can read."""
+    root = _base_repo(tmp_path / "workspace")
+    lib = _base_repo(tmp_path / "lib")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(lib), "sub")
+    _git(root, "commit", "-q", "-m", "submodule")
+    plan = str(_plan_file(tmp_path, "- src/app.py", "", "Do not touch:", "- sub"))
+    _do_task(root)
+    clean = _run(root, "--plan", plan)
+    assert not [line for line in clean.lines if line.startswith(_FORBIDDEN)]
+    _write(root / "sub" / "src" / "app.py", "x = 1\n")
+    run = _run(root, "--plan", plan)
+    assert _FORBIDDEN + "sub (line 4)" in _section(run, 2), run.lines
+
+
+def test_a_file_that_the_plan_says_not_to_modify_excuses_no_empty_plan(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    for lines in (
+        ["Files NOT to modify: src/to_come.py"],
+        ["- src/to_come.py", "- **Files NOT to modify**: `src/user.py`"],
+    ):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+        assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+        assert not [line for line in run.lines if line.startswith(_FORBIDDEN)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "- **Files to modify:** the reader `src/app.py`, new `src/new_feature.py`",
+        "- `src/app.py`, and (T3) `src/new_feature.py`",
+        "Move the helper from `src/app.py` to `src/new_feature.py`, see `gone.py`",
+        "| `src/app.py` + `src/new_feature.py` | - |",
+    ],
+)
+def test_each_path_in_backticks_that_is_there_is_read(
+    tmp_path: Path, line: str
+) -> None:
+    """Only the first one was, and nothing said that the changed file behind it was not reviewed."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == set(_BOTH), run.lines
+    assert "in plan, not changed (0): none" in run.lines, run.lines
+
+
+@_needs_links
+def test_a_plan_path_behind_links_that_lead_to_each_other_is_not_checked(
+    tmp_path: Path,
+) -> None:
+    """Following them ended the run in a traceback on Python 3.11 and 3.12."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "one").symlink_to("two")
+    (repo / "two").symlink_to("one")
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "- one/a.py", "- src/app.py")))
+    told = _not_checked(run)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    assert len(told) == 1 and "links that lead to each other" in told[0], told
+    assert told[0].endswith(": one/a.py"), told
+
+
+def test_a_plan_path_in_another_unicode_form_than_gits_is_told(tmp_path: Path) -> None:
+    """The two forms look the same, so the line says what differs."""
+    repo = _base_repo(tmp_path / "repo")
+    composed, decomposed = "src/caf\u00e9.py", "src/cafe\u0301.py"
+    _write(repo / composed, "def milk():\n    return 1\n")
+    if not (repo / decomposed).exists():
+        pytest.skip("this disk tells the two Unicode forms of a name apart")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a name with an accent")
+    assert composed in _git(repo, "-c", "core.quotePath=false", "ls-files")
+    _do_task(repo)
+    plan = str(_plan_file(tmp_path, decomposed, "src/app.py"))
+    way_out = f" write `{composed}`, not `{decomposed}` (another Unicode form)"
+    unchanged = _run(repo, "--plan", plan)
+    assert unchanged.result.returncode == 0, unchanged.lines
+    assert [
+        x for x in unchanged.lines if x.startswith("NOTE: ") and x.endswith(way_out)
+    ]
+    _write(repo / composed, "def milk():\n    return 2\n")
+    changed = _run(repo, "--plan", plan)
+    told = _not_checked(changed)
+    assert changed.result.returncode == 2 and len(told) == 1, changed.lines
+    assert told[0].endswith(way_out), told
+
+
+@pytest.mark.parametrize("name", ["Foo.bar", "os.path", "Next.js", "release/1.2.x"])
+def test_a_name_that_only_looks_like_a_path_does_not_hide_the_one_behind_it(
+    tmp_path: Path, name: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    line = f"- Rename `{name}` in `src/app.py`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    assert f"in plan, not changed (1): {name}" in run.lines, run.lines
+
+
+def test_a_name_that_git_has_is_a_path_whatever_it_looks_like(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "runner", "#!/bin/sh\n")
+    for line in ("- `alpha` moves to `runner`", "- src/user.py, runner"):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+        assert (run.result.returncode, _listed(run)) == (0, {"runner"}), run.lines
+
+
+def test_a_plan_line_that_names_the_folder_above_stops_no_other_line(
+    tmp_path: Path,
+) -> None:
+    """Cut like the end of a sentence, `..` became an empty path, which git refuses."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "src/app.py", "- `..` is not read"))
+    )
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+
+
+def test_an_entry_in_gits_own_form_takes_nothing_from_another_line(
+    tmp_path: Path,
+) -> None:
+    """Asked of git in one call, `:!ignored.txt` took the git-ignored file of the next line away."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(
+        repo,
+        "--plan",
+        str(_plan_file(tmp_path, ":!ignored.txt", "ignored.txt", "src/")),
+    )
+    assert _listed(run) == {*_BOTH, "ignored.txt"}, run.lines
+    assert run.result.returncode == 0, run.lines
+    # `:!nodir` names every tracked file but those of one folder, whatever stands beside it.
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, ":!nodir", ":(top)nodir")))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+
+
+def test_the_plan_lines_that_name_no_path_are_told_in_one_bounded_line(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    prose = [f"Sentence {n} {'of the plan ' * 40}" for n in range(1, 31)]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "src/app.py", *prose)))
+    told = [x for x in run.lines if "Sentence" in x]
+    assert len(told) == 1 and len(told[0]) < 600, told
+    assert told[0].startswith("plan: 30 line(s) name no path"), told
+    assert '2 "Sentence 1 ' in told[0] and "25 more" in told[0], told
+    assert run.result.returncode == 0, run.lines
+    # A plan with a heading for each file: the lines that hold the paths are the ones not counted.
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "### `src/app.py`", "- add x")))
+    told = [x for x in run.lines if x.startswith("plan: 1 line(s) name no path")]
+    assert run.result.returncode == 2 and len(told) == 1, run.lines
+    assert "a line that begins with # is neither read nor counted" in told[0], told
+
+
+@pytest.mark.parametrize(
+    ("entry", "git_has"),
+    [
+        ("Src/App.py", "src/app.py"),
+        ("SRC/", "src/"),
+        ("Src/App.py/", "src/app.py"),
+        ("Src/*.py", "src/*.py"),
+        ("Docs/Guide.md", "docs/guide.md"),
+        ("Ignored.txt", "ignored.txt"),
+        pytest.param("linked/app.py", "src/app.py", marks=_needs_links),
+        pytest.param("linked/*.py", "src/*.py", marks=_needs_links),
+    ],
+)
+@pytest.mark.parametrize("beside", [(), ("src/new_feature.py",)])
+def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
+    tmp_path: Path, entry: str, git_has: str, beside: tuple[str, ...]
+) -> None:
+    """The disk opens the file and git lists nothing under that name, so the change in it was read as
+    no change, and the run passed. `docs/guide.md` is deleted here: git alone still has it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "docs" / "guide.md").unlink()
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    for typed in (entry, f"{top}/{entry}"):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, typed, *beside)))
+        told = [line for line in _not_checked(run) if "another spelling" in line]
+        if not entry.startswith("linked/") and not (repo / "SRC").exists():
+            assert not told, "a disk that tells letter case apart has nothing there"
+            continue
+        assert len(told) == 1 and told[0].endswith(
+            f" write `{git_has}`, not `{entry}`"
+        ), run.lines
+        assert run.result.returncode == 2, run.lines
+        assert "in plan, not changed (0): none" in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    ("entry", "git_has"),
+    [
+        ("Src/User.py", "src/user.py"),
+        ("DOCS/", "docs/"),
+        ("Docs/*.md", "docs/*.md"),
+        pytest.param("linked/user.py", "src/user.py", marks=_needs_links),
+    ],
+)
+def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
+    tmp_path: Path, entry: str, git_has: str
+) -> None:
+    """Nothing of the plan's work was missed there, and a disk that tells letter case apart passes
+    the same plan."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    for typed, beside, code in (
+        (entry, (), 0),
+        (f"{top}/{entry}", (), 2),  # an absolute path alone may be a mistyped one
+        (f"{top}/{entry}", ("src/app.py",), 0),
+    ):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, typed, *beside)))
+        assert (run.result.returncode, _covers_none(run)) == (code, code == 2), (
+            run.lines
+        )
+        assert f"in plan, not changed (1): {entry}" in run.lines, run.lines
+        told = [line for line in run.lines if "another spelling" in line]
+        if not entry.startswith("linked/") and not (repo / "SRC").exists():
+            assert not told, "a disk that tells letter case apart has nothing there"
+            continue
+        assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
+        assert told[0].endswith(f" write `{git_has}`, not `{entry}`"), run.lines
+
+
+def test_the_spelling_told_for_a_folder_is_read_where_the_folder_stood(
+    tmp_path: Path,
+) -> None:
+    """Told without its slash, a folder behind the first path of a line was read as no path, and the
+    change in it passed unseen."""
+    repo = _base_repo(tmp_path / "repo")
+    if not (repo / "DOCS").exists():
+        pytest.skip("this disk tells letter case apart, so nothing is there")
+    _do_task(repo)
+    _write(repo / "docs" / "guide.md", "# Guide\n\nCall gamma first.\n")
+    line = "- `src/app.py`, `DOCS/`"
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line)))
+    told = _not_checked(run)
+    assert run.result.returncode == 2 and len(told) == 1, run.lines
+    write = told[0].rpartition(" write `")[2].partition("`")[0]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, line.replace("DOCS/", write))))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py", "docs/guide.md"}, run.lines
+
+
+@_needs_links
+def test_a_plan_path_that_a_link_leads_out_of_the_repository_says_what_to_do(
+    tmp_path: Path,
+) -> None:
+    """Git lists nothing there. Each of the two ways out that the line prints ends in an answer."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    there = _base_repo(tmp_path / "specs repo")
+    _write(there / "docs" / "guide.md", "another guide\n")
+    (repo / "specs").symlink_to(there / "docs")
+    alone = _run(repo, "--plan", str(_plan_file(tmp_path, "- specs/guide.md")))
+    told = [
+        x for x in alone.lines if "run this script in that repository, or take" in x
+    ]
+    assert alone.result.returncode == 2, alone.lines
+    assert told == _not_checked(alone) and told[0].endswith(": specs/guide.md")
+    beside = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- specs/guide.md", "- src/app.py"))
+    )
+    assert beside.result.returncode == 0, beside.lines
+    assert [
+        x.removeprefix("NOTE: ") for x in beside.lines if "that repository" in x
+    ] == [x.removeprefix("NOT CHECKED: ") for x in told]
+    in_it = _run(there, "--plan", str(_plan_file(tmp_path, "- docs/guide.md")))
+    without = _run(repo, "--plan", str(_plan_file(tmp_path, "- src/app.py")))
+    assert in_it.result.returncode == without.result.returncode == 0, in_it.lines
+
+
+def test_another_spelling_of_a_path_that_the_plan_names_right_too_is_a_note(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "Src/App.py", "src/app.py")))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    if (repo / "SRC").exists():
+        assert "in plan, not changed (0): none" in run.lines, run.lines
+        assert any(
+            line.endswith(" write `src/app.py`, not `Src/App.py`") for line in run.lines
+        )
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "src/later.py",
+        "src/*_feature.py",
+        "SRC/LATER.PY",
+        "an empty folder/",
+        ".git/config",
+        "local/Notes.md",
+        pytest.param("linked", marks=_needs_links),
+        pytest.param("linked/later.py", marks=_needs_links),
+        pytest.param("local/linked", marks=_needs_links),
+    ],
+)
+def test_a_plan_path_that_the_disk_spells_so_or_does_not_have_is_no_other_spelling(
+    tmp_path: Path, entry: str
+) -> None:
+    """The near miss: a file to come, one that git lists nowhere, and a link itself."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    (repo / "an empty folder").mkdir()
+    _write(repo / ".git" / "info" / "exclude", "local/\n")
+    _write(repo / "local" / "Notes.md", "a note\n")
+    if "linked" in entry:
+        (repo / "linked").symlink_to("src")
+        (repo / "local" / "linked").symlink_to("Notes.md")
+    run = _run(
+        repo, "--plan", str(_plan_file(tmp_path, f"- `{entry}`", "docs/", "gone.py"))
+    )
+    assert not [line for line in _not_checked(run) if "another spelling" in line], (
+        run.lines
+    )
 
 
 def test_a_changed_code_file_with_a_space_in_its_path_has_its_names_derived(
