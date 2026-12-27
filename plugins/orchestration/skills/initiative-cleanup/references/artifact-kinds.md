@@ -89,7 +89,8 @@ reference in prose. The two fail differently and only one is repairable after th
 
 Live instance: a regeneration script holds **9** capture paths in a `FILES=()` array. A sweep
 that treats those like citations has silently become a code change. If `fundep` flags a path, either
-repoint the executable **in the same commit** or do not move the file.
+repoint the executable **in the same commit** or do not move the file. A program that the same plan deletes is
+the one exception: Step 5.5a of the skill says how the plan writes it.
 
 Comment lines are excluded deliberately — a `#` line naming the path is a citation, not a dependency.
 

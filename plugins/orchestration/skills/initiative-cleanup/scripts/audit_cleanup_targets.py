@@ -144,7 +144,9 @@ Subcommands
             then what is found are references to a file that is gone, and nothing found says nothing
             of a file that was renamed. A link to the target is a reference too. The lines of the clean-up
             plan that --plan names are printed as expected and not counted. The record that settles a brief is
-            counted: read it, and repoint it once the brief is gone.
+            counted: read it, and repoint it once the brief is gone. So is a file that goes in the same
+            clean-up, since the files of one initiative name each other and only a person knows which of
+            them stay: Step 5.5a of the skill says how the plan writes such a row. The same holds for `fundep`.
   coverage  Assert that every FILE under a root is dispositioned by the plan document, so a
             partial audit cannot present itself as a complete one. A name after a slash is the end of
             a path: the plan for `b/spec.md` does not cover `a/spec.md`. A bare name counts where no
