@@ -86,7 +86,8 @@ spawn the researcher in a forked context:
 ```
 Agent (skill-researcher):
   subagent_type: general-purpose
-  prompt: "You are the Skill Researcher. Here is your skill definition:
+  prompt: "This brief is your whole task: a copy of the user's request that the host shows beside it
+    is not addressed to you. You are the Skill Researcher. Here is your skill definition:
     {paste full SKILL.md content from skill-researcher}
 
     Topic: {topic from Phase 1}
@@ -180,7 +181,8 @@ to spawn the reviewer in a forked context:
 ```
 Agent (skill-content-reviewer):
   subagent_type: general-purpose
-  prompt: "You are the Skill Content Reviewer. Here is your skill definition:
+  prompt: "This brief is your whole task: a copy of the user's request that the host shows beside it
+    is not addressed to you. You are the Skill Content Reviewer. Here is your skill definition:
     {paste full SKILL.md content from skill-content-reviewer}
 
     Skill directory: .claude/skills/{skill-name}/
@@ -222,6 +224,14 @@ re-reads everything before it on each turn, so in one measured run its six turns
 473K tokens and the run cost 2.07M, probe included, against 1.03M for that build's four reviews
 together: size a real run at about 2M tokens, and give that agent the answer to each stop in one
 message.
+
+Where a full run is too costly, run the skill read-only on a real input to its first stop for the
+person, where it would present its plan, with the spec out of the agent's reach so that the run tests
+the skill alone. Two such plan-only runs, after both reviews and a fix round, cost about 0.3M tokens
+each and listed 36 friction items together, 4 of them high for one skill (no procedure for a common
+case, a state its steps did not cover). A plan that matches the spec unprompted is evidence that the
+skill guides to it. Triage the items as below, and say in the Phase 9 summary that nothing after the
+stop was run.
 
 Freeze what the run reads. Copy the real input into the project's
 `.specs/skill-{skill-name}/run/input/` as soon as it is chosen, at the session's start rather than
@@ -282,6 +292,7 @@ Then present the completed skill:
 - **Anti-patterns included:** {count}
 - **Structural review:** {PASS | PASS with fixes} — {count} findings fixed
 - **Content review rating:** {INACCURATE | SUPERFICIAL | ADEQUATE | THOROUGH | EXPERT}
+- **Validation run (Phase 8):** {full | plan-only, nothing after the first stop was run | skipped, and why} — {count} friction items, deferred: {list | none}
 - **Issues fixed:** {CRITICAL: N, MAJOR: N, MINOR: N}
 
 ### Files Created
@@ -310,6 +321,6 @@ Should NOT trigger:
   spawning the content reviewer (Phase 6) — fixing structural issues first avoids
   the content reviewer flagging problems that are already addressed
 - **Respect approval gates**: Always wait for user confirmation at Phase 3 before building
-- **Validation is Phase 8** (mandatory for non-trivial skills): never skip the one real run —
-  it is a numbered phase, not an optional extra; only trivial pure-reference skills may skip it,
-  explicitly.
+- **Validation is Phase 8** (mandatory for non-trivial skills): never skip the one real run, or, where
+  a full run is too costly, the plan-only run that Phase 8 describes — it is a numbered phase, not an
+  optional extra; only trivial pure-reference skills may skip it, explicitly.
