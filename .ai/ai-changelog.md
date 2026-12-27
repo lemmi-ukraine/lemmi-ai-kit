@@ -12,6 +12,67 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the close line looks at files that git status is told to skip, and SIGQUIT ends its git too
+- **What:** in `post-task-review`'s `close_state.py`,
+  - a file marked `--skip-worktree` or `--assume-unchanged` that was edited or deleted is a `no` that names it, with "(git is told to skip it)" behind the name, because `git status` shows nothing for it. So is a deleted submodule that `ignoreSubmodules` hides. The setting `core.ignoreStat`, with which git marks files by itself, changes none of this;
+  - the line then says what to do about such a file: never commit or unmark it just to make the line a `yes`, and when its change is to stay on this machine, name the task's own files in place of the folder;
+  - a file that a sparse checkout merely leaves out of the folder is no change, and with `--repo` too: there it was "task path matches nothing". But when the pattern file of the sparse checkout is missing or cannot be read, each file that it had left out is a `no`. That is on purpose: nothing says any more which files the checkout left out and which a person deleted;
+  - a task path that is gone from the disk while git's index still holds it is a `no`, also an `.ai` folder that held lessons alone;
+  - without `--repo`, a link that leads nowhere is measured, as with `--repo`: a new one is uncommitted, and one that git ignores is a note. It was "task path matches nothing", exit 2;
+  - git's file monitor (`core.fsmonitor`) is off for the git calls of this script, so git looks at each file itself. To compare a marked file, git still starts the project's own clean filter, as `git status` does;
+  - after a rename that changes letter case alone, the old name is a `no` also when the letter is not ASCII or `core.ignoreCase` is off;
+  - an absolute path that is itself a link to the repository is measured as its root. It was refused, with a reason about a `..` that it does not hold;
+  - SIGQUIT ends git as SIGTERM does, and a signal that comes while git starts is kept until the script can end git with it. Either could leave a fetch running;
+  - with `--repo`, a listing of the index that passes its time limit is named as such, where the line blamed `git status`. The hint for a path that matches nothing also says to give a folder above it, for a task that only deleted files.
+- **Why:** the line could be `Safe to close: yes` over a changed file. `git status` says nothing about a marked file, about a submodule it is told to ignore, or about a file that a file monitor hook leaves out, and the line believed it. The two forms of the script also gave different answers for a link that leads nowhere and for a file outside a sparse checkout. A person who marks a local settings file and edits it now gets a `no` where the line said `yes`.
+- **Limits:**
+  - the line is still silent, as `git status` is, about a file mode with `core.fileMode` off, about any other change of a submodule with `ignore = all`, and about a changed file outside a sparse checkout with `sparse.expectFilesOutsideOfPatterns` on;
+  - in a sparse checkout, a git before 2.41 cannot tell a file that a person marked and deleted from one that is left out, so it stays a `yes`;
+  - a clean file marked `--assume-unchanged` is a `no` when a sparse checkout leaves out the `.gitattributes` that sets its line ends;
+  - a file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both names are given;
+  - rarely, Python drops a signal that comes in the instant in which it clears away a git that has ended. The run then goes on, and Ctrl-C ends it.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `post-task-review` at every close, stop and hand-off that prints the `Safe to close:` line
+
+### SKILL-MODIFIED: each run fetches a fork's base branch into a ref of its own, and the hand-off template corrects a refused path first
+- **What:**
+  - `branch-diff-review`, `pr-comment-resolver`, `stacked-pr-planner` and the stacked pull request workflow page (`.ai/git-stacked-pr-workflow.md`): when no remote has the repository that the pull requests go to, the printed fetch by url now writes to `refs/link/<run>/<branch>`. `<run>` is one word of the run's own, and the printed example, `date +%m%d-%H%M%S-$$`, gives two runs that start in the same second different words. Where the entries of 2026-12-26 name `refs/link/<branch>` or `refs/link/dev`, this entry replaces it;
+  - `branch-diff-review` step 7 removes that ref, and also the refs of runs that started two or more days ago and stopped before their end. The report's header says whether the run's own ref is gone;
+  - `branch-diff-review` step 1 and the workflow page say to ask where the pull requests go also when `gh` gives no answer;
+  - the hand-off template says what to do when `close_state.py` exits 2: correct the path that it refused (a wrong name; its own `--repo` for each of several repositories; a file of no repository is left out) and run it again. Only when it still cannot measure is the `Safe to close:` line written by hand.
+- **Why:** the worktrees of a clone share these refs. The run that ended first removed `refs/link/dev`, and in another session the count of the commits behind then read 0, from git's error. Of 50 fetches into the one name at the same moment 24 failed at git's lock, and with own names none did. `gh` without a login prints no parent, and for that case the page did not say to ask. A `yes` written by hand after a mistyped path passed `lint handoffs` over an uncommitted file, which the script names once the path is right.
+- **Limits:** only `branch-diff-review` looks for what stopped runs left. A ref whose word shows no start time, and a ref `refs/link/<branch>` that an earlier version of these pages made, stay until someone removes them. Until then `cite-check` can pass a citation of a commit that the branch has dropped.
+- **Files:** `plugins/orchestration/skills/branch-diff-review/SKILL.md` and its `references/findings-report-format.md`, `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `plugins/orchestration/skills/stacked-pr-planner/references/layer-mechanics.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `tests/test_fork_clone_pages.py`, `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `branch-diff-review`, `pr-comment-resolver`, `stacked-pr-planner` and stacked pull request work in a clone of a fork; every hand-off
+
+### INFRA-MODIFIED: a test that fails only on Python 3.15 now fails CI
+- **What:**
+  - the Linux cell with Python 3.15 leaves the `portability` report and becomes a job of its own, `newest-python`, with no `continue-on-error`. The Windows and macOS cells stay a report that blocks nothing;
+  - `tests/test_ci_workflow_policy.py` fails when that job, or a step of it, carries `continue-on-error` or an `if:`, and when it runs on another system than `checks`, or names no Python or the pinned one;
+  - the trap test has no step of its own in the new job: it runs inside the suite, as in `checks`;
+  - `AGENTS.md` and `CONTRIBUTING.md` list the new command and say how to run it without rebuilding `.venv`;
+  - `.github/dependabot.yml` sets `labels: []` for both ecosystems: it asked for a label `dependencies` that the repository does not have, and Dependabot said so in a comment on each of its 12 pull requests;
+  - in the `portability` report the suite's step may take 180 minutes, not 120. The old limit cut 20 of the 64 Windows runs of 2026-12-26, the worst at 88% of its tests. By their progress, the cut runs needed up to about 136 minutes.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, and a change that broke only the newest one passed CI. The rule in `docs/working-on-the-kit.md`, "The portability report", asks for 10 clean runs in a row on `main`. By the evening of 2026-12-26 the cell had finished 91 times there, each time with success. With the flag put on the new job by hand, every earlier policy test still passed, so a rule of its own holds it.
+- **Limits:** a merge that waits for `checks` alone does not wait for the new job, so whoever merges reads both. The new job is the slower one: over 60 finished runs on `main` since 2026-12-25 the cell took 29 minutes on average, and `checks` 22.
+- **Files:** `.github/workflows/ci.yaml`, `.github/dependabot.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/syncing-from-upstream.md`, `tests/test_ci_workflow_policy.py`, `tests/test_ci_gates_documented.py`
+- **Affected workflows:** every CI run of this repository; nothing an adopter installs
+
+### SKILL-MODIFIED: the run status of the team change page covers `gh pr create`, and the sync record holds two missing notes
+- **What:** `team-progress/references/sharing-a-change.md` and the "Not verified" line of `docs/adoption-guide.md` say that the `gh pr create` of step 7 ran on GitHub as printed, on 2026-12-26. The `parallel-deep-research` row of `docs/upstream-sync.toml` gains a note for each of two changes to its Phase 1 step 5.
+- **Why:** both pages said the command had run only in another form, and without the notes the next sync from upstream would have dropped the two changes: no gate reads the notes.
+- **Files:** `plugins/core/skills/team-progress/references/sharing-a-change.md`, `docs/adoption-guide.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, Core's two manifests
+- **Affected workflows:** `team-progress`, `team-docs`, and the next sync from upstream
+
+### INFRA-MODIFIED: on Windows, the worker watch reads each file's time from the disk, and the compaction card finds the main worktree behind a folder link
+- **What:**
+  - `watch_workers.py`, the script of `orchestrate` that reports how old each worker's last change is, asks the disk for a file's time. On Windows it took the time that the folder listing gave;
+  - `reorient_after_compact`, the hook that prints the compaction card, resolves the project folder before it follows a relative path in the worktree's `.git` file.
+- **Why:** a listing's time on Windows can be behind, and a file deleted a moment later still has one. The report named such a file as the newest, and a worker that had just saved its file could read as LATE or STALLED. Windows also takes a `..` and the name before it out of a path as text. So a linked worktree with a relative path in `.git` (git's `worktree.useRelativePaths`, off by default), opened through a link to its folder, got no card after a compaction.
+- **Limits:** on a Windows computer where long paths are off, a file whose path is longer than 259 characters is now left out of the worker report, as a folder that deep was before. This is from Microsoft's documentation, not from a run.
+- **Files:** `plugins/orchestration/skills/orchestrate/scripts/watch_workers.py`, `plugins/core/hooks/reorient_after_compact.py`, `tests/test_watch_workers.py`, `tests/test_reorient_after_compact.py`
+- **Affected workflows:** `orchestrate`, when it checks on running workers; a Claude Code session after a compaction, where the card is on
+
 ### SKILL-MODIFIED: the backup before a branch switch can be restored whatever the user set for reading diffs
 - **What:** two scripts read git's own diff, not the one that the user's settings shape
   - `branch-switch`'s `pre_switch_backup.py` writes both patches so that `git apply` can read them again, also with a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`), colour (`color.ui always`), other path prefixes (`diff.noprefix`, `diff.srcPrefix`, `diff.dstPrefix`), `diff.relative`, fewer context lines (`diff.context`, `GIT_DIFF_OPTS`), `diff.submodule log` or `diff.ignoreSubmodules all`;
@@ -201,7 +262,7 @@
   - `scout-review` also fetches a pull request's base commit when the clone lacks it;
   - the review report counts the base's drift with `git rev-list --count`.
 - **Why:** in a contributor's clone `origin` is the fork, whose copy of the base is often old: a branch that was three commits behind read as 0 behind, landed work was not found, and the planner's merge preview said clean where the real trunk was in conflict. Release 1.4.0 does this too. The old drift line printed 0 for a ref that was not there. The fetch that `pr-comment-resolver` got in an entry of this date, in no release yet, named the branch by its short name: where the git setting `fetch.prune` is on, its second run deleted the ref.
-- **Limits:** when `gh` cannot answer whether `origin` is a fork (another git host, not signed in), the page does not say so: ask then too. `initiative-cleanup` still reads the fork's own copy of the base branch, so in a contributor's clone landed work can be recorded as not landed.
+- **Limits:** `initiative-cleanup` still reads the fork's own copy of the base branch, so in a contributor's clone landed work can be recorded as not landed.
 - **Files:** `plugins/orchestration/skills/` (`branch-diff-review/SKILL.md` and `references/findings-report-format.md`, `stacked-pr-planner/SKILL.md`, `references/layer-mechanics.md` and `references/layer-triggers.md`, `pr-comment-resolver/SKILL.md`, `parallel-session-safety/SKILL.md`, `initiative-planner/SKILL.md` and `references/execution-plan-template.md`, `scout-review/SKILL.md`, `orchestrate/SKILL.md`), `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `README.md`, `tests/test_fork_clone_pages.py` (new), `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `branch-diff-review`, `scout-review`, `stacked-pr-planner`, `pr-comment-resolver`, `parallel-session-safety`, `initiative-planner`, `orchestrate`
 
@@ -325,7 +386,7 @@
 
 ### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
 - **What:**
-  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE`. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
+  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR`, and all but `drain_audit.py` (next point) without `GIT_INDEX_FILE` too. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
   - `drain_audit.py` keeps `GIT_INDEX_FILE`, but for an index in the git folder of another repository or of another working tree of the project. So in a hook of that project, and with an index that the caller made, it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
   - the probes of the flow validators do the same, so they no longer write into the repository whose hook started them;
   - `pre_switch_backup.py` of `branch-switch` still obeys these variables, on purpose: the checkout that follows in the same shell obeys them too;
@@ -444,7 +505,7 @@
   - an empty path stays refused, and one with `..` in it now is when the disk and git read two different paths, as from a link that leads elsewhere or from a folder that is not there. One that goes out of the repository and back in, such as `../<root folder>/src/a.py`, was refused and is now measured;
   - a task path in a folder that cannot be listed is "could not measure", exit 2, or `no` with `--repo`;
   - `--slug`, and `--paths` for one repository, are refused when given twice;
-  - on macOS and Linux, what git started, such as ssh, is ended with it when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP. They get SIGTERM first, so that git removes its lock files, and SIGKILL at most 5 seconds later (see the entry on lock files). A SIGKILL or SIGQUIT sent to the script's process group no longer reaches a running fetch, because git now runs in a session of its own. On Windows git alone is ended, as before. On every system git no longer gets the script's own standard input.
+  - on macOS and Linux, what git started, such as ssh, is ended with it when the fetch passes its 30-second limit and when the script gets Ctrl-C, SIGTERM or SIGHUP. They get SIGTERM first, so that git removes its lock files, and SIGKILL at most 5 seconds later (see the entry on lock files). A SIGKILL sent to the script's process group no longer reaches a running fetch, because git now runs in a session of its own. On Windows git alone is ended, as before. On every system git no longer gets the script's own standard input.
 - **Why:** in every release since 1.2.0 the line could be `Safe to close: yes` over a changed file. On a disk that ignores letter case, as on macOS and Windows by default, `src/A.py` was found, git listed nothing for that spelling, and the answer was `yes`. The same happened with `src/a.py/`, with a file called `:x.txt`, which git read as `x.txt`, and with `:!src`, which git reads as "everything but src". A second `--paths` replaced the first, whose changed file was never measured. An untracked file in a folder that could be entered and not listed was a `yes`, and any file in a locked folder ended in a Python traceback. A fetch that timed out left its ssh running.
 - **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`, `plugins/core/skills/post-task-review/references/review-checklist.md`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `post-task-review` at every close, stop and hand-off that prints the `Safe to close:` line

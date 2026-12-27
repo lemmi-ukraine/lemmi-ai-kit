@@ -8,8 +8,12 @@ new commits within the hour), list what HEAD carries that the trunk does not (fe
 reads the cached remote-tracking ref). The trunk is that of the repository the pull requests go to. In
 a fork's clone that can be another one than `origin`, the fork, whose copy is often old: then, on this
 page, read the trunk from that repository's remote (`git remote -v`). With no such remote, fetch with
-`git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<trunk>` every time, read
-`refs/link/<trunk>`, and remove it at the end with `git update-ref -d refs/link/<trunk>`.
+`git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<run>/<trunk>` every time, read
+`refs/link/<run>/<trunk>`, and remove it at the end with
+`git update-ref -d refs/link/<run>/<trunk>`. `<run>` is one word of this run's own, the same each
+time, such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees
+of a clone share these refs, and under one name the run that ends first removes the ref another still
+reads.
 
 ```bash
 git log --oneline origin/<trunk>..HEAD

@@ -40,6 +40,8 @@ clock now minus that time:
 
 UNKNOWN is never ALIVE: a path this script cannot read is reported, never skipped. Only what is gone
 from inside the tree when the walk reaches it is skipped: a busy worker deletes temporary files.
+One exception: on Windows with long paths switched off, a file whose path is over 259 characters looks
+like one that is gone, so it is left out of the report.
 
 THE REPORT is one line per worker, a summary line, and, when every worker is DONE, a last line
 `all done`. A worker's line is its state word, its name, and these `key=value` fields:
@@ -375,14 +377,16 @@ def _newest_in_tree(tree: str) -> tuple[float, str, int]:
                             pending.append(entry.path)
                     elif entry.is_file(follow_symlinks=False):
                         try:
-                            modified = entry.stat(follow_symlinks=False).st_mtime
+                            # Not entry.stat: on Windows it gives the time in the folder listing,
+                            # which can be behind, and gives it for a deleted file too.
+                            found = os.stat(entry.path, follow_symlinks=False)
                         except FileNotFoundError:
                             continue
                         except OSError as error:
                             raise Unreadable(entry.path, _reason(error)) from error
                         count += 1
-                        if modified > newest:
-                            newest, where = modified, entry.path
+                        if found.st_mtime > newest:
+                            newest, where = found.st_mtime, entry.path
         except FileNotFoundError:
             continue
         except OSError as error:

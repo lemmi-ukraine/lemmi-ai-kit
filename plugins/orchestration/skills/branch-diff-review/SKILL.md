@@ -91,10 +91,13 @@ banned operation.
 one than `origin`, the fork, whose copy is often old, so a branch that is behind reads as up to date:
 then, wherever this page says `origin`, fetch and read `<base>` from that repository's remote
 (`git remote -v`). With no such remote, fetch with
-`git fetch --no-tags <its url> +refs/heads/<base>:refs/link/<base>` every time, read
-`refs/link/<base>`, and remove it at the end with `git update-ref -d refs/link/<base>`.
-`gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one and
-nothing says where the pull request goes, ask.
+`git fetch --no-tags <its url> +refs/heads/<base>:refs/link/<run>/<base>` every time, read
+`refs/link/<run>/<base>`, and remove it at the end (here in step 7) with
+`git update-ref -d refs/link/<run>/<base>`. `<run>` is one word of this run's own, the same each time,
+such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees of a
+clone share these refs, and under one name the run that ends first removes the ref another still reads.
+`gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one, or
+`gh` gives no answer, and nothing says where the pull request goes, ask.
 
 ```bash
 git fetch origin <base>                      # never review against an unfetched ref
@@ -340,6 +343,10 @@ that the line supports the finding; set the two variables as the pack README say
    `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <file> --resolve-anchors --project "${KIT_PROJECT_ROOT}"`
    Leave `<file>` out and the target lints every hand-off in the directory, so attribute those
    findings **by filename**.
+4. **Remove the ref, if step 1 fetched by url:** `git update-ref -d refs/link/<run>/<base>` for each
+   base you fetched, until `git for-each-ref refs/link/<run>` prints nothing, and say so in the
+   report's header. Remove too what `git for-each-ref refs/link` lists from a run whose word shows a
+   start two or more days ago: that run stopped before its end.
 
 ## Example — the verification line, wrong and right
 
