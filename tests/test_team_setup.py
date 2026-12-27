@@ -433,6 +433,44 @@ def test_a_docs_home_that_no_file_names_is_reported(
         )
 
 
+def _broken(project: Path) -> None:
+    (project / ".ai").symlink_to(project / "gone")
+
+
+def _leads_out(project: Path) -> None:
+    (project.parent / "elsewhere").mkdir()
+    (project / ".ai").symlink_to(project.parent / "elsewhere")
+
+
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=" ".join)
+@pytest.mark.parametrize("packs", [(), ("--team-pack", "core")], ids=["", "packs"])
+@pytest.mark.parametrize("linked", [_broken, _leads_out])
+def test_a_link_that_keeps_the_team_kit_file_away_is_to_be_repaired_first(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    linked: Callable[[Path], None],
+    packs: Sequence[str],
+    dry: Sequence[str],
+) -> None:
+    """With `--team-pack` given, the run asked to be run again with `--team-pack`, and the next run
+    said the same: nothing is written through that link. The repair comes first, and the run that the
+    line names then records the docs home."""
+    project = new_project(root, "parent")
+    linked(project)
+    run = scaffolded(capsys, project, "--docs-home", "docs", *packs, *dry)
+    assert run.code == 0, run.out
+    (line,) = (line for line in run.lines if "not recorded: " in line)
+    assert "--team-pack" in line, line
+    assert "repair the link" in line.partition("--team-pack")[0], line
+    (project / ".ai").unlink()
+    again = scaffolded(
+        capsys, project, "--docs-home", "docs", "--team-pack", "core", *dry
+    )
+    assert (again.code, "not recorded" in again.out) == (0, False), again.out
+    if not dry:
+        assert team_project.read_team_kit(project).docs_home == "docs"
+
+
 def _a_file(project: Path) -> None:
     write(project / "docs", "not a folder\n")
 

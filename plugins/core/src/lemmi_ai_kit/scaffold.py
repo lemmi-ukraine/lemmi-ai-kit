@@ -551,7 +551,8 @@ def _team_places(target: Path, home: str) -> list[PlannedFile]:
 def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str:
     """What to do so that the team kit file names the docs home `home`; empty when it does, once the
     run has made `results`. A file with that line alone would keep the next run from writing the
-    release and the packs into it, so without a file the run is to make it."""
+    release and the packs into it, so without a file the run is to make it, once no link on the way
+    keeps it from that."""
     kit_file = team_project.TEAM_KIT_FILE
     made = any(
         result.relative == kit_file and result.action in ("seeded", "overwritten")
@@ -562,7 +563,10 @@ def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str
     line = _docs_home_line(home)
     if workspace.present(target / kit_file):
         return f"write {line} into {kit_file}"
-    return f"run this again with --team-pack, which writes {line} into {kit_file}"
+    again = f"run this again with --team-pack, which writes {line} into {kit_file}"
+    if _link_reason(target, kit_file) is not None:
+        return f"first repair the link in the path of {kit_file}; then {again}"
+    return again
 
 
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
