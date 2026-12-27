@@ -352,9 +352,9 @@ from the map and `.ai/team-kit.toml`, so such an edit is lost.
 The run refuses a block with broken markers in either file, a table it cannot read, the team's own
 text in the pointer or beside the table (it names the line; move the text below the block, or a write
 would remove it), a provenance block it cannot parse, such as one holding a digest that is not
-`sha256:` and 16 lower-case hex digits (it names the line, and deleting the whole block lets the next
-write start over), a tracked location whose repository ignores the map file's path, a row the team
-wrote for a service whose name holds a pipe (the pointer's line naming it would read as a table), and an
+`sha256:` and 16 lower-case hex digits (it names the line and how to repair it by hand; deleting the
+whole block is the last way, with the cost named under `unknown` below), a tracked location whose
+repository ignores the map file's path, a row the team wrote for a service whose name holds a pipe (the pointer's line naming it would read as a table), and an
 `AGENTS.md` of 32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
 but the size check, which runs only with `--write`: the dry run prints the would-be size instead.
 The way back (below) writes no provenance block and no pointer: a provenance block whose markers are
@@ -512,9 +512,10 @@ line:
   whether the shared branch does. Read the named files in your clone before you rely on the row.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
-  cannot be read, at the line it names, and deleting the whole block lets the next write start over
-  (a well-formed `file` line that disagrees with the kit's source rule stops no write, and the next
-  write replaces it: a file whose content can change a value with no digest, a file counted by its
+  cannot be read, at the line it names: repair it there by hand, and only when that cannot be done
+  delete the whole block and write the map again, because each service not cloned on that machine
+  then loses its record for the whole team, and an old value counts as typed (a well-formed
+  `file` line that disagrees with the kit's source rule stops no write, and the next write replaces it: a file whose content can change a value with no digest, a file counted by its
   name with one, or a path that is no source file); no service repository directly inside the
   workspace has the row's exact name, which the line says as
   `no service repository directly inside the workspace is named <service>` (no such folder, a

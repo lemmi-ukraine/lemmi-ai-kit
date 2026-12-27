@@ -428,6 +428,17 @@ NEVER_COMPARED = (
     "{paths}: a submodule, or a link git's list cannot follow, which is not compared"
 )
 
+# The last way out of a block that cannot be read, with what it costs the team. It stands behind a
+# way that loses nothing.
+LAST_WAY = (
+    "only when that cannot be done, delete the whole provenance block and write the map again: a "
+    "service not cloned here then loses its record, and an old value counts as typed"
+)
+REPAIR = (
+    "repair it by hand (`git log -p` on that file shows what it held before); "
+    f"{LAST_WAY}"
+)
+
 # What each reason prints after `unknown: `: `{service}` is the service's name, `{paths}` the
 # reason's paths, joined by `, `, and `{where}` the block's defect with its map file and line.
 _REASON_TEXTS = {
@@ -440,8 +451,7 @@ _REASON_TEXTS = {
         "approves records them"
     ),
     Reason.BLOCK_UNREADABLE: (
-        "the provenance block cannot be read: {where}; deleting the block lets the next "
-        "write start over"
+        f"the provenance block cannot be read: {{where}}; {REPAIR}"
     ),
     Reason.NO_FOLDER: (
         "no service repository directly inside the workspace is named {service}"

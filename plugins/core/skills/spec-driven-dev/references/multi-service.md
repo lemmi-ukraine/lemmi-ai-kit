@@ -81,9 +81,9 @@ lines whole. What to do at each:
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
-  `service-index` stops on it too, deleting the block lets the next write start over, and if not,
-  the next write replaces it; no service repository directly inside the workspace has the row's
-  exact name (the line reads
+  `service-index` stops on it too, repair it there by hand (deleting the block is the last way, and
+  costs each service not cloned here its record), and if not, the next write replaces it; no
+  service repository directly inside the workspace has the row's exact name (the line reads
   `no service repository directly inside the workspace is named <service>`: no such folder, a folder
   that is no git repository, the specs repository, a child link, or a name in another form such as
   another case); the block has no entry for the service; the last write could not read one of the

@@ -322,12 +322,14 @@ last fetched that copy: what the team changed later is not in it, so when that d
 again. A further line says when the copy is behind what you fetched: then pull too. When that line says
 that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
 history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read, it
-names the damaged copy, the line and what helps: follow that. Where it says that a pull would put the
-damaged copy over yours, do not just pull: wait until that copy is repaired, or merge it, repair the file
-by hand and share that. When it says that `origin/main` holds no team map any more, ask your team before
-you pull: a pull can take the map out of your copy too. The left part is the same for everyone only
-when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
-you have not pushed, are yours alone. `history cut`, `no history`
+names the damaged copy, the line and what helps: follow that. Repair a damaged record by hand, with the
+command that the line prints; deleting the record is the last way, because a service that is not cloned
+on your machine then loses its record for the whole team, and an old value counts as typed. Where it says
+that a pull would put the damaged copy over yours, do not just pull: wait until that copy is repaired, or
+merge it, repair the file by hand and share that. When it says that `origin/main` holds no team map any
+more, ask your team before you pull: a pull can take the map out of your copy too. The left part is the
+same for everyone only when you have pulled and have nothing left to push: a row that reads
+`not committed yet`, and a commit you have not pushed, are yours alone. `history cut`, `no history`
 and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
 other clones reads other words there. It compares the map with each service's *shared branch*, the
 branch that the service's remote named `origin` calls its default.

@@ -1228,7 +1228,7 @@ def test_a_record_on_the_disk_that_no_service_can_be_read_from_is_not_called_who
     both.mine.map.write_text(damaged, encoding="utf-8", newline="\n")
     (line,) = both.said
     assert "nor is the record in the file on your disk whole (.ai/team-map.md:" in line
-    assert "is whole" not in line and "a pull would" not in line
+    assert "file on your disk is whole" not in line and "a pull would" not in line
 
 
 @pytest.mark.parametrize("name", ["a record with no end", "a record with no digest"])
@@ -1331,20 +1331,21 @@ def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The member committed a record with no end, which no other commit holds. A merge keeps it, so
-    the line asks for the map to be written again, and that settles it."""
+    the line asks for a repair and for no pull; the way it names last settles it too."""
     both = shared_map(tmp_path, capsys)
     whole = both.mine.map.read_text(encoding="utf-8")
     both.mine.map.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
     both.mine.commit("2026-11-12")
     (line,) = both.said
     assert "as your last commit holds it (.ai/team-map.md:" in line
-    assert "write the map again and commit it" in line and "pull" not in line
+    assert "repair it by hand" in line and "pull" not in line
     both.theirs.fill("billing", Owner="Team Red")
     both.push("2026-11-13")
     both.fetch()
     assert both.said == [line]
     git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
-    assert both.said == [line]
+    (line,) = both.said
+    assert "repair it by hand" in line and "pull" not in line
     begun = "<!-- lemmi-ai-kit:begin workspace-provenance"
     held, found, _ = both.mine.map.read_text(encoding="utf-8").partition(begun)
     assert found
@@ -1354,6 +1355,100 @@ def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
     capsys.readouterr()
     both.mine.commit("2026-11-14")
     assert both.said == []
+
+
+def mended(both: SharedMap, line: str) -> str:
+    """The member's map with its record put back by hand, as the first way in `line` shows it: the
+    command it prints is run in the team project, and only the lines of the record are taken from its
+    output, a file or the changes of one, the newest first."""
+    held = both.mine.map.read_text(encoding="utf-8")
+    first, found, _ = line.partition("delete")
+    assert found, line
+    (command,) = re.findall(r"`git ([^`]+)`", first)
+    shown = git(both.mine.project, "--no-pager", *command.split())
+    if command.startswith("log"):
+        change = shown[shown.index("diff --git") :].split("\ncommit ")[0]
+        lines = change[change.index("\n@@") :].split("\n")[2:]
+        shown = "\n".join(one[1:] for one in lines if not one.startswith("+"))
+    ends = "<!-- lemmi-ai-kit:end workspace-provenance -->"
+    assert ends in shown
+    return f"{held.rstrip()}\n{ends}\n"
+
+
+@pytest.mark.parametrize("damaged", ["my commit", "my file", "every copy"])
+def test_the_first_way_out_of_a_damaged_record_loses_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damaged: str
+) -> None:
+    """catalog is not cloned here, and orders changed its test command after the map was written. The
+    record has lost its end marker in my last commit; or in my file and in the shared copy; or in all
+    of them. Each line is followed, a shared copy that is damaged is merged, and then a teammate who has
+    the three services reads what they read before: no record is gone, and orders is still `changed`.
+    The way named last is followed too, and costs what the line says."""
+    folder, project = local_team(tmp_path, capsys, "parent")
+    git(tmp_path, "clone", "-q", "--bare", str(project), "host.git")
+    git(project, "remote", "add", "origin", (tmp_path / "host.git").as_uri())
+    fetched_on(project, "2026-12-01")
+    git(project, "remote", "set-head", "origin", "main")
+    git(tmp_path, "clone", "-q", (tmp_path / "host.git").as_uri(), "theirs")
+    theirs = tmp_path / "theirs"
+    for name in SERVICES:
+        put(repository(theirs / name), GO)
+    put(theirs / "orders", MAKE)
+    both = SharedMap(Team(capsys, folder, project), Team(capsys, theirs, theirs))
+    whole = both.mine.map.read_text(encoding="utf-8")
+    before = {row.service: row[3:5] for row in both.theirs.view().rows}
+    assert before == {
+        "billing": (AS_READ, "unchanged"),
+        "catalog": (AS_READ, "unchanged"),
+        "orders": (AS_READ, "changed"),
+    }
+    if damaged != "my commit":
+        both.theirs.map.write_text(
+            without_the_end(whole), encoding="utf-8", newline="\n"
+        )
+        both.push("2026-11-12")
+        both.fetch()
+    if damaged == "every copy":
+        git(project, "merge", "-q", "--ff-only", "origin/main")
+    else:
+        both.mine.map.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
+    if damaged == "my commit":
+        both.mine.commit("2026-11-13")
+    (line,) = both.said
+    both.mine.map.write_text(mended(both, line), encoding="utf-8", newline="\n")
+    assert both.mine.map.read_text(encoding="utf-8") == whole
+    copy = {
+        "my commit": "the last commit you both hold",
+        "my file": "your last commit",
+        "every copy": "what it held before",
+    }[damaged]
+    assert copy in line.partition("nor is the record")[2]
+    assert "a service not cloned here then loses its record" in line
+    assert "an old value counts as typed" in line
+    (line,) = both.said
+    if damaged == "my file":
+        assert "or merge it, repair the file by hand and share that" in line
+        git(project, *IDENTITY, "merge", "-q", "origin/main")
+        (line,) = both.said
+        both.mine.map.write_text(mended(both, line), encoding="utf-8", newline="\n")
+        (line,) = both.said
+    assert "the file on your disk is whole: commit it" in line
+    both.mine.commit("2026-11-14")
+    git(project, "push", "-q", "origin", "HEAD:main")
+    both.fetch()
+    assert both.said == []
+    git(theirs, "pull", "-q")
+    assert {row.service: row[3:5] for row in both.theirs.view().rows} == before
+    kept = whole[: whole.index("<!-- lemmi-ai-kit:begin workspace-provenance")]
+    both.mine.map.write_text(kept, encoding="utf-8", newline="\n")
+    assert main(["service-index", "--workspace", str(folder), "--write"]) == 0
+    capsys.readouterr()
+    both.mine.commit("2026-11-15")
+    git(project, "push", "-q", "origin", "HEAD:main")
+    git(theirs, "pull", "-q")
+    lost = {row.service: row[3:5] for row in both.theirs.view().rows}
+    assert lost["catalog"] == ("0 read, 3 typed, 3 empty", "not measured")
+    assert lost["orders"] == ("2 read, 1 typed, 3 empty", "unchanged")
 
 
 def test_a_damaged_map_in_the_last_common_commit_is_no_ones_to_repair(

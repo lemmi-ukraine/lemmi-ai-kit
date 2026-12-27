@@ -153,7 +153,7 @@ Every run without `--in-agents-md` first reads the map file's provenance block, 
 records are the values the merge takes as the kit's; a map file with none is merged as a first
 write, which takes as the kit's each cell equal to its source. A block the parser cannot read
 stops the run before anything is written, its dry run too, naming the map file and the line and
-saying that deleting the block lets the next write start over. The run then composes the block
+saying how to repair it, and what deleting the block costs. The run then composes the block
 anew and whole: the entry of each held service and of each row with no folder, as it was
 recorded, and an entry for each other service repository it indexed, by the first row of its
 Service, with the kit's values after the merge and the stamp of the run's walk (every source
@@ -522,7 +522,6 @@ OLDER_HEADER_LINE = (
 STOPPED = "--- service-index: stopped; nothing written ---"
 # A run's stop on a provenance block it cannot read: these words, the parser's text, the remedy.
 BLOCK_UNREADABLE = "the provenance block cannot be read"
-START_OVER = "deleting the block lets the next write start over"
 # The report's section of the kit's own rewrites, removals and appends.
 KIT_VALUES_CHANGED = "kit values changed"
 # The last line of a run stopped partway through its writes, which the next run finishes.
@@ -5220,14 +5219,14 @@ class _Prepared:
 def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
     """The entries of the provenance block of `map_file`, none when it holds no block. A block
     the parser cannot read stops the run before anything is written, the dry run too, naming the
-    map file and the line and saying that deleting the block lets the next write start over."""
+    map file and the line and saying how to repair it (`provenance.REPAIR`)."""
     try:
         return provenance.read(folder, map_file) or {}
     except CouldNotMeasure as refused:
         raise CouldNotMeasure(
             refused.path,
             refused.line,
-            f"{BLOCK_UNREADABLE}: {refused.what}; {START_OVER}",
+            f"{BLOCK_UNREADABLE}: {refused.what}; {provenance.REPAIR}",
         ) from None
 
 

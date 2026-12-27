@@ -100,8 +100,13 @@ SHARE_COMMIT = (
 )
 COMMIT_IT = ": commit it, then look again"
 DISK_IS_NOT = "nor is the record in the file on your disk whole ({fault}): "
-WRITE_AGAIN = "delete that whole record, write the map again and share it"
-WRITE_AND_COMMIT = "delete that whole record, write the map again and commit it"
+# The way that loses nothing comes first: the record is put back from a copy that a reader can read.
+MEND_IT = f"repair it by hand, then look again ({{shown}}); {provenance.LAST_WAY}"
+IN_A_COMMIT = "`git show {commit}:{name}`, run in the team project, prints the copy in {where}, which is whole"
+IN_THE_HISTORY = (
+    "`git log -p -- {name}`, run in the folder of the team project that holds this file, shows what "
+    "it held before"
+)
 PULL_IT = "{branch} (last fetched: {day}) holds a whole one: pull, or merge it into your branch"
 MERGE_IT = "pull, or merge {branch} into your branch, then look again"
 AT_THE_MAIN = (
@@ -378,9 +383,34 @@ def _with_the_shared(
         files = {entry.path: entry for entry in _tree_entries(top, commit)}
         return _Copy.of(replace(shared, name=name, files=files))
 
+    def commit_of(*asked: str) -> str:
+        return _git(top, *asked).decode("ascii", "replace").strip()
+
+    in_both = ("merge-base", "HEAD", f"refs/remotes/{shared.name}")
+
     def common() -> _Copy:
-        commit = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
-        return copy_of(commit.decode("ascii", "replace").strip(), COMMON_COMMIT)
+        return copy_of(commit_of(*in_both), COMMON_COMMIT)
+
+    def mend_it() -> str:
+        """How to repair the record on the disk: as the last commit holds it, or the last one both
+        hold, where a reader can read that copy, and else as the history of the file shows it. The
+        commit has its own name in the command, because `HEAD` is another one in another checkout."""
+        name = workspace.MAP_FILE
+        shown = IN_THE_HISTORY.format(name=name)
+        try:
+            for where, asked in (
+                (LAST_COMMIT, ("rev-parse", "HEAD")),
+                (COMMON_COMMIT, in_both),
+            ):
+                commit = commit_of(*asked)
+                if copy_of(commit, where).holds_a_whole_record():
+                    shown = IN_A_COMMIT.format(
+                        commit=commit[:12], name=name, where=where
+                    )
+                    break
+        except (_GitFailed, shared_branch.NotWhole):
+            pass  # no commit in common, or one that is not on this machine
+        return MEND_IT.format(shown=shown)
 
     def not_read(where: str, fault: str, repair: str) -> str:
         reason = MAP_NOT_READ.format(where=where, fault=fault, repair=repair)
@@ -390,7 +420,7 @@ def _with_the_shared(
     disk = _disk_fault(folder, block)
     if fault := there.fault():
         if disk:
-            repair = DISK_IS_NOT.format(fault=disk) + WRITE_AGAIN
+            repair = DISK_IS_NOT.format(fault=disk) + mend_it()
         else:
             try:
                 mended = _damage(common().fault()) == _damage(fault)
@@ -408,7 +438,7 @@ def _with_the_shared(
             repair = DISK_IS_WHOLE + COMMIT_IT
         else:
             _, older = common().lines()
-            settled = PULL_IT.format(**named) if older else WRITE_AND_COMMIT
+            settled = PULL_IT.format(**named) if older else mend_it()
             repair = DISK_IS_NOT.format(fault=disk) + settled
         return not_read(f"{LAST_COMMIT} holds it", fault, repair), False
     if theirs == mine and not fault:
@@ -537,6 +567,12 @@ class _Copy:
         except CouldNotMeasure as problem:
             return _cause(problem, self.top)
         return ""
+
+    def holds_a_whole_record(self) -> bool:
+        """Whether this copy has a record of the map, and a reader can read all of it."""
+        return not self.fault() and bool(
+            self._blocks(workspace.MAP_FILE, workspace.PROVENANCE)
+        )
 
 
 # --- the other columns -----------------------------------------------------------------------
