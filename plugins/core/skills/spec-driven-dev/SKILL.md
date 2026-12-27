@@ -3,11 +3,11 @@ name: spec-driven-dev
 metadata:
   type: workflow
 description: >
-  Spec-driven development pipeline for medium and large tasks. Auto-detects task size
-  based on scope analysis, then guides creation of requirements, design, task decomposition,
-  and verification-plan documents before implementation begins. Use when starting a new feature,
-  significant refactoring, or any task that touches multiple files or features. Creates
-  specs in .specs/{task-name}/ directory.
+  Spec-driven development pipeline for medium and large tasks. Sizes a task by four questions
+  (area, blast radius, uncertainty, risk), then guides creation of requirements, design, task
+  decomposition, and verification-plan documents before implementation begins. Use when starting
+  a new feature, significant refactoring, or any task that changes how more than one part of the
+  system behaves. Creates specs in .specs/{task-name}/ directory.
 ---
 
 # Spec-Driven Development Pipeline
@@ -21,14 +21,14 @@ description: >
 Activate at the start of any task that involves:
 
 - Implementing a new feature or significant functionality
-- Refactoring that will touch multiple files across layers
+- Refactoring that changes how more than one part of the system behaves
 - Adding new API endpoints with service and storage layers
 - Architectural changes or new integration points
 - Any request where the scope is ambiguous or large
 
 Do NOT activate for:
 
-- Simple bug fixes in a single file
+- Simple bug fixes in one part of the system, whose cause is shown
 - Adding a comment, logging, or renaming
 - Documentation-only updates
 - **Pure value-only configuration**: numeric threshold or timeout change in a single feature,
@@ -48,11 +48,10 @@ Before starting implementation, analyze the task to classify its size.
 
 ### Detection Heuristics
 
-Evaluate each dimension and score:
+The four questions in `references/size-detection.md` decide whether a task is Small. Read this table only after three times yes: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
 
 | Dimension | Small (0) | Medium (1) | Large (2) |
 |-----------|-----------|------------|-----------|
-| **Files to create/modify** | 1–3 | 4–10 | 10+ |
 | **Features involved** | 1 existing | 1 with new components | 2+ features |
 | **DB migrations needed** | No | Simple add column/table | Complex schema change |
 | **New API endpoints** | 0 | 1–2 | 3+ |
@@ -73,7 +72,7 @@ After detection, present the classification to the user:
 
 ```
 Task size: {SMALL | MEDIUM | LARGE}
-Rationale: {1-2 sentences explaining the score}
+Rationale: {the four answers, each yes with its reason; past three times yes, the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
 {only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
@@ -128,7 +127,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 ### Small Tasks — Direct Implementation
 
-Skip spec creation entirely. A request to make the change ("fix it", "implement this ticket", a ticket link with "please do this one") is the go-ahead; a ticket link or a task file alone is not, and neither is the answer to a clarifying question you asked. Without a go-ahead, show a plan of two or three lines (what changes, in which repository, on which branch) and stop until the user says yes, with no edit and no branch change; with nobody to ask, that plan is the result. Before the first edit, name the repository and the branch. Create or switch a branch only when the user or a project rule asks for it or the user agreed to that branch; when the checked-out branch belongs to other work and no branch was asked for or agreed, ask which one to use; with nobody to ask, end with that question and no edit. A stricter project rule, such as a plan before a bug fix, still holds. Then implement, following existing project conventions.
+Skip spec creation entirely. A request to make the change ("fix it", "implement this ticket", a ticket link with "please do this one") is the go-ahead only where the four questions of `references/size-detection.md` say start; where they say wait, a yes is needed after the plan, also after "fix it"; a ticket link or a task file alone is not, and neither is the answer to a clarifying question you asked. Without a go-ahead, show a plan of two or three lines (what changes, in which repository, on which branch) and stop until the user says yes, with no edit and no branch change; with nobody to ask, that plan is the result. Before the first edit, name the repository and the branch. Create or switch a branch only when the user or a project rule asks for it or the user agreed to that branch; when the checked-out branch belongs to other work and no branch was asked for or agreed, ask which one to use; with nobody to ask, end with that question and no edit. A stricter project rule, such as a plan before a bug fix, still holds. Then implement, following existing project conventions.
 
 ### Medium Tasks — Lightweight Spec
 

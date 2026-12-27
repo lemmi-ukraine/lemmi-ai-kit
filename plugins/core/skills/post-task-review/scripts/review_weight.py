@@ -810,6 +810,172 @@ def check(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- the size at the close -----------------------------------------------------------------------
+# `close_state.py --finished` measures here how many lines a finished task changed outside its tests,
+# so that the size stands in one place. `start` and `check` above do not use it.
+
+SIZE_LIMIT = 300  # lines outside tests from which a task is more than a small one (effort-weights.md)
+NOT_COUNTED = re.compile(
+    r"^(\.ai|\.specs|tasks)/|(^|/)CHANGELOG\.md$"
+    r"|(^|/)(uv|poetry|Pipfile|Cargo|composer)\.lock$"
+    r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$",
+    re.I,
+)
+TEST_FILE = re.compile(
+    r"(^|/)(test_[^/]*|[^/]*_test)\.\w+$|(^|/)[^/]*\.(test|spec)\.\w+$"
+    r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
+    r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
+)
+SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
+BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
+
+
+class Size:
+    """The lines a task changed outside its tests, and the file that holds most of them."""
+
+    def __init__(self, changed: bool, lines: int, top: str, top_lines: int) -> None:
+        self.changed = changed  # anything at all differs, tests and uncounted files too
+        self.lines = lines
+        self.top = top
+        self.top_lines = top_lines
+
+
+def counted(path: str) -> bool:
+    """Whether the lines of `path` count: not a test or its data, and not `.ai/`, `.specs/`,
+    `tasks/`, a changelog or a lock file. A text file and a tool in a test folder count."""
+    return not TEST_FILE.search(path) and not NOT_COUNTED.search(path)
+
+
+def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
+    """Whether every changed line of a settings file is a version line."""
+    if not SETTINGS_FILE.search(path):
+        return False
+    revisions = [base] if tip is None else [base, tip]
+    raw = git(folder, "diff", "-U0", *revisions, "--", f":(literal){path}")
+    body = [
+        line
+        for line in text(raw).splitlines()
+        if line[:1] in "+-" and line[:3] not in ("+++", "---")
+    ]
+    old = [line[1:] for line in body if line[0] == "-"]
+    new = [line[1:] for line in body if line[0] == "+"]
+    return len(old) == len(new) > 0 and all(
+        '"version"' in line or line.lstrip().startswith("version")
+        for line in (*old, *new)
+    )
+
+
+def new_file_lines(path: Path) -> int:
+    """The lines of a file git does not hold yet, as `git diff --numstat` would count it."""
+    data = path.read_bytes()
+    if b"\0" in data[:BINARY_PROBE]:
+        return 0
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def measure(
+    folder: Path, base: str, pathspecs: list[str], tip: str | None = None
+) -> Size:
+    """The counted lines (added plus removed, renames as a removal and an addition) between `base`
+    and `tip`, or, without `tip`, the working tree with its untracked files that git does not
+    ignore. Only the `pathspecs` are measured; none means the whole repository."""
+    revisions = [base] if tip is None else [base, tip]
+    rows = nul_fields(
+        git(
+            folder,
+            "diff",
+            "--numstat",
+            "-z",
+            "--no-renames",
+            *revisions,
+            "--",
+            *pathspecs,
+        )
+    )
+    found: dict[str, int] = {}
+    for row in rows:
+        added, removed, path = row.split("\t", 2)
+        if not counted(path) or only_version(folder, base, tip, path):
+            continue
+        found[path] = 0 if added == "-" else int(added) + int(removed)
+    new: list[str] = []
+    if tip is None:
+        new = nul_fields(
+            git(
+                folder,
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--",
+                *pathspecs,
+            )
+        )
+        for path in new:
+            if counted(path):
+                found[path] = new_file_lines(folder / path)
+    top = min(found, key=lambda path: (-found[path], path), default="")
+    return Size(bool(rows or new), sum(found.values()), top, found.get(top, 0))
+
+
+def default_branch_ref(folder: Path) -> str:
+    """The remote-tracking ref that `refs/remotes/origin/HEAD` names, never guessed."""
+    named = text(
+        git(folder, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+    ).strip()
+    if not named.startswith("refs/remotes/origin/"):
+        raise Unmeasured(
+            "the default branch of origin is not known; give --base <commit before the work>"
+        )
+    return named
+
+
+def commit_of(folder: Path, word: str) -> str:
+    """The commit `word` names; a word that starts with `-` would be read as an option."""
+    try:
+        if word.startswith("-"):
+            raise Unmeasured(word)
+        return text(
+            git(folder, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
+        ).strip()
+    except Unmeasured as exc:
+        raise Unmeasured(f"git knows no commit {word}") from exc
+
+
+def started_at(folder: Path, slug: str) -> str | None:
+    """The HEAD of this worktree in the task's start record, where there is a readable one."""
+    try:
+        record = load(record_path(folder, slug, None), slug)
+    except Unmeasured:
+        return None
+    here = real(folder)
+    for repo in record.repos:
+        for path, head in repo.trees:
+            if head is not None and real(path) == here:
+                return head
+    return None
+
+
+def size_base(folder: Path, given: str | None, slug: str) -> tuple[str, str]:
+    """The commit the size is measured from, and the name of what it is compared with: `--base`;
+    else where HEAD left the default branch, or the commit of the task's start record when that is
+    older on the same line (an ancestor), so that work committed before the start counts."""
+    if given is not None:
+        return commit_of(folder, given), "given by hand"
+    branch = default_branch_ref(folder)
+    fork = text(git(folder, "merge-base", "HEAD", branch)).strip()
+    start = started_at(folder, slug)
+    if start is not None and start != fork:
+        try:
+            older = text(git(folder, "merge-base", start, fork)).strip() == start
+        except (
+            Unmeasured
+        ):  # the recorded commit is gone, or shares no history with the branch
+            older = False
+        fork = start if older else fork
+    return fork, branch.removeprefix("refs/remotes/")
+
+
 class _Parser(argparse.ArgumentParser):
     """An argument error is a could-not-measure, not a usage exit with no weight line."""
 

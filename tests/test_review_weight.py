@@ -1424,3 +1424,42 @@ def test_an_ignored_folder_closed_to_the_user_does_not_stop_the_check(
         assert _check(root).returncode == 0
     finally:
         closed.chmod(0o755)
+
+
+# --- the size limit at the close ----------------------------------------------------------------
+
+_EFFORT_WEIGHTS = _SCRIPT.parents[1] / "references" / "effort-weights.md"
+_LIMIT_TEXT = re.compile(r"\b(\d+) (?:or more changed lines|lines on)\b")
+
+
+def _script_limit() -> int:
+    """`SIZE_LIMIT` of the script, read from its source: the test runs no kit code."""
+    tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and [getattr(target, "id", None) for target in node.targets]
+            == ["SIZE_LIMIT"]
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, int)
+        ):
+            return node.value.value
+    raise AssertionError("SIZE_LIMIT not found")
+
+
+def _text_limits(text: str) -> list[int]:
+    return [int(found) for found in _LIMIT_TEXT.findall(text)]
+
+
+def test_tc12_the_limit_of_the_texts_is_the_limit_of_the_script() -> None:
+    limits = _text_limits(_EFFORT_WEIGHTS.read_text(encoding="utf-8"))
+    assert len(limits) >= 2, limits  # section 2 and section 3 each name it
+    assert set(limits) == {_script_limit()}, limits
+
+
+def test_tc12_a_moved_limit_is_reported() -> None:
+    text = _EFFORT_WEIGHTS.read_text(encoding="utf-8")
+    assert "from 300 lines on" in text
+    moved = text.replace("from 300 lines on", "from 250 lines on", 1)
+    assert set(_text_limits(moved)) != {_script_limit()}
+    assert 250 in _text_limits(moved)

@@ -961,7 +961,7 @@ def _close_state(ctx: _Ctx, root: Path, slug: str = _SLUG) -> str:
     script = _copy(_CLOSE_STATE, ctx.scratch / "tools")
     done = _python(script, "--slug", slug, "--paths", "task.py", "--no-fetch", cwd=root)
     assert done.returncode == 0, (done.returncode, done.stdout, done.stderr)
-    (line,) = done.stdout.splitlines()
+    line = done.stdout.splitlines()[-1]  # the closing line is the last one
     assert line.startswith("Safe to close: "), line
     (note,) = [part for part in line.split("; ") if f"for {slug}" in part]
     return note

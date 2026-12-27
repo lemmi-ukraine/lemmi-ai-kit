@@ -218,6 +218,24 @@ repositories; a repository past the first 20,000 folders that a link reaches; an
 behind a link that stays in its repository, because git reads the link alone; and a submodule's new
 commit that the root has not recorded, unless the submodule's folder is the path.
 
+THE SIZE AT A FINISHED TASK
+---------------------------
+    ... close_state.py --slug <task slug> --paths <path> [<path> ...] --finished [--base <commit>]
+
+`--finished` says the task is finished, and the size is measured: the lines added and removed in the
+task paths (and in new files git does not ignore) outside tests, as `review_weight.py` counts them,
+since the commit where HEAD left the default branch that `refs/remotes/origin/HEAD` names, after the
+fetch. The commit of the task's start record is taken in its place when it is older on the same line,
+so work committed before the start counts. `--base <commit>` sets it by hand; after a `--repo` it
+belongs to that repository. One line stands above the last one: from 300 lines, "Size: <n> lines
+outside tests since <commit>, <n> of them in <file>: more than a small task"; with `--base`, "Size: <n>
+lines outside tests, measured from <commit>, given by hand"; with no change, no known default branch,
+an unknown base or a git failure, "Size: could not measure: <why>". Several repositories are added up,
+"in <n> repositories", and one that cannot be measured makes the task so. A task whose
+`.specs/<slug>/` holds `spec.md` or `requirements.md` gets no size line. Without `--finished` the line
+"Not checked: size. Add --finished when the task is finished" stands above the last one, which is as
+it was. The size never changes the last line or the exit code.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, --slug or --paths given twice, a task
@@ -2210,12 +2228,11 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
     return kit, note, None
 
 
-def report_groups(
-    slug: str, groups: list[Group], running: list[str], scratch: list[str]
-) -> int:
+def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     """The line over several repositories: each group's reasons first, then the declared running
     work, the team usage check and the kit project, as `report` orders them; then each group's
     push note, the lessons note and the scratch notes."""
+    slug, running, scratch = args.slug, args.running, args.scratch
     reasons: list[str] = []
     notes: list[str] = []
     names = group_names([folder for folder, _ in groups])
@@ -2229,6 +2246,12 @@ def report_groups(
     if unknown is not None:
         reasons.append(unknown)
     notes += [lessons, *map(scratch_note, scratch)]
+    places = [
+        (name, Path(folder), [literal(path) for path in paths], args.bases.get(number))
+        for number, ((folder, paths), name) in enumerate(zip(groups, names, strict=True))
+    ]
+    for line in size_lines(args.finished, slug, places):
+        print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:
@@ -2282,9 +2305,22 @@ def main(argv: list[str] | None = None) -> int:
         help="a folder you made copies in; a note says what it still holds; repeat for each",
     )
     parser.add_argument("--no-fetch", action="store_true", help="skip the fetch before the push note")
+    parser.add_argument(
+        "--finished",
+        action="store_true",
+        help="the task is finished: measure its size in lines outside tests",
+    )
+    parser.add_argument(
+        "--base",
+        action=InOrder,
+        const="--base",
+        dest="given",
+        help="the commit before the task's work, for the size; after a --repo, that repository's",
+    )
     args = parser.parse_args(argv)
     try:
-        args.paths, groups = split_groups(args.given)
+        given, args.bases = split_bases(args.given)
+        args.paths, groups = split_groups(given)
     except ValueError as exc:
         parser.error(str(exc))
     if not groups and args.paths is None:
@@ -2292,7 +2328,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if groups:
-            return report_groups(args.slug, groups, args.running, args.scratch)
+            return report_groups(args, groups)
         return report(args)
     except (Unmeasured, subprocess.TimeoutExpired) as exc:
         print(f"close_state: could not measure: {exc}", file=sys.stderr)
@@ -2355,6 +2391,11 @@ def report(args: argparse.Namespace) -> int:
         lessons, refused = lessons_note(root, args.slug, kit)
         reasons += [refused] if refused is not None else []
     pushed = push_note(root, fetch=not args.no_fetch)
+    size = size_lines(
+        args.finished,
+        args.slug,
+        [(root.name, root, [literal(path) for path in asked], args.bases.get(-1))],
+    )
     notes = [
         *nested_notes,
         *unread,
@@ -2370,11 +2411,90 @@ def report(args: argparse.Namespace) -> int:
             0,
             f"{len(ignored)} task path(s) git-ignored (kept on disk, never committed): {shown}",
         )
+    for line in size:
+        print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
     else:
         print(f"Safe to close: yes - {'; '.join(notes)}")
     return 0
+
+
+def split_bases(
+    given: list[tuple[str, str | Sequence[str] | None]],
+) -> tuple[list[tuple[str, str | Sequence[str] | None]], dict[int, str]]:
+    """The options without `--base`, and each base by the group it belongs to: the number of the
+    `--repo` before it, or -1 with no `--repo` before it. ValueError for a second base of one."""
+    rest: list[tuple[str, str | Sequence[str] | None]] = []
+    bases: dict[int, str] = {}
+    group = -1
+    for option, values in given:
+        if option == "--base":
+            if group in bases:
+                raise ValueError("--base is given twice for one repository: give it once")
+            bases[group] = str(values)
+            continue
+        if option == "--repo":
+            group += 1
+        rest.append((option, values))
+    if -1 in bases and group >= 0:
+        raise ValueError("--base before the first --repo: give each repository its own after it")
+    return rest, bases
+
+
+Place = tuple[str, Path, list[str], str | None]
+NOT_CHECKED = "Not checked: size. Add --finished when the task is finished"
+
+
+def size_lines(finished: bool, slug: str, places: list[Place]) -> list[str]:
+    """The lines above the last one: the size of a finished task, measured by the neighbour
+    `review_weight.py` in each place (name, top folder, pathspecs, base by hand), or the note that it
+    was not checked. Loaded only here, because two test files load this script alone."""
+    if not finished:
+        return [NOT_CHECKED]
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    if any(
+        (folder / ".specs" / slug / name).is_file()
+        for _, folder, _, _ in places
+        for name in ("spec.md", "requirements.md")
+    ):
+        return []
+    lines = 0
+    top, top_lines = "", 0
+    bases: list[str] = []
+    for name, folder, pathspecs, given in places:
+        try:
+            if not pathspecs:
+                raise review_weight.Unmeasured("no task path to measure")
+            base, against = review_weight.size_base(folder, given, slug)
+            size = review_weight.measure(folder, base, pathspecs)
+            if not size.changed:
+                raise review_weight.Unmeasured(
+                    f"no change since {base[:8]}, given by hand"
+                    if given is not None
+                    else f"no change against {against}; give --base <commit before the work>"
+                )
+        except review_weight.Unmeasured as exc:
+            shown = f"{name}: {exc}" if len(places) > 1 else str(exc)
+            return [f"Size: could not measure: {shown}"]
+        bases.append(base)
+        lines += size.lines
+        shown_top = f"{name}/{size.top}" if len(places) > 1 else size.top
+        if size.top_lines > top_lines:
+            top, top_lines = shown_top, size.top_lines
+    by_hand = any(given is not None for _, _, _, given in places)
+    since = f"in {len(places)} repositories" if len(places) > 1 else f"since {bases[0][:8]}"
+    hand = ", given by hand" if by_hand else ""
+    if lines >= review_weight.SIZE_LIMIT:
+        return [
+            f"Size: {lines} lines outside tests {since}{hand}, {top_lines} of them in {top}: "
+            "more than a small task"
+        ]
+    if by_hand:
+        measured = since.replace("since", "from", 1) if len(places) == 1 else since
+        return [f"Size: {lines} lines outside tests, measured {measured}{hand}"]
+    return []
 
 
 def stop_run(signum: int, frame: FrameType | None) -> None:

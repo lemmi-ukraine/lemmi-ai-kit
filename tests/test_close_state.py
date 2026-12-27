@@ -10,6 +10,7 @@ Every repository is built under `tmp_path` with a local identity and signing off
 is a bare repository on disk, so no test reaches the network or the machine's configuration.
 """
 
+import ast
 import os
 import re
 import shutil
@@ -72,19 +73,43 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
+_NOT_CHECKED = "Not checked: size. Add --finished when the task is finished\n"
+
+
 def _run(
     root: Path, *flags: str, slug: str = _SLUG
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-B", str(_SCRIPT), "--slug", slug, *flags],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-        timeout=120,
+    return _without_note(
+        subprocess.run(
+            [sys.executable, "-B", str(_SCRIPT), "--slug", slug, *flags],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=120,
+        ),
+        flags,
     )
+
+
+def _without_note(
+    done: subprocess.CompletedProcess[str], flags: tuple[str, ...] | list[str]
+) -> subprocess.CompletedProcess[str]:
+    """A call without `--finished` prints one line more, `Not checked: …`, above what it printed
+    before. It is checked here, whole, and taken off, so that every test
+    still compares the rest byte for byte; nothing is printed with exit 2, and so nothing is taken."""
+    done.stdout = _without_note_text(done.stdout, flags)
+    return done
+
+
+def _without_note_text(stdout: str, flags: tuple[str, ...] | list[str]) -> str:
+    """`_without_note` for output read some other way."""
+    if "--finished" in flags or not stdout:
+        return stdout
+    assert stdout.startswith(_NOT_CHECKED), stdout
+    return stdout.removeprefix(_NOT_CHECKED)
 
 
 def test_a_clean_task_is_safe_to_close_with_its_notes(tmp_path: Path) -> None:
@@ -688,7 +713,7 @@ def test_a_link_to_what_the_caller_holds_open_is_a_no(
                 check=True,
                 timeout=60,
             )
-        line = out.read_text(encoding="utf-8")
+        line = _without_note_text(out.read_text(encoding="utf-8"), [])
         why = "cannot read .ai/learnings.md (not a regular file)"
         assert line.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), (given, line)
         assert re.search(r"\d+ lesson", line) is None, (given, line)
@@ -804,7 +829,7 @@ def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
             timeout=30,
         )
         assert (done.returncode, done.stderr) == (0, ""), done
-        return done.stdout
+        return _without_note_text(done.stdout, [])
 
     try:
         alone = close()
@@ -852,7 +877,7 @@ _NOTES = (
     "main has no upstream, not pushed (cached, not fetched); "
     f"1 lesson(s) for {_SLUG} in .ai/learnings.md and .ai/learnings/"
 )
-_UNCHANGED = f"Safe to close: yes - {_NOTES}\n"
+_UNCHANGED = f"{_NOT_CHECKED}Safe to close: yes - {_NOTES}\n"
 _TEAM_MONTH = ".ai/team-usage/2031-01"
 _FIRST = f"{_TEAM_MONTH}/20310101T000001Z-close-0000000a.jsonl"
 _SECOND = f"{_TEAM_MONTH}/20310101T000002Z-close-0000000b.jsonl"
@@ -927,11 +952,18 @@ def _commit_team_files(folder: Path, *names: str) -> None:
 
 
 def _close(root: Path) -> subprocess.CompletedProcess[str]:
-    return _run(root, "--paths", "task.py", "--no-fetch")
+    """The whole output, the line `Not checked: …` included: `tests/test_usage_check.py` compares
+    it with `_UNCHANGED`. `_run` has checked that line and is given it back here."""
+    done = _run(root, "--paths", "task.py", "--no-fetch")
+    done.stdout = f"{_NOT_CHECKED}{done.stdout}" if done.stdout else done.stdout
+    return done
 
 
 def _assert_line(done: subprocess.CompletedProcess[str], expected: str) -> None:
-    assert (done.returncode, done.stdout, done.stderr) == (0, expected, ""), (
+    # Each runner has checked the line `Not checked: …` already; `_close` gives it back.
+    expected = expected.removeprefix(_NOT_CHECKED)
+    said = done.stdout.removeprefix(_NOT_CHECKED)
+    assert (done.returncode, said, done.stderr) == (0, expected, ""), (
         done.returncode,
         done.stdout,
         done.stderr,
@@ -1912,7 +1944,7 @@ def _in_process(
     """The line of a run in this process, which a limit lowered in `module` reaches."""
     main: Callable[[list[str]], int] = module.main
     assert main(["--slug", _TEAM_SLUG, *flags]) == 0
-    return capsys.readouterr().out
+    return _without_note_text(capsys.readouterr().out, flags)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
@@ -4305,6 +4337,7 @@ def test_what_git_starts_reads_nothing_of_the_callers_input(
         check=False,
         timeout=60,
     )
+    done = _without_note(done, [])
     assert done.stdout.startswith("Safe to close: yes - "), done
     assert read.read_text(encoding="utf-8") == "", "git read the caller's input"
 
@@ -4404,3 +4437,381 @@ def _alive(pids: list[int]) -> list[int]:
             os.kill(pid, 0)
             left.append(pid)
     return left
+
+
+# --- the size at a finished task ---------------------------------------------------------------
+# A finished task's lines outside tests, measured from where its branch left the default branch.
+# The repositories are clones of a bare folder, so `origin/HEAD` names the default branch as it does
+# in any clone; the ids are those of the spec's test plan.
+
+_SIZE_NOTE = "more than a small task"
+
+
+def _seeded_origin(tmp_path: Path, name: str) -> Path:
+    """A clone `name` of a bare origin whose main holds `base.txt` and `pyproject.toml`, on the
+    branch `work`."""
+    seed = tmp_path / f"{name}-seed"
+    seed.mkdir()
+    _git(seed, "init", "-q", "-b", "main")
+    _git(seed, "config", "user.name", "fixture")
+    _git(seed, "config", "user.email", "fixture@example.invalid")
+    (seed / "base.txt").write_text("base\n", encoding="utf-8", newline="\n")
+    (seed / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nversion = "1.0.0"\n', encoding="utf-8", newline="\n"
+    )
+    _git(seed, "add", "-A")
+    _git(seed, "commit", "-q", "-m", "base")
+    _git(tmp_path, "clone", "-q", "--bare", str(seed), f"{name}-origin.git")
+    _git(tmp_path, "clone", "-q", f"{name}-origin.git", name)
+    root = tmp_path / name
+    _git(root, "config", "user.name", "fixture")
+    _git(root, "config", "user.email", "fixture@example.invalid")
+    (root / ".git" / "info" / "exclude").write_text(".ai/tmp/\n", encoding="utf-8")
+    _git(root, "switch", "-q", "-c", "work")
+    return root
+
+
+def _lines(root: Path, rel: str, count: int, start: int = 0) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as file:
+        file.writelines(f"line {start + n}\n" for n in range(count))
+
+
+def _commit_all(root: Path, message: str = "work") -> None:
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", message)
+
+
+def _head(root: Path, revision: str = "HEAD") -> str:
+    return subprocess.run(
+        ["git", "rev-parse", revision],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _finished(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    return _run(root, "--paths", ".", "--no-fetch", "--finished", *flags)
+
+
+def _size_line(done: subprocess.CompletedProcess[str]) -> str | None:
+    """The line above the closing one, or None when the closing line stands alone."""
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    lines = done.stdout.splitlines()
+    assert lines and lines[-1].startswith("Safe to close: "), done.stdout
+    assert len(lines) <= 2, done.stdout
+    return lines[0] if len(lines) == 2 else None
+
+
+@pytest.mark.parametrize(("total", "files"), [(299, 1), (300, 1), (299, 12), (300, 12)])
+def test_tc02_the_size_line_comes_from_300_lines_whatever_the_number_of_files(
+    tmp_path: Path, total: int, files: int
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    each, rest = divmod(total, files)
+    for number in range(files):
+        _lines(root, f"src/m{number:02}.py", each + (rest if number == 0 else 0))
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    top = each + rest
+    expected = (
+        f"Size: {total} lines outside tests since {base[:8]}, {top} of them in src/m00.py: "
+        f"{_SIZE_NOTE}"
+        if total >= 300
+        else None
+    )
+    assert _size_line(_finished(root)) == expected
+
+
+def test_tc03_only_text_tools_in_test_folders_and_new_files_count(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "docs/guide.md", 10)  # a text file: counts
+    _lines(root, "tests/test_thing.py", 100)  # a test
+    _lines(root, "tests/fixtures/sample.json", 100)  # a test's data
+    _lines(root, "pkg/__snapshots__/view.txt", 100)  # a test's data
+    _lines(root, "web/button.spec.ts", 100)  # a test
+    _lines(root, "tests/run.sh", 20)  # a tool in the test folder: counts
+    _lines(root, "CHANGELOG.md", 100)
+    _lines(root, "uv.lock", 100)
+    _lines(root, ".ai/notes.md", 100)
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )  # only the version line: not counted
+    _commit_all(root)
+    _lines(root, "src/new.py", 7)  # a new file not yet added: counts
+    base = _head(root, "origin/main")
+    line = _size_line(_finished(root, "--base", "origin/main"))
+    assert (
+        line == f"Size: 37 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+
+
+def test_tc03_a_changed_setting_beside_the_version_counts(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"demo"', '"demo-two"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    line = _size_line(_finished(root, "--base", "origin/main"))
+    assert (
+        line == f"Size: 2 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+
+
+def test_tc07_a_spec_or_requirements_takes_the_size_line_away(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 312)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root)) == (
+        f"Size: 312 lines outside tests since {base[:8]}, 312 of them in src/a.py: {_SIZE_NOTE}"
+    )
+    for name in ("spec.md", "requirements.md"):
+        spec = root / ".specs" / _SLUG / name
+        spec.parent.mkdir(parents=True, exist_ok=True)
+        spec.write_text("# Spec\n", encoding="utf-8")
+        assert _size_line(_finished(root, "--base", "origin/main")) is None, name
+        spec.unlink()
+
+
+def test_tc07_lines_of_others_on_the_branch_are_counted_and_named(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 300)
+    _commit_all(root, "somebody else's work")
+    _lines(root, "src/a.py", 2, start=300)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root)) == (
+        f"Size: 302 lines outside tests since {base[:8]}, 302 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def _two_repositories(tmp_path: Path, each: int) -> Path:
+    for name in ("alpha", "beta"):
+        root = _seeded_origin(tmp_path, name)
+        _lines(root, "src/a.py", each)
+        _commit_all(root)
+    return tmp_path
+
+
+def _both(folder: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        "--finished",
+        *extra,
+    )
+
+
+def test_tc07_tc37_two_repositories_are_added_up(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 160)
+    assert _size_line(_both(folder)) == (
+        f"Size: 320 lines outside tests in 2 repositories, 160 of them in alpha/src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_tc37_two_small_parts_print_no_size(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 60)
+    assert _size_line(_both(folder)) is None
+
+
+def test_tc37_each_base_belongs_to_the_repository_before_it(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 60)
+    _lines(folder / "beta", "src/a.py", 40, start=60)
+    _commit_all(folder / "beta")
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        "--base",
+        "HEAD~1",
+        "--finished",
+    )
+    # alpha from where it left main (60), beta from its own base by hand (40).
+    assert _size_line(done) == (
+        "Size: 100 lines outside tests, measured in 2 repositories, given by hand"
+    )
+
+
+def test_tc37_one_repository_that_cannot_be_measured_makes_the_task_so(
+    tmp_path: Path,
+) -> None:
+    folder = _two_repositories(tmp_path, 60)
+    _git(folder / "beta", "remote", "set-head", "origin", "--delete")
+    assert _size_line(_both(folder)) == (
+        "Size: could not measure: beta: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+
+
+def test_tc09_no_change_is_no_size(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    assert _size_line(_finished(root)) == (
+        "Size: could not measure: no change against origin/main; "
+        "give --base <commit before the work>"
+    )
+
+
+def test_tc09_tc10_no_default_branch_and_no_guess(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 312)
+    _commit_all(root)
+    _git(root, "config", "remote.origin.followRemoteHEAD", "never")
+    _git(root, "remote", "set-head", "origin", "--delete")
+    assert _size_line(_finished(root)) == (
+        "Size: could not measure: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+    assert _size_line(_finished(root, "--base", "nope")) == (
+        "Size: could not measure: git knows no commit nope"
+    )
+    base = _head(root, "HEAD~1")
+    assert _size_line(_finished(root, "--base", base)) == (
+        f"Size: 312 lines outside tests since {base[:8]}, given by hand, 312 of them in "
+        f"src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_tc09_a_group_that_is_no_repository_cannot_be_measured(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 10)
+    (folder / "plain").mkdir()
+    (folder / "plain" / "x.py").write_text("x = 1\n", encoding="utf-8")
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "--repo",
+        "plain",
+        "--paths",
+        "x.py",
+        "--finished",
+    )
+    line = _size_line(done)
+    assert line is not None and line.startswith("Size: could not measure: plain: "), (
+        line
+    )
+
+
+def _weight_start(root: Path) -> None:
+    script = _SCRIPT.with_name("review_weight.py")
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), "start", "--slug", _SLUG],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, (done.stdout, done.stderr)
+
+
+def test_tc34_work_committed_before_the_start_counts(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 290)
+    _commit_all(root)
+    _weight_start(root)
+    _lines(root, "src/a.py", 15, start=290)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    expected = f"Size: 305 lines outside tests since {base[:8]}, 305 of them in src/a.py: {_SIZE_NOTE}"
+    assert _size_line(_finished(root)) == expected
+    # main moves on and is merged into the branch: still the task's 305 lines.
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", "repo-origin.git", "other")
+    _git(other, "config", "user.name", "fixture")
+    _git(other, "config", "user.email", "fixture@example.invalid")
+    _lines(other, "lib/b.py", 50)
+    _commit_all(other, "other work on main")
+    _git(other, "push", "-q", "origin", "main")
+    _git(root, "fetch", "-q", "origin")
+    _git(root, "merge", "-q", "--no-edit", "origin/main")
+    moved = _head(root, "origin/main")
+    assert _size_line(_finished(root)) == expected.replace(base[:8], moved[:8])
+
+
+def test_tc34_work_already_on_the_default_branch_needs_a_base_by_hand(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    before = _head(root)
+    _git(root, "switch", "-q", "main")
+    _lines(root, "src/a.py", 290)
+    _commit_all(root)
+    _git(root, "push", "-q", "origin", "main")
+    _git(root, "switch", "-q", "-c", "next")
+    _weight_start(root)
+    _lines(root, "src/a.py", 15, start=290)
+    _commit_all(root)
+    assert _size_line(_finished(root)) is None  # 15 lines
+    assert _size_line(_finished(root, "--base", before)) == (
+        f"Size: 305 lines outside tests since {before[:8]}, given by hand, 305 of them in "
+        f"src/a.py: {_SIZE_NOTE}"
+    )
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ("--paths", "src", "--base", "HEAD", "--base", "HEAD"),
+        ("--base", "HEAD", "--repo", "alpha", "--paths", "src"),
+        ("--repo", "alpha", "--paths", "src", "--base", "HEAD", "--base", "HEAD"),
+    ],
+)
+def test_a_base_given_twice_or_before_the_groups_is_refused(
+    tmp_path: Path, flags: tuple[str, ...]
+) -> None:
+    folder = _two_repositories(tmp_path, 1)
+    done = _run(
+        folder / "alpha" if flags[0] == "--paths" else folder, *flags, "--finished"
+    )
+    assert (done.returncode, done.stdout) == (2, ""), done
+
+
+def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() -> None:
+    allowed = set(sys.stdlib_module_names) | {"__future__"}
+    expected: list[tuple[Path, set[str]]] = [
+        (_SCRIPT, {"review_weight"}),
+        (_SCRIPT.with_name("review_weight.py"), set()),
+    ]
+    for script, neighbours in expected:
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+        names = {
+            alias.name.split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        } | {
+            (node.module or "").split(".")[0]
+            for node in ast.walk(tree)
+            if isinstance(node, ast.ImportFrom)
+        }
+        assert names, script  # the walk sees imports at all
+        assert names - allowed == neighbours, (script, names - allowed)
