@@ -230,8 +230,8 @@ Skip this step for a spec with none of those headings.
 
 When the document cites lines of files (`path:line`, `<commit>:path:line`, `wt:path:line`), run the check below.
 Add `--at <commit>` when the document says which commit its plain `path:line` citations are lines at, and name a
-new `--tasks` file each run: in the spec's `reviews/` folder, made first if absent, when the review may write in the
-project; by an absolute path in a folder it may write that already exists (its own scratch folder) when it may not,
+new `--tasks` file each run, kept out of git because it quotes the cited lines as they are, a credential included: in `.ai/tmp/` of the project that holds the document, which the kit's scaffold makes git ignore, when that folder exists and the review may write in the
+project; else by an absolute path in a folder it may write that already exists (its own scratch folder),
 as in a frozen copy. Only a review that may write nowhere runs without `--tasks`, and it says so in its record: a run
 without `--tasks` prints a count of reading tasks and none of their lines, so the citations' support was not checked.
 The check never replaces a file or makes a folder. Record each finding as a Major marked `cite-check`, shown at the
@@ -265,7 +265,7 @@ passes twice), and the runs' reading tasks are joined per claim before anybody j
 flagged tasks only lacked the lines of another run.
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>-<run>.md"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".ai/tmp/cite-tasks-<task-name>-<document>-<YYYY-MM-DD>-<run>.md"
 ```
 
 ### Step 3 — Apply the Universal Challenge Questions
