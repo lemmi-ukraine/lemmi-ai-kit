@@ -109,7 +109,7 @@ def loose(lines: list[str]) -> list[tuple[int, int]]:
             id="no-delimiter-row",
         ),
         pytest.param(
-            [*QUESTIONS, "<!-- a note -->", ANSWERED, "", "  " + DOUBLED],
+            [*QUESTIONS, "<!-- a note -->", ANSWERED, "", "   " + DOUBLED],
             [(4, 1), (6, 1)],
             [],
             id="below-a-comment-and-indented",
@@ -203,6 +203,10 @@ def test_a_comment_that_hides_the_lines_below_it_is_not_read_past(
         pytest.param(
             [*QUESTIONS, ANSWERED, "", "    <!--", "", *QUESTIONS, ANSWERED],
             id="comment-in-indented-code",
+        ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", "    " + DOUBLED, "", "\t" + DOUBLED],
+            id="row-in-indented-code",
         ),
         pytest.param([*QUESTIONS, ANSWERED, "---"], id="rule-right-below"),
         pytest.param([*QUESTIONS, ANSWERED, "> a quote"], id="quote-right-below"),

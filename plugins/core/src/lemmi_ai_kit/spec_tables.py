@@ -559,12 +559,13 @@ def loose_rows(
     lines: Sequence[SourceLine], tables: Sequence[Sequence[CountedRow]]
 ) -> list[tuple[int, int]]:
     """Each run of lines that start with a pipe and are in none of `tables`, which `counted_rows`
-    found among `lines`: its first line, and how many it has. A page shows them as text."""
+    found among `lines`: its first line, and how many it has. A page shows them as text, but one
+    behind four spaces or a tab as code, so none of those counts."""
     held = {row.line for table in tables for row in table}
     held |= {table[0].line - 1 for table in tables}  # the header row
     runs: list[tuple[int, int]] = []
     for line in lines:
-        if line.fenced or line.number in held or not _leads_with_a_pipe(line):
+        if line.fenced or line.number in held or not re.match(r" {0,3}\|", line.text):
             continue
         first, count = runs[-1] if runs else (0, 0)
         if first + count == line.number:
