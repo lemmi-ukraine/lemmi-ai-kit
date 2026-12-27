@@ -208,11 +208,11 @@ Every delegation gets a written brief. A good brief has exactly:
      window recorded 284 clarifying calls across 62 sessions, the largest cluster being "scope / what
      next"; two sessions dispatched into work a peer already owned while holding the tool that would
      have told them. Asking is free to you and expensive to the reader, and that asymmetry is
-     invisible from inside a session. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
+     invisible from inside a session. A question that depends on a running helper's result waits for it. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
    - **Expand every internal id, board code, metric name and acronym on first use.** A term of art
      needs one defining clause, and a decision question states your recommendation first, then the
-     options (both from one recorded case). When a question is about the process's own documents
-     (design, tasks, test plan), say what each does for the operator's goal and what a yes starts.
+     options (both from one recorded case). Give each decision question one example of what a user
+     sees, or say what a yes starts; for the process's own documents (design, tasks, test plan), say what each does for the operator's goal.
      Unparsed questions recurred in four consecutive measured windows: *any* turn must be readable.
    - **The human-facing summary is the hand-off's `## Orchestrator summary`, said again as the
      closing message.** The rest is for the next agent; keep this to ≤10 plain-language bullets.
