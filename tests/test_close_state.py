@@ -2924,6 +2924,41 @@ def test_a_marked_file_is_compared_where_git_marks_every_file_it_writes(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+def test_the_line_says_what_to_do_about_a_file_that_git_is_told_to_skip(
+    tmp_path: Path, form: str
+) -> None:
+    """A person keeps local settings in a tracked file and marks it. Given the folder above it, the
+    line called it uncommitted and said no more, and to commit it would publish those settings. The
+    way out that the line names, the task's own file, is a `yes`. Control: a changed file with no mark
+    gets no such advice, and two marked files get it once."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "update-index", "--skip-worktree", "src/b.py", "old/kept.py")
+    advice = (
+        "(git is told to skip it); never commit or unmark a file that git is told to skip just to "
+        "make this line yes: if its change is to stay on this machine, name the task's own files in "
+        "place of the folder; "
+    )
+    (root / "src" / "b.py").write_text("mine\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "src")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert advice in done.stdout, done
+    done = _close_of(root, form, "src/a.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+    (root / "old" / "kept.py").write_text("mine\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, ".")
+    assert "2 uncommitted task path(s): " in done.stdout, done
+    assert done.stdout.count("never commit or unmark") == 1, done
+    (root / "src" / "a.py").write_text("3\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "src/a.py")
+    assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+    assert "never commit or unmark" not in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 @pytest.mark.parametrize(
     "rules", ["missing", pytest.param("unreadable", marks=_NOT_ROOT)]
 )

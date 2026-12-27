@@ -64,18 +64,20 @@ entry, and status, asked for a file in it, names no staged change. Status is sil
 marked `--skip-worktree` or `--assume-unchanged`, and `ignoreSubmodules` can hide a submodule whose
 folder is gone. So git compares these once more, by an index in a temporary folder that holds them
 with no mark, and one that differs is uncommitted, named with "(git is told to skip it)", because
-status will not show it. Uncommitted too is a task path that is gone from the disk while the index
-holds it, also an `.ai` that held lessons alone. What a sparse checkout merely leaves out of the
-folder is no change, and neither is a conflict of a merge that was resolved as "ours": that file is
-as the last commit has it.
+status will not show it. The line then says what to do: such a file can hold one person's local
+settings, so it is never committed or unmarked just to reach a `yes`. Comparing it starts the
+project's own clean filter, as status does too, though the file monitor is off. Uncommitted too is a
+task path that is gone from the disk while the index holds it, also an `.ai` that held lessons alone.
+What a sparse checkout merely leaves out of the folder is no change, and neither is a conflict of a
+merge that was resolved as "ours": that file is as the last commit has it.
 
 Known limits. The line is silent, as status is, about a file mode with `core.fileMode` off, about any
 other change of a submodule with `ignore = all`, and about a changed file outside a sparse checkout
 with `sparse.expectFilesOutsideOfPatterns` on. In a sparse checkout, a git before 2.41 cannot tell a
 file that a person marked and deleted from one that is left out. A clean file marked
-`--assume-unchanged` is a `no` when a sparse checkout leaves out the root `.gitattributes` that sets
-its line ends. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both
-names are given.
+`--assume-unchanged` is a `no` when a sparse checkout leaves out the `.gitattributes` that sets its
+line ends. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both names
+are given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -1601,10 +1603,24 @@ def group_push_note(name: str, folder: str, ceiling: str) -> str:
     return f"{name}: {note} (cached, not fetched)"
 
 
+SKIPPED = " (git is told to skip it)"
+
+
 def listed(paths: list[str]) -> str:
     """Up to three paths, then how many more."""
     return ", ".join(paths[:3]) + (
         f" and {len(paths) - 3} more" if len(paths) > 3 else ""
+    )
+
+
+def skipped_hint(dirty: list[str]) -> str:
+    """What to do about a changed file that git is told to skip, or nothing when there is none. The
+    plain reading of "uncommitted" is to commit it, which would publish one person's local settings."""
+    if not any(each.endswith(SKIPPED) for each in dirty):
+        return ""
+    return (
+        "; never commit or unmark a file that git is told to skip just to make this line yes: if its "
+        "change is to stay on this machine, name the task's own files in place of the folder"
     )
 
 
@@ -1745,7 +1761,7 @@ def unlisted_changes(
         listed_there = any(names_path(entry, path) for entry in (*dirty, *found))
         if not listed_there and any(within(record_path(each), [path]) for each in records):
             found.append(path)
-    return [f"{each} (git is told to skip it)" if each in skipped else each for each in found]
+    return [f"{each}{SKIPPED}" if each in skipped else each for each in found]
 
 
 class Spelling:
@@ -2038,7 +2054,7 @@ def group_state(
     reasons: list[str] = []
     if dirty:
         reasons.append(
-            f"{name}: {len(dirty)} uncommitted task path(s): {listed(dirty)}"
+            f"{name}: {len(dirty)} uncommitted task path(s): {listed(dirty)}{skipped_hint(dirty)}"
         )
     if unmatched:
         reasons.append(f"{name}: {nothing_matches(unmatched)}")
@@ -2220,7 +2236,7 @@ def report(args: argparse.Namespace) -> int:
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
-        reasons.append(f"{len(dirty)} uncommitted task path(s): {shown}")
+        reasons.append(f"{len(dirty)} uncommitted task path(s): {shown}{skipped_hint(dirty)}")
     nested_reasons, nested_notes = nested_states(root, nested)
     reasons += nested_reasons
     reasons += [f"still running: {what}" for what in args.running]
