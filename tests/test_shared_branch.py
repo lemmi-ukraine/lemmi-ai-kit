@@ -245,10 +245,13 @@ OVERRULED = (
     "advice.graftFileDeprecated=false",
     "help.autocorrect=0",
 )
-# Of a command that can also write, the only forms that a run may start.
+# Of a command that can also write, or that `link_text` alone starts, the only forms that a run may
+# start.
 READING_FORMS = {
     "remote": (("-v",), ("get-url", "origin")),
     "symbolic-ref": (("-q", ORIGIN_HEAD),),
+    "config": (("--type=bool", "--default", "true", "--get", "core.symlinks"),),
+    "ls-files": (("-s", "-v", "-z"),),
 }
 
 
@@ -293,7 +296,7 @@ def not_reading(starts: Iterable[Start]) -> list[Start]:
         for start in starts
         if Path(start.words[0]).stem.lower() != "git"
         or start.words[1] != "--no-optional-locks"
-        or command_of(start)[0] not in READING_GIT
+        or command_of(start)[0] not in READING_GIT | READING_FORMS.keys()
         or (
             command_of(start)[0] in READING_FORMS
             and command_of(start)[1:] not in READING_FORMS[command_of(start)[0]]
@@ -1739,15 +1742,22 @@ def ways_to_start(source: str) -> list[str]:
 
 
 def test_the_modules_of_a_freshness_start_git_through_the_one_runner() -> None:
-    """freshness-shared-branch#TC-36: of the modules that judge a service, `shared_branch` gives the
-    runner of `git_objects` one reading command of its own, and the others start nothing. The
-    scan finds each way planted in a copy of the source."""
+    """freshness-shared-branch#TC-36: of the modules that judge a service, `shared_branch` and
+    `link_text` give the runner of `git_objects` one reading command of their own each, and the
+    others start nothing. The scan finds each way planted in a copy of the source."""
     folder = Path(provenance.__file__).parent
     source = {
         name: (folder / f"{name}.py").read_text(encoding="utf-8")
-        for name in ("shared_branch", "provenance", "spec_check", "git_objects")
+        for name in (
+            "shared_branch",
+            "link_text",
+            "provenance",
+            "spec_check",
+            "git_objects",
+        )
     }
     assert ways_to_start(source["shared_branch"]) == ["git rev-parse"]
+    assert ways_to_start(source["link_text"]) == ["git config"]
     assert ways_to_start(source["provenance"]) == []
     assert ways_to_start(source["spec_check"]) == []
     runner, *words = ways_to_start(source["git_objects"])

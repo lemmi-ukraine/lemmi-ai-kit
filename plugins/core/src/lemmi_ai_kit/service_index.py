@@ -16,7 +16,9 @@ names match a declared source below are looked at. A file is opened only through
 guard and only when it is a regular file: one that resolves outside the workspace is reported as
 `path-outside-workspace` and never opened, one that is no regular file (a named pipe, a device,
 a link to nothing) is reported as `it is not a regular file; not opened` and never opened, and
-nothing in a repository is ever run, imported or executed.
+nothing in a repository is ever run, imported or executed. A link that this checkout holds as a small
+text file, as git writes one on Windows, is read as the link it is for git, but only within its
+repository (`link_text`).
 
 **The values**, each from its declared sources only:
 
@@ -304,6 +306,7 @@ from xml.parsers import expat
 
 from lemmi_ai_kit import (
     checks,
+    link_text,
     provenance,
     scaffold,
     shared_branch,
@@ -835,7 +838,7 @@ def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
     when the system will not say what it is; could not measure when its bytes cannot be read. A
     content fault in a file digested by its parts is no failure: it gives the fixed marker's
     parts. No other exception leaves it."""
-    opened = workspace.guard(workspace_folder, path).path
+    opened = link_text.to_open(workspace_folder, path)
     if opened is None:
         raise CouldNotMeasure(path, None, OUTSIDE)
     if not workspace.is_file(opened, path):
@@ -1059,18 +1062,17 @@ class _Reader:
         if path in self.documents:
             return self.documents[path]
         document: Document | None = None
-        opened = workspace.guard(self.workspace, path).path
-        if opened is None:
-            self.unread.append(CouldNotMeasure(path, None, OUTSIDE))
-        else:
-            try:
-                if not workspace.is_file(opened, path):
-                    raise CouldNotMeasure(path, None, NOT_REGULAR)
-                self.opened += 1
-                markdown = path.name in MARKDOWN_SOURCES
-                document = read_document(path, opened, markdown=markdown)
-            except CouldNotMeasure as problem:
-                self.unread.append(problem)
+        try:
+            opened = link_text.to_open(self.workspace, path)
+            if opened is None:
+                raise CouldNotMeasure(path, None, OUTSIDE)
+            if not workspace.is_file(opened, path):
+                raise CouldNotMeasure(path, None, NOT_REGULAR)
+            self.opened += 1
+            markdown = path.name in MARKDOWN_SOURCES
+            document = read_document(path, opened, markdown=markdown)
+        except CouldNotMeasure as problem:
+            self.unread.append(problem)
         self.documents[path] = document
         return document
 
@@ -1377,11 +1379,11 @@ class _Reader:
         written, so a problem an existing read would report is never hidden."""
         if path in self.documents:
             return self.documents[path]
-        opened = workspace.guard(self.workspace, path).path
-        if opened is None:
-            self._note(contract, path, None, OUTSIDE)
-            return None
         try:
+            opened = link_text.to_open(self.workspace, path)
+            if opened is None:
+                self._note(contract, path, None, OUTSIDE)
+                return None
             if not workspace.is_file(opened, path):
                 raise CouldNotMeasure(path, None, NOT_REGULAR)
             self.opened += 1
@@ -1645,7 +1647,7 @@ def _declaration(root: Path, name: str) -> Document | None:
     path = root / name
     if not workspace.present(path):
         return None
-    if workspace.is_link(path):
+    if link_text.is_link(path):
         raise CouldNotMeasure(path, None, "a link; it is never opened")
     opened = workspace.guard(root, path).path
     if opened is None:
@@ -1750,7 +1752,7 @@ def _lead_source(root: Path) -> _FolderSource | None:
     path = root / workspace.SERVICE_FOLDERS_FILE
     if not workspace.present(path):
         return None
-    if workspace.is_link(path) or workspace.is_link(path.parent):
+    if link_text.is_link(path) or workspace.is_link(path.parent):
         raise CouldNotMeasure(path, None, "a link; it is never opened")
     opened = workspace.guard(root, path).path
     if opened is None:

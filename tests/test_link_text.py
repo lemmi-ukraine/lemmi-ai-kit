@@ -1,0 +1,327 @@
+"""A link that a clone holds as a small text file, as git writes it where `core.symlinks` is false:
+`service-index` and `team-map` answer as in a clone that holds the link itself.
+
+Each case makes one host with real git and clones it twice, once with links and once with their
+texts, and compares the whole output of both and the map each one writes. This needs no Windows:
+`git clone -c core.symlinks=false` gives such a clone on every system. What the clone with links
+says is asserted too, so that no case passes with both of them wrong.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+import pytest
+from test_shared_branch import (
+    MAP_FILE,
+    Files,
+    Link,
+    Service,
+    api,
+    cloned,
+    command_of,
+    hosted,
+    not_reading,
+    put,
+    starts_recorded,
+)
+from test_team_project import NO_MAINTENANCE, NO_NETWORK, git
+
+from lemmi_ai_kit.cli import main
+
+RULES = "# Billing\n\nTest command: `make check`\n"
+MANIFEST = '{"name": "b", "version": "1.0.0", "scripts": {"test": "jest"}}\n'
+EVENTS = (
+    "asyncapi: 3.0.0\ninfo:\n  title: Events\n  version: 1.0.0\n"
+    "operations:\n  sent:\n    action: send\n    channel:\n      $ref: '#/channels/sent'\n"
+)
+SECRET = "Canary"  # what a file says that no run may open
+OUTSIDE = "path-outside-workspace"
+NOT_FOLLOWED = (
+    "could not measure: a link that leads to no file of its repository; not opened"
+)
+NEVER_OPENED = "could not measure: a link; it is never opened"
+
+
+@pytest.fixture(autouse=True)
+def no_ambient_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """As in tests/test_shared_branch.py: git reads the settings of the test alone."""
+    config = tmp_path / "gitconfig"
+    config.write_text(NO_NETWORK + NO_MAINTENANCE, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("LC_ALL", "C")
+
+
+def two_clones(root: Path, *services: Service) -> tuple[Path, Path]:
+    """Two workspaces with a clone of each service: one with links, one with their texts."""
+    both = root / "ws-links", root / "ws-texts"
+    for ws, links in zip(both, ("true", "false"), strict=True):
+        for made in services:
+            cloned(made, "-c", f"core.symlinks={links}", into=ws)
+            git(ws / made.name, "fetch", "-q", "origin")
+    return both
+
+
+def held_as_text(clone: Path, files: Files) -> None:
+    """The plant: each link of `files` is a plain file in `clone`, with the link's text."""
+    for name, held in files.items():
+        if isinstance(held, Link):
+            path = clone / name
+            assert not path.is_symlink() and path.read_bytes() == held.target.encode()
+
+
+def said(capsys: pytest.CaptureFixture[str], ws: Path, *words: str) -> tuple[int, str]:
+    """The exit code of a command for the workspace `ws` and what it prints, the workspace's own
+    name left out."""
+    code = main([words[0], "--workspace", str(ws), *words[1:]])
+    printed = capsys.readouterr()
+    assert printed.err == "", printed.err
+    return code, printed.out.replace(str(ws), "<ws>").replace(ws.name, "<ws>")
+
+
+def read(capsys: pytest.CaptureFixture[str], ws: Path, *flags: str) -> tuple[int, str]:
+    """A write of the map of `ws`."""
+    where = ("--tracked-location", str(ws))
+    return said(capsys, ws, "service-index", *where, "--write", *flags)
+
+
+def looked(capsys: pytest.CaptureFixture[str], ws: Path) -> tuple[int, str]:
+    return said(capsys, ws, "team-map")
+
+
+# What each case commits, and words that the clone with links has to say of it.
+SAME: dict[str, tuple[Files, str]] = {
+    "the rules": ({"AGENTS.md": Link("CLAUDE.md"), "CLAUDE.md": RULES}, "`make check`"),
+    "a link to a link": (
+        {
+            "AGENTS.md": Link("CLAUDE.md"),
+            "CLAUDE.md": Link("docs/ai.md"),
+            "docs/ai.md": RULES,
+        },
+        "`make check`",
+    ),
+    "through a linked folder": (
+        {
+            "AGENTS.md": Link("docs/ai.md"),
+            "docs": Link("./handbook"),
+            "handbook/ai.md": RULES,
+        },
+        "`make check`",
+    ),
+    "a contract": (
+        {"out/openapi.yaml": Link("../spec/v1.yaml"), "spec/v1.yaml": api("Pay")},
+        "Pay",
+    ),
+    "an event contract": (
+        {"events.asyncapi.yaml": Link("spec/events.yaml"), "spec/events.yaml": EVENTS},
+        "sends sent",
+    ),
+    "a manifest": (
+        {
+            "package.json": Link("config/web.json"),
+            "config/web.json": MANIFEST,
+            "package-lock.json": "{}\n",
+        },
+        "`npm test`",
+    ),
+    "to nothing": (
+        {"openapi.yaml": Link("spec/gone.yaml")},
+        "it is not a regular file; not opened",
+    ),
+    "out of the workspace": ({"openapi.yaml": Link("../../outside.yaml")}, OUTSIDE),
+    "an event contract out of the workspace": (
+        {"events.asyncapi.yaml": Link("../../outside.yaml")},
+        OUTSIDE,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", SAME)
+def test_a_link_held_as_text_gives_the_answers_of_the_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], case: str
+) -> None:
+    files, words = SAME[case]
+    (tmp_path / "outside.yaml").write_text(api(SECRET), encoding="utf-8")
+    made = hosted(tmp_path, {"README.md": "# B\n", **files})
+    links, texts = two_clones(tmp_path, made)
+    held_as_text(texts / "billing", files)
+
+    expected = read(capsys, links)
+
+    assert words in expected[1] and SECRET not in expected[1], expected[1]
+    assert read(capsys, texts) == expected
+    assert (texts / MAP_FILE).read_bytes() == (links / MAP_FILE).read_bytes()
+    assert looked(capsys, texts) == looked(capsys, links)
+
+
+@pytest.mark.parametrize("writer", ["ws-links", "ws-texts"])
+def test_a_map_from_one_kind_of_clone_is_current_in_the_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], writer: str
+) -> None:
+    """Nobody edited a file, so no line says `(edited)`; after an edit both clones say so."""
+    files: Files = {"AGENTS.md": Link("CLAUDE.md"), "CLAUDE.md": RULES}
+    both = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(both[1] / "billing", files)
+    (theirs,) = [ws for ws in both if ws.name == writer]
+    (ours,) = [ws for ws in both if ws.name != writer]
+    assert read(capsys, theirs)[0] == 0
+    (ours / MAP_FILE).parent.mkdir()
+    shutil.copyfile(theirs / MAP_FILE, ours / MAP_FILE)
+
+    for ws in both:
+        code, out = looked(capsys, ws)
+        assert code == 0 and "`make check`" in out, out
+        assert "freshness billing: unchanged, also on origin/main" in out, out
+
+    for ws in both:
+        edited = RULES.replace("check", "verify")
+        (ws / "billing" / "CLAUDE.md").write_text(edited, encoding="utf-8")
+        differs = "only your clone differs: billing/AGENTS.md (edited)"
+        assert differs in looked(capsys, ws)[1]
+
+
+@pytest.mark.parametrize(
+    "target", ["../shipping/openapi.yaml", "openapi.yaml", "a/../../shipping/x.yaml"]
+)
+def test_a_text_that_leads_out_of_the_repository_or_to_itself_opens_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    """A link itself is followed as far as the workspace; its text only within the repository."""
+    files: Files = {"openapi.yaml": Link(target), "a/b.txt": "B\n"}
+    other: Files = {"openapi.yaml": api(SECRET), "x.yaml": api(SECRET)}
+    billing, shipping = hosted(tmp_path, files), hosted(tmp_path, other, "shipping")
+    _, texts = two_clones(tmp_path, billing, shipping)
+    held_as_text(texts / "billing", files)
+
+    code, out = read(capsys, texts)
+
+    assert code == 2 and NOT_FOLLOWED in out, out
+    named = [line for line in out.splitlines() if SECRET in line]
+    assert named and all("shipping" in line for line in named), out
+
+
+@pytest.mark.parametrize("kind", ["committed", "not committed", "a link replaced"])
+def test_a_file_that_only_looks_like_a_link_is_read_as_it_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """For git each of these is a plain file: the text of a link makes none. The last one stands in
+    a clone that makes links, in the place of one."""
+    files: Files = {"spec/v1.yaml": api(SECRET)}
+    plain: Files = {"openapi.yaml": "spec/v1.yaml"}
+    if kind == "committed":
+        files = {**files, **plain}
+    if kind == "a link replaced":
+        files = {**files, "openapi.yaml": Link("spec/v1.yaml")}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    ws = links if kind == "a link replaced" else texts
+    path = ws / "billing" / "openapi.yaml"
+    path.unlink(missing_ok=True)
+    path.write_bytes(b"spec/v1.yaml")
+
+    code, out = read(capsys, ws)
+
+    assert code == 2 and SECRET not in out, out
+    assert "billing/openapi.yaml:1: " in out, out
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("package.json", '{"workspaces": ["apps/*"]}\n'),
+        ("pnpm-workspace.yaml", "packages:\n  - apps/*\n"),
+        (".ai/service-folders.txt", "apps/web\n"),
+    ],
+)
+def test_a_list_of_service_folders_held_as_the_text_of_a_link_is_refused_as_the_link_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, text: str
+) -> None:
+    up = "../" * name.count("/")
+    files: Files = {
+        name: Link(f"{up}kept/list"),
+        "kept/list": text,
+        "apps/web/package.json": MANIFEST,
+    }
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+
+    expected = read(capsys, links / "mono")
+
+    assert expected[0] == 2 and f"{name}: {NEVER_OPENED}" in expected[1], expected[1]
+    assert read(capsys, texts / "mono") == expected
+
+
+def test_a_list_of_service_folders_on_one_line_is_no_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Short and without a line end, as the text of a link is; for git it is a plain file."""
+    files: Files = {
+        "package.json": '{"workspaces": ["apps/*"]}',
+        "apps/web/package.json": MANIFEST,
+    }
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+
+    expected = read(capsys, links / "mono")
+
+    assert expected[0] == 0 and "| apps/web |" in expected[1], expected[1]
+    assert read(capsys, texts / "mono") == expected
+
+
+def test_git_is_asked_only_about_a_file_that_can_be_the_text_of_a_link(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file with a line end cannot be one, so the plain files of such a clone cost no git; the
+    control is one with none. What a look starts for that one only reads."""
+    files: Files = {"AGENTS.md": RULES, "openapi.yaml": api("Pay")}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    starts = starts_recorded(monkeypatch)
+
+    def asked() -> set[str]:
+        """The commands about links that ran since the last question."""
+        words = {word for start in starts for word in command_of(start)[:1]}
+        starts.clear()
+        return words & {"config", "ls-files"}
+
+    assert (read(capsys, texts)[0], looked(capsys, texts)[0], asked()) == (0, 0, set())
+    api_text = '{"openapi": "3.0.0", "info": {"title": "Pay", "version": "1.0.0"}}'
+    put(texts / "billing", {"openapi.yaml": None, "openapi.json": api_text})
+    assert (read(capsys, texts, "--accept", "billing")[0], asked()) == (
+        0,
+        {"config", "ls-files"},
+    )
+    looked(capsys, texts)
+    assert starts and not_reading(starts) == []
+    assert asked() == {"config", "ls-files"}
+
+
+def test_a_link_somebody_made_in_such_a_clone_is_followed_as_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The file it leads to is one line with no line end, which is no further link."""
+    files: Files = {
+        "AGENTS.md": Link("CLAUDE.md"),
+        "CLAUDE.md": Link("docs/ai.md"),
+        "docs/ai.md": "Test command: `make check`",
+    }
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    put(texts / "billing", {"CLAUDE.md": None})
+    put(texts / "billing", {"CLAUDE.md": Link("docs/ai.md")})
+
+    code, out = read(capsys, texts)
+
+    assert code == 0 and "| `make check` |" in out, out
+
+
+def test_a_text_is_read_as_it_is_where_git_does_not_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files: Files = {"AGENTS.md": Link("CLAUDE.md"), "CLAUDE.md": RULES}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    (texts / "billing" / ".git" / "index").write_bytes(b"damaged")
+
+    code, out = read(capsys, texts)
+
+    assert code == 0 and "make check" not in out, out
