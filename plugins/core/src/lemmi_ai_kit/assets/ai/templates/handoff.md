@@ -75,7 +75,9 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
 - Status is one of `in-progress`, `blocked` or `ready-for-review`, then text after a dash. A note nobody has started reads
   `in-progress - not started`; work stays `ready-for-review` until the reader has run Verification, never "done".
 - Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED;
-  when it records a digest, also `lint handoffs <this file> --check-digests` -> LINT PASSED.
+  when it records a digest, also `lint handoffs <this file> --check-digests` -> LINT PASSED. In the first precondition, write the
+  absolute folder of the Core plugin you ran it from in place of `${CLAUDE_PLUGIN_ROOT}`, which a receiver's shell may not set, and
+  the project's absolute folder in place of `<absolute project root>`.
 - Optional sections go after the last required one: Error history and Files changed (see the end).
 -->
 
@@ -98,7 +100,7 @@ Safe to close: no - <reason>
 - Where the results live: `docs/example-results.md`
 
 ## Preconditions
-- `lint handoffs <this file> --check-digests` -> LINT PASSED, exit 0; run it again at each milestone and before any branch, apply or commit step
+- `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <this file> --check-digests --project "<absolute project root>"` -> LINT PASSED, exit 0; run it again at each milestone and before any branch, apply or commit step
 - `git rev-parse --abbrev-ref HEAD` -> `chore/example-branch`
 - `git status --porcelain` -> save it as the start snapshot; lines already there belong to someone else
 
@@ -117,6 +119,7 @@ Safe to close: no - <reason>
 Paste into a NEW session opened in `<folder>`: `Read <absolute path of this file> and follow it.`
 Successor stub: `<absolute path of the folder of this file>/<YYYY-MM-DD>-<slug>--<part>.md`. The new session creates it before any precondition, as CLAIM in `.ai/templates/handoff.md` says. If it is there already, another session has taken the task: do what RECLAIM there says.
 Next step: <one sentence>. Stop at <where the receiver stops and reports, by reference to the one file that holds that rule>.
+Did you build this work, under any task name? Put `Built: <your branch> at <your commit>` in place of this line.
 
 ## Orchestrator summary
 <At most 10 plain lines for the reader who will not open the rest: what was done, what was found, what is open, what the reader decides. No table, no ids, no jargon.>
