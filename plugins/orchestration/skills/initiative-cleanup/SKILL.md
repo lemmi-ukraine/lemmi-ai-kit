@@ -46,7 +46,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cl
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target <scaffolding file>         # Step 4a-bis — is the reasoning elsewhere?
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep     --target <path being moved>         # Step 4b-bis — does a PROGRAM read this?
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs       --target .specs/<name>              # Step 4b — inbound refs; never exclude the target's OWN dir
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage   --root .specs --plan <plan.md>      # Step 6 — whole population dispositioned?
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage   --root .specs --plan <plan.md>      # Step 6 — every folder of .specs dispositioned? By name only: it looks into none
 ```
 
 All are read-only. **A non-zero exit is a stop, not a warning** — if `evidence` says DOC-ONLY,
@@ -55,7 +55,7 @@ error on 2026-08-09, in a run that had this whole document in context; per-gate 
 **Step 4a-ter** (no probe: does work still owed READ it?): [references/self-review-gate.md](references/self-review-gate.md). **Start each in the project root:** what keeps a file counts in every repository around it and around the target, up to the outermost, and the answer lists what it read and what it did not. What lets a file go (code, a settled record) counts only in the project.
 
 **`coverage --root <one initiative>` must be run with `--per-file`.** Without it the gate counts
-*directories*, and measured 2026-08-19 a plan containing the single string
+*directories* by name, says nothing of one that it cannot open, and measured 2026-08-19 a plan containing the single string
 one initiative's spec directory dispositioned all 157 files inside it and exited 0.
 
 ## Step 0 — Establish what is actually true right now
@@ -76,7 +76,7 @@ you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orch
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular. It flags nothing for a git-ignored file in a
-`node_modules` or `__pycache__` folder. `kinds` and `coverage` leave out those two, which they name, and `.git`; what lies in a `backups` or `.ai/tmp` folder below the initiative is counted, so give it a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
+`node_modules` or `__pycache__` folder. `kinds` and `coverage --per-file` leave out those two, which they name, and `.git`; what lies in a `backups` or `.ai/tmp` folder below the initiative is counted, so give it a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
 It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
@@ -402,7 +402,7 @@ survived its own audit.
 
 ```bash
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # a .specs that is a repository of its own, as in Step 0: (cd .specs && <command> census --root <initiative>); exit 2 = not measured (git or a folder gave no list), never a pass
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file; exit 2 = not measured, for `coverage` too: a folder that cannot be opened
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file; exit 2 = not measured, for `coverage --per-file` too: a folder that cannot be opened
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
                    --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; the plan writes each path, or a bare name that only one file has
 for name in <every deletion candidate>; do

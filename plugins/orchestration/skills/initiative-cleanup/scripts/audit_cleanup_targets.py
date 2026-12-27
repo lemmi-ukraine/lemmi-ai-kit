@@ -69,9 +69,9 @@ the record, it settles that one.
 The answer lists under "not searched" what it did not read: the repository that holds the script, when the
 working folder and the target lie elsewhere (for a worktree it may be the main checkout), the other
 worktrees of the repository and the repositories beside the searched folders, what `--within` leaves out, a
-link to a folder elsewhere, and what cannot be opened. Only the last one changes the exit code: no gate passes
-beside a file or a folder that it could not open. It ends with 2, unless it found something to stop for: that
-is 1.
+link to a folder elsewhere, and what cannot be opened. Only the last one changes the exit code: no gate but
+`coverage` without --per-file passes beside a file or a folder that it could not open. It ends with 2, unless
+it found something to stop for: that is 1.
 
 A home folder under git may hold a million files. Past 100,000 files around the project the answer is
 exit 2, or exit 1 with what was found until then, and `--within <folder>` names the outermost folder to
@@ -103,8 +103,8 @@ see:
     ending (`[[0001-x]]`), with Markdown's `\\_` or a shell's `\\ ` for a blank; and a file by a pattern
     (`<folder>/*.sh`).
   * `refs`, `fundep` and `extraction`: what lies in `.ai/tmp`, `backups`, `.git` (a hook may run the target),
-    `node_modules` or `__pycache__`. `kinds` and `coverage` leave out the last three alone, and name each
-    `node_modules` and `__pycache__`.
+    `node_modules` or `__pycache__`. `kinds` and `coverage --per-file` leave out the last three alone, and
+    name each `node_modules` and `__pycache__`.
   * `refs`, `fundep` and `extraction`: a worktree or a clone beside the project, unless a searched folder
     lies around both. The answer names them; `--within` can name a folder around them, which is then read.
   * `extraction`: what a line means. "First run briefs/x.md" holds no open word and reads as settled, so read
@@ -151,8 +151,10 @@ Subcommands
             counted: read it, and repoint it once the brief is gone. So is a file that goes in the same
             clean-up, since the files of one initiative name each other and only a person knows which of
             them stay: Step 5.5a of the skill says how the plan writes such a row. The same holds for `fundep`.
-  coverage  Assert that every FILE under a root is dispositioned by the plan document, so a
-            partial audit cannot present itself as a complete one. A name after a slash is the end of
+  coverage  Assert that the plan document dispositions every folder directly under a root or, with
+            --per-file, every FILE under it, so a partial audit cannot present itself as a complete
+            one. Without --per-file it counts folder names only: it looks into none of the folders and
+            says nothing of one that it cannot open. A name after a slash is the end of
             a path: the plan for `b/spec.md` does not cover `a/spec.md`. A bare name counts where no
             other entry has it.
 
@@ -161,7 +163,8 @@ Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that 
 read a 2 as ABSENT, as untracked or as a pass. A target of refs, fundep or extraction that neither
 the disk nor git holds ends with 2, and so does one with a repository around the project that is too
 large to search, unless something was found before the limit: that is 1. So does each gate that found nothing to stop
-for and could not open a file or a folder that it had to read. The census also stops with 2
+for and could not open a file or a folder that it had to read; `coverage` without --per-file reads the plan
+and the names of the folders directly under the root, no more. The census also stops with 2
 while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set, as in a git hook. Every other gate
 asks the repository of the folder it reads and uses none of the four. An option that takes a value is
 refused when it is given twice; only --code-suffix may repeat.
