@@ -20,9 +20,8 @@ spec's `reviews/`, which may be deleted with the spec.
 
 A review of a spec older than a trial row does not count toward the five: its `overview.md` holds
 an approval event dated before the row's start date, or it has no `overview.md`. The row still
-raises its finding on such a spec. The `Covered by` row's one finding, for a named check that could
-not fail, counts only for a spec approved on or after 2026-12-09, the day its question was added (the
-test above, with that date).
+raises its finding on such a spec. The `Covered by` row's start date, 2026-12-09, is the day its one
+question, whether a named check could fail, was added.
 
 ## Finding Format
 
