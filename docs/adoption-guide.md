@@ -413,6 +413,30 @@ filling in your real commands and conventions is the agent's half of the job.
 > command above selects a Python interpreter. You do not need to run the helper
 > yourself when using `kit-setup`; the skill selects a working interpreter.
 
+### Which tests an agent runs
+
+An agent does not run your whole test suite for every change. It finds out who uses the code it changed, runs the tests that
+reach it, and leaves the rest to your CI, on GitHub, GitLab or elsewhere. The report says what ran on the machine and which
+check runs the rest. So merge only when that check is green: a mistake outside the chosen tests shows up there and not before.
+
+`kit-setup` looks at your CI files and writes what it found below the test command in `AGENTS.md`:
+
+    Tests in CI: all, by tests in .github/workflows/ci.yml (looked 2026-12-27). Here run only the tests a change can reach.
+
+When no CI runs your tests, or only some of them, the line says that, and the agent runs what is missing once before it calls a change
+done. An older project gets the line with `/lemmi-ai-kit-core:kit-setup refresh`; without it each session looks for itself. Correct the
+line when it is wrong: the kit cannot see a CI server that has no file in the repository. For text that nothing reads, such as a
+README, no test runs.
+
+To decide it for your team, write one sentence at the end of `### Project rules` in `AGENTS.md`; it wins over the kit's own way:
+
+- "Before any change is done, run the whole test suite here, whatever the line `Tests in CI:` says."
+
+For yourself alone, in every project, put the sentence into your own `~/.claude/CLAUDE.md` (Claude Code) or `~/.codex/AGENTS.md`
+(Codex) instead.
+
+The rule in full: `plugins/core/skills/post-task-review/references/tests-by-area.md`.
+
 ### Where the checks look
 
 The kit's skills always tell its checks (the lint of the `.ai/`

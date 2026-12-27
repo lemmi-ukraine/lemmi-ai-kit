@@ -147,7 +147,10 @@ as an answer rather than skipping one:
    process.
 
 Never guess a consumer: ask the developer who owns the change. Write the answers as three lists,
-direct, indirect and critical steps, and derive the regression checks from them.
+direct, indirect and critical steps, and derive the regression checks from them. A spec's test plan
+holds them in its Affected Area, with the existing tests that reach each one, found as
+[which tests to run](../../post-task-review/references/tests-by-area.md#1-the-area) says; a plan whose
+template has no such block gets it below In Test Scope.
 
 ### Commonly missed conditions
 

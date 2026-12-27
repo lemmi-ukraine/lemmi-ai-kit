@@ -146,7 +146,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
 4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `test-planner` skill, which for a Medium task
-   produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`.
+   produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI ([which tests](../post-task-review/references/tests-by-area.md)).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
    task, and every task's `Test requirements` field cites `TC-` ids instead of prose. Skip this step
    only when the change touches no executable code, and say so explicitly.
@@ -365,7 +365,7 @@ after the workflow ends, and that run is the one that counts for any step a gate
 
 When implementing from a spec (phased or non-phased):
 
-- Work through tasks in dependency order
+- Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end ([which tests](../post-task-review/references/tests-by-area.md#2-when))
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
 - If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
