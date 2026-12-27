@@ -37,6 +37,20 @@ blocks.
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: the join check no longer calls a service ready whose clone stopped before its files were written, and the page for members without the kit says how to work on the host's web page
+- **What:**
+  - `team-project status` has a new state, `present, without its files`, for a clone that git did not finish: one that ended with `Clone succeeded, but checkout failed`, one that was killed, and one made with `--no-checkout`. It counts as left, so the last line is no longer `status: ready`, and the line prints the commands that finish the clone. They change no file that is there;
+  - the state stays after a repair that failed: the check reads git's own list of files and names how many are not there, and the first of them. Once something else was done in the clone, such as a commit, a pull or a plain `git stash`, a file that is not there is taken for one the member deleted; only when none of the files is there and `HEAD` is still at the cloned commit does the state stay;
+  - the clone of the team project itself is checked the same way, on a line of its own. Without its map's file it was taken for a team set-up that nobody had merged yet;
+  - such a clone under a folder name that no row of the map holds is still named as `present, other folder`, so nobody clones it a second time;
+  - the join pages say what to do (E8 in `team-project.md`), and E4 and E5 there no longer say that every failed `git clone` removes its folder;
+  - the `CONTRIBUTING.md` that the set-up offers to a team says in three steps how to change a file on the host's web page. It said only that this is enough.
+- **Why:** on Windows, a repository with file names that are too long for git's usual setting leaves a clone whose folder is there and whose files are marked as deleted; the kit called it `present` and the project ready. The way out that git proposes leaves every file marked as deleted. And the page for members without the kit said that the host's web page is enough, but not which steps to take there, nor that a new status can need one more line.
+- **Limits:** not seen are a clone without git's list of files whose branches git keeps in `reftable`, a list in git's version 4, which only a setting asks for, a clone that lacks a part of its files and in which `git add`, `git reset`, `git stash`, a forced checkout or a new branch came before the repair was complete, or whose log of `HEAD` is switched off or has expired, and a file that was cut off when git stopped, which the last printed command, `git status`, shows. In a new clone a deletion that was staged and taken back gets the line too, and so does one that was stashed by its path and taken back, or with a plain `git stash` in a clone made with `-b <tag>`; the line names that cause. With `core.splitIndex` git's list is not read whole: a clone that lacks files can stay `present`, and a finished one can get the line. The printed commands were run on macOS, not on Windows. No person has read the three steps yet.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py` and `cli.py` there, `plugins/core/src/lemmi_ai_kit/assets/team/CONTRIBUTING.md`, `plugins/core/skills/kit-setup/references/team-project.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `tests/test_team_project.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup`, where a member joins a team project and where the set-up offers its page
+- **Adopter action:** who joined on Windows with an earlier release: run `team-project status` once more. A team that has its own `CONTRIBUTING.md` keeps it: copy the three steps from the kit's page if yours has none
+
 ### INFRA-MODIFIED: the team map and the set-up know a link that git wrote as a small text file, as it can on Windows
 - **What:** in a clone with `core.symlinks=false`, which Git for Windows can set, git writes a committed link as a small file with the link's text.
   - `service-index` and `team-map` took that text for the file. They now read the file the link leads to, within its own repository, and refuse such a file where they refuse a link;
