@@ -2745,6 +2745,7 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
     "claude-md-not-read": (
         "could not be read as UTF-8, so whether it imports AGENTS.md is not known"
     ),
+    "link-held-as-text": link_text.AS_TEXT,
 }
 
 # The scaffold report's block for a file the run would have written through a link or

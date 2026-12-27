@@ -56,7 +56,8 @@ what kit-setup works on: the kit's sections, or the import of `AGENTS.md`
 (`SeedDiagnosis`). Another tool may have written the file first, and `reseed`, the
 flag the report offers for a kept seed, would overwrite it. A `CLAUDE.md` that is the
 same file as `AGENTS.md`, a symlink or a hard link, is that one file read once, so it
-is not diagnosed.
+is not diagnosed. A file that git keeps as a link and holds as text here (`link_text`) is
+told as that, never as lacking a line, wherever the link leads.
 
 No counts here on purpose. `plan()` is the authority: a number in this docstring
 goes stale the moment a template ships, which is how a downstream document came to
@@ -124,12 +125,15 @@ LinkReason = Literal[
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
 # diagnosis (nor has a CLAUDE.md that is a link to AGENTS.md), and a seed that is neither
-# file is not read at all.
+# file is not read at all. A file that git keeps as a link and holds as text here
+# (`link_text`) is named as that in place of what it lacks: a line added to it would become
+# part of the place the link leads to.
 SeedDiagnosis = Literal[
     "agents-md-no-kit-sections",
     "claude-md-no-agents-import",
     "agents-md-not-read",
     "claude-md-not-read",
+    "link-held-as-text",
 ]
 
 AGENTS_MD = "AGENTS.md"
@@ -899,7 +903,10 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
 
     A seed the run writes, and one equal to the kit's bytes, is the kit's own file and has
     nothing to say. Nor has a CLAUDE.md that is the same file as AGENTS.md: Claude Code
-    reads that content once, and it holds no import to lack.
+    reads that content once, and it holds no import to lack. A file that git keeps as a link and
+    holds as text (`link_text`) gets the way out in place of what it lacks, since no line may be
+    added to it. That holds for the text of a link to AGENTS.md too: Claude Code reads the text there
+    and not AGENTS.md.
     """
     if action != "skipped-seed" or item.relative not in (AGENTS_MD, CLAUDE_MD):
         return None
@@ -907,10 +914,12 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
         target / CLAUDE_MD, target / AGENTS_MD
     ):
         return None
-    content = (target / item.relative).read_bytes()
-    if item.relative == AGENTS_MD:
-        return diagnose_agents_md(content)
-    return diagnose_claude_md(content)
+    path = target / item.relative
+    diagnose = diagnose_agents_md if item.relative == AGENTS_MD else diagnose_claude_md
+    lack = diagnose(path.read_bytes())
+    if lack is not None and link_text.takes_no_write(path):
+        return "link-held-as-text"
+    return lack
 
 
 def _diff_lines(content: bytes) -> list[str] | None:

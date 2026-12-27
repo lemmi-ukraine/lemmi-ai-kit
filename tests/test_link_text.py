@@ -670,6 +670,59 @@ def test_the_set_up_does_not_write_into_the_text_of_a_link(
         assert git(ws / "billing", "status", "--porcelain", name, "docs").strip() == ""
 
 
+NO_IMPORT = "CLAUDE.md: does not import AGENTS.md"
+NO_SECTIONS = "AGENTS.md: holds none of the kit's sections"
+
+
+def test_the_set_up_does_not_ask_for_an_import_in_the_text_of_a_link_to_the_rules(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The line would go into the target of the link, which then leads nowhere in every other clone.
+    The way out stands in its place, since Claude Code reads the text there and not the rules. The
+    control is the clone with links: the two are one file, and nothing is said."""
+    files: Files = {"CLAUDE.md": Link("AGENTS.md"), "AGENTS.md": RULES}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(texts / "billing", files)
+
+    for ws, says in ((links, "CLAUDE.md\n"), (texts, f"CLAUDE.md: {AS_TEXT}\n")):
+        for flags in ((), ("--dry-run",)):
+            code = main(["scaffold", str(ws / "billing"), *flags])
+            out = capsys.readouterr().out
+
+            assert code == 0 and f"\n  - {says}" in out and NO_IMPORT not in out, out
+
+
+@pytest.mark.parametrize("held", [b"keep", *SAVED.values()], ids=["untouched", *SAVED])
+@pytest.mark.parametrize(
+    ("name", "advice"), [("CLAUDE.md", NO_IMPORT), ("AGENTS.md", NO_SECTIONS)]
+)
+def test_the_set_up_gives_no_advice_to_add_lines_to_a_link_held_as_text(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    advice: str,
+    held: bytes | None,
+) -> None:
+    """The way out in its place. The control is the clone with links, where the advice is right."""
+    files: Files = {
+        "AGENTS.md": RULES,
+        "CLAUDE.md": "@AGENTS.md\n",
+        "docs/ai.md": RULES,
+        name: Link("docs/ai.md"),
+    }
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(texts / "billing", files)
+    if held != b"keep":
+        saved(texts / "billing" / name, held)
+
+    for ws, says in ((links, advice), (texts, f"{name}: {AS_TEXT}\n")):
+        code = main(["scaffold", str(ws / "billing")])
+        out = capsys.readouterr().out
+
+        assert code == 0 and f"\n  - {says}" in out, out
+        assert ws == links or advice not in out, out
+
+
 def test_the_claude_md_of_the_folder_with_the_services_is_refused_as_text(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
