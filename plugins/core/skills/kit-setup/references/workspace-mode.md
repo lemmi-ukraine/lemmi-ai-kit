@@ -316,7 +316,8 @@ session, and a session reads the map on demand.
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
 workspace folder's in the specs layout. Its text comes only from the team project's own files: the
 pointer's lines, the lookup command, a sentence on when a row needs an update, one that keeps the
-kit's files of a service with no `.ai/` in the team project's `.ai/`, the `Team kit:` line of
+kit's files of a service with no `.ai/` of its own (none, or one that holds only `tmp`, `handoffs`,
+`retrospectives` or `tasks`) in the team project's `.ai/`, the `Team kit:` line of
 `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So two
 members writing from the same commits write the same bytes, and the block holds no absolute path.
 It is text, not an import, because a session started inside a service loads the parent's

@@ -4246,12 +4246,17 @@ UPDATE_LINE = (
     "to update it with kit-setup's workspace mode."
 )
 # Where a session started in a service keeps the kit's files. The kit's checks take the nearest
-# `.ai/` folder for the project, so one a skill's step makes in a service would keep that
-# service's later lessons and usage from the team.
+# `.ai/` folder of its own for the project, and pass over one that holds only working folders
+# (`workspace.WORKING_FOLDERS`): a lessons folder or usage records a skill's step makes in a
+# service would keep that service's later lessons and usage from the team, and the notes and
+# reports it writes in a working folder there are not read where the team project's are. A change
+# to this text changes the block's bytes, so `team-project status` names a block written before
+# as not current until the map is written again.
 AI_FOLDER_LINE = (
-    "In a service that has no `.ai/` folder of its own, never create one: read and write every "
-    "`.ai/` path the kit's skills name in the team project's `.ai/`, the folder that holds the "
-    "map file."
+    "In a service that has no `.ai/` folder of its own (none, or one that holds only `tmp`, "
+    "`handoffs`, `retrospectives` or `tasks`), never create one unless the person asks to keep "
+    "the service's lessons in it: read and write every `.ai/` path the kit's skills name in the "
+    "team project's `.ai/`, the folder that holds the map file."
 )
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
