@@ -536,7 +536,7 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   name the harness beside every figure: linear readers read wider under pytest than standalone.
 - Test a race between a listing and a stat at its exact moment, without threads, sleeps or mocks: a
   driver run as `python -c` installs `sys.addaudithook` (it sees each `os.scandir` with its path) or
-  `sys.setprofile` (each `DirEntry.stat`), changes the file at that moment, and runs the unchanged
+  `sys.setprofile` (each `DirEntry.is_file`), changes the file at that moment, and runs the unchanged
   script with `runpy`. Assert that the change happened, so that a hook that stops firing turns the
   test red. Keep it for a window that a real run hits too rarely (`tests/test_watch_workers.py`).
 - To fire a check at a known positive inside real tests, plant through a throwaway pytest plugin

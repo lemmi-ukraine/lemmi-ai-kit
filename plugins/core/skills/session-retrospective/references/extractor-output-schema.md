@@ -554,9 +554,11 @@ measured. `root` says which folder it was.
 The project of the run is its kit project (`kit project: <path>` on stderr, else the run's working
 directory). Since v16 it is the repository the run was started in when the kit project lies beside
 that one, as the specs repository of a service does, and a linked worktree inside its checkout
-counts as the checkout. A worktree anywhere else, and a worktree's copy of a project that is one
-folder of its repository, is the root itself when the session started above it; else the same folder
-of the main checkout is. Only one folder is the root, so reads in the other are `outsideRoot`.
+counts as the checkout, but not for a run started in a submodule of that worktree. A worktree
+anywhere else, and a worktree's copy of a project that is one folder of its repository, is the root
+itself when the session started above it; else the same folder of the main checkout is. Where the
+kit project is the team folder above the service, such a worktree is not the root. Only one folder
+is the root, so reads in the other are `outsideRoot`.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root

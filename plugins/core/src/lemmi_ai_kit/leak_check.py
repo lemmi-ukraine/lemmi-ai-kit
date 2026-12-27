@@ -54,7 +54,8 @@ _NOT_A_HOST = (
 # password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
 # program fills in. A later host may lack its port only before a `/database?option=`, since a
 # password can hold a comma and a `/`; one of that whole shape, as in `u:12,ab/c?d=e@`, is not found
-# either. Nor is one that reads as an IPv6 address with its user, as in `[ab:cd:ef]/gh@`.
+# either. Nor is one that reads as an IPv6 address with its user, as in `[ab:cd:ef]/gh@`, or one in
+# the query under a name that `_QUERY_NAME` does not hold, as in `$HOST:$PORT/db?pass=ab@cd`.
 _RAW_PASSWORD_RE = re.compile(
     rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}{_NOT_A_HOST}[^\s/?#@:]*:"
     r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
