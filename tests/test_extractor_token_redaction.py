@@ -17,13 +17,17 @@ long run of letters and digits as its length, so it never prints a token either.
 At the end: seven kinds of other providers, which both lists hold for the same reason. What counts as
 one of them, character by character, is tried in tests/test_secret_forms.py on the leak check's copy
 of the same patterns; here each kind is masked, seen, and told from a text that only begins like it.
+Then the same for a key whose underscores Markdown escaped, in one text and in the files of a run.
 """
 
 import base64
 import importlib.util
+import json
 import re
+import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import cast
@@ -59,6 +63,7 @@ def _load(script: Path, name: str) -> ModuleType:
 _EXTRACT = _load(_EXTRACTOR, "extract_sessions_token_redaction")
 _redact = cast(Callable[[str], str], _EXTRACT.redact)
 _check_file = cast(Callable[[Path], list[str]], _EXTRACT.check_file)
+_self_check = cast(Callable[[Path], tuple[list[str], int]], _EXTRACT.self_check)
 
 _MARK = "[REDACTED_GITHUB_TOKEN]"
 _FILL = "Qz7Wm4"  # letters and digits, none of them hex, so the hex rule never reads a run of it
@@ -372,3 +377,228 @@ def test_text_that_only_begins_like_such_a_token_is_left_alone(
         out = _redact(text)
         assert out == text, f"rewritten: {_shown(text)!r} -> {_shown(out)!r}"
         assert _leaks(tmp_path, text) == 0
+
+
+# --- a key that Markdown shows whole though each `_` in it is written `\_` ---------------------------
+
+# Markdown writes one backslash before the `_`, a JSON text that holds such Markdown two.
+_BACKSLASHES = ("\\", "\\\\")
+_PRIVATE_KEY = '"private' + '_key"'
+
+# kind -> (a key with a `_` in it, joined at run time, what stands in its place in the output)
+_WITH_UNDERSCORES: dict[str, tuple[str, str]] = {
+    **{shape: (_token(shape), _MARK) for shape in _SHAPES},
+    "npm": _OTHERS["npm"][:2],
+    "hugging-face": _OTHERS["hugging-face"][:2],
+    "stripe": ("sk" + "_live_" + _run(24), "[REDACTED_KEY]"),
+    # From here on a key can be long enough before its first `_` to be found, and to end, there.
+    "sk": ("sk" + "-" + _run(20) + "_" + _run(12), "[REDACTED_KEY]"),
+    "sk-ant": ("sk" + "-ant-" + _run(20) + "_" + _run(12), "[REDACTED_KEY]"),
+    "gitlab": ("glpat" + "-" + _run(20) + "_" + _run(12), "[REDACTED_KEY]"),
+    "google-api-key": (
+        "AIza" + _run(22) + "_" + _run(12),
+        "[REDACTED_GOOGLE_KEY]",
+    ),
+    "google-client-secret": (
+        "GOCSPX" + "-" + _run(24) + "_" + _run(12),
+        "[REDACTED_GOOGLE_KEY]",
+    ),
+    "json-web-token": (
+        "eyJ" + ".".join((_run(12), _run(12), _run(12) + "_" + _run(12))),
+        "[REDACTED_JWT]",
+    ),
+    "private-key-field": (
+        f'{_PRIVATE_KEY}: "{_run(20)}_{_run(12)}"',
+        f'{_PRIVATE_KEY}:"[REDACTED]"',
+    ),
+}
+
+
+def _escaped(text: str, backslashes: str = "\\") -> str:
+    return text.replace("_", f"{backslashes}_")
+
+
+def test_the_table_of_keys_with_underscores_is_the_one_the_tests_state() -> None:
+    assert len(_WITH_UNDERSCORES) == 7 + 10
+    assert all("_" in key for key, _ in _WITH_UNDERSCORES.values())
+
+
+@pytest.mark.parametrize("backslashes", _BACKSLASHES)
+@pytest.mark.parametrize("kind", sorted(_WITH_UNDERSCORES))
+def test_a_key_with_escaped_underscores_is_masked_whole_and_seen_by_the_leak_gate(
+    kind: str, backslashes: str, tmp_path: Path
+) -> None:
+    """Masked as the plain key is, and nothing of the text around it moves: a Windows path holds a
+    backslash and a `_` too."""
+    key, marker = _WITH_UNDERSCORES[kind]
+    text = "in D:\\_in\\a\\_b: {} and D:\\\\_out"
+    raw = text.format(_escaped(key, backslashes))
+    assert _redact(text.format(key)) == text.format(marker), "the control"
+    out = _redact(raw)
+    assert out == text.format(marker), _shown(out)
+    assert _redact(out) == out
+    assert _leaks(tmp_path, raw) > 0, "the leak gate did not see the key"
+    assert _leaks(tmp_path, out) == 0
+
+
+def test_a_value_after_a_name_with_escaped_underscores_is_masked() -> None:
+    """The name says that it is a secret, here only as Markdown shows it. It stays as it is written."""
+    out = _redact(f"set APP\\_KEY\\_PROD={_FILL} in D:\\_in")
+    assert out == "set APP\\_KEY\\_PROD=[REDACTED] in D:\\_in"
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        "D:\\_work\\_build\\_out\\x.md",
+        "\\_\\_init\\_\\_.py",
+        're.sub(r"\\_", "_", name)',
+        "npm" + "\\_config\\_registry\\_of\\_the\\_whole\\_company",
+        "gh" + "p\\_rotation\\_and\\_expiry",
+        "\\" * 40 + "_" + "\\_" * 40,
+    ),
+)
+def test_a_text_with_a_backslash_before_an_underscore_and_no_key_is_left_alone(
+    text: str, tmp_path: Path
+) -> None:
+    assert _redact(f"see {text} there") == f"see {text} there"
+    assert _leaks(tmp_path, text) == 0
+
+
+def test_a_key_with_escaped_underscores_right_after_another_key_is_masked() -> None:
+    """It begins only where the other is gone, which has no `_`."""
+    raw = f"AKIA{_run(16).upper()}{_escaped(_token('classic'))} {_escaped('a_b')}"
+    assert _redact(raw) == f"[REDACTED_AWS_KEY]{_MARK} a\\_b"
+
+
+def test_an_escaped_underscore_right_after_a_key_keeps_its_backslash() -> None:
+    raw = f"{_escaped(_token('classic'))}\\_old"
+    assert _redact(raw) == f"{_MARK}\\_old"
+
+
+def test_a_folder_after_a_home_folder_keeps_its_name() -> None:
+    """Read a second time, the name of the home folder would go on through the next one."""
+    home = "C:" + "\\Users\\someone"
+    assert _redact(f"{home}\\_build\\x") == "~\\_build\\x"
+
+
+def test_the_leak_gate_sees_a_key_with_escaped_underscores_in_json(
+    tmp_path: Path,
+) -> None:
+    """aggregate.json writes each backslash of a text twice."""
+    for backslashes in _BACKSLASHES:
+        text = json.dumps({"title": _escaped(_token("classic"), backslashes)})
+        assert _leaks(tmp_path, text) == 1, backslashes
+
+
+def test_an_example_the_gate_lets_pass_hides_no_key_with_escaped_underscores(
+    tmp_path: Path,
+) -> None:
+    example = next(iter(_EXTRACT.DOC_EXAMPLE_ALLOWLIST))
+    key = _escaped(_WITH_UNDERSCORES["sk"][0])
+    assert _leaks(tmp_path, f"see {example}") == 0
+    assert _leaks(tmp_path, f"see {example}, D:\\_in") == 0
+    assert _leaks(tmp_path, f"see {example}, {key}") == 1
+
+
+def test_a_long_run_of_backslashes_takes_no_more_than_seconds(tmp_path: Path) -> None:
+    """Tried from each backslash of the run, the second reading would take minutes."""
+    text = "\\" * 300_000 + " \\_"
+    start = time.monotonic()
+    assert _redact(text) == text
+    assert _leaks(tmp_path, text) == 0
+    assert time.monotonic() - start < 10
+
+
+def _planted_session(folder: Path, key: str) -> str:
+    """A session with `key` in what the person, the agent, its tools and a helper wrote."""
+    session = "aaaaaaaa-1111-2222-3333-444444444444"
+    records: list[dict[str, object]] = []
+
+    def add(kind: str, *blocks: dict[str, object]) -> None:
+        records.append(
+            {
+                "type": kind,
+                "timestamp": "2026-06-20T10:00:00Z",
+                "message": {"content": list(blocks)},
+            }
+        )
+
+    calls: tuple[tuple[str, Mapping[str, object]], ...] = (
+        *[("Bash", {"command": f"login -p {key}"})] * 3,
+        *[("Read", {"file_path": f"/repo/{key}.md"})] * 3,
+        ("StructuredOutput", {"plain": key, "nested": {"inner": [key]}}),
+    )
+    add("user", {"type": "text", "text": f"please use {key} now"})
+    for number, (name, given) in enumerate(calls):
+        add(
+            "assistant",
+            {"type": "text", "text": f"I use {key}"},
+            {"type": "tool_use", "id": f"t{number}", "name": name, "input": given},
+        )
+        add(
+            "user",
+            {
+                "type": "tool_result",
+                "tool_use_id": f"t{number}",
+                "content": f"Exit code 1\nrefused: {key}",
+                "is_error": True,
+            },
+        )
+    lines = "".join(f"{json.dumps(record)}\n" for record in records)
+    helpers = folder / session / "subagents"
+    helpers.mkdir(parents=True)
+    for path in (folder / f"{session}.jsonl", helpers / "agent-1.jsonl"):
+        path.write_text(lines, encoding="utf-8", newline="\n")
+    (helpers / "agent-1.meta.json").write_text(
+        json.dumps({"agentType": "general-purpose", "description": f"use {key}"}),
+        encoding="utf-8",
+    )
+    return session
+
+
+@pytest.mark.parametrize("backslashes", ("", *_BACKSLASHES))
+def test_no_file_of_a_run_holds_a_key_with_escaped_underscores(
+    backslashes: str, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    session = _planted_session(source, _escaped(_token("classic"), backslashes))
+    done = subprocess.run(
+        [
+            *(sys.executable, "-B", "-E", str(_EXTRACTOR), str(source), "out"),
+            *("--session", session, "--digest", "--self-check"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, _shown(done.stderr)
+    assert "SELF-CHECK PASSED" in done.stderr
+    written = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    assert sorted(path.name for path in written) == [
+        f"{session}.md",
+        "agent-1.md",
+        "aggregate.json",
+        "interaction-digest.md",
+    ]
+    for path in written:
+        text = path.read_text(encoding="utf-8")
+        assert _MARK in text, path.name
+        kept = text.count(_run(36))
+        assert kept == 0, f"{path.name} holds the key {kept} time(s)"
+
+
+@pytest.mark.parametrize(
+    "name", ("aggregate.json", "interaction-digest.md", "sessions/a.md")
+)
+def test_the_self_check_fails_on_a_key_with_escaped_underscores_in_each_file(
+    name: str, tmp_path: Path
+) -> None:
+    path = tmp_path / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps([_escaped(_token("classic"))]), encoding="utf-8")
+    leaks, scanned = _self_check(tmp_path)
+    assert (len(leaks), scanned) == (1, 1)

@@ -11,8 +11,8 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    tests/test_secret_forms.py compares them. Not taken over is what the script masks by the words
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
-   hexadecimal texts, which are masked too. The other way round, only this module reads a `\\_` as `_`:
-   the script leaves a key that Markdown shows so as it is, and does not report it.
+   hexadecimal texts, which are masked too. Both read a `\\_` as `_` as well, and only the script does so
+   when more than one backslash stands there, as JSON writes such a text.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -54,8 +54,7 @@ class SecretForm:
     run: re.Pattern[str] | None = None
 
 
-# What is not found, for a caller to print, one sentence on a line. None of them holds a value. The
-# session report's script misses one thing more, a key with `\_` for `_`: see rule 2 above.
+# What is not found, for a caller to print, one sentence on a line. None of them holds a value.
 LIMITS: tuple[str, ...] = (
     "A key of a form that is not in the list is not found.",
     "A key that is split over two lines is not found.",

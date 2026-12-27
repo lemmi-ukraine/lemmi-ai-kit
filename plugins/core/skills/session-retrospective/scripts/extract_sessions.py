@@ -55,6 +55,7 @@ import re
 import shutil
 import sys
 import tomllib
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -457,6 +458,14 @@ REDACTIONS = [
     # username. Drive-letter-anchored so it won't match mid-word "…s:users…".
     (re.compile(r"(?i)\b[a-z]:users[a-z0-9._\-]+"), "~"),
 ]
+# Markdown can write a `_` as `\_`, and its page shows a key all the same; a JSON text that holds such
+# Markdown writes `\\_`. So the masking and the leak gate read a text that holds one a second time, with
+# a plain `_` there. A match only from the first backslash of a run: tried from each, a long run would
+# take minutes.
+_ESCAPED_UNDERSCORE_RE = re.compile(r"(?<!\\)\\+_")
+# What the second reading masks: all but the home folders. In `C:\Users\name\_build` it would take the
+# next folder for a part of the name.
+_SECOND_READING_REDACTIONS = [rule for rule in REDACTIONS if rule[1] != "~"]
 # High-confidence shapes whose presence in OUTPUT means a redaction miss (used by --self-check).
 LEAK_PATTERNS = [
     re.compile(_KEY_START + r"sk-[A-Za-z0-9_\-]{16,}"),
@@ -503,10 +512,47 @@ DOC_EXAMPLE_ALLOWLIST = frozenset(
 # below targets true secret shapes only, not the home username.
 
 
+def _second_reading(text):
+    """`text` with a plain `_` for each escaped one (_ESCAPED_UNDERSCORE_RE), and the function that
+    gives for a place in that reading the same place in `text`."""
+    spots, left_out = [], [0]
+    for run in _ESCAPED_UNDERSCORE_RE.finditer(text):
+        spots.append(run.start() - left_out[-1])
+        left_out.append(left_out[-1] + len(run[0]) - 1)
+
+    def place_in_text(place):
+        return place + left_out[bisect_left(spots, place)]
+
+    return _ESCAPED_UNDERSCORE_RE.sub("_", text), place_in_text
+
+
+def _redact_escaped(text):
+    """`text` with each secret masked that its second reading holds: found there, masked in the text
+    as it stands, so every backslash outside a secret stays."""
+    reading, place_in_text = _second_reading(text)
+    for pattern, repl in _SECOND_READING_REDACTIONS:
+        shown, at = [], 0
+        for match in pattern.finditer(reading):
+            start, end = map(place_in_text, match.span())
+            if r"\1" in repl:  # the name before a value stays, and as it is written
+                name = slice(*map(place_in_text, match.span(1)))
+                shown += text[at:start], repl.replace(r"\1", text[name])
+            else:
+                shown += text[at:start], repl
+            at = end
+        if shown:
+            text = "".join(shown) + text[at:]
+            reading, place_in_text = _second_reading(text)
+    return text
+
+
 def redact(text):
     """Mask secrets/PII in any string before it is emitted. Safe on non-strings."""
     if not isinstance(text, str):
         text = str(text)
+    if "\\_" in text:
+        # First, because as it stands a key can end before its first `\_`, and the rest would stay.
+        text = _redact_escaped(text)
     for pattern, repl in REDACTIONS:
         text = pattern.sub(repl, text)
     return text
@@ -3556,11 +3602,16 @@ def check_file(path, unreadable_is_leak=True):
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return [f"{path}: unreadable ({exc})"] if unreadable_is_leak else []
+    readings = [text]
+    if "\\_" in text:
+        # Of the lines that hold one: no other line reads differently, and a large file has few.
+        lines = "\n".join(line for line in text.split("\n") if "\\_" in line)
+        readings.append(_ESCAPED_UNDERSCORE_RE.sub("_", lines))
     leaks = []
     for pat in LEAK_PATTERNS:
         # finditer, not search: `search` stops at the first hit, so a single allow-listed
         # documentation example at the top of a file would mask a real key further down.
-        for m in pat.finditer(text):
+        for m in (m for reading in readings for m in pat.finditer(reading)):
             hit = m.group(0)
             if hit in DOC_EXAMPLE_ALLOWLIST:
                 continue
