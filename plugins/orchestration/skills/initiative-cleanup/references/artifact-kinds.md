@@ -58,13 +58,13 @@ has **another home**. Two independent failure modes, either of which keeps the f
    reasoning into a decision record *first*, or keep the file.
 
 A record settles a brief only where it names it in full, by its path from the project or from a folder that
-holds the record, or by a path with `./` or `../` that leads there from the record's own folder, in a line
-that changes no folder (`cd`, `pushd`, `git -C`). The bare name settles only in a record beside the brief; a
-web address and a path with backslashes settle nothing. An OPEN line counts in each of these forms, the bare
-name in any record too. The script knows a line as open by its words alone: "First run briefs/x.md" holds
-none and settles the brief, so read each line that it prints. A record in a worktree or a clone inside the
-project counts as the project's. Beside a file or a folder that it cannot open the script calls no brief
-spent: it exits 2, since an OPEN line may stand there.
+holds the record, or, in a line that changes no folder (`cd`, `pushd`, `git -C`), by a path with `./` or `../`
+that leads there from the record's own folder. The other forms settle behind a `cd` too, so look where such a
+line goes. The bare name settles only in a record beside the brief; a web address and a path with backslashes
+settle nothing. An OPEN line counts in each of these forms, the bare name in any record too. The script knows
+a line as open by its words alone: "First run briefs/x.md" holds none and settles the brief, so read each line
+that it prints. A record in a worktree or a clone inside the project counts as the project's. Beside a file or
+a folder that it cannot open the script calls no brief spent: it exits 2, since an OPEN line may stand there.
 
 **Measured case worth internalising:** a brief describing an archiving operation that
 **is finished** — the intuitive case for archiving the brief. `extraction` returns
