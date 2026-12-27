@@ -431,7 +431,7 @@ Sub-agents: {totalAgents} ({agentsWithErrors} with errors, {subDeepDived} deep-d
 - [ ] {P1 action}
 - [ ] …
 
-Full report: .ai/retrospectives/{date}-retrospective.md
+Full report: .ai/retrospectives/{date}-retrospective.md; kit report (when written, not sent yet): .ai/retrospectives/{date}-kit-report.md
 ```
 
 Then COMMIT to the default — do not end on an open ask-menu (the 06-22 retro flagged exactly
@@ -468,7 +468,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    "intake has {N} entries, last drain {D} days ago → run `/lemmi-ai-kit-core:learning-consolidator`".
 4. **If 4g settled a window-elapsed signal,** offer to run `hypothesis-validator` now — under the
    seam, offer `learning-consolidator` instead, whose Phase 2 runs it.
-5. Only then offer discussion of findings and the P3/P5 items.
+5. Only then offer discussion of findings and the P3/P5 items; when a kit report was written, ask first, once: "May the kit report go to the kit's maintainers, and by which way?" Nothing is sent without a yes, so the default is the summary's "not sent yet".
 
 On autonomous (model-initiated) runs, steps 1–4 under the seam ARE the behavior — no ask-menu.
 
