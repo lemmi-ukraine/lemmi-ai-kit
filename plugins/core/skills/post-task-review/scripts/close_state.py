@@ -229,10 +229,13 @@ fetch. The commit of the task's start record is taken in its place when it is ol
 so the task's work already on the default branch counts, and so do others' changes in the same paths
 since the start. `--base <commit>` sets it by hand; after a `--repo` it belongs to that repository. A
 repository below a task folder that the close measures is measured on its own, from its own default
-branch; one deeper in a task folder makes the task "could not measure". One line stands above the last one: from 300 lines, "Size: <n> lines
-outside tests since <commit>, <n> of them in <file>: more than a small task"; with `--base`, "Size: <n>
-lines outside tests, measured from <commit>, given by hand"; with no change, no known default branch,
-an unknown base or a git failure, "Size: could not measure: <why>". Several repositories are added up,
+branch. Any other repository in a task folder that the close names "not measured" (one further down, a
+submodule or an ignored one among them) makes the task "could not measure: <path> is another repository:
+give it its own --repo"; given its own `--repo`, it is measured with that group's task paths and base and
+left out of the repository above it, so it is counted once. One line stands above the last one: from
+300 lines, "Size: <n> lines outside tests since <commit>, <n> of them in <file>: more than a small task";
+with `--base`, "Size: <n> lines outside tests, measured from <commit>, given by hand"; with no change,
+no known default branch, an unknown base or a git failure, "Size: could not measure: <why>". Several repositories are added up,
 "in <n> repositories", and one that cannot be measured makes the task so. A task whose
 `.specs/<slug>/` holds `spec.md` or `requirements.md` gets no size line. Without `--finished` the line
 "Not checked: size. Add --finished when the task is finished" stands above the last one, which is as
@@ -2058,13 +2061,15 @@ def reached_through_a_link(root: Path, inside: Path) -> list[Path]:
 
 def nested_groups(
     root: Path, paths: list[str], *, measure: bool = True
-) -> tuple[dict[Path, list[str]], list[str]]:
-    """The task paths of each repository below `root`, relative to it, and the notes on what was not
-    measured. With `measure` off, for a root that is itself below another, the repositories inside
-    a given folder are only named. Raises `Unmeasured` for a path that can reach another repository
+) -> tuple[dict[Path, list[str]], list[str], list[Path]]:
+    """The task paths of each repository below `root`, relative to it, the notes on what was not
+    measured, and the repositories inside a given folder that those notes name as not measured.
+    With `measure` off, for a root that is itself below another, the repositories inside a given
+    folder are only named. Raises `Unmeasured` for a path that can reach another repository
     through a link."""
     nested: dict[Path, list[str]] = {}
     notes: list[str] = []
+    unmeasured: list[Path] = []
     refused: list[str] = []
     for path in paths:
         inside = from_root(root, path)
@@ -2093,6 +2098,7 @@ def nested_groups(
                 nested.setdefault(each, []).append(".")
             else:
                 named.append(each.relative_to(root).as_posix())
+                unmeasured.append(each)
         if named:
             notes.append(
                 f"{len(named)} repository(ies) inside {path} not measured: {listed(named)}"
@@ -2101,7 +2107,8 @@ def nested_groups(
             notes.append(f"{path}: {unseen}")
     if refused:
         raise Unmeasured("; ".join(refused))
-    return {key: list(dict.fromkeys(nested[key])) for key in nested}, notes
+    nested = {key: list(dict.fromkeys(nested[key])) for key in nested}
+    return nested, notes, list(dict.fromkeys(unmeasured))
 
 
 def nested_states(
@@ -2150,7 +2157,7 @@ def group_state(
             return [f"{name}: state unknown: {first_error_line(listing)}"], []
     try:
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
-        nested, unread = nested_groups(Path(real), task_paths, measure=not below)
+        nested, unread, _ = nested_groups(Path(real), task_paths, measure=not below)
         status = group_status(folder, ceiling, asked if task_paths else paths)
     except Unmeasured as exc:
         return [f"{name}: could not measure: {exc}"], []
@@ -2230,19 +2237,82 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
     return kit, note, None
 
 
-def group_nested(folder: str, paths: list[str]) -> dict[Path, list[str]]:
+def group_nested(folder: str, paths: list[str]) -> tuple[dict[Path, list[str]], list[Path]]:
     """For the size: the repositories below a group that `group_state` measures, with their task
-    paths; none where git cannot read the group, which `group_state` names."""
+    paths, and those inside its task folders that it names as not measured; none where git cannot
+    read the group, which `group_state` names."""
     real = os.path.realpath(folder)
     try:
         held = held_paths(folder, os.path.dirname(real))
         if held.returncode != 0:
-            return {}
+            return {}, []
         task_paths, _ = spelled_task_paths(Path(real), paths, held.stdout)
-        nested, _ = nested_groups(Path(real), task_paths)
+        nested, _, unmeasured = nested_groups(Path(real), task_paths)
     except (Unmeasured, subprocess.TimeoutExpired):
-        return {}
-    return {Path(folder) / each.relative_to(real): inside for each, inside in nested.items()}
+        return {}, []
+    return (
+        {Path(folder) / each.relative_to(real): inside for each, inside in nested.items()},
+        [Path(folder) / each.relative_to(real) for each in unmeasured],
+    )
+
+
+def same_folder(first: Path | str, second: Path | str) -> bool:
+    """Whether two paths open one folder, links followed."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def group_sizes(
+    groups: list[Group], names: list[str], bases: dict[int, str]
+) -> tuple[list[list[Place]], list[str]]:
+    """The size's families of a run with groups, and the repositories inside a task folder that
+    cannot be measured, named as the close names them. A group whose folder is a repository below
+    another group's task folder is measured with its own task paths and base, once, in the family
+    of that group, and left out of its top's count."""
+    families: list[list[Place]] = []
+    elsewheres: list[list[Path]] = []
+    unmeasured: list[str] = []
+    for number, ((folder, paths), name) in enumerate(zip(groups, names, strict=True)):
+        nested, deeper = group_nested(folder, paths)
+        others = [
+            other
+            for index, (other, _) in enumerate(groups)
+            if index != number and not same_folder(other, folder)
+        ]
+        elsewhere = [
+            each
+            for each in (*nested, *deeper)
+            if any(same_folder(each, other) for other in others)
+        ]
+        elsewheres.append(elsewhere)
+        families.append(
+            size_family(
+                (name, Path(folder), paths, bases.get(number)), nested, f"{name}/", elsewhere
+            )
+        )
+        unmeasured += [
+            f"{name}/{each.relative_to(folder).as_posix()}"
+            for each in deeper
+            if each not in elsewhere
+        ]
+    owner = {
+        number: index
+        for number, (folder, _) in enumerate(groups)
+        for index, elsewhere in enumerate(elsewheres)
+        if any(same_folder(each, folder) for each in elsewhere)
+    }
+
+    def outermost(number: int) -> int:
+        while number in owner:
+            number = owner[number]
+        return number
+
+    joined = {number: families[number] for number in range(len(groups)) if number not in owner}
+    for number in sorted(owner):
+        joined[outermost(number)] = [*joined[outermost(number)], *families[number]]
+    return [joined[number] for number in sorted(joined)], unmeasured
 
 
 def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
@@ -2263,15 +2333,8 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     if unknown is not None:
         reasons.append(unknown)
     notes += [lessons, *map(scratch_note, scratch)]
-    families = [
-        size_family(
-            (name, Path(folder), paths, args.bases.get(number)),
-            group_nested(folder, paths),
-            f"{name}/",
-        )
-        for number, ((folder, paths), name) in enumerate(zip(groups, names, strict=True))
-    ] if args.finished else []
-    for line in size_lines(args.finished, slug, families):
+    families, unmeasured = group_sizes(groups, names, args.bases) if args.finished else ([], [])
+    for line in size_lines(args.finished, slug, families, unmeasured):
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2368,7 +2431,7 @@ def report(args: argparse.Namespace) -> int:
         if listing.returncode != 0:
             raise Unmeasured(f"git ls-files failed: {first_error_line(listing)}")
     task_paths, asked = spelled_task_paths(root, args.paths, held.stdout)
-    nested, unread = nested_groups(root, task_paths)
+    nested, unread, unmeasured = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
     missing = [path for path in missing if nested_repository(root, path) is None]
     if missing:
@@ -2417,6 +2480,7 @@ def report(args: argparse.Namespace) -> int:
         args.finished,
         args.slug,
         [size_family((root.name, root, asked, args.bases.get(-1)), nested)],
+        [each.relative_to(root).as_posix() for each in unmeasured],
     )
     notes = [
         *nested_notes,
@@ -2469,34 +2533,46 @@ NOT_CHECKED = "Not checked: size. Add --finished when the task is finished"
 
 
 def size_family(
-    top: Place, nested: dict[Path, list[str]], prefix: str = ""
+    top: Place,
+    nested: dict[Path, list[str]],
+    prefix: str = "",
+    elsewhere: Sequence[Path] = (),
 ) -> list[Place]:
     """What the size measures for one top folder (a place whose pathspecs are its task paths as
     given): the top with its task paths that no repository below it holds, those repositories left
     out, then each repository below it that the close measures, named as the close names it, from
-    its own default branch. A `--base` is the top's."""
+    its own default branch. A `--base` is the top's. A repository in `elsewhere`, measured as a
+    group of its own, is left out of the top and not measured here; none when nothing is left."""
     name, folder, paths, given = top
     own = [literal(path) for path in paths if nested_repository(folder, path) is None]
-    apart = [f":(exclude,literal){each.relative_to(folder).as_posix()}" for each in nested]
-    return [
-        (name, folder, [*own, *apart] if own else [], given),
-        *[
-            (f"{prefix}{each.relative_to(folder).as_posix()}", each, [*map(literal, inside)], None)
-            for each, inside in nested.items()
-        ],
+    apart = [
+        f":(exclude,literal){each.relative_to(folder).as_posix()}"
+        for each in dict.fromkeys([*nested, *elsewhere])
     ]
+    below = [
+        (f"{prefix}{each.relative_to(folder).as_posix()}", each, [*map(literal, inside)], None)
+        for each, inside in nested.items()
+        if each not in elsewhere
+    ]
+    if not own and not below and nested:
+        return []
+    return [(name, folder, [*own, *apart] if own else [], given), *below]
 
 
-def size_lines(finished: bool, slug: str, families: list[list[Place]]) -> list[str]:
+def size_lines(
+    finished: bool, slug: str, families: list[list[Place]], unmeasured: Sequence[str] = ()
+) -> list[str]:
     """The lines above the last one: the size of a finished task, measured by the neighbour
     `review_weight.py` in each place (name, top folder, pathspecs, base by hand), or the note that it
     was not checked. Each family is a top folder and the repositories below it (`size_family`); it
-    has no change only when none of them has one. Loaded only here, because two test files load
-    this script alone."""
+    has no change only when none of them has one. A repository inside a task folder that the close
+    does not measure (`unmeasured`) makes the task "could not measure". Loaded only here, because
+    two test files load this script alone."""
     if not finished:
         return [NOT_CHECKED]
     import review_weight  # the neighbour in this folder, which Python searches first
 
+    families = [family for family in families if family]
     tops = {family[0][0] for family in families}
     # A top whose task paths all stand in repositories below it is not measured itself.
     families = [[place for place in family if place[2]] or family[:1] for family in families]
@@ -2507,6 +2583,13 @@ def size_lines(finished: bool, slug: str, families: list[list[Place]]) -> list[s
         for name in ("spec.md", "requirements.md")
     ):
         return []
+    if unmeasured:
+        many = len(unmeasured) > 1
+        return [
+            f"Size: could not measure: {listed(list(unmeasured))} "
+            f"{'are other repositories' if many else 'is another repository'}: "
+            f"give {'each' if many else 'it'} its own --repo"
+        ]
     lines = 0
     top, top_lines = "", 0
     bases: list[str] = []

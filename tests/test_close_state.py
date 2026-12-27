@@ -4845,6 +4845,89 @@ def test_a_repository_deeper_in_a_task_folder_cannot_be_measured(
     )
 
 
+def test_a_submodule_deeper_in_a_task_folder_cannot_be_measured(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _seeded_origin(tmp_path, "nest")
+    _git(
+        root,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(tmp_path / "nest-origin.git"),
+        "src/deep/svc",
+    )
+    _lines(root, "src/a.py", 20)
+    _commit_all(root, "submodule")
+    svc = root / "src" / "deep" / "svc"
+    _git(svc, "config", "user.name", "fixture")
+    _git(svc, "config", "user.email", "fixture@example.invalid")
+    _lines(svc, "src/a.py", 400)
+    _commit_all(svc)
+    done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: src/deep/svc is another repository: give it its own --repo"
+    )
+
+
+def test_an_ignored_repository_deeper_in_a_task_folder_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    (root / ".gitignore").write_text("src/x/\n", encoding="utf-8", newline="\n")
+    _lines(root, "src/a.py", 20)
+    _commit_all(root)
+    _cloned_inside(tmp_path, root / "src" / "x" / "two", 400)
+    done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: src/x/two is another repository: give it its own --repo"
+    )
+
+
+def test_a_repository_given_its_own_group_is_counted_once(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 20)
+    _commit_all(root)
+    _cloned_inside(tmp_path, root / "src" / "deep" / "nest", 300)
+    # The advice for a repository deeper in a task folder: give it its own --repo.
+    done = _run(
+        tmp_path,
+        "--repo",
+        "repo",
+        "--paths",
+        "src",
+        "--repo",
+        "repo/src/deep/nest",
+        "--paths",
+        ".",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        f"Size: 320 lines outside tests in 2 repositories, 300 of them in nest/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+    # A repository directly in a task folder, which the group above it measures, given as a group too.
+    done = _run(
+        tmp_path,
+        "--repo",
+        "repo",
+        "--paths",
+        "src/deep",
+        "--repo",
+        "repo/src/deep/nest",
+        "--paths",
+        ".",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        f"Size: 300 lines outside tests in 2 repositories, 300 of them in nest/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
 def test_tc34_the_start_record_moves_the_base_back_to_work_already_on_main(
     tmp_path: Path,
 ) -> None:
