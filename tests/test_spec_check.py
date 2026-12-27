@@ -5361,12 +5361,12 @@ def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
 
 # The ids a plan numbers its parts with: an acceptance criterion, a requirement, a
 # clarification, a test case, a decision, a use case or a change after approval
-# (`multi-service-specs#AC-21`), a design section, a question or a risk, and a stream's decision
-# (`S<n>-D<n>`, a stream id and a decision id joined by a hyphen). That plan is never committed
-# here, so an id of it in a shipped module points at a document no reader can open; a module says
-# the rule in plain words instead.
+# (`multi-service-specs#AC-21`), a gap (`G-<n>`), a condition to test (`C-<n>`), a design section, a
+# question or a risk, and a stream's decision (`S<n>-D<n>`, a stream id and a decision id joined by a
+# hyphen). That plan is never committed here, so an id of it in a shipped module points at a document
+# no reader can open; a module says the rule in plain words instead.
 SPEC_ID_RE = re.compile(
-    r"\b(?:AC|NFR|CL|TC|D|UC|CH)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b|\bS\d+-D\d+\b"
+    r"\b(?:AC|NFR|CL|TC|D|UC|CH|G|C)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b|\bS\d+-D\d+\b"
 )
 # One of each form of id, built from parts so that this file holds none of them bare.
 PLANTED_IDS = tuple(
@@ -5379,6 +5379,8 @@ PLANTED_IDS = tuple(
         ("D", "-6"),
         ("UC", "-03"),
         ("CH", "-12"),
+        ("G", "-5"),
+        ("C", "-02"),
         ("design", " 5.2"),
         ("design", " 10.1"),
         ("design", " 13"),
@@ -5401,6 +5403,8 @@ NOT_IDS = (
     "the tag X" + "S" + "5-D43" + " in a hash",
     "the tag " + "S" + "5-D43" + "x in a hash",
     "the form `CH-<n>` and the prefix `UC-`",
+    "the forms `G-<n>` and `C-<n>`",
+    "the rows RC-2 and BC-2 of a report, and the encoding LATIN-1",
 )
 # The one id-shaped example the shipped sources carry on purpose: `checks.py` says a count is
 # never read out of an id, and shows one.
@@ -5819,6 +5823,19 @@ def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
         if name not in EXEMPT_SKILL_SCRIPTS:
             found.extend(f"{name}:{n}: {t}" for n, t in skill_script_id_lines(path))
     assert found == [], f"{len(found)} lines cite a plan's id:\n" + "\n".join(found)
+
+
+def test_the_id_scan_reads_programs_and_no_page() -> None:
+    """A page may number things of its own in the same shapes, as the template of the test cases
+    and the brief's page do: it is in neither scan surface."""
+    pages = {
+        "plugins/core/src/lemmi_ai_kit/assets/ai/templates/test-cases.md": "C",
+        "plugins/orchestration/skills/orchestrate/references/brief-template.md": "G",
+    }
+    for page, letter in pages.items():
+        lines = spec_id_lines((REPO_ROOT / page).read_text(encoding="utf-8"))
+        assert any(re.search(rf"\b{letter}-\d", text) for _, text in lines), page
+    assert {path.suffix for path in (*shipped_sources(), *skill_scripts())} == {".py"}
 
 
 def test_the_one_id_shaped_example_is_still_in_the_shipped_sources() -> None:

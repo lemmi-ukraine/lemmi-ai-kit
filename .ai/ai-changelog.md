@@ -314,7 +314,6 @@
 - **Why:** git allows a branch name such as `x$(id)`, and inside double quotes a shell runs the part in brackets. The team project's default branch and docs folder were checked by the program, a service's branch by nobody. Who may name the default branch of a service could so have had a command run on a member's machine. Found by reading; no such name was seen.
 - **Files:** `plugins/core/skills/team-docs/SKILL.md`, `plugins/core/skills/team-progress/SKILL.md`; the stamp in Core's two `plugin.json`.
 - **Affected workflows:** `team-docs`, when it checks facts in a service; `team-progress`, the wording only.
-- **Adopter action:** none.
 
 ### SKILL-MODIFIED: in a clone of a fork, the review and planning pages read the base from the repository the pull requests go to
 - **What:**

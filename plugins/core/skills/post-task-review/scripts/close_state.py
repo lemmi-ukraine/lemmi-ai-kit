@@ -523,7 +523,7 @@ def entries(text: str) -> list[list[str]]:
     """Each entry's unfenced lines, its heading first.
 
     A `### [` heading outside a fenced block opens an entry; any other unfenced `## ` or `### `
-    heading closes it and opens none, so a `### ` heading without `[` is not an entry (G-5).
+    heading closes it and opens none, so a `### ` heading without `[` is not an entry.
     Lines are the store's one line model, the lint's: a CRLF and a lone CR each end a line, and
     then a line ends at the newline alone, so a line separator or a form feed inside a line ends
     nothing (`read_text` has already dropped a byte order mark)."""
