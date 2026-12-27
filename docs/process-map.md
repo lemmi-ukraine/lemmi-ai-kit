@@ -5,7 +5,8 @@ All skills of the kit, by the part of the work they serve: the phases, the skill
 - **The picture shows the phases.** Each box holds the phase, its question, its workflows (skills that lead through several steps), and how many
   skills and missing steps it has. The dotted arrow is the way back: lessons become rules for the next task.
 - **The text below it shows every skill,** also in a terminal. Each line in a box names a pack and its skills there, and `*` marks a workflow.
-  "The workflows" shows which skills each one runs. Some other skills also run one; that is not shown.
+  "The workflows" shows which skills each one runs. No list names another workflow, although the text of a workflow can
+  send you to one. Some skills that are not workflows also run other skills; that is not shown either.
 - **Read both from top to bottom.** The order is for reading. A small change skips Shape and often Review, and a pull request is often reviewed
   after Close.
 - **You switch packs.** The page [Switch off, add or change a step](changing-steps.md) says how, and how to put a step of your own beside these.
@@ -16,7 +17,7 @@ All skills of the kit, by the part of the work they serve: the phases, the skill
 
 **Change this map.** Nobody edits the part below by hand. The phase of a skill is the field `phase` in its row of
 `plugins/core/src/lemmi_ai_kit/assets/manifest.toml`; the missing steps are the `[[gaps]]` rows there. After a change run
-`uv run python tests/process_map.py`. A test fails when a skill has no phase or when this page is old.
+`uv run python -B tests/process_map.py`. A test fails when a skill has no phase or when this page is old.
 
 <!-- process-map:begin (generated: do not edit here; see "Change this map" above) -->
 

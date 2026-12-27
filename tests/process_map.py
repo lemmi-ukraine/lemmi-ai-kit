@@ -1,6 +1,9 @@
 """The process map: the renderer of the generated part of `docs/process-map.md`.
 
-    uv run python tests/process_map.py
+    uv run python -B tests/process_map.py
+
+`-B` is part of the command: the renderer imports the package, whose folder is inside the Core pack,
+and bytecode written there would ship with it.
 
 It takes no option: it reads the registry, writes the part of the page between its two markers
 and prints one line. It exits 2 and changes nothing when a marker is missing or stands there
@@ -16,6 +19,7 @@ from __future__ import annotations
 import re
 import sys
 import tomllib
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,7 +36,7 @@ from lemmi_ai_kit.manifest import (
 from lemmi_ai_kit.workspace import below_front_matter
 
 PAGE = "docs/process-map.md"
-COMMAND = "uv run python tests/process_map.py"
+COMMAND = "uv run python -B tests/process_map.py"
 
 _WORKFLOW = "workflow"
 _REGISTRY = "manifest.toml"
@@ -254,6 +258,15 @@ def problems(
     by_name = {skill.name: skill for skill in skills}
     run = {name for skill in skills if skill.workflow for name in skill.runs or ()}
     found = _phase_problems(phases, known)
+    for table, row, listed in (
+        ("phases", "phase", [phase.id for phase in phases]),
+        ("gaps", "gap", [gap.id for gap in gaps]),
+    ):
+        found.extend(
+            f"{row} {name}: two [[{table}]] rows have this id; keep one"
+            for name, times in Counter(listed).items()
+            if times > 1
+        )
     for skill in skills:
         if not skill.phase:
             found.append(
@@ -357,6 +370,12 @@ def _box(
     if missing:
         rows.append(("MISSING", list(missing)))
     for label, names in rows:
+        # A longer name would run into the first skill, with no gap between them.
+        if len(label) >= _LABEL_WIDTH:
+            raise ValueError(
+                f"the pack name {label!r} has {len(label)} letters; "
+                f"the limit is {_LABEL_WIDTH - 1}"
+            )
         for index, part in enumerate(_wrap(names, _NAMES_WIDTH)):
             left = label if index == 0 else ""
             lines.append(f"│ {left:<{_LABEL_WIDTH}}{part:<{_NAMES_WIDTH}} │")

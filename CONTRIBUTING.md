@@ -424,7 +424,7 @@ you did.
 2. Register it in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with a
    `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill),
    `profile`, `phase` (one of the `[[phases]]` ids in that file), `invocation` and `summary`; a workflow also gets
-   `runs`, the skills it runs. Each is validated. Then run `uv run python tests/process_map.py`, which writes
+   `runs`, the skills it runs. Each is validated. Then run `uv run python -B tests/process_map.py`, which writes
    `docs/process-map.md` again. Change `runs` when a workflow gets or loses a step: no test sees that. The
    manifest lives in the core pack and registers the skills of **every** pack.
    - `profile` must be one of the values in `PROFILES` in

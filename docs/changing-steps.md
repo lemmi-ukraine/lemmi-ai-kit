@@ -16,14 +16,14 @@ source of 0.180.0; only the lines that switch one skill off were run, with a tes
 | switch one skill off | one line in your settings; on Codex three | the same line in the team's settings; not on Codex | Claude cannot start it; a person who types it still can |
 | add a step of my own | two files | two files (one repository), then commit | a sentence |
 | add something to a kit step | one sentence | one sentence, then commit | a sentence |
-| put my own skill in place of a kit skill | a skill, a sentence and the "off" line | the same, then commit | the kit's skill is stopped; that yours runs is a sentence |
+| put my own skill in place of a kit skill | a skill, a sentence and the "off" line | the same, then commit | the kit's skill is stopped (for a team: not on Codex); that yours runs is a sentence |
 
 Sentences go here:
 
 | | Claude Code | Codex |
 |---|---|---|
 | team, one repository | `AGENTS.md`, under `### Project rules` | the same file |
-| team, several repositories | `.ai/team-rules.md` of the team project; then the lead runs `kit-setup workspace` again and commits, because a session reads only the copy that this makes ([everyday work](working-as-a-team.md#everyday-work)) | each member reads that file |
+| team, several repositories | `.ai/team-rules.md` of the team project; then the lead runs `kit-setup workspace` again and commits, because a session reads only the copy that this makes ([everyday work](working-as-a-team.md#everyday-work)) | each member reads that file before starting work ([Codex](working-as-a-team.md#codex)) |
 | me, everywhere | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` |
 | me, this project only | `CLAUDE.local.md`, if the project has a `CLAUDE.md`. Without one, this file stops Claude Code from reading `AGENTS.md` | no such file |
 
@@ -39,8 +39,10 @@ claude plugin disable lemmi-ai-kit-research@lemmi --scope project   # the team: 
 ```
 
 `enable` in place of `disable` switches it on again. Your own file for the project (`local`) wins over the team's file, and the team's file
-wins over your general settings. The team sees it on that person's computer: in `claude plugin list --json` the pack then has `"enabled": true`
-and `"projectEnabled": false`. The plain list says only "enabled".
+wins over your general settings. The team sees it on that person's computer: in `claude plugin list --json` a pack that the team's file switches
+off then has `"enabled": true` and `"projectEnabled": false`. A pack that the team's file does not name shows the same two values, so read the
+list beside that file. The plain list says only "enabled". Keep `--scope` on each line, also where Claude Code suggests a command without it:
+without it, the change can go into the file your team shares ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
 
 **Codex** (not run here): the team writes this into `.codex/config.toml` in the repository. It counts only for a person who trusts the project:
 
@@ -65,7 +67,8 @@ in this project, `~/.claude/settings.json` for you everywhere.
 - A line with a full name that does not exist does nothing, and nobody tells you. When a skill moves to another pack, keep the old line and add one
   with the new name: which name is right can depend on the versions a person has.
 - The short name works too, `Skill(parallel-deep-research)`, wherever the skill lies. It then also stops a skill of your own with that name.
-- A skill can read the file of another one that it runs, and the line does not stop that. The map lists this for workflows only.
+- A skill can also read the files of another one, and the line does not stop that. The map lists the skills that a workflow runs, not the
+  files a skill reads.
 - `skillOverrides` does not work for the skills of a plugin.
 
 **Codex.** One person adds these lines to `~/.codex/config.toml`:

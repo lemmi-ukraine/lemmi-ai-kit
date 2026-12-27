@@ -185,6 +185,13 @@ def test_the_made_up_registry_has_no_defect() -> None:
             id="the text of a missing step holds a pipe",
         ),
         pytest.param(
+            _PHASES,
+            _SKILLS,
+            (Gap("deployment", "close", "By hand.\nBy script."),),
+            ("gap deployment", "on one line"),
+            id="the text of a missing step holds a line break",
+        ),
+        pytest.param(
             (Phase("plan", 'What "exactly"?'), *_PHASES[1:]),
             _SKILLS,
             _GAPS,
@@ -192,11 +199,39 @@ def test_the_made_up_registry_has_no_defect() -> None:
             id="a question holds a double quote",
         ),
         pytest.param(
+            (Phase("plan", ""), *_PHASES[1:]),
+            _SKILLS,
+            _GAPS,
+            ("phase plan", 'write question = "..."'),
+            id="a phase has no question",
+        ),
+        pytest.param(
             (*_PHASES[:2], replace(_PHASES[2], loop=("close", "ship"))),
             _SKILLS,
             _GAPS,
             ("phase learn", "write loop with two phases"),
             id="the way back names an unknown phase",
+        ),
+        pytest.param(
+            (*_PHASES[:2], replace(_PHASES[2], loop=("ship", "plan"))),
+            _SKILLS,
+            _GAPS,
+            ("phase learn", "write loop with two phases"),
+            id="the way back starts at an unknown phase",
+        ),
+        pytest.param(
+            (*_PHASES, _PHASES[0]),
+            _SKILLS,
+            _GAPS,
+            ("phase plan", "two [[phases]] rows"),
+            id="two phases have one id",
+        ),
+        pytest.param(
+            _PHASES,
+            _SKILLS,
+            (*_GAPS, *_GAPS),
+            ("gap deployment", "two [[gaps]] rows"),
+            id="two missing steps have one id",
         ),
     ],
 )
@@ -233,6 +268,18 @@ def test_each_defect_is_named_once(
 )
 def test_an_allowed_entry_is_no_defect(skills: Sequence[Skill]) -> None:
     assert problems(_PHASES, skills, _GAPS) == []
+
+
+# --- the command -----------------------------------------------------------------------------
+
+
+def test_the_printed_command_writes_no_bytecode() -> None:
+    # The renderer imports the package, whose folder is inside the Core pack: without -B the
+    # command that the pages give leaves bytecode there, and bytecode ships.
+    assert "-B" in COMMAND.split()
+    for page in (PAGE, "CONTRIBUTING.md"):
+        text = (repository_root() / page).read_text(encoding="utf-8")
+        assert f"`{COMMAND}`" in text, page
 
 
 # --- the page --------------------------------------------------------------------------------
@@ -395,6 +442,12 @@ def test_the_text_names_each_skill_and_missing_step_once() -> None:
             "the limit is 12",
             id="13 phases",
         ),
+        pytest.param(
+            _PHASES,
+            (*_SKILLS, _skill("y", pack="x" * 16)),
+            "the limit is 15",
+            id="a pack name that leaves no gap before the skills",
+        ),
     ],
 )
 def test_a_drawing_over_a_limit_is_refused(
@@ -456,7 +509,9 @@ def _readme_faults(readme: str) -> tuple[int, int, list[str]]:
     section = readme.split("\n## How it works\n", 1)[1].split("\n## ", 1)[0]
     picture = section.split("```mermaid\n", 1)[1].split("\n```", 1)[0]
     table = section.split("| Phase | What happens | Skills |\n", 1)[1]
-    boxes = [label.split("<br/>")[0] for label in re.findall(r'\["([^"]*)"\]', picture)]
+    # A box of any shape, its label quoted or not: an id and then an opening bracket.
+    labels = re.findall(r'\w[\[({>]+[/\\]*"?([^"\[\](){}]+)', picture)
+    boxes = [label.split("<br/>")[0] for label in labels]
     faults = [
         f"the picture's box {box!r} has the name of no phase"
         for box in boxes
@@ -503,6 +558,12 @@ def test_the_readme_and_the_registry_agree() -> None:
             'review["Check<br/>',
             "'Check'",
             id="a box with the name of no phase",
+        ),
+        pytest.param(
+            'learn["Learn<br/>lessons become rules"]',
+            'learn("Lern<br/>lessons become rules")',
+            "'Lern'",
+            id="a round box with the name of no phase",
         ),
     ],
 )
