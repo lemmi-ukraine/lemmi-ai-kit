@@ -878,6 +878,12 @@ def _a_folder_nobody_may_enter(path: Path) -> None:
     path.mkdir(mode=0)
 
 
+# Said of a file in the place of a folder. It gives no advice to move or delete it: where git wrote a
+# link as a text file, that would take the link away for everybody once it is committed.
+A_FOLDER_IS_NEEDED = (
+    "a folder is needed here. Look at this file before you change it, because git writes a link "
+    "as a small text file in some clones; nothing written"
+)
 # What stands in the way of a file the run plans, where it stands, and what the stop says of it.
 IN_THE_WAY: dict[str, tuple[str, Callable[[Path], None], str]] = {
     **{
@@ -886,7 +892,7 @@ IN_THE_WAY: dict[str, tuple[str, Callable[[Path], None], str]] = {
         for plant in (_a_named_pipe, _a_folder)
     },
     **{
-        f"{plant.__name__} at {folder}": (folder, plant, "it is no folder")
+        f"{plant.__name__} at {folder}": (folder, plant, A_FOLDER_IS_NEEDED)
         for folder in (".ai", ".ai/templates", ".ai/learnings")
         for plant in (_a_named_pipe, _a_file)
     },
@@ -957,8 +963,7 @@ def test_a_file_in_the_place_of_a_folder_stops_a_team_setup_too(
     setup = ("--team-pack", "core", "--docs-home", "docs")
     assert main(["scaffold", str(tmp_path), *setup, *flags]) == 2
     (line,) = capsys.readouterr().out.splitlines()
-    assert line.startswith(f"error: could not measure: {folder}: it is no folder"), line
-    assert line.endswith("; nothing written"), line
+    assert line == f"error: could not measure: {folder}: {A_FOLDER_IS_NEEDED}"
     assert sorted(tmp_path.rglob("*")) == before
 
 

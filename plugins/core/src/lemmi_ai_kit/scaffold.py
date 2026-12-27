@@ -518,8 +518,13 @@ def plan(
     return planned
 
 
-# Said of a file, a pipe or the like where a planned file needs a folder.
-_NO_FOLDER = "it is no folder; move it or take it away"
+# Said of a file, a pipe or the like where a planned file needs a folder. It gives no advice to move
+# or delete it: the file may be a link that git wrote as text, which a commit would then take away
+# for everybody.
+_FOLDER_NEEDED = (
+    "a folder is needed here. Look at this file before you change it, because git writes a link "
+    "as a small text file in some clones"
+)
 
 
 def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
@@ -536,7 +541,7 @@ def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
         raise ValueError(f"{where}: {problem.what}") from None
     except NotADirectoryError:
         folder = Path(team_project.TEAM_KIT_FILE).parent.as_posix()
-        raise ValueError(f"{folder}: {_NO_FOLDER}") from None
+        raise ValueError(f"{folder}: {_FOLDER_NEEDED}") from None
     if other:
         raise ValueError(other)
     return home
@@ -597,7 +602,7 @@ def _refuse_what_is_in_the_way(target: Path, planned: Sequence[PlannedFile]) -> 
                     and not way.is_dir()
                     and _link_reason(target, item.relative) is None
                 ):
-                    raise ValueError(f"{folder.as_posix()}: {_NO_FOLDER}")
+                    raise ValueError(f"{folder.as_posix()}: {_FOLDER_NEEDED}")
             if path.exists() and not path.is_file():
                 raise ValueError(
                     f"{item.relative}: it is no plain file; move it or take it away"

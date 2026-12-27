@@ -570,9 +570,8 @@ def test_a_file_in_the_place_of_a_folder_stops_a_run_only_where_the_run_would_wr
     before = _tree(root)
     code, out = _run(root, capsys, *flags)
     assert code == 2, out
-    assert out.startswith(f"error: could not measure: {TEMPLATES}: it is no folder"), (
-        out
-    )
+    needed = f"error: could not measure: {TEMPLATES}: a folder is needed here. "
+    assert out.startswith(needed), out
     assert _tree(root) == before
 
 
