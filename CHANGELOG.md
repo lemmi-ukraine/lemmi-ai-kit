@@ -84,7 +84,8 @@ blocks.
 - **Limits:**
   - a key with a sign written as `%5F`, `&#95;`, `\x5f` or `\u005f` is not found, nor one whose `-` or `.` has a backslash before it;
   - a placeholder such as twelve equal characters behind a key's first letters is refused in this spelling as in the plain one;
-  - a line it prints can still show a quoted `private_key` field or a key glued to other letters in the name of a file, and any key in the name of a branch;
+  - a line it prints can still show a quoted `private_key` field, a key glued to other letters or a Google key with a `-` or a `_` right behind it in the name of a file, and any key in the name of a branch;
+  - a text that repeats the beginning of one key thousands of times is slow to read: 400 KB of it can take a minute;
   - over the whole history (3,185 commits) and all tracked files nothing new is refused.
 - **Files:** `tests/check_pushed.py`, `tests/test_check_pushed.py`, `CONTRIBUTING.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** a push from a clone of this repository that has the optional hooks switched on
