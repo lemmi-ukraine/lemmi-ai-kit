@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from script_form import FORM
 
 _SKILL = (
@@ -35,6 +36,7 @@ _LEAF = f"{_STAMP}-feature-x-y"
 _EXPECTED: dict[str, tuple[str, ...]] = {
     "unstaged-tracked.patch": ("diff", "--binary"),
     "staged-tracked.patch": ("diff", "--cached", "--binary"),
+    "tracked-against-head.patch": ("diff", "--binary", "HEAD"),
     "untracked-inventory.txt": ("ls-files", "--others", "--exclude-standard"),
     "stash-list.txt": ("stash", "list"),
     "head-at-backup.txt": ("rev-parse", "HEAD"),
@@ -157,6 +159,133 @@ def test_a_changed_binary_file_is_saved_as_a_patch_that_can_restore_it(
     assert done.returncode == 0, done.stderr
     patch = (_folder(repo) / "unstaged-tracked.patch").read_bytes()
     assert b"GIT binary patch" in patch
+
+
+# Settings that a user has for reading diffs. With each, `git diff --binary` prints something that
+# `git apply` refuses, or that lacks a change.
+_READING = {
+    "diff.external": "echo",
+    "diff.x.command": "echo",
+    "diff.x.textconv": "echo same; :",
+    "color.ui": "always",
+    "diff.noprefix": "true",
+    "diff.srcPrefix": "x/y/",
+    "diff.dstPrefix": "x/y/",
+    "diff.relative": "true",
+    "diff.context": "0",
+    "GIT_EXTERNAL_DIFF": "echo",
+    "GIT_DIFF_OPTS": "-u0",
+}
+
+
+@pytest.mark.parametrize("setting", list(_READING))
+def test_the_patches_restore_every_change_whatever_the_user_set_for_reading_diffs(
+    tmp_path: Path, setting: str
+) -> None:
+    repo = _working_repo(tmp_path)
+    clean = tmp_path / "clean"
+    _git(tmp_path, "clone", "-q", "-c", "core.autocrlf=false", str(repo), str(clean))
+    (repo / ".git" / "info" / "attributes").write_text("* diff=x\n", encoding="utf-8")
+    env = dict(os.environ)
+    if setting.startswith("GIT_"):
+        env[setting] = _READING[setting]
+    else:
+        _git(repo, "config", setting, _READING[setting])
+    (repo / "below").mkdir()
+    done = _backup(repo / "below", env)
+    assert done.returncode == 0, done.stderr
+    for name in ("staged-tracked.patch", "unstaged-tracked.patch"):
+        _git(clean, "apply", str(_folder(repo) / name))
+    for name in ("tracked.txt", "staged.txt", "image.bin"):
+        assert (clean / name).read_bytes() == (repo / name).read_bytes(), name
+
+
+@pytest.mark.parametrize(
+    ("setting", "value"), [("diff.submodule", "log"), ("diff.ignoreSubmodules", "all")]
+)
+def test_a_moved_submodule_is_saved_whatever_the_user_set_for_submodules(
+    tmp_path: Path, setting: str, value: str
+) -> None:
+    repo = _working_repo(tmp_path)
+    head = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{head},inner")
+    _git(repo, "config", setting, value)
+    assert b"Subproject commit" not in _git(repo, "diff", "--cached").stdout, "control"
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    patch = (_folder(repo) / "staged-tracked.patch").read_text(encoding="utf-8")
+    assert f"+Subproject commit {head}\n" in patch
+
+
+def _stopped_merge(tmp_path: Path) -> tuple[Path, dict[str, bytes]]:
+    """A merge that stopped at five files, each resolved in the working tree and not added, with an
+    edit beside it. Also returns what each file of the working tree holds."""
+    repo = _init(tmp_path / "repo")
+    texts = {
+        "both.txt": b"1\n2\n3\n",
+        "gone_here.txt": b"a\n",
+        "gone_there.txt": b"b\n",
+    }
+    for name, data in {**texts, "image.bin": b"a\0b", "beside.txt": b"g\n"}.items():
+        (repo / name).write_bytes(data)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "base")
+    _git(repo, "branch", "other")
+    for side, gone, kept in (
+        (b"main", "gone_here.txt", "gone_there.txt"),
+        (b"other", "gone_there.txt", "gone_here.txt"),
+    ):
+        _git(repo, "checkout", "-q", "-B", f"side-{side.decode()}", "other")
+        (repo / gone).unlink()
+        for name in ("both.txt", kept, "added.txt"):
+            (repo / name).write_bytes(side + b"\n")
+        (repo / "image.bin").write_bytes(b"a\0" + side)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", side.decode())
+    _git(repo, "checkout", "-q", "side-main")
+    subprocess.run(
+        ["git", "merge", "side-other"], cwd=repo, capture_output=True, check=False
+    )
+    left = {
+        "both.txt": b"resolved\n",
+        "added.txt": b"resolved too\n",
+        "beside.txt": b"edited\n",
+    }
+    left |= {
+        "image.bin": b"a\0resolved",
+        "gone_here.txt": b"x\n",
+        "gone_there.txt": b"y\n",
+    }
+    for name, data in left.items():
+        (repo / name).write_bytes(data)
+    return repo, left
+
+
+def test_files_that_a_stopped_merge_left_unmerged_are_named_and_can_be_restored(
+    tmp_path: Path,
+) -> None:
+    repo, left = _stopped_merge(tmp_path)
+    (repo / "below").mkdir()
+    done = _backup(repo / "below")
+    assert done.returncode == 0, done.stderr
+    note = next(x for x in done.stdout.splitlines() if x.startswith("UNMERGED"))
+    unmerged = sorted(set(left) - {"beside.txt"})
+    assert f"UNMERGED: {len(unmerged)} file(s): {', '.join(unmerged)}." in note
+    _git(repo, "merge", "--abort")
+    _git(repo, "checkout", "-q", "-f", "side-main")
+    assert (repo / "both.txt").read_bytes() == b"main\n", "control: the work is gone"
+    _git(repo, "apply", str(_folder(repo) / "unstaged-tracked.patch"))
+    assert (repo / "beside.txt").read_bytes() == left["beside.txt"]
+    assert (repo / "both.txt").read_bytes() == b"main\n", "control: left out, exit 0"
+    _git(repo, "checkout", "-q", "-f", "side-main")
+    _git(repo, "apply", str(_folder(repo) / "tracked-against-head.patch"))
+    assert {name: (repo / name).read_bytes() for name in left} == left
+
+
+def test_a_backup_outside_a_merge_names_no_unmerged_file(tmp_path: Path) -> None:
+    done = _backup(_working_repo(tmp_path))
+    assert done.returncode == 0, done.stderr
+    assert "UNMERGED" not in done.stdout
 
 
 def test_a_second_run_with_the_same_stamp_refuses_and_leaves_the_first_backup_intact(
