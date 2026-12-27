@@ -37,6 +37,14 @@ blocks.
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: a test run started in the kit's repository removes its own `--basetemp` folder when it ends green
+- **What:** `pyproject.toml` sets `tmp_path_retention_policy = "failed"`, so pytest removes the folder of each test that passed, and a new root `conftest.py` removes the whole folder after a green run, or after any run under `none`. The test commands in `AGENTS.md` and `docs/working-on-the-kit.md` no longer end in `&& rm -rf`. Without `--basetemp`, a green run now removes its default folder too, where pytest kept the last three.
+- **Why:** removing the folder in the command that ends green was a written rule and nothing more. A count on 2026-12-27 found 683 leftover folders holding 66.9 GB on one machine, most of them made by the kit's own suite. pytest never removes a folder that `--basetemp` names, and with one given its `none` setting removes nothing, although its documentation says it removes after each test (read in the source of 9.1.1, tried on 9.1.1 and 9.2.0).
+- **Limits:** a red run keeps the folders of its failed, skipped and xfail tests and the shared ones: 756 MB after the whole suite with 34 tests failing. A run that is killed keeps what had not been removed yet. A file that something else writes into the folder, a `--junitxml` report for one, goes with it on green. Not tried on Windows.
+- **Files:** `conftest.py` (new), `tests/test_basetemp_cleanup.py` (new), `pyproject.toml`, `AGENTS.md`, `docs/working-on-the-kit.md`
+- **Affected workflows:** test runs in this repository; nothing that ships in a pack
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: a write of the team map also stops at text the team put into the pointer in `AGENTS.md`, and the advice on a held service says that accepting takes every file
 - **What:**
   - `service-index`, its dry run too, stops with exit 2 at text of the team's in the short pointer in `AGENTS.md`, as it does at text beside the table, at a second `Spec location:` line in the kit's own form in either block, and at a second `Services:` or `Team kit:` line in the pointer. It names the line, says where to move the text, and writes nothing. A pointer that any release from 1.1.0 on wrote, and that nobody edited, stops nothing, also with CRLF or with its long lines broken by a formatter, but for one rare case, which the limits name;

@@ -370,13 +370,13 @@ on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds a
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
 took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
 your own outside every repository, with its path written out and short (a long one breaks the
-Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+Windows path limit). The root `conftest.py` removes it after a green run; a red run keeps it to be read,
 and pytest empties it when the next run starts. A run beside another takes its own folder, and no
 `rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
-sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
+section 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
@@ -707,8 +707,8 @@ These are the ways a mutation run or a planted control here read as proof while 
   it, and one recorded it as a timing test. When a test fails in every parallel run
   and passes alone, run it once in the foreground and once with `&` before you call it flaky. A runner
   that is not bash sets `signal.signal(signal.SIGINT, signal.default_int_handler)` before pytest
-  starts. Read `df -h` first and clear each part's folder in the command that ends green: a whole run
-  leaves about 2 GB.
+  starts. Read `df -h` first: a green part removes its own folder (the root `conftest.py`), a red or killed one
+  stays until you remove it.
 - Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
   recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check

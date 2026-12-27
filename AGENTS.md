@@ -17,7 +17,10 @@ uv run basedpyright
 # path for <scratch>. Bare `pytest` and `ruff format --check .` trip on an
 # unreadable .pytest-tmp/: ruff exits 2 printing "already formatted", a false
 # pass. Say which invocation you ran. CI runs bare `uv run pytest`.
-uv run pytest -q --basetemp <scratch>/pt && rm -rf <scratch>/pt
+# conftest.py removes that folder after a green run; a red run keeps the folders of its failed, skipped and xfail
+# tests and the shared ones. `-o tmp_path_retention_policy=none` removes it after a red run too, for a run whose
+# folders nobody will read, such as a probe that is red by design; `=all` keeps everything.
+uv run pytest -q --basetemp <scratch>/pt
 
 # The skill audit: an ordinary edit can cross its 500-line SKILL.md cap with every
 # gate above green.
