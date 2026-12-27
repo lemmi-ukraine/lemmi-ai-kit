@@ -6,14 +6,18 @@ another file for the file itself. `to_open` gives the file such a one leads to, 
 as in a checkout with links, and `is_link` lets a reader that refuses a link refuse this one too.
 
 Git's index says which file is a link, never the text alone. Git is asked only about a file that can
-be one: short, and without a line end. So most checkouts start no git here. Where git does not
-answer, the file is read as it is. Nothing outside the repository is opened because of such a text.
+be one: short, and without a line end. So most checkouts start no git here, and within `one_run` each
+repository is asked once. Where git does not answer, the file is read as it is. Nothing outside the
+repository is opened because of such a text.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
+from collections.abc import Generator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +36,21 @@ from lemmi_ai_kit.team_project import (
 NOT_FOLLOWED = "a link that leads to no file of its repository; not opened"
 
 _LONGEST = 4096  # bytes: Linux holds no longer text of a link
+
+# What git said in the run that goes on: by a repository's top folder, `_links_of` it.
+_said: ContextVar[dict[Path, frozenset[str]] | None] = ContextVar("said", default=None)
+
+
+@contextlib.contextmanager
+def one_run() -> Generator[None]:
+    """Until the block ends, git's answer about a repository is kept and not asked for again. For a
+    run that changes no index and no setting of git; a block inside another one adds nothing."""
+    token = _said.set({}) if _said.get() is None else None
+    try:
+        yield
+    finally:
+        if token is not None:
+            _said.reset(token)
 
 
 @dataclass(frozen=True)
@@ -90,15 +109,27 @@ def _held(path: Path) -> _Held | None:
             break
     else:
         return None
+    said = _said.get()
+    links = None if said is None else said.get(top)
+    if links is None:
+        links = _links_of(top)
+        if said is not None:
+            said[top] = links
+    name = path.relative_to(top).as_posix()
+    return _Held(top, name, links) if name in links else None
+
+
+def _links_of(top: Path) -> frozenset[str]:
+    """The links of the repository at `top`, when its checkout holds them as text; none in any other
+    one, and when git does not say."""
     asked = ("--type=bool", "--default", "true", "--get", "core.symlinks")
     try:
         if _git(top, "config", *asked).strip() != b"false":
-            return None
-        links = {entry.path for entry in _index_entries(top) if entry.mode == LINK}
+            return frozenset()
+        entries = _index_entries(top)
     except _GitFailed:
-        return None
-    name = path.relative_to(top).as_posix()
-    return _Held(top, name, frozenset(links)) if name in links else None
+        return frozenset()
+    return frozenset(entry.path for entry in entries if entry.mode == LINK)
 
 
 def _text(path: Path) -> str | None:

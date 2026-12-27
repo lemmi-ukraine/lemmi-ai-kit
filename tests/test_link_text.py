@@ -430,3 +430,27 @@ def test_the_set_up_does_not_write_into_the_text_of_a_link(
         (found,) = [item for item in report.results if item.relative == name]
         assert (found.action, found.link_reason) == ("skipped-link", "symbolic link")
         assert git(ws / "billing", "status", "--porcelain", name, "docs").strip() == ""
+
+
+def test_git_is_asked_once_a_run_about_the_links_of_a_repository(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """However many services it holds; and the next run asks again, since git may answer anew."""
+    files: Files = {**MONO, "kept/ai.md": RULES}
+    for name in ("web", "api", "ads"):
+        files[f"apps/{name}/package.json"] = MANIFEST
+        files[f"apps/{name}/AGENTS.md"] = Link("../../kept/ai.md")
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+    starts = starts_recorded(monkeypatch)
+
+    for command in (read, read, looked):
+        starts.clear()
+        code, out = command(capsys, texts / "mono")
+
+        assert code == 0 and out.count("`make check`") >= 3, out
+        asked = [command_of(start) for start in starts]
+        assert [words[0] for words in asked].count("config") == 1
+        assert asked.count(("ls-files", "-s", "-v", "-z")) == 1

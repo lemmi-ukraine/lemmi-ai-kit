@@ -2103,6 +2103,7 @@ BY_NAME_WITH_DIGEST = "a file counted by its name with a digest"
 NO_SOURCE_RECORD = "a file record whose path is no source file"
 
 
+@link_text.one_run()
 def verdicts(
     workspace_folder: Path,
     block: workspace.MarkedBlock,
@@ -6119,6 +6120,7 @@ def _unchanged(prepared: _Prepared, composed: _Composed) -> list[str]:
     ]
 
 
+@link_text.one_run()
 def run(
     workspace_folder: Path,
     tracked_location: Path | None = None,
