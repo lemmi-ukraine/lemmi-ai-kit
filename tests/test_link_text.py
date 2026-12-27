@@ -381,6 +381,22 @@ def test_no_write_of_the_map_changes_the_text_of_a_link(
         assert git(texts / "mono", "status", "--porcelain").strip() == ""
 
 
+def test_a_link_somebody_made_in_such_a_clone_is_still_written_through(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """For git it is a link too, and the file it leads to looks like the text of one."""
+    files: Files = {**MONO, "AGENTS.md": Link("docs/ai.md"), "docs/ai.md": "Be kind."}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    top = texts / "mono"
+    put(top, {"AGENTS.md": None})
+    put(top, {"AGENTS.md": Link("docs/ai.md")})
+
+    code, out = read(capsys, top)
+
+    assert code == 0 and (top / "AGENTS.md").is_symlink(), out
+    assert b"team-map" in (top / "docs" / "ai.md").read_bytes()
+
+
 def test_the_rules_of_a_team_held_as_the_text_of_a_link_are_refused_as_the_link_is(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

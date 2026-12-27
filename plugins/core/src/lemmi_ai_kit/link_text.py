@@ -90,13 +90,14 @@ def to_open(folder: Path, path: Path) -> Path | None:
 
 def is_link(path: Path) -> bool:
     """Whether the entry at `path` is a link, on this disk or for git alone."""
-    return workspace.is_link(path) or is_text(path)
+    return workspace.is_link(path) or _held(path) is not None
 
 
 def is_text(path: Path) -> bool:
     """Whether the file at `path` is a link for git and holds its text here: a write into it changes
-    where the link leads in every other checkout, or leaves a link that no system can make."""
-    return _held(path) is not None
+    where the link leads in every other checkout, or leaves a link that no system can make. A link that
+    somebody made here is none."""
+    return not workspace.is_link(path) and _held(path) is not None
 
 
 def _held(path: Path) -> _Held | None:
