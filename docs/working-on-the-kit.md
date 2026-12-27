@@ -413,7 +413,8 @@ What some of them read, and how each has failed a change:
   second one's slug in `-1`, so a link to the plain slug opens the first, and the doc tests pass it
   (a planted repeat passed all 34). Your reading is the only guard: a test for it was closed as not
   built on 2026-12-17, because no link pointed at a repeated heading.
-- `tests/test_doc_references.py` reads every inline code span in the README and `docs/faq.md` whose
+- `tests/test_doc_references.py` reads every inline code span in the README, `docs/faq.md`,
+  `docs/working-as-a-team.md`, `docs/workflows.md` and `docs/patterns.md` whose
   whole text is lowercase words joined by hyphens as a skill name, so a support-CLI subcommand
   written alone fails it: write it with an argument or a flag inside the backticks, or in prose.
   In every document it scans, it also reads a span that holds a slash and opens with a folder
@@ -1229,7 +1230,8 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
   or a release, because other open branches change the same file. Write the reason beside a figure you
   rounded on purpose, or the next reader corrects it back.
 - No test compares a skill with what other pages say of it. When it starts to call an outside program,
-  add that to the README's table of what you need, and search the docs for the program's name and for
+  add that to the README's table of what you need, or to the adoption guide's section 3 when only
+  some work needs it, and search the docs for the program's name and for
   "no kit pack", "needs" and "requires". When its `description` changes in meaning, read its line in
   the root `CLAUDE.md` catalog and its `summary` in `assets/manifest.toml`, and record whether each
   follows. When you document how a host behaves, search the other pages for timing words too (`once`,
@@ -1273,6 +1275,10 @@ build stamp moves. A release-version bump touches these files, all in one commit
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
+The same pull request rewrites the README's section "What is new in <release>": what the release brings, what
+a person has to do and what was not tried, in the words of the release notes. Its heading names the release, so
+the old heading leaves its anchor behind (`<a id="what-is-new-in-150"></a>`).
+
 `plugins/_template/` is the exception. It carries a `{{VERSION}}` placeholder that
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
@@ -1312,7 +1318,7 @@ one pack at a time. Research and Python stand alone; Skill Authoring requires
 Core 0.2.0 or newer, and Orchestration and Prior Art Core 1.4.0 or newer. Their
 Claude manifests declare that minimum version, and fresh local installs of
 Orchestration and Skill Authoring automatically added Core in the 2026-09-14
-check, before Prior Art existed. Update an existing Claude Core with `claude plugin update
+check, as one of Prior Art did on 2026-12-27. Update an existing Claude Core with `claude plugin update
 lemmi-ai-kit-core@lemmi --scope project` if it was installed at project scope;
 `claude plugin install` alone reports an existing plugin as already installed.
 On Codex, `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core, and Codex

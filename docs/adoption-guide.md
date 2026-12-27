@@ -67,8 +67,8 @@ pack-boundary tests check which native plugin owns each skill. Claude manifests
 declare Core 0.2.0 or newer as a dependency of Skill Authoring, and Core 1.4.0
 or newer as a dependency of Orchestration and Prior Art. Install or
 upgrade Core before a dependent pack on both hosts. Fresh Claude installation of
-Orchestration or Skill Authoring was verified to install Core automatically;
-Prior Art has not been through that check. Update an existing Core to the version
+Orchestration or Skill Authoring was verified to install Core automatically on
+2026-09-14, and of Prior Art on 2026-12-27. Update an existing Core to the version
 the pack names first; Codex uses the explicit Core-first installation commands.
 
 **A team that already keeps its own skills.** If your team starts with the kit
@@ -160,6 +160,18 @@ none is installed), Git, and Claude Code or Codex. With an older uv, the hooks
 before and after tool calls and at session start exit 1; see the FAQ's
 [Every edit and shell call shows a hook error](faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry).
 
+Three more things are needed only for some work:
+
+- **The GitHub CLI (`gh`), signed in,** for Orchestration's pull request work (reviewing a pull request or
+  resolving its comments, planning a stack, checking pull requests at an initiative's cleanup, seeing whether
+  `origin` is a fork when a branch is reviewed); for publishing or sharing a team project on GitHub, unless the
+  lead uses the web interface; and for Core's two team skills, which open the pull request for a changed task or
+  team doc and compare the tasks with their pull requests. `pr-comment-resolver` and `pr-review-concise` need
+  `gh` 2.48 or later.
+- **Node.js with `npx`,** only for an API request collection kept with Bruno.
+- **A network on first use,** for flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and
+  Bruno's command line tool (through npx). Each is fetched once.
+
 ### Claude Code
 
 From a clone of the kit repository:
@@ -180,7 +192,7 @@ shared learnings workflow. Install or upgrade Core to 0.2.0 or newer before
 Skill Authoring, and to 1.4.0 or newer before Orchestration or Prior Art. Their
 Claude manifests declare that minimum version; fresh Claude installs of
 Orchestration or Skill Authoring automatically installed Core in the 2026-09-14
-check, before Prior Art existed. For an existing Core install, use `claude plugin update
+check, and one of Prior Art did on 2026-12-27. For an existing Core install, use `claude plugin update
 lemmi-ai-kit-core@lemmi` with its original scope before installing the new packs.
 
 ### Codex
@@ -296,12 +308,13 @@ Be aware of what has and has not been proven:
   which listed the installed core skills by name. The `.` form of
   `marketplace add` was rejected by this client; see above.
 - **The `owner/repo` shorthand — verified against the public repository.** The
-  README's section [How far these have been proven](../README.md#how-far-these-have-been-proven)
-  records that its public-repository marketplace commands, which use this
-  shorthand (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary
-  client configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21.
-  The clone-and-add-local path above is the fallback if the shorthand does not
-  resolve.
+  README's public-repository marketplace commands, which use this shorthand
+  (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary client
+  configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, before
+  Prior Art existed. On 2026-12-27 all of the README's Claude Code lines, Prior
+  Art's among them, ran on macOS with Claude Code 2.1.357 in a clean configuration,
+  and the installed files matched the repository. The clone-and-add-local path above
+  is the fallback if the shorthand does not resolve.
 - **Five-pack 0.2.0 local install — verified on 2026-09-14.** Claude Code 2.1.266
   and Codex 0.154.0 installed all five payloads; installed bytes matched source.
   Fresh Claude configurations installed Research and Python independently, and
@@ -323,8 +336,9 @@ Be aware of what has and has not been proven:
   four; manual review found one minor error in generated project notes. See the
   [test conditions, exact results and limits](research/2026-09-14-agent-installation.md) before
   treating these times as an expectation for your project.
-- **Prior Art — not yet installed in a trial.** The pack was added after every run above; its install
-  lines follow the same form as the others and have not been run on either client.
+- **Prior Art — installed on Claude Code, not on Codex.** On 2026-12-27, with Claude Code 2.1.357 in a clean
+  configuration, its line installed the pack and brought Core with it. Its Codex line follows the same form as
+  the others and has not been run.
 
 ### Check that it worked
 

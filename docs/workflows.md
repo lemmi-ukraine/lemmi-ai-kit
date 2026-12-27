@@ -140,7 +140,7 @@ ran on a synthetic service and is untried on a real one.
 - **When:** Your product is split across several service repositories under one parent folder, or across the service folders of one monorepo
 - **Skill:** Core · [kit-setup](../plugins/core/skills/kit-setup/SKILL.md), workspace mode
 - **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder (a monorepo: its root)
-- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](../README.md#a-team-with-several-service-repositories), and [how a team publishes, shares and joins it](working-as-a-team.md)
+- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](working-as-a-team.md#choose-a-layout), and [how a team publishes, shares and joins it](working-as-a-team.md)
 
 ### Keep the status of a team's tasks
 

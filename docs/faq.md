@@ -58,15 +58,16 @@ install from the same catalog. Research and Python stand alone. Skill
 Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
 1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
-local check; Prior Art came later and has not been through that check. Upgrade
+local check, and one of Prior Art did on 2026-12-27. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
 
-All five packs were installed locally from source on Claude Code 2.1.266 and
+The five packs that existed then were installed locally from source on Claude Code 2.1.266 and
 Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
 installed from a local checkout. The repository is public and publishes its
 releases, and its public-repository marketplace commands, which use the
 `owner/repo` shorthand, were verified from clean temporary client configurations
-with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21 (README, [How far these
+with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, and all six packs with Claude
+Code 2.1.357 on 2026-12-27 (README, [How far these
 have been proven](../README.md#how-far-these-have-been-proven)). The
 [install section](adoption-guide.md#3-install) shows the local commands and
 distinguishes the two clients' path spellings.
