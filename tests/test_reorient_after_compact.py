@@ -1223,6 +1223,27 @@ def test_a_worktree_of_a_service_whose_kit_folder_holds_only_working_files_reads
     _silent(_run(worktree))
 
 
+def test_the_main_checkout_of_a_service_whose_kit_folder_holds_only_working_files_reads_it_first(
+    tmp_path: Path,
+) -> None:
+    """Review K1: the specs layout, `orders` listed, its `.ai/` holding only `handoffs` with the
+    note this session wrote; the switch is on in the team project, the specs repository, which
+    also holds another task's open review start. A compaction in the main checkout of `orders`
+    reads `orders` first and then the team project, as a linked worktree reads itself first, so
+    the card names the note and not the other task's review start."""
+    ws = specs_team_layout(tmp_path / "layout")
+    orders, specs = ws / "orders", ws / "specs"
+    specs.joinpath(*_SWITCH).write_text(_ON, encoding="utf-8")
+    _record(specs, "someone-elses", _BASE)
+    note = _note(orders, "2026-01-02-card-task.md")
+    assert [entry.name for entry in (orders / ".ai").iterdir()] == ["handoffs"]
+
+    lines = _card(_run(orders))
+
+    assert os.path.realpath(note) in lines[1], lines[:2]
+    assert "someone-elses" not in "\n".join(lines), lines
+
+
 # Run as `python watch.py <script>`: loads the script as a module, then watches its `main()` with
 # an audit hook and writes, as JSON on stderr, every path it opens outside Python's own install
 # folders, every folder it lists and every process it starts.

@@ -4,12 +4,13 @@ card holds, and why, is in the Core README ("The compaction card hook"); this te
 maintainer of this file.
 
 - Off, the default, it costs the launcher's start and nothing more: it starts no process and
-  opens only the switch file and, in a linked worktree, its `.git` file, the `commondir` file of
-  the git folder that one names, and the main worktree's switch file. Git is never started: those
+  opens only switch files and, in a linked worktree, its `.git` file and the `commondir` file of
+  the git folder that one names. Git is never started: those
   two files name the main worktree, which alone holds what a project keeps out of git, such as
-  its notes and records. Outside a linked worktree the switch file is the one in the kit project
-  of `CLAUDE_PROJECT_DIR` (`kit_folder`), and a linked worktree whose main worktree holds no `.ai/`
-  of its own (`_kp_own`: none, or one of working files only) reads that one last. Finding it lists
+  its notes and records. Outside a linked worktree it reads `CLAUDE_PROJECT_DIR`, then its kit
+  project (`kit_folder`) when that is another folder, whose switch file is then a second one; a
+  linked worktree reads itself, then its main worktree, and when that holds no `.ai/` of its own
+  (`_kp_own`: none, or one of working files only) the kit project last. Finding it lists
   each `.ai/` it meets, to tell whether that holds only working files: once, but in a linked
   worktree the main worktree's up to twice (`decide` asks `_kp_own(main)`, then rule 2 of
   `kit_project` asks again). Where no folder from it up to its git top holds a `.ai/` of its own,
@@ -1051,8 +1052,8 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return ""
     main = main_worktree(project)
     launched = environ.get("CLAUDE_PROJECT_DIR")
-    if main is None:
-        folders = [kit_folder(project, launched)]
+    if main is None:  # the start folder first, as in a linked worktree, then its kit project
+        folders = list(dict.fromkeys([project, kit_folder(project, launched)]))
     elif _kp_own(main):  # the main worktree is a kit project of its own
         folders = [project, main]
     else:  # one of a listed service: its notes and records go to the team project
