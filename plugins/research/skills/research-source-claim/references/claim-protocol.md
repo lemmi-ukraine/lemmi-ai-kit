@@ -34,7 +34,7 @@ Claiming `S-014` from the pool:
    `| S-014 | https://… | … | | unclaimed | | |`
 2. `Edit` that exact line, changing `unclaimed` → `in-progress:O3` (and stamping `owner` = `O3`).
 3. **Edit succeeds** → you own `S-014`; analyze it.
-   **Edit fails** ("file modified since read") → another owner claimed it first → re-read, take the next
+   **Edit fails** (the `unclaimed` row is no longer found) → another owner claimed it first → re-read, take the next
    `unclaimed` row.
 4. When done, `Edit` `in-progress:O3` → `done`.
 

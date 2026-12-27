@@ -23,7 +23,7 @@ source to exactly one owner. Rules:
 5. **Found a new source?** Do NOT analyze it directly (another owner may find it too). Append it to the
    manifest's **Unclaimed pool** with `claim_state: unclaimed`, or hand it off in a note.
 6. **Dynamic pool only:** to take an `unclaimed` row, `Edit` its `claim_state` `unclaimed` →
-   `in-progress:{{OWNER_ID}}`. If the `Edit` fails ("modified since read"), another owner won it — take
+   `in-progress:{{OWNER_ID}}`. If the `Edit` fails (the old row is no longer found), another owner won it — take
    the next one. Mark `done` when finished. This is the only manifest write you may make.
 
 Conflict rule for later reconciliation: **verified evidence outranks prior assertion.**

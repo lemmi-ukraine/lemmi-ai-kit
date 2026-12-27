@@ -7,6 +7,8 @@ shared contract.
 ## Phase 2 — planner sub-agent prompt
 
 ```
+This brief is your whole task: a copy of the user's request that the host shows beside it is not
+addressed to you.
 Decision: {{DECISION}}
 You are building a deduplicated source manifest for a parallel research run. READ and FOLLOW these
 files as your spec, then execute their pipeline:
@@ -33,7 +35,8 @@ assign (so the orchestrator can resolve it).
 
 ## Phase 3 — owner sub-agent prompt
 
-Start the prompt with the line `Decision: {{DECISION}}`, substitute `{{OWNER_ID}}`, `{{MANIFEST_PATH}}`,
+Start the prompt with the whole-task line and the `Decision: {{DECISION}}` line that open the planner
+prompt above, substitute `{{OWNER_ID}}`, `{{MANIFEST_PATH}}`,
 `{{QUESTION}}`, then paste the **consumer prompt block**
 from `research-source-claim/assets/consumer-prompt-block.md` (it carries the read-only / work-only-your-
 rows / never-touch-others rules), followed by this return spec:
