@@ -2062,9 +2062,10 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
             "        A record names it by its path from the project, or from a folder that holds"
         )
         print(
-            "        the record. ./ and ../ are followed from the record's own folder. The bare name counts\n"
-            "        in a record beside the file alone, and a web address or a path with backslashes in none,\n"
-            "        since the same name elsewhere is another folder's file."
+            "        the record. ./ and ../ are followed from the record's own folder, but not in a line that\n"
+            "        changes the folder (`cd`, `pushd`, `git -C`). The bare name counts in a record beside the\n"
+            "        file alone, and a web address or a path with backslashes in none, since the same name\n"
+            "        elsewhere is another folder's file."
         )
         return 1
 

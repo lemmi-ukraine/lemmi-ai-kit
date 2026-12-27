@@ -3134,6 +3134,8 @@ def test_a_record_settles_no_brief_by_a_path_from_another_folder(
     result = _audit(consumer, "extraction", "--target", _BRIEF)
 
     assert result.returncode == 1 and "NOT SPENT" in result.stdout, _both(result)
+    why = "not in a line that changes the folder (`cd`, `pushd`, `git -C`)."
+    assert why in _fold(result.stdout), _both(result)
 
     _write(consumer.repo, record, "- `cat ./run.md`: D-3, after the CI/CD run\n")
     control = _audit(consumer, "extraction", "--target", _BRIEF)
@@ -4128,7 +4130,7 @@ def test_census_says_that_an_ignored_file_has_no_history(consumer: Consumer) -> 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
 _CONTINUATION = re.compile(r"\\\r?\n[ \t]*")
 _EVIDENCE_COMMAND = re.compile(r"\bevidence\b\s+--symbol\b[^\n]*")
-_SWEEP = "grep -rIn --exclude-dir=.git '<basename>' ."
+_SWEEP = "command grep -rIn --exclude-dir=.git '<basename>' ."
 _UNTRACKED_SWEEP = (
     "git grep --untracked --no-exclude-standard -I -n '<basename>' -- ':!.ai/tmp'"
 )
