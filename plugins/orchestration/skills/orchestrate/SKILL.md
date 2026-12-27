@@ -302,7 +302,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   reads) to sub-agents first. A compaction is not a hand-off: re-read the checkpoint and re-derive state from git before the next
   action (two coordinators that compacted once carried on so to a finished build or close). Write the continuation note at the first wave boundary and keep it current, for
   a crash, not as a plan to leave. Hand over to a successor only as the last resort, when you cannot shrink your own growth any more
-  or the operator asks, and end every wave with the decision: "continuing, N waves left" or "handing over: <reason>". A mechanism
+  or the operator asks, and end every wave with the decision: "continuing, N waves left; <what the operator waits for> due <time>, from <the measured run it rests on>" (else that time marked "a guess") or "handing over: <reason>". A mechanism
   invented mid-initiative goes into §2a before any hand-over: one orchestrator used headless dispatch 7×, its successor 0×.
 
 ### 2. Dispatch

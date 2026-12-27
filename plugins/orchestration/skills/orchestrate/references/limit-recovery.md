@@ -483,8 +483,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
 - **End a turn that waits on background work with what runs and when its result is due.**
-  Give the time as an estimate from a `date` reading and measured durations, never a guess. A
-  milestone line posted earlier does not cover the wait that follows it: in one build session, 5 of
-  11 operator turns asked about its state, 3 of them during waits on background workflows or gate
-  runs, after milestone lines had been posted, asking whether anything was running, how much was
-  done and what was left, and how long it would wait (observed, 2026-12-01).
+  Give the time from a `date` reading and name the measured run it rests on; for a kind of work with
+  no such run, mark the time "a guess", and never leave it out (in one project, 5 of 5 times that
+  named such a run held, and guesses for new kinds of work moved up to six times, observed December
+  2026). A milestone line posted earlier does not cover the wait that follows it: in one build
+  session, 5 of 11 operator turns asked about its state, 3 of them during waits on background
+  workflows or gate runs, after milestone lines had been posted, asking whether anything was
+  running, how much was done and what was left, and how long it would wait (observed, 2026-12-01).
