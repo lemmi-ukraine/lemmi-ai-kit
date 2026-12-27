@@ -55,14 +55,16 @@
 ### INFRA-MODIFIED: the lints and the drain audit no longer wait on a pipe that they find by themselves, and a yes says when `GIT_DIR` was left out
 - **What:**
   - `lint` and `drain_audit.py` do not open a named pipe, a socket or a device, or a link to one, in the place of a file that they find by themselves. They answer as for any other file they cannot read, in most places with the path and exit 2. A link to a regular file is read as before, and a link to the null device is an empty file;
+  - `lint` skips the changelog or the hypotheses ledger only when it is missing. A pipe, a folder or a dead link in its place is `NOT CHECKED` with its path, exit 2. `lint all` called it "not found, skipped" and passed;
   - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same paths, a yes of that checkout now says `GIT_DIR is set and is not used`: in `buffer_table.py`, `validate_register.py` (a line of its own), `verify_no_code_change.py`, `lint handoffs --resolve-anchors`, `cite-check --at`, `lint instructions`, `lint body` and `publish-check`. `drain_audit.py` prints a NOTE that also names the way out. No verdict and no exit code changes.
 - **Why:** git carries a link to `/dev/stdin` into every clone. With one in the place of `AGENTS.md`, `lint instructions` never ended where the caller holds its input open. And a no named the unused variable while a yes did not: a lesson that the project never committed read as committed, and code that the project's own commit holds in another form read as `identical=1  changed=0`.
 - **Limits:**
   - the answer itself still comes from the checkout around the project; only a `.git` file changes that;
-  - the note also stands where the answer is right: in another repository's linked-worktree hook that asks about a project below the top of its own checkout, and in a hook that got a relative `GIT_DIR` (as with `core.worktree`) and went into a subfolder;
-  - `usage lessons` and the usage share still write without that word, and `check_report.py` does not say it;
+  - the note also stands where the answer is right: in a linked-worktree hook that asks about a project below the top of another checkout, the main checkout of the same repository included, and in a hook that got a relative `GIT_DIR` (as with `core.worktree`) and went into a subfolder;
+  - `usage lessons` and the usage share still write without that word, `memory_routing_join.py --list` still takes a path without it that only the checkout around the project ignores, and `check_report.py` does not say it;
+  - a pipe in the place of the store's `README.md`, or of the changelog as `lint handoffs` reads it, is passed over without a word;
   - `lint body` still waits when the list of names in the git folder is itself a pipe.
-- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `body_lint.py`, `publish.py`, and `usage_commands.py` for a comment), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `tests/test_checks.py`, `tests/test_drain_audit.py`, `tests/test_git_hook_environment.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `cli.py`, `body_lint.py`, `publish.py`, and `usage_commands.py` for a comment), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `tests/test_checks.py`, `tests/test_drain_audit.py`, `tests/test_git_hook_environment.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `learning-consolidator`, `consolidation-critic`, `flow-mapping`, `plan-critic`, `branch-diff-review`, `agent-delegate`, `kit-setup` (`lint instructions`), the check of a pull request's text, and `publish-check`
 
 ### SKILL-MODIFIED: Prior Art keeps a cut private key out of the copy, and its checkers read a run mark and a plan's lines more strictly
@@ -76,10 +78,10 @@
 - **Affected workflows:** `practice-inventory`, `practice-fit`, and `prior-art-review`, which runs them
 
 ### SKILL-MODIFIED: a close line that a person writes into a hand-off is never a yes
-- **What:** when `close_state.py` still cannot measure after a refused path was corrected, the hand-off template takes only `no - close state unknown: <first line of its error>`. It let the person write `yes - ` or `no - ` with the script's reason.
-- **Why:** the seeded `AGENTS.md` forbids to call work safe to close without the script's own line, and the template allowed it. A `yes` written so passed `lint handoffs`, which cannot tell it from a measured one.
+- **What:** when `close_state.py` still cannot measure after a refused path was corrected, the hand-off template takes only `no - close state unknown: <first line of its error>`. It let the person write `yes - ` or `no - ` with the script's reason. The seeded `AGENTS.md` names the same line for a hand-off, and forbids any other that a person writes.
+- **Why:** the seeded `AGENTS.md` forbids to call work safe to close without the script's own line, and the template allowed it. A `yes` written so passed `lint handoffs`, which cannot tell it from a measured one. The same rule forbade every hand-written `Safe to close:` line, so a hand-off that followed it had none, and `lint handoffs` failed it.
 - **Limits:** `lint handoffs` still takes a hand-written `yes`: the form of the line is the same.
-- **Files:** `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/` (`ai/templates/handoff.md`, `templates/AGENTS.md`), `.ai/templates/handoff.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** every hand-off whose close line could not be measured
 
 ### SKILL-MODIFIED: the close line looks at files that git status is told to skip, and SIGQUIT ends its git too
