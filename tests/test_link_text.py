@@ -28,7 +28,9 @@ from test_shared_branch import (
 )
 from test_team_project import NO_MAINTENANCE, NO_NETWORK, git
 
+from lemmi_ai_kit import scaffold
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import load_manifest
 
 RULES = "# Billing\n\nTest command: `make check`\n"
 MANIFEST = '{"name": "b", "version": "1.0.0", "scripts": {"test": "jest"}}\n'
@@ -42,6 +44,12 @@ NOT_FOLLOWED = (
     "could not measure: a link that leads to no file of its repository; not opened"
 )
 NEVER_OPENED = "could not measure: a link; it is never opened"
+REPLACE_IT = "could not measure: it is a link; replace it with a file of its own"
+# A repository with a team map of its own.
+MONO: Files = {
+    "package.json": '{"workspaces": ["apps/*"]}\n',
+    "apps/web/package.json": MANIFEST,
+}
 
 
 @pytest.fixture(autouse=True)
@@ -325,3 +333,57 @@ def test_a_text_is_read_as_it_is_where_git_does_not_answer(
     code, out = read(capsys, texts)
 
     assert code == 0 and "make check" not in out, out
+
+
+@pytest.mark.parametrize(
+    ("name", "files"),
+    [
+        ("CLAUDE.md", {"CLAUDE.md": Link("AGENTS.md"), "AGENTS.md": RULES}),
+        ("AGENTS.md", {"AGENTS.md": Link("CLAUDE.md"), "CLAUDE.md": RULES}),
+        ("AGENTS.md", {"AGENTS.md": Link("docs/ai.md"), "docs/ai.md": RULES}),
+        (MAP_FILE, {MAP_FILE: Link("../docs/map.md"), "docs/map.md": "# Map\n"}),
+    ],
+)
+def test_no_write_of_the_map_changes_the_text_of_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, files: Files
+) -> None:
+    """For git the text is where the link leads: with the kit's lines in it, a clone that makes links
+    cannot make this one, or makes one to nowhere. A link itself is written through, as it was,
+    but for the CLAUDE.md that takes the team block."""
+    files = {**MONO, **files}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+    kept = (texts / "mono" / name).read_bytes()
+
+    assert read(capsys, links / "mono")[0] == 0
+    where = ("--tracked-location", str(texts / "mono"))
+    dry = said(capsys, texts / "mono", "service-index", *where)
+    code, out = read(capsys, texts / "mono")
+
+    assert (texts / "mono" / name).read_bytes() == kept
+    if name == "CLAUDE.md":
+        refused = f"{name} is a link; make it a file of its own to take the block"
+        assert (code, dry[0]) == (0, 0) and refused in out and refused in dry[1], out
+        for written in (MAP_FILE, "AGENTS.md"):
+            ours, theirs = (ws / "mono" / written for ws in (texts, links))
+            assert ours.read_bytes() == theirs.read_bytes()
+    else:
+        assert code == 2 and f"{name}: {REPLACE_IT}" in out, out
+        assert "nothing written" in out and dry == (code, out)
+        assert git(texts / "mono", "status", "--porcelain").strip() == ""
+
+
+@pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md"])
+def test_the_set_up_does_not_write_into_the_text_of_a_link(
+    tmp_path: Path, name: str
+) -> None:
+    files: Files = {name: Link("docs/ai.md"), "docs/ai.md": RULES}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(texts / "billing", files)
+
+    for ws in (links, texts):
+        report = scaffold.scaffold(ws / "billing", load_manifest(), reseed=True)
+
+        (found,) = [item for item in report.results if item.relative == name]
+        assert (found.action, found.link_reason) == ("skipped-link", "symbolic link")
+        assert git(ws / "billing", "status", "--porcelain", name, "docs").strip() == ""

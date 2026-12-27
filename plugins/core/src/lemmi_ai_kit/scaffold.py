@@ -79,6 +79,7 @@ from lemmi_ai_kit import (
     __version__,
     checks,
     core_manifest,
+    link_text,
     team_project,
     team_setup,
     workspace,
@@ -673,7 +674,8 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
 
     Asked only of a path a run would write, so a link the run leaves alone changes nothing
     in its report. In this order: the path is a link itself, dangling or not, so a
-    write would land wherever it points; a parent folder is a link that loops, or one of a
+    write would land wherever it points, or one that git holds as text (`link_text`), so a write
+    would change where it points; a parent folder is a link that loops, or one of a
     chain too deep, so the path cannot be resolved; the path resolves outside the project,
     through a parent folder that is a link (one that stays inside is followed); a parent folder
     is a link that leads to no folder, so none can be made there; a file there has a second
@@ -683,7 +685,7 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     the disk says so (`_inside`).
     """
     path = target / relative
-    if workspace.is_link(path):
+    if link_text.is_link(path):
         return "symbolic link"
     try:
         os.stat(path.parent)

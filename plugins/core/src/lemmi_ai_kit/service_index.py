@@ -433,6 +433,7 @@ NO_VALUE = "none"
 UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
 NOT_REGULAR = "it is not a regular file; not opened"
+REPLACE_LINK = "it is a link; replace it with a file of its own"
 # The two classes of a source file. A read file's content can change a kit column's value, so a
 # stamp holds its digest (`digest_file`: of the parts the readers take for a `package.json` and
 # the root `AGENTS.md` and `README.md`, of the bytes for the others); a file counted by its name
@@ -4400,9 +4401,7 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     if not workspace.present(path):
         return ()
     if workspace.is_link(path):
-        raise CouldNotMeasure(
-            path, None, "it is a link; replace it with a file of its own"
-        )
+        raise CouldNotMeasure(path, None, REPLACE_LINK)
     opened = workspace.guard(folder, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
@@ -4517,10 +4516,11 @@ def _current(folder: Path, path: Path) -> bytes | None:
 
 def _linked_file(path: Path) -> bool:
     """Whether the file at `path` is a link, which the team block is never written through: a
-    symlink or a junction (`workspace.is_link`), or a hard link, a regular file with a second
-    name, which the scaffold counts as a link too: a write would land in the file it links to.
-    False when nothing is there; could not measure when the system refuses to say."""
-    if workspace.is_link(path):
+    symlink or a junction, one that git holds as text here (`link_text.is_link`), or a hard link, a
+    regular file with a second name, which the scaffold counts as a link too: a write would land in
+    the file it links to. False when nothing is there; could not measure when the system refuses to
+    say."""
+    if link_text.is_link(path):
         return True
     try:
         status = os.lstat(path)
@@ -5313,6 +5313,8 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     agents = tracked / RULES_FILE
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
+        if link_text.is_text(path):  # a link on this disk is written through
+            raise CouldNotMeasure(path, None, REPLACE_LINK)
         overviews = workspace.marked_blocks(folder, path, workspace.OVERVIEW)
         if len(overviews) > 1:
             raise CouldNotMeasure(
