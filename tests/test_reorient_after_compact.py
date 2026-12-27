@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from test_kit_project import linked_worktree, specs_team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOK = _REPO_ROOT / "plugins" / "core" / "hooks" / "reorient_after_compact.py"
@@ -1197,6 +1198,31 @@ def test_the_project_folder_is_searched_before_the_main_worktree(
     assert os.path.realpath(in_main) in _card(_run(linked))[1]
 
 
+def test_a_worktree_of_a_service_whose_kit_folder_holds_only_working_files_reads_the_team_project(
+    tmp_path: Path,
+) -> None:
+    """kit-project-local-only#TC-06 (#AC-04): the specs layout, `orders` listed, its `.ai/` holding
+    only `tasks`, and a linked worktree of `orders` beside it. The switch and the note this session
+    wrote are only in the team project, the specs repository: a compaction in the worktree prints
+    the card from there, because a `.ai/` of task notes alone no longer makes `orders` a kit project
+    of its own. Control: with `orders/.ai/learnings/` made, `orders` is one again, and the card is
+    not printed."""
+    ws = specs_team_layout(tmp_path / "layout")
+    orders, specs = ws / "orders", ws / "specs"
+    identity = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+    _git(orders, *identity, "commit", "-q", "--allow-empty", "-m", "first")
+    (orders / ".ai" / "tasks").mkdir(parents=True)
+    worktree = linked_worktree(orders, ws / "orders-fix")
+    specs.joinpath(*_SWITCH).write_text(_ON, encoding="utf-8")
+    note = _note(specs, "2026-01-02-card-task.md")
+
+    lines = _card(_run(worktree))
+    (orders / ".ai" / "learnings").mkdir()
+
+    assert os.path.realpath(note) in lines[1], lines[:2]
+    _silent(_run(worktree))
+
+
 # Run as `python watch.py <script>`: loads the script as a module, then watches its `main()` with
 # an audit hook and writes, as JSON on stderr, every path it opens outside Python's own install
 # folders, every folder it lists and every process it starts.
@@ -1253,10 +1279,12 @@ def test_switched_off_it_starts_no_process_and_reads_only_the_switch_files(
     tmp_path: Path,
 ) -> None:
     """The aim of review row 5 (CH-03), with the switch file absent, the default every adopter
-    gets: the hook starts no process, lists no folder and opens the project's switch file alone;
-    in a linked worktree, that, its `.git` file, the `commondir` that names and the main
-    worktree's switch file. The control: the same probe sees a planted script open a file, list a
-    folder and start a process."""
+    gets: the hook starts no process and opens the project's switch file alone; in a linked
+    worktree, that, its `.git` file, the `commondir` that names and the main worktree's switch
+    file. Outside a repository it lists no folder; in a repository whose `.ai/` it meets, it lists
+    that `.ai/` once, to tell whether it holds only working files (kit-project-local-only#TC-10).
+    The control: the same probe sees a planted script open a file, list a folder and start a
+    process."""
 
     def seen(project: Path, script: Path = _HOOK) -> list[str]:
         printed, events = _watched(tmp_path, project, script)
@@ -1282,13 +1310,14 @@ def test_switched_off_it_starts_no_process_and_reads_only_the_switch_files(
     outside = _project(tmp_path, "outside any repository", switch=None)
     assert seen(outside) == [switch(outside)]
     main, linked = _worktrees(tmp_path)
-    assert seen(main) == [switch(main)], "a plain checkout"
+    assert seen(main) == ["os.scandir", switch(main)], "a plain checkout"
     admin = main / ".git" / "worktrees" / "linked"
     assert sorted(seen(linked)) == sorted(
         [
             switch(linked),
             os.path.realpath(linked / ".git"),
             os.path.realpath(admin / "commondir"),
+            "os.scandir",
             switch(main),
         ]
     )
