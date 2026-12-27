@@ -52,8 +52,10 @@ A path in a file is followed on the disk. `./x.md` and `../x.md` are read from t
 path such as `tasks/x.md` from that folder and from each one around it, so in a service of a monorepo it is
 the service's own. The target also counts as it was typed and in full. A bare name `x.md` counts beside the
 file alone, since many files share one, and a folder's name is a word until a slash and something that it
-holds follow. A path that leads nowhere still counts where it ends as the target's does. In a document one
-that leads to something else does not; a program may be started in another folder, so there it counts.
+holds follow. A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
+`<initiative>/x.md`; a program holds the end of the target's path behind a variable; or it is `./x.sh` in a
+file that names the folder of `x.sh`, as after `cd <folder> &&`. In a document a path that leads to something
+else does not count; a program may be started in another folder, so there it does.
 A record settles only what it names in full or by such a path; where that path leads to a file nearer to
 the record, it settles that one.
 
@@ -62,7 +64,8 @@ working folder and the target lie elsewhere (for a worktree it may be the main c
 worktrees of the repository and the repositories beside the searched folders, what `--within` leaves out, a
 link to a folder elsewhere, and what cannot be opened. None of these changes the exit code, so read a pass
 beside "it cannot be opened" as not measured. The census, `kinds` and `coverage` end with 2 for a folder that
-they cannot open, and `extraction` for a record.
+they cannot open, and `extraction` for a record. Where `refs`, `fundep` or `evidence` passes beside something
+that cannot be opened, its last line says NOT MEASURED in full.
 
 A home folder under git may hold a million files. Past 100,000 files around the project the answer is
 exit 2, or exit 1 with what was found until then, and `--within <folder>` names the outermost folder to
@@ -73,15 +76,23 @@ What a pass does not prove
 These gates read one line after the other, so a pass is no proof that nothing reads the file. They do not
 see:
   * `fundep`: a path that the program puts together in a way that no line shows, such as a name that it
-    takes from a list or an argument, or a folder in parts in several lines; and a program of a type that
-    the answer does not list.
+    takes from a list or an argument, or a folder in parts in several lines; an import by an alias (`@/x`),
+    with the name on a later line, or through a changed search path (`sys.path`); a folder's bare name in
+    a program that does not name the folder around it and is no shell script, Python or YAML; and a program
+    of a type that the answer does not list.
   * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`): ask `fundep`
-    too. It opens every type, but leaves out a file with a NUL byte near its start, such as a UTF-16 script.
-  * `refs`, `fundep` and `extraction`: a path through a link that gives the target another name.
-  * `refs`, `fundep` and `extraction`: what lies in `.ai/tmp`, `backups`, `node_modules` or `__pycache__`.
-    `kinds` and `coverage` leave out the last two alone, and name each such folder.
+    too. It opens every type.
+  * `refs` and `fundep`: a script in UTF-16. `refs` opens no file with a NUL byte near its start.
+  * `refs`, `fundep` and `extraction`: a path through a link that gives the target another name; one in other
+    letter case, which a Mac or Windows opens all the same; one without its ending (`[[0001-x]]`) or with
+    Markdown's `\\_`.
+  * `refs`, `fundep` and `extraction`: what lies in `.ai/tmp`, `backups`, `.git` (a hook may run the target),
+    `node_modules` or `__pycache__`. `kinds` and `coverage` leave out the last three alone, and name each
+    `node_modules` and `__pycache__`.
   * `refs`, `fundep` and `extraction`: a worktree or a clone beside the project, unless a searched folder
     lies around both. The answer names them; `--within` can name a folder around them, which is then read.
+  * `extraction`: what a line means. "Next session: run briefs/x.md" holds no open word and reads as settled,
+    so read each line that it prints.
 `evidence` cannot tell what a code file does with the symbol: a test, a script or a comment that holds it
 reads IMPLEMENTED. In a spec folder it is a sketch and reads SPEC-ONLY.
 
@@ -107,16 +118,17 @@ Subcommands
   evidence  Classify a symbol as CODE / SPEC-ONLY / DOC-ONLY / ABSENT in a ref (--ref, default HEAD),
             and flag it if it is shared across several spec directories on disk (a shared
             symbol proves nothing about any one). --spec-root names the folder that holds the specs
-            (default .specs); without such a folder nobody looks for a shared symbol, and the answer
-            says so. The symbol is searched as a fixed string, never as a pattern. A hit in a file type
-            counted as neither code nor documentation is NO VERDICT; --code-suffix counts a type as code.
+            (default .specs); without such a folder nobody looks for a shared symbol and a sketch
+            counts as code, and the answer says so. The symbol is searched as a fixed string, never as
+            a pattern. A hit in a file type counted as neither code nor documentation is NO VERDICT;
+            --code-suffix counts a type as code.
   refs      Inbound-reference sweep for a deletion target, using a working-tree walk of
             every non-binary file -- `git grep` reads the index and cannot see untracked
             files. One that is not on the disk could not be measured, unless git still knows it:
             then what is found are references to a file that is gone, and nothing found says nothing
-            of a file that was renamed. Two kinds of line are printed as expected and not counted: those
-            of the clean-up plan that --plan names, and for a brief that is still there the settled
-            record that `extraction` asks for.
+            of a file that was renamed. A link to the target is a reference too. The lines of the clean-up
+            plan that --plan names are printed as expected and not counted. The record that settles a brief is
+            counted: read it, and repoint it once the brief is gone.
   coverage  Assert that every FILE under a root is dispositioned by the plan document, so a
             partial audit cannot present itself as a complete one. A name after a slash is the end of
             a path: the plan for `b/spec.md` does not cover `a/spec.md`. A bare name counts where no
@@ -164,6 +176,13 @@ DOC_SUFFIXES = frozenset({".md", ".txt", ".rst"})
 # git treats a file as binary when a NUL byte shows up in this many leading bytes; the
 # reference sweeps below skip such files exactly as `git grep -I` does.
 BINARY_SNIFF_BYTES = 8000
+
+# In a program of these types `fundep` counts a folder's bare name in a line with a slash. In any other, as
+# in `import { auth } from "./lib"` or a rule `auth: src/a.c`, it is a word unless the program also names the
+# folder around it.
+BARE_NAME_SUFFIXES = frozenset(
+    {".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".py", ".yaml", ".yml"}
+)
 
 # Reference sweeps skip these: archives and scratch, where a stale pointer is expected and
 # rewriting one would falsify a historical record.
@@ -641,13 +660,21 @@ _RELATIVE = re.compile(rf"(?:(?<![\w./-])|(?<=_))\.\.?/{_PATH_CHAR}*")
 # What a program writes between two parts of a path: `"billing", "x.json"` or `"billing" / "x.json"`.
 _PARTS = re.compile(r"""["']\s*[,/]\s*[bfru]*["']""")
 
+# What a program fills in, or a batch file reads as its own folder: `'%s/x' % HERE`, `%~dp0x`.
+_HOLE = re.compile(r"%s|%~dp0")
+
+# What an import names, in Python and in JavaScript.
+_IMPORT = re.compile(r"\s*(?:from\s+([\w.]+)\s+)?import\s+\(?([\w.,\s]*)")
+_REQUIRE = re.compile(r"""\b(?:from|import|require)\s*\(?\s*["']([^"']+)["']""")
+_MODULE = re.compile(r"\.[cm]?[jt]sx?$")
+
 # Behind one of these the beginning of a path is not in the text: `$HERE/x`, `${HERE}/x`, `$(pwd)/x`,
 # `"$HERE"/x`, `HERE + "/x"`, `%HERE%\x`, `*/x`.
 _BUILT = tuple("$~})\"'`%*")
 
 # A name that follows the target's own and goes on as the name of another folder: `-v2/` in `billing-v2/x`.
 # Only ASCII letters count, since a script without blanks sets its words right behind a path.
-_ANOTHER_FOLDER = re.compile(r"[-._]*[A-Za-z0-9][\w.-]*/")
+_ANOTHER_FOLDER = re.compile(r"[-._]?[A-Za-z0-9][\w.-]*/")
 
 
 def _path_from(root: Path, target: str) -> str:
@@ -709,7 +736,18 @@ def _git_holder(path: Path) -> str:
 _CUT = "only a part of it: too many files"
 
 # What the readers of a target are not looked for in; each answer says so.
-_LEFT_OUT = "not what lies in .ai/tmp, backups, node_modules or __pycache__"
+_LEFT_OUT = "not what lies in .ai/tmp, backups, .git, node_modules or __pycache__"
+
+_SHUT = "it cannot be opened"
+
+
+def _say_unread(count: int) -> None:
+    """The last line of an answer that found nothing and could not read everything."""
+    if count:
+        print(
+            f"\nNOT MEASURED in full: {count} file(s) or folder(s) could not be opened, see above. This is"
+            " no pass."
+        )
 
 
 @dataclass
@@ -740,19 +778,25 @@ class _Sweep:
     longer: list[str] = field(init=False)  # neighbours whose name begins with its own
     ways: set[str] = field(init=False)  # `leads` as text
     led: dict[str, bool] = field(default_factory=dict, init=False)  # places looked up
+    links: list[Path] = field(default_factory=list, init=False)  # to the target
+    short: set[str] = field(init=False)  # its path from `.specs`, unless it is one word
 
     def __post_init__(self) -> None:
         own = self.target.name
         last = {own, *(Path(one).name for one in self.typed)} - {"", ".."}
         forms = [form for one in sorted(last) for form in _forms(Path(one))]
-        self.called = list(
-            dict.fromkeys(each for form in forms for each in (form, *_in_a_link(form)))
-        )
+        self.called = list(dict.fromkeys(forms))
         beside: list[str] = []
         with contextlib.suppress(OSError):
             beside = os.listdir(self.target.parent)
         self.longer = [one for one in beside if one.startswith(own) and one != own]
         self.ways = {_forms(one)[0] for one in (self.target, *self.leads)}
+        self.short = {
+            _forms(way.relative_to(top))[0]
+            for way in (self.target, *self.leads)
+            for top in way.parents
+            if top.name == ".specs" and top != way.parent
+        }
 
     def files(self) -> Iterator[Path]:
         """Each file outside the target, once. Archives and scratch are left out by the path from the
@@ -763,6 +807,9 @@ class _Sweep:
             for folder, below, names in os.walk(top, onerror=self._note_folder):
                 at = Path(folder)
                 rel = f"/{at.relative_to(top).as_posix()}/".replace("/./", "/")
+                self.links += [
+                    at / one for one in (*below, *names) if self._leads_in(at / one)
+                ]
                 below[:] = [
                     name
                     for name in below
@@ -781,7 +828,7 @@ class _Sweep:
                         yield path
             done.add(top)
 
-    def note(self, path: Path, reason: str = "it cannot be opened") -> None:
+    def note(self, path: Path, reason: str = _SHUT) -> None:
         """`path` was not read: the answer says so."""
         self.unread.setdefault(reason, []).append(path)
 
@@ -796,6 +843,14 @@ class _Sweep:
         if not any(real.is_relative_to(top) for top in self.folders):
             self.note(folder, "a link to a folder elsewhere")
         return True
+
+    def _leads_in(self, path: Path) -> bool:
+        """Is `path` a link to the target or to what lies in it?"""
+        return (
+            os.path.islink(path)  # and no error where the folder cannot be entered
+            and path != self.target
+            and Path(os.path.realpath(path)).is_relative_to(self.target)
+        )
 
     def _is_file(self, path: Path) -> bool:
         try:
@@ -847,14 +902,19 @@ class _Sweep:
 
     def may_name(self, text: str) -> bool:
         """Does `text` hold a name of the target at all? Asked first, since most files do not."""
-        return any(one in text for one in self.called)
+        if any(one in text for one in self.called):
+            return True
+        # A link writes a name with a blank or a letter that is not plain in another way.
+        plain = re.fullmatch(r"[\w.~-]+", self.target.name, re.ASCII)
+        return not plain and any(one in _decoded(text) for one in self.called)
 
-    def is_named(self, line: str, path: Path) -> bool:
-        """Does this line of the file `path` name the target, or what lies in it?"""
-        for one in _slashes(line):
+    def is_named(self, line: str, path: Path, named: bool) -> bool:
+        """Does this line of the file `path` name the target, or what lies in it? `named` says that the file
+        names the target's folder."""
+        for one in _readings(line):
             own = self._without_others(one, path)
             if (
-                self.is_led(one, path)
+                self.is_led(one, path, named)
                 or self.is_cited(own, path)
                 or any(self._is_known(name, own, path) for name in self.names_for(path))
             ):
@@ -865,23 +925,28 @@ class _Sweep:
         """Does this line of the program `path` read the target? `named` says that the program names the
         target's folder. No path that leads elsewhere is passed over here: a program reads it from the
         folder where it is started, which its text does not show."""
-        lines = _slashes(line)
+        lines = _readings(_HOLE.sub("$/", line))
         for one in dict.fromkeys([*lines, *(_PARTS.sub("/", each) for each in lines)]):
-            if self.is_led(one, path) or self._is_built(one, path, named):
+            if self.is_led(one, path, named) or self._is_built(one, path, named):
                 return True
             if self.is_cited(one, path):
                 return True
+        if self.is_folder() and path.suffix not in BARE_NAME_SUFFIXES and not named:
+            return False
         # A program addresses a file by its path, so its bare name counts here only beside a slash.
         return "/" in line and any(
             self.is_end(line, name) for name in self.names_for(path)
         )
 
-    def is_led(self, line: str, path: Path) -> bool:
+    def is_led(self, line: str, path: Path, named: bool = False) -> bool:
         """Does a path in this line of the file `path` lead to the target on the disk?
 
         `./` and `../` are followed from the file's own folder. A path without them is, too, and from
         each folder around that. A file's bare name counts beside the file alone, since many files share
-        one, and a folder's name is a word unless a slash and something that lies in the folder follow."""
+        one, and a folder's name is a word unless a slash and something that lies in the folder follow.
+
+        A path that leads nowhere leads to the target where it is its path from `.specs`, and as `./x`
+        where the file is `named` to name the target's folder: `cd <folder> && ./x`."""
         for before, way, rest in self._paths_in(line):
             if before in ("$", "~"):
                 continue
@@ -890,19 +955,23 @@ class _Sweep:
                 if way.split("/", 1)[0] not in ("", ".", ".."):
                     folders = list(path.parents)
             elif self.is_folder():
-                if (
-                    rest is not None
-                    and self.target.parent in path.parents
-                    and self._is_below(rest, path)
-                ):
+                if rest is not None and self._is_below(rest, path):
                     return True
                 continue
             if any(self._is_it(folder, way) for folder in folders):
                 return True
+            end = re.sub(r"^(?:\.\.?/)+", "", way)
+            lost = not any(os.path.lexists(folder / way) for folder in folders)
+            if lost and _forms(Path(end))[0] in self.short:
+                return True
+            # A program may change into the folder, and a file of that name may lie beside it too.
+            aside = named and end == self.target.name and not self.is_folder()
+            if aside and end != way and (lost or path.suffix not in DOC_SUFFIXES):
+                return True
         return False
 
     def _paths_in(
-        self, line: str, goes_on: re.Pattern[str] = re.compile("[-._]*[A-Za-z0-9]")
+        self, line: str, goes_on: re.Pattern[str] = re.compile("[-._]*[A-Za-z0-9\0]")
     ) -> Iterator[tuple[str, str, str | None]]:
         """For each path of `line` that has the target's name as a part: the character before it, the path
         up to that name, and what follows behind a slash. `goes_on` says when a name is a longer one."""
@@ -915,7 +984,8 @@ class _Sweep:
         for found in _PATH_TEXT.finditer(line):
             if "\0" not in found[0]:
                 continue
-            parts = found[0].split("/")
+            # Two slashes begin a web address, which Windows takes for a folder of another machine.
+            parts = re.sub("/{2,}", "/", found[0]).split("/")
             if parts[0] in ("_..", "_."):  # Markdown's `_../name_`
                 parts[0] = parts[0][1:]
             for at, part in enumerate(parts):
@@ -951,6 +1021,12 @@ class _Sweep:
         not where it is words, as in `the <name>/search teams`."""
         rest = rest.rstrip("/._-")
         inside = self.target / rest
+        if self.target.parent not in path.parents:  # there the name alone is a word
+            way = f"{self.target.name}/{rest}"
+            return bool(rest) and (
+                os.path.lexists(inside)
+                and not any(os.path.lexists(folder / way) for folder in path.parents)
+            )
         if not rest or os.path.lexists(inside):
             return True
         # A name may stand without its ending: `<folder>/plan` for `<folder>/plan.md`.
@@ -1139,12 +1215,14 @@ class _Sweep:
             and (top == self.here or not top.is_relative_to(self.here))
         ]
         lines = [_searched(self.target, label="target"), _searched(*whole)]
-        rows = [f"{one.as_posix()} (--within leaves it out)" for one in self.left]
-        rows += _holder_aside([*self.folders, *self.left])
-        for reason, paths in self.unread.items():
+        rows: list[str] = []
+        for reason in sorted(self.unread, key=lambda one: one != _SHUT):
+            paths = self.unread[reason]
             rows += [f"{self.shown(path)} ({reason})" for path in paths[:5]]
             if len(paths) > 5:
                 rows.append(f"... +{len(paths) - 5} more ({reason})")
+        rows += [f"{one.as_posix()} (--within leaves it out)" for one in self.left]
+        rows += _holder_aside([*self.folders, *self.left])
         if rows:
             lines.append(_rows("not searched", rows))
         if self.held:
@@ -1186,15 +1264,46 @@ class _Sweep:
         print(f"  --within {shlex.quote(self.project.as_posix())}")
 
 
-def _slashes(line: str) -> list[str]:
-    """`line`, and as it reads when a backslash parts folders, as Windows writes a path."""
-    return list(dict.fromkeys((line, line.replace("\\", "/"))))
+def _decoded(text: str) -> str:
+    """`text` with each `%20` of a link read as what it stands for."""
+    return re.sub(
+        rb"%([0-9A-Fa-f]{2})",
+        lambda found: bytes.fromhex(found[1].decode()),
+        text.encode("utf-8", "replace"),
+    ).decode("utf-8", "replace")
+
+
+def _readings(line: str) -> list[str]:
+    """`line`, as it reads when a backslash parts folders, as Windows writes a path, and as a link."""
+    return list(dict.fromkeys((line, line.replace("\\", "/"), _decoded(line))))
+
+
+def _imported(line: str, program: str, ending: str) -> str:
+    """The files of the type `ending` that `line` of a program of the type `program` imports, as paths."""
+    if program == ".py" and ending in (".py", ""):
+        found = _IMPORT.match(line)
+        if not found:
+            return ""
+        start = (found[1] or "").replace(".", "/")
+        lead = f"{start}/" if start.strip("/") else start
+        names = [one.split()[0] for one in found[2].split(",") if one.strip()]
+        # `from a import b` may mean `a.py` or `a/b.py`. A dot before a name is the folder of the program,
+        # and each further one a folder up.
+        ways = [
+            re.sub("^/(/*)", lambda up: "./" + "../" * len(up[1]), one)
+            for one in (start, *(lead + one.replace(".", "/") for one in names))
+        ]
+    elif _MODULE.match(program) and (_MODULE.match(ending) or ending == ".json"):
+        ways = [_MODULE.sub("", one) for one in _REQUIRE.findall(line)]
+    else:
+        return ""
+    return " ".join(f"{one}{ending}" for one in ways)
 
 
 def _is_longer(before: str, one: str, path: Path) -> bool:
     """Do the words `before` belong to the path `one` in the file `path`? `old <folder>/x.md` is no
     `<folder>/x.md` where a folder `old <folder>` holds one."""
-    words = re.split(r"[\"'`()<>\[\]{}|,;:*]", before)[-1]
+    words = re.split(r"[\"'`()<>\[\]{}|,;:*]|[\\/]{2,}", before)[-1]
     starts = [0, *(found.end() for found in re.finditer(r"\s", words))]
     return any(
         words[start:].strip() and os.path.lexists(folder / f"{words[start:]}{one}")
@@ -1404,13 +1513,6 @@ def _sweep_for(target: str, within: str | None) -> _Sweep:
         for one in found:
             sweep.note(one, reason)
     return sweep
-
-
-def _in_a_link(name: str) -> tuple[str, str]:
-    """`name` as a link writes it: its blanks alone encoded, or each byte that is no plain character."""
-    plain = re.compile(rb"[^A-Za-z0-9_.~/-]")
-    whole = plain.sub(lambda found: b"%%%02X" % found[0][0], os.fsencode(name))
-    return name.replace(" ", "%20"), whole.decode("ascii")
 
 
 def _forms(path: Path) -> list[str]:
@@ -1864,7 +1966,9 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
         if not sweep.may_name(body):
             continue
         for lineno, line in enumerate(body.splitlines(), 1):
-            if not sweep.may_name(line) or not sweep.is_mentioned(line, path):
+            if not sweep.may_name(line) or not any(
+                sweep.is_mentioned(one, path) for one in _readings(line)
+            ):
                 continue
             row = (sweep.shown(path), lineno, line.strip()[:88])
             if sweep.is_open(line):
@@ -1971,7 +2075,7 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
         except OSError:
             sweep.note(path)
             continue
-        if not sweep.may_name(body):
+        if sweep.target.stem not in body and not sweep.may_name(body):
             continue
         named = _stands_whole(body, sweep.target.parent.name)
         for lineno, line in enumerate(body.splitlines(), 1):
@@ -1980,9 +2084,12 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
                 continue  # a comment mentioning the path is a citation, not a dependency
             # A same-named file in another directory is none: `.specs/<another-initiative>/<script>.py`
             # that names ITSELF was scored a dependency on this initiative's `<script>.py` (2026-08-19).
-            if not sweep.may_name(line) or not sweep.is_run(line, path, named):
-                continue
-            if sweep.only_itself(line, path, base):
+            modules = _imported(line, path.suffix, sweep.target.suffix)
+            if not (modules and sweep.is_led(modules, path)) and (
+                not sweep.may_name(line)
+                or not sweep.is_run(line, path, named)
+                or sweep.only_itself(line, path, base)
+            ):
                 continue
             hits.append((path, lineno, stripped[:88]))
             sweep.weigh(line, path)
@@ -2018,6 +2125,7 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
         "PASS  no executable was found that names this path. That is no proof that none reads it: a script\n"
         "      may build the path, and one of another type was not opened. Look into those yourself."
     )
+    _say_unread(len(sweep.unread.get(_SHUT, [])))
     return 0
 
 
@@ -2141,18 +2249,19 @@ def cmd_evidence(
     if spec_roots:
         print(_searched(*spec_roots, label="specs"))
     owners = [(folder, *_spec_dirs_naming(folder, symbol)) for folder in spec_roots]
-    aside = [f"{one.as_posix()} (--within leaves it out)" for one in left]
-    aside += _holder_aside([*around, *left])
     unread = [path for _, _, paths_there in owners for path in paths_there]
-    aside += [f"{path.as_posix()} (it cannot be opened)" for path in unread[:5]]
+    aside = [f"{path.as_posix()} ({_SHUT})" for path in unread[:5]]
     if len(unread) > 5:
-        aside.append(f"... +{len(unread) - 5} more (it cannot be opened)")
+        aside.append(f"... +{len(unread) - 5} more ({_SHUT})")
+    aside += [f"{one.as_posix()} (--within leaves it out)" for one in left]
+    aside += _holder_aside([*around, *left])
     if aside:
         print(_rows("not searched", aside))
     if not spec_roots:
         print(
             f"  NOTE  there is no folder {spec_root} here, so nobody looked whether the symbol is SHARED by\n"
-            "        several specs. Name the folder that holds them with --spec-root."
+            "        several specs, and a sketch in it counts as code. Name the folder that holds the specs with\n"
+            "        --spec-root."
         )
     if code:
         verdict = "IMPLEMENTED"
@@ -2222,20 +2331,9 @@ def cmd_evidence(
             print(f"          {path.as_posix()}")
         return 1
 
+    if code:
+        _say_unread(len(unread))
     return 0 if code else 1
-
-
-def _is_scaffolding(sweep: _Sweep) -> bool:
-    """Is the target a brief or another file of that kind? The manifest of its initiative decides first."""
-    if sweep.is_folder():
-        return False
-    for folder in sweep.target.parents:
-        if (folder / MANIFEST_NAME).is_file():
-            rules = _load_manifest(folder, ".", None)
-            rel = sweep.target.relative_to(folder).as_posix()
-            return _classify(rel, [*rules, *DEFAULT_KIND_RULES]) == KIND_SCAFFOLDING
-    rel = sweep.target.as_posix()
-    return _classify(rel, list(DEFAULT_KIND_RULES)) == KIND_SCAFFOLDING
 
 
 def cmd_refs(target: str, within: str | None = None, plan: str | None = None) -> int:
@@ -2249,16 +2347,14 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
     and binary files, the one filter `git grep -I` also applies: a suffix list cannot know
     which language cites the target (a C# comment naming a spec folder was never opened).
 
-    Two kinds of line are expected and not counted, but printed: one of `plan`, the clean-up plan, which
-    names each file that it removes, and for a brief the settled record that `extraction` asks for.
+    A line of `plan`, the clean-up plan, which names each file that it removes, is printed and not counted.
+    The record that settles a brief is counted: no word tells it from one that sends the next session there.
     """
     try:
         sweep = _sweep_for(target, within)
         own_plan = None if plan is None else _as_listed(repo_root() / plan)
         if own_plan is not None and not own_plan.is_file():
             raise ValueError(f"there is no plan {plan}")
-        # Once the brief is gone, its record points at a hole and is to be repointed as any other line.
-        is_brief = not sweep.held and _is_scaffolding(sweep)
     except (OSError, ValueError) as error:
         return _unmeasured(target, error)
     live: list[tuple[Path, int, str]] = []
@@ -2272,18 +2368,20 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
             continue
         if text is None or not sweep.may_name(text):
             continue
-        settles = is_brief and _is_record(path) and sweep.is_own(path)
+        named = _stands_whole(text, sweep.target.parent.name)
         for lineno, line in enumerate(text.splitlines(), 1):
-            if not sweep.may_name(line) or not sweep.is_named(line, path):
+            if not sweep.may_name(line) or not sweep.is_named(line, path, named):
                 continue
             row = (path, lineno, line.strip()[:90])
-            if path == own_plan or (
-                settles and not sweep.is_open(line) and sweep.is_settled(line, path)
-            ):
+            if path == own_plan:
                 expected.append(row)
                 continue
             live.append(row)
             sweep.weigh(line, path)
+    live += [
+        (path, 0, "a link to it: it hangs once this is gone") for path in sweep.links
+    ]
+    sweep.sure |= bool(sweep.links)
 
     print(f"REFS  target={target}\n{sweep.report()}")
     print(
@@ -2299,9 +2397,7 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
     if len(live) > 25:
         print(f"    ... +{len(live) - 25} more")
     if expected:
-        print(
-            f"  expected, not counted   : {len(expected)}  (the clean-up plan, or a record that settles this brief)"
-        )
+        print(f"  expected, not counted   : {len(expected)}  (the clean-up plan)")
         for path, lineno, line in expected:
             print(f"    expected {sweep.shown(path)}:{lineno}: {line}")
 
@@ -2319,7 +2415,10 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
         sweep.print_cut()
         sweep.print_hint([path for path, _, _ in live], 25)
         return 1
-    return _unmeasured(target, sweep.cut + sweep.less) if sweep.cut else 0
+    if sweep.cut:
+        return _unmeasured(target, sweep.cut + sweep.less)
+    _say_unread(len(sweep.unread.get(_SHUT, [])))
+    return 0
 
 
 def _disposed(text: str, above: str, entry: str, twins: dict[str, list[str]]) -> bool:
@@ -2593,4 +2692,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        code = main()
+    except OSError as error:
+        # A manifest or a plan that cannot be opened is no failed gate.
+        print(f"FAIL  could not measure: {error}")
+        code = 2
+    sys.exit(code)

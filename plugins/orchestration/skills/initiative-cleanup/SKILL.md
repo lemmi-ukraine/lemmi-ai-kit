@@ -76,7 +76,7 @@ you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orch
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular. It flags nothing for a git-ignored file in a
-`node_modules` or `__pycache__` folder. `kinds` and `coverage` leave out those two alone and name each one they meet; what lies in a `backups` or `.ai/tmp` folder below the initiative is counted, so give it a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
+`node_modules` or `__pycache__` folder. `kinds` and `coverage` leave out those two, which they name, and `.git`; what lies in a `backups` or `.ai/tmp` folder below the initiative is counted, so give it a row in the plan. It names each repository below `.specs` and fails: look into those yourself before you delete.
 It fails when `.specs` is itself a repository, worktree or submodule. Then run it, here and in Step 5.5a, as `(cd .specs && <command> census --root <initiative>)`, in brackets, so that every other command still runs in the project root:
 
 ```bash
@@ -142,8 +142,8 @@ SHAs are not ancestors while the content *is* in `dev`.
 
 ```bash
 git fetch --prune origin                              # REQUIRED FIRST — nothing else refreshes origin/*
-git rev-parse --verify origin/dev                     # the ref must resolve, or the next line lies; in a fork's clone, read `dev` from the repository the pull requests go to,
-git grep -l '<symbol the work introduced>' origin/dev  # "did it land?" — ask content, not ancestry; there as `branch-diff-review` step 1 does, and keep a ref made for it until Step 5.5a has run
+git rev-parse --verify origin/dev                     # the ref must resolve, or the next line lies
+git grep -l '<symbol the work introduced>' origin/dev  # "did it land?" — ask content, not ancestry; in a fork's clone, read `dev` as `branch-diff-review` step 1 does, and keep a ref made for it until Step 5.5a has run
 ```
 
 **A status cell is a claim with a date.** Write the date next to it.
@@ -417,14 +417,14 @@ for sym in <every 4a symbol>; do
 done
 ```
 
-A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. **`refs` prints two kinds of line as expected and does not count them:** those of the clean-up plan that `--plan` names, and for a brief that is still there the settled record that `extraction` requires. Once the brief is gone that record counts: repoint it (4b). Every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run that gate again with `--within .`.
-**Record each gate's exit code in the plan** — a gate whose output you did not read is UNRUN, and
+A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. `refs` prints the lines of the plan that `--plan` names as expected and does not count them. **One exception, for a brief:** the settled record that `extraction` requires stops `refs`. Read that line, since "Next session: run briefs/x.md" reads as settled too: only where it says that the work is done, write it in the plan as expected, and repoint it once the brief is gone (4b). Every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run that gate again with `--within .`.
+**Record each gate's exit code in the plan, and `NOT MEASURED in full` where that is its last line:** it exits 0 and is no pass. A gate whose output you did not read is UNRUN, and
 "it looked fine" is how the 34-verdict / 14-false-positive pass reported itself as complete.
 
 **And a gate that passed over a population it could not see is also UNRUN.** Before quoting any
 exit 0, state what that instrument cannot look at: `census` cannot see kind, `kinds` cannot see
 whether a condition is met, `refs` cannot see an executable's arguments, and every one of them was
-blind to something that mattered here. Establishing an instrument's blind spot is part of running it. **A PASS of `refs` or `fundep` is no proof that nothing reads the file:** they read one line after the other, and miss a path that a program puts together so that no line shows it. A path behind a variable (`"$HERE/x.json"`) is for `fundep` alone, which opens only the types it prints. Open the scripts beside the file yourself. No sweep reads a worktree or a clone beside the project unless a searched folder lies around both: the answer names those it finds. Read an answer with "it cannot be opened" as not measured, also when it exits 0. The script's `--help` lists the limits under "What a pass does not prove".
+blind to something that mattered here. Establishing an instrument's blind spot is part of running it. **A PASS of `refs` or `fundep` is no proof that nothing reads the file:** they read one line after the other, and miss a path that a program puts together so that no line shows it. A path behind a variable (`"$HERE/x.json"`) is for `fundep` alone, which opens only the types it prints. Open the scripts beside the file yourself. No sweep reads a worktree or a clone beside the project unless a searched folder lies around both: the answer names those it finds. The script's `--help` lists the limits under "What a pass does not prove".
 
 ### 5.5b — Invoke `plan-critic`, and actually walk its reference files
 

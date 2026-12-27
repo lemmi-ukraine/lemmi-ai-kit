@@ -60,8 +60,9 @@ has **another home**. Two independent failure modes, either of which keeps the f
 A record settles a brief only where it names it in full, by its path from the project or from a folder that
 holds the record, or by a path with `./` or `../` that leads there from the record's own folder. The bare
 name settles only in a record beside the brief; a web address and a path with backslashes settle nothing.
-An OPEN line counts in each of these forms, the bare name in any record too. A record in a worktree or a clone
-inside the project counts as the project's.
+An OPEN line counts in each of these forms, the bare name in any record too. The script knows a line as open
+by its words alone: "Next session: run briefs/x.md" holds none and settles the brief, so read each line that it
+prints. A record in a worktree or a clone inside the project counts as the project's.
 
 **Measured case worth internalising:** a brief describing an archiving operation that
 **is finished** — the intuitive case for archiving the brief. `extraction` returns
@@ -93,9 +94,10 @@ Comment lines are excluded deliberately — a `#` line naming the path is a cita
 
 **A PASS is no proof that nothing reads the file.** The guard reads one line after the other, in the file types
 that its answer lists, and in files without an ending that start with `#!`. It sees a path behind a variable
-(`"$HERE/x.json"`), one made of parts in one line (`os.path.join("billing", "x.json")`) and one with
-backslashes. It misses a name that the program takes from a list or an argument, a folder whose path stands
-in parts in several lines, and a program of any other type. Open the scripts beside the file yourself.
+(`"$HERE/x.json"`), one made of parts in one line (`os.path.join("billing", "x.json")`), one with
+backslashes, and an import of the file. It misses a name that the program takes from a list or an argument, a
+folder whose path stands in parts in several lines, an import through a changed `sys.path`, and a program of
+any other type; `--help` has the whole list. Open the scripts beside the file yourself.
 
 ## Declaring kinds for an initiative
 

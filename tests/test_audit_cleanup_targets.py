@@ -2228,6 +2228,28 @@ def test_a_sweep_names_what_it_cannot_open(consumer: Consumer, sweep: str) -> No
     rows = _passed_over(result.stdout)
     assert result.returncode == 0 and len(rows) == 6, _both(result)
     assert "... +4 more" in rows and set(rows.values()) == {"it cannot be opened"}
+    assert result.stdout.splitlines()[-1].startswith("NOT MEASURED in full: 9 "), _both(
+        result
+    )
+
+
+@_modes_hold
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_what_cannot_be_opened_stands_before_what_is_never_read(
+    consumer: Consumer, tmp_path: Path, sweep: str
+) -> None:
+    """It stood behind the rows of other checkouts, which are there on every run."""
+    repo = consumer.repo
+    _write(repo, "tasks/fix.md", "x\n")
+    _write(repo, "shut.sh", "cat tasks/fix.md\n")
+    _repository(tmp_path / "clone")
+    (repo / "shut.sh").chmod(0)
+
+    result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+
+    rows = {"shut.sh": "it cannot be opened"}
+    rows[(tmp_path / "clone").resolve().as_posix()] = _BESIDE
+    assert list(_passed_over(result.stdout).items()) == list(rows.items())
 
 
 @pytest.mark.parametrize("known", ["ignored", "untracked"])
@@ -2367,6 +2389,21 @@ _PROGRAMS = {
         "bin/m",
         "#!/bin/sh\ncat .specs/billing/rates.json",
     ),
+    "after a change of folder, with ./": (
+        "Makefile",
+        "x:\n\tcd .specs/billing && cat ./rates.json",
+    ),
+    "in a working directory": (
+        ".github/workflows/a.yml",
+        "- working-directory: .specs/billing\n  run: cat ./rates.json",
+    ),
+    "in a format": (".specs/billing/m.py", "open('%s/rates.json' % HERE)"),
+    "in a printf": (".specs/billing/m.sh", "printf '%s/rates.json' \"$HERE\""),
+    "behind the folder of a batch file": (
+        ".specs/billing/m.cmd",
+        "type %~dp0rates.json",
+    ),
+    "as a module": (".specs/billing/m.js", "const rates = require('./rates')"),
 }
 
 
@@ -2406,6 +2443,8 @@ def test_fundep_sees_a_folder_that_a_program_writes_in_parts(
         (".specs/billing/m.sh", "cat ./old-rates.json ./rates.json.bak"),
         (".specs/billing/m.sh", "# ./rates.json is written by hand"),
         ("bin/notes", "no script: .specs/billing/rates.json"),
+        ("Makefile", "x:\n\tcd tools && cat ./rates.json"),
+        (".specs/orders/m.js", "const rates = require('./rates')"),
     ],
 )
 def test_fundep_does_not_take_another_file_for_the_target(
@@ -2419,7 +2458,94 @@ def test_fundep_does_not_take_another_file_for_the_target(
     assert result.returncode == 0, _both(result)
 
 
-# A file, the target, the file that names it, and its line. The last one is a control: green before too.
+# A module, a program that imports it, and its line.
+_IMPORTS = [
+    ("tools/util.py", "tools/m.py", "from util import a"),
+    ("tools/util.py", "tools/m.py", "    import os, util as u"),
+    ("tools/util.py", "tools/m.py", "from .util import a"),
+    ("tools/util.py", "tools/m.py", "from . import util"),
+    ("tools/util.py", "tools/m.py", "from util import *"),
+    ("tools/util.py", "tools/m.py", "from util import (\n    a,\n)"),
+    ("tools/util.py", "tools/sub/m.py", "from ..util import a"),
+    ("tools/util.py", "tests/m.py", "from tools import paths, util"),
+    ("tools/util.py", "tests/m.py", "import tools.util"),
+    ("tools/util.ts", "tools/m.ts", 'import { a } from "./util"'),
+    ("tools/util.ts", "tools/m.ts", "export * from './util.js'"),
+    ("tools/util.js", "tools/sub/m.js", "const a = require('../util')"),
+    ("tools/util.js", "tools/m.mjs", "const a = await import('./util')"),
+    ("tools/util.js", "tools/m.mjs", "import './util'"),
+]
+
+
+@pytest.mark.parametrize(("module", "program", "line"), _IMPORTS)
+def test_fundep_sees_a_program_that_imports_the_file(
+    consumer: Consumer, module: str, program: str, line: str
+) -> None:
+    """An import names the file without its ending, so no text of the line was the file's name."""
+    _lay(consumer, {module: "a", program: line})
+
+    result = _audit(consumer, "fundep", "--target", module)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {program}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("program", "line"),
+    [
+        ("src/m.py", "from util import a"),
+        ("src/m.py", "from src.util import a"),
+        ("tools/m.py", "import utility, util_two"),
+        ("tools/m.py", "from util_two import util"),
+        ("src/m.js", "const a = require('./util')"),
+    ],
+)
+def test_fundep_does_not_take_another_module_for_the_target(
+    consumer: Consumer, program: str, line: str
+) -> None:
+    """A control: green before too. An import is followed on the disk, as any path is."""
+    ending = Path(program).suffix
+    files = {f"{folder}/util{ending}": "a" for folder in ("src", "tools")}
+    _lay(consumer, {**files, program: line})
+
+    result = _audit(consumer, "fundep", "--target", f"tools/util{ending}")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("program", "text", "exits"),
+    [
+        ("src/a.ts", 'import { auth } from "./lib"', 0),
+        ("src/a.ts", "const user = auth.user; // the user", 0),
+        ("src/a.ts", 'const bold = "<b>auth</b>"', 0),
+        ("src/a.ts", "import { authGuard } from '@x/y'", 0),
+        ("src/a.ts", 'router.push("/auth")', 0),
+        ("src/a.ts", 'import { auth } from "./auth/client"', 0),
+        ("package.json", '{"auth": "github:acme/auth"}', 0),
+        ("Makefile", "auth: src/a.c\n\tcc src/a.c", 0),
+        ("src/a.ts", "import { a } from './auth' // see .specs/mail/a.md", 0),
+        # What reads the folder still stops.
+        ("src/a.ts", 'read(path.join(SPECS, "auth", "spec.md"))', 1),
+        ("src/a.ts", "read(`${SPECS}/auth/spec.md`)", 1),
+        ("src/a.ts", 'const S = ".specs"\nread(S + "/" + "auth")', 1),
+        ("Makefile", "x:\n\tfor d in auth mail; do cat .specs/$$d/spec.md; done", 1),
+        ("m.sh", "for d in auth mail; do cat /specs/$d/spec.md; done", 1),
+    ],
+)
+def test_fundep_does_not_take_a_word_of_a_program_for_a_folder(
+    consumer: Consumer, program: str, text: str, exits: int
+) -> None:
+    """In a TypeScript project every import line has a slash, so each spec with an ordinary name stopped.
+    A folder's bare name counts there only in a program that names the folder around it."""
+    _lay(consumer, {".specs/auth/spec.md": "x", program: text})
+
+    result = _audit(consumer, "fundep", "--target", ".specs/auth")
+
+    assert result.returncode == exits, _both(result)
+
+
+# A file, the target, the file that names it, and its line. The last two are controls: green before too.
 _LEADS_THERE = {
     "up and into a folder that is no .specs": (
         "specs/billing/design.md",
@@ -2470,6 +2596,42 @@ _LEADS_THERE = {
         "docs/a.md",
         "see [n](./%C3%BC%20notes.md)",
     ),
+    "a blank in a folder above it": (
+        "docs/old notes/a/plan.md",
+        "docs/old notes/a/plan.md",
+        "docs/b/a.md",
+        "see [n](../old%20notes/a/plan.md)",
+    ),
+    "from the folder of the specs, in a file elsewhere": (
+        ".specs/billing/design.md",
+        ".specs/billing/design.md",
+        "docs/a.md",
+        "see billing/design.md",
+    ),
+    "a folder from there, by what it holds": (
+        ".specs/billing/design.md",
+        ".specs/billing",
+        "docs/a.md",
+        "see `billing/design.md`",
+    ),
+    "a folder below an initiative": (
+        ".specs/billing/eval/W4/a.md",
+        ".specs/billing/eval",
+        "tasks/a.md",
+        "see billing/eval/W4",
+    ),
+    "after a change of folder": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        "cd .specs/billing && ./run.sh",
+    ),
+    "beside words that are no folder": (
+        ".specs/billing/design.md",
+        ".specs/billing",
+        "docs/a.md",
+        "read .specs/billing--and/or ask",
+    ),
     "copied from elsewhere, it leads nowhere": (
         ".specs/billing/design.md",
         ".specs/billing",
@@ -2503,6 +2665,61 @@ def test_refs_follows_a_path_through_a_link_in_the_project(consumer: Consumer) -
     assert _listed(result.stdout) == {"README.md"}, _both(result)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("target", [".specs/billing/design.md", ".specs/billing"])
+def test_refs_counts_a_link_to_the_target(
+    consumer: Consumer, target: str, removed: bool
+) -> None:
+    """No line names it, and it hangs once the target is gone."""
+    repo = _lay(consumer, {".specs/billing/design.md": "x", "docs/a.md": "x"})
+    (repo / "docs/plan.md").symlink_to("../.specs/billing/design.md")
+    if removed:
+        _git(repo, "rm", "-q", "-r", "--", target)
+    (repo / "docs/other.md").symlink_to("a.md")
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/plan.md"}, _both(result)
+
+
+_ASKED = """
+import os, runpy, sys
+def noting(ask):
+    def asks(place, *more, **named):
+        if isinstance(place, (str, os.PathLike)) and os.fspath(place).startswith("//"):
+            print("ASKED", os.fspath(place), file=sys.stderr)
+        return ask(place, *more, **named)
+    return asks
+os.stat, os.lstat = noting(os.stat), noting(os.lstat)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize("gate", [*_SWEEPS, "extraction"])
+def test_a_web_address_in_a_file_is_no_place_on_the_disk(
+    consumer: Consumer, gate: str
+) -> None:
+    """On Windows `//host/a` is a folder of another machine: a gate would ask each host that a document
+    names, and may offer it the user's sign-in."""
+    address = "https://example.org/acme/repo"
+    lines = [
+        f"done: {address}/blob/{_BRIEF}",
+        f'cat "//example.org/acme/{_BRIEF}" "$U//example.org/{_BRIEF}"',
+        f"done: {address} and briefs/run.md, \\\\host\\share\\old briefs/run.md",
+        f'"///example.org/{_BRIEF}" billing///example.org/briefs/run.md',
+    ]
+    text = "\n".join(lines)
+    _lay(consumer, {_BRIEF: "x", ".specs/billing/roadmap.md": text, "m.sh": text})
+
+    result = _audit(consumer, gate, "--target", _BRIEF, start=("-c", _ASKED))
+
+    assert "ASKED" not in result.stderr, _both(result)
+    assert result.returncode == (0 if gate == "extraction" else 1), _both(result)
+
+
 @pytest.mark.parametrize(
     ("other", "reader", "line"),
     [
@@ -2512,6 +2729,8 @@ def test_refs_follows_a_path_through_a_link_in_the_project(consumer: Consumer) -
         (".specs/mail/billing/x.md", ".specs/mail/a.md", "see ./billing"),
         ("src/x.py", ".specs/mail/a.md", "the billing/search teams agree"),
         (".specs/billing-v2/plan.md", "docs/a.md", "see .specs/billing-v2/plan.md"),
+        ("src/billing/design.md", "src/a.md", "see billing/design.md"),
+        ("src/a.py", "docs/a.md", "see billing/other.md"),
     ],
 )
 def test_refs_passes_over_a_path_that_leads_to_something_else(
@@ -2712,6 +2931,7 @@ def test_evidence_says_that_nobody_looked_for_a_shared_symbol(
     told = _audit(consumer, *call, "--spec-root", "docs/specs")
 
     assert silent.returncode == 0 and "NOTE  there is no folder .specs" in silent.stdout
+    assert "a sketch in it counts as code" in silent.stdout, _both(silent)
     assert told.returncode == 1 and "it is SHARED" in told.stdout, _both(told)
     assert "NOTE" not in told.stdout, _both(told)
 
@@ -2739,23 +2959,31 @@ def test_evidence_names_a_spec_that_it_cannot_open(consumer: Consumer) -> None:
     assert _passed_over(result.stdout) == {
         one.resolve().as_posix(): "it cannot be opened" for one in shut
     }, _both(result)
+    assert result.returncode == 0, _both(result)
+    assert result.stdout.splitlines()[-1].startswith("NOT MEASURED in full: 2 ")
 
 
 @_modes_hold
-def test_a_kinds_manifest_that_cannot_be_opened_is_not_measured(
-    consumer: Consumer,
+@pytest.mark.parametrize("gate", ["kinds", "coverage"])
+def test_a_list_that_cannot_be_opened_is_not_measured(
+    consumer: Consumer, gate: str
 ) -> None:
-    """It says which files are briefs, and so whether a settled record is expected."""
+    """The kinds manifest and the plan: each ended in a traceback, and that reads as a failed gate."""
     manifest = ".specs/billing/cleanup-kinds.txt"
-    repo = _lay(consumer, {_BRIEF: "do it", manifest: "scaffolding: *.md"})
-    (repo / manifest).chmod(0)
+    repo = _lay(
+        consumer, {_BRIEF: "do it", manifest: "instrument: *.ts", "plan.md": ""}
+    )
+    calls = {"kinds": ("kinds", "--root", ".specs/billing"), "coverage": _PLAN_CALL}
+    shut = repo / (manifest if gate == "kinds" else "plan.md")
+    shut.chmod(0)
     try:
-        result = _audit(consumer, "refs", "--target", _BRIEF)
+        result = _audit(consumer, *calls[gate])
     finally:
-        (repo / manifest).chmod(0o644)
+        shut.chmod(0o644)
 
     assert result.returncode == 2, _both(result)
     assert "could not measure" in result.stdout, _both(result)
+    assert shut.name in result.stdout and not result.stderr, _both(result)
 
 
 @pytest.mark.parametrize("gate", ["kinds", "coverage"])
@@ -2870,57 +3098,46 @@ def test_kinds_lists_the_files_only_when_asked(consumer: Consumer) -> None:
     assert result.returncode == 0 and "design.md" not in result.stdout, _both(result)
 
 
-# A target, the record or plan that names it, its line, and whether `refs` counts that line.
+# The file that names a brief, its line, and whether `refs` counts that line.
 _EXPECTED = {
-    "the plan": (_BRIEF, ".specs/billing/cleanup-plan.md", "`briefs/run.md` goes", 0),
-    "a settled record": (_BRIEF, ".specs/billing/roadmap.md", "see briefs/run.md", 0),
-    "an open record": (_BRIEF, ".specs/billing/roadmap.md", "briefs/run.md: open", 1),
-    "a document": (_BRIEF, ".specs/billing/design.md", "see briefs/run.md", 1),
-    "a settled record of a design": (
-        ".specs/billing/design.md",
-        "docs/roadmap.md",
-        "see .specs/billing/design.md",
+    "the plan": (".specs/billing/cleanup-plan.md", "`briefs/run.md` goes", 0),
+    "the plan of another": (".specs/mail/cleanup-plan.md", f"{_BRIEF} goes", 1),
+    "a record of what comes next": (
+        ".specs/billing/forward-plan.md",
+        "Next session: run briefs/run.md",
         1,
     ),
-    "a brief that is a decision here": (
-        _BRIEF,
+    "a row of a roadmap": (
         ".specs/billing/roadmap.md",
-        "see briefs/run.md",
+        "| T4 | briefs/run.md | starts after T3 |",
         1,
     ),
+    "a record of another initiative": (
+        ".specs/mail/roadmap.md",
+        f"reuse {_BRIEF} for our T1",
+        1,
+    ),
+    "a settled record": (".specs/billing/roadmap.md", "briefs/run.md: done, D-3", 1),
+    "a document": (".specs/billing/design.md", "see briefs/run.md", 1),
 }
 
 
 @pytest.mark.parametrize("case", _EXPECTED)
-def test_refs_prints_what_a_clean_up_writes_itself_and_does_not_count_it(
+def test_refs_does_not_count_the_plan_and_counts_every_other_line(
     consumer: Consumer, case: str
 ) -> None:
-    """The plan names each file that it removes, and `extraction` asks for the record: both stopped
-    each row, so a person had to read past a stop. No other line is let through."""
-    target, reader, line, counted = _EXPECTED[case]
-    files = {target: "x", ".specs/billing/cleanup-plan.md": "x", reader: line}
-    if "decision" in case:
-        files[".specs/billing/cleanup-kinds.txt"] = "decision-record: briefs/*"
+    """The plan names each file that it removes. A record that names a brief may send the next session to
+    it, and a script cannot tell that from a settled one: a person reads the line."""
+    reader, line, counted = _EXPECTED[case]
+    files = {_BRIEF: "x", ".specs/billing/cleanup-plan.md": "x", reader: line}
     _lay(consumer, files)
     plan = ("--plan", ".specs/billing/cleanup-plan.md")
 
-    result = _audit(consumer, "refs", "--target", target, *plan)
+    result = _audit(consumer, "refs", "--target", _BRIEF, *plan)
 
     assert result.returncode == counted, _both(result)
     row = reader if counted else f"expected {reader}"
     assert _listed(result.stdout) == {row}, _both(result)
-
-
-def test_refs_counts_the_record_again_once_the_brief_is_gone(
-    consumer: Consumer,
-) -> None:
-    repo = _lay(consumer, {_BRIEF: "x", **_SETTLED})
-    _git(repo, "rm", "-q", "--", _BRIEF)
-    _commit(repo, "the brief goes")
-
-    result = _audit(consumer, "refs", "--target", _BRIEF)
-
-    assert _listed(result.stdout) == set(_SETTLED), _both(result)
 
 
 def test_refs_does_not_judge_without_the_plan_it_was_told_to_read(
