@@ -21,7 +21,8 @@ Each file holds the output of one git command, byte for byte:
     branch-at-backup.txt      git rev-parse --abbrev-ref HEAD    (`HEAD` when detached)
 
 `--binary` is deliberate: without it a changed binary file is backed up as the words "Binary
-files differ", which restores nothing.
+files differ", which restores nothing. Both patches are written as git itself writes them, whatever
+diff tool, colour or path prefix the user has set for reading diffs, so `git apply` can restore them.
 
 NOT saved, and the script says so on every run: the CONTENTS of untracked files (the inventory
 holds names only; the stash a switch takes with `git stash push --include-untracked` keeps them
@@ -59,10 +60,27 @@ from pathlib import Path
 
 BACKUP_FOLDER = "pre-switch-backups"
 
+# `git diff` as `git apply` can read it again: a diff tool, a text conversion, colour, other path
+# prefixes, paths relative to the current folder or fewer context lines, each a setting that people
+# have for reading diffs, print a patch that restores nothing or not all of it.
+_PATCH = (
+    "-c",
+    "diff.relative=false",
+    "diff",
+    "--binary",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--submodule=short",
+    "-U3",
+)
+
 # (file name, the git arguments whose output it holds), in the order the files are written.
 SNAPSHOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("unstaged-tracked.patch", ("diff", "--binary")),
-    ("staged-tracked.patch", ("diff", "--cached", "--binary")),
+    ("unstaged-tracked.patch", _PATCH),
+    ("staged-tracked.patch", (*_PATCH, "--cached")),
     ("untracked-inventory.txt", ("ls-files", "--others", "--exclude-standard")),
     ("stash-list.txt", ("stash", "list")),
     ("head-at-backup.txt", ("rev-parse", "HEAD")),
@@ -116,10 +134,12 @@ def _git(*args: str) -> bytes:
     """The stdout of `git <args>`, byte for byte. Any failure raises, naming the command.
 
     A `GIT_DIR` or `GIT_INDEX_FILE` in the environment is kept on purpose: the checkout that follows
-    in the same shell obeys it too, and the backup must be of the repository that checkout moves."""
+    in the same shell obeys it too, and the backup must be of the repository that checkout moves.
+    `GIT_DIFF_OPTS` is left out: it wins over the `-U3` of the patches."""
+    env = {name: value for name, value in os.environ.items() if name != "GIT_DIFF_OPTS"}
     try:
         done = subprocess.run(
-            [find_program("git"), *args], capture_output=True, check=False
+            [find_program("git"), *args], capture_output=True, check=False, env=env
         )
     except OSError as error:
         raise RuntimeError(f"could not run git: {error}") from error

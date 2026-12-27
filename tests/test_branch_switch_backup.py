@@ -17,6 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from script_form import FORM
 
 _SKILL = (
@@ -157,6 +158,59 @@ def test_a_changed_binary_file_is_saved_as_a_patch_that_can_restore_it(
     assert done.returncode == 0, done.stderr
     patch = (_folder(repo) / "unstaged-tracked.patch").read_bytes()
     assert b"GIT binary patch" in patch
+
+
+# Settings that a user has for reading diffs. With each, `git diff --binary` prints something that
+# `git apply` refuses, or that lacks a change.
+_READING = {
+    "diff.external": "echo",
+    "diff.x.command": "echo",
+    "diff.x.textconv": "echo same; :",
+    "color.ui": "always",
+    "diff.noprefix": "true",
+    "diff.srcPrefix": "x/y/",
+    "diff.dstPrefix": "x/y/",
+    "diff.relative": "true",
+    "diff.context": "0",
+    "GIT_EXTERNAL_DIFF": "echo",
+    "GIT_DIFF_OPTS": "-u0",
+}
+
+
+@pytest.mark.parametrize("setting", list(_READING))
+def test_the_patches_restore_every_change_whatever_the_user_set_for_reading_diffs(
+    tmp_path: Path, setting: str
+) -> None:
+    repo = _working_repo(tmp_path)
+    clean = tmp_path / "clean"
+    _git(tmp_path, "clone", "-q", "-c", "core.autocrlf=false", str(repo), str(clean))
+    (repo / ".git" / "info" / "attributes").write_text("* diff=x\n", encoding="utf-8")
+    env = dict(os.environ)
+    if setting.startswith("GIT_"):
+        env[setting] = _READING[setting]
+    else:
+        _git(repo, "config", setting, _READING[setting])
+    (repo / "below").mkdir()
+    done = _backup(repo / "below", env)
+    assert done.returncode == 0, done.stderr
+    for name in ("staged-tracked.patch", "unstaged-tracked.patch"):
+        _git(clean, "apply", str(_folder(repo) / name))
+    for name in ("tracked.txt", "staged.txt", "image.bin"):
+        assert (clean / name).read_bytes() == (repo / name).read_bytes(), name
+
+
+def test_a_moved_submodule_is_saved_as_a_patch_when_the_user_reads_its_log(
+    tmp_path: Path,
+) -> None:
+    repo = _working_repo(tmp_path)
+    head = _git(repo, "rev-parse", "HEAD").stdout.decode().strip()
+    _git(repo, "update-index", "--add", "--cacheinfo", f"160000,{head},inner")
+    _git(repo, "config", "diff.submodule", "log")
+    assert b"Subproject commit" not in _git(repo, "diff", "--cached").stdout, "control"
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    patch = (_folder(repo) / "staged-tracked.patch").read_text(encoding="utf-8")
+    assert f"+Subproject commit {head}\n" in patch
 
 
 def test_a_second_run_with_the_same_stamp_refuses_and_leaves_the_first_backup_intact(
