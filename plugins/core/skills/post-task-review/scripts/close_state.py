@@ -134,9 +134,11 @@ say so everywhere: under a file it is `NotADirectoryError` on macOS and Linux an
 on Windows, and under such a link always the second. So what stands above the path decides whether a
 file is missing (`nothing_at`).
 
-A pipe, a socket or a device in the place of one of these files, or a link to one, such as to
-`/dev/stdin` whatever the input is, is not opened, because a read of it can wait for ever. The count
-is unknown then, and the line is `no`, naming it. A link to the null device is an empty file.
+A pipe, a socket or a device in the place of the buffer or of one of the task's files, or a link that
+leads to one, is not opened, because a read of it can wait for ever. The count is unknown then, and
+the line is `no`, naming it. A link to
+`/dev/stdin`, `/dev/fd/<n>` or `/proc/<n>/fd/<n>`, by further links too, counts as one also when the
+null device or a file stands behind it. A link to the null device itself is an empty file.
 
 It reads the files of the checkout it runs in, and its kit project's: a build clone holds the task's
 commits but not the session's lessons, so run it where the session wrote them (with --paths) and
@@ -273,7 +275,9 @@ LESSONS_EXCLUDED = (f":(exclude){LEGACY}", f":(exclude){STORE}")
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 ENTRY_HEAD = "### ["
 # What a link with one of these names opens is what the caller of this script holds open.
-CALLERS_FILE_RE = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/.*)|/proc/.*/fd/.*")
+CALLERS_FILE_RE = re.compile(
+    r"/dev/(?:stdin|stdout|stderr|fd/.*)|/proc/.*/fd/.*", re.IGNORECASE
+)
 TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 # The folders a search for repositories inside a task path visits before it stops and says so.
@@ -552,18 +556,19 @@ def nothing_at(path: Path) -> bool:
 
 def is_no_file(path: Path) -> bool:
     """Whether `path` is a pipe, a socket or a device, or a link to one: a read of it can wait for
-    ever, and git carries a link to `/dev/stdin` into every clone. Such a link is judged by the name
-    it holds, because the caller's input behind it can be a file or the null device too. A link to
-    the null device itself says "nothing here" and is an empty file, as for the lint
-    (checks.read_text)."""
+    ever, and git carries a link to `/dev/stdin` into every clone. That one is told by its name, once
+    each link to a folder on the way is followed, because the caller's input behind it can be a file
+    or the null device too. A link to the null device itself says "nothing here" and is an empty file,
+    as for the lint (checks.read_text)."""
     named = str(path)
     for _ in range(40):  # as many links as Linux follows
-        if not os.path.islink(named):
-            break
         folder = os.path.realpath(os.path.dirname(named))
-        named = os.path.normpath(os.path.join(folder, os.readlink(named)))
+        named = os.path.join(folder, os.path.basename(named))
         if CALLERS_FILE_RE.fullmatch(named) is not None:
             return True
+        if not os.path.islink(named):
+            break
+        named = os.path.join(folder, os.readlink(named))
     mode = os.stat(path).st_mode
     ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
     return not ends and not os.path.samefile(path, os.devnull)

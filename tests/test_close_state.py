@@ -624,41 +624,72 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
 
 
 @pytest.mark.skipif(not os.path.exists("/dev/fd"), reason="no /dev/fd on this system")
-@pytest.mark.parametrize("target", ["/dev/stdin", "/dev/fd/0", "relative", "two links"])
-def test_a_link_to_standard_input_is_a_no_whatever_the_input_is(
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/dev/stdin",
+        "/dev/stdout",
+        "/dev/stderr",
+        "/dev/fd/0",
+        "/proc/self/fd/0",
+        "relative",
+        "a second link",
+        "a link to /dev",
+        "a link to /dev/fd",
+        "back out of a link to /dev/fd",
+        "other letters",
+    ],
+)
+def test_a_link_to_what_the_caller_holds_open_is_a_no(
     tmp_path: Path, target: str
 ) -> None:
     """Behind such a link stands the caller's input. As the null device, which most callers give, it
-    was a store with no lessons, and as a file its entries were counted: a `yes` both times."""
+    was a store with no lessons, and as a file its entries were counted: a `yes` both times. Git
+    carries a link to a folder too, so the name can stand behind a second link."""
     root = _s10_close(tmp_path)
-    lessons = root / ".ai" / "learnings.md"
-    entry = tmp_path / "input.md"
-    entry.write_text(_entry("Not ours", f"{_TASK}: x", "pitfall"), encoding="utf-8")
+    lessons, sub = root / ".ai" / "learnings.md", root / "sub"
     lessons.unlink()
     if target == "relative":
         up = os.path.relpath("/dev/stdin", os.path.realpath(root / ".ai"))
         lessons.symlink_to(up)
-    elif target == "two links":
+    elif target == "a second link":
         (tmp_path / "second.md").symlink_to("/dev/stdin")
         lessons.symlink_to(tmp_path / "second.md")
+    elif target == "a link to /dev":
+        sub.symlink_to("/dev")
+        lessons.symlink_to("../sub/fd/0")
+    elif target == "a link to /dev/fd":
+        sub.symlink_to("/dev/fd")
+        lessons.symlink_to("../sub/0")
+    elif target == "back out of a link to /dev/fd":
+        sub.symlink_to("/dev/fd")
+        lessons.symlink_to("../sub/../stdin")
+    elif target == "other letters":
+        if not os.path.exists("/Dev/stdin"):
+            pytest.skip("this system tells /Dev from /dev")
+        lessons.symlink_to("/Dev/stdin")
     else:
         lessons.symlink_to(target)
+    entry = tmp_path / "input.md"
+    entry.write_text(_entry("Not ours", f"{_TASK}: x", "pitfall"), encoding="utf-8")
+    out, errors = tmp_path / "out.txt", tmp_path / "errors.txt"
 
-    for given in (os.devnull, str(entry)):
-        with open(given, encoding="utf-8") as held:
-            done = subprocess.run(
+    for given in (Path(os.devnull), entry):
+        with given.open("rb") as held, out.open("wb") as said, errors.open("wb") as bad:
+            subprocess.run(
                 [sys.executable, "-B", str(_SCRIPT), "--slug", _TASK]
                 + ["--no-fetch", "--paths", "task.py"],
                 cwd=root,
                 stdin=held,
-                capture_output=True,
-                encoding="utf-8",
-                check=False,
+                stdout=said,
+                stderr=bad,
+                check=True,
                 timeout=60,
             )
+        line = out.read_text(encoding="utf-8")
         why = "cannot read .ai/learnings.md (not a regular file)"
-        assert done.stdout.startswith(f"Safe to close: no - {why}; "), (given, done)
-        assert re.search(r"\d+ lesson", done.stdout) is None, (given, done)
+        assert line.startswith(f"Safe to close: no - {why}; "), (given, line)
+        assert re.search(r"\d+ lesson", line) is None, (given, line)
 
 
 def test_a_dead_link_at_ai_is_a_store_that_cannot_be_read(tmp_path: Path) -> None:
@@ -718,7 +749,9 @@ def test_a_dead_link_in_the_place_of_a_path_is_not_missing(tmp_path: Path) -> No
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
 @pytest.mark.parametrize("form", ["alone", "groups"])
-@pytest.mark.parametrize("shape", ["a named pipe", "a link to standard input"])
+@pytest.mark.parametrize(
+    "shape", ["a named pipe", "a link to standard input", "a link to a device"]
+)
 @pytest.mark.parametrize("place", [".ai/learnings.md", ".ai/learnings/alpha-task.md"])
 def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
     tmp_path: Path, place: str, shape: str, form: str
@@ -756,6 +789,10 @@ def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
         (root / place).unlink()
         if shape == "a named pipe":
             os.mkfifo(root / place)
+        elif shape == "a link to a device":
+            (root / place).symlink_to(
+                "/dev/ptmx"
+            )  # a read of it waits, and gives nothing
         else:
             (root / place).symlink_to("/dev/stdin")
         refused = close()
