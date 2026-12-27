@@ -135,9 +135,9 @@ session picks for itself becomes the default.
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
    finds it by the slug. In a service that a team map lists and that has no `.ai/` folder of its own (none,
    or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), add
-   `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: the
-   compaction card looks for the record in the team project only, and the default place is the service's
-   own `.ai/tmp/`. To see whether this repository is such a service, run
+   `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: outside
+   a linked worktree the compaction card looks for the record in the team project only, and the default
+   place is the service's own `.ai/tmp/`. To see whether this repository is such a service, run
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute main worktree root>"`:
    there it prints `kit project: <team project> (team project of service <service>)` on stderr, whatever its
    exit code. In a linked worktree, wherever it sits, ask for the main worktree too, because the default

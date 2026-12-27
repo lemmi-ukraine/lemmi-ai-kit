@@ -587,7 +587,7 @@ back.
 
 ## Terms
 
-As of: 2026-12-25
+As of: 2026-12-27
 
 | Term | Meaning here | Not to be confused with | Decided by |
 |---|---|---|---|

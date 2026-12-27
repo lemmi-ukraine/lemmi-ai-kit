@@ -10,10 +10,12 @@ maintainer of this file.
   its notes and records. Outside a linked worktree the switch file is the one in the kit project
   of `CLAUDE_PROJECT_DIR` (`kit_folder`), and a linked worktree whose main worktree holds no `.ai/`
   of its own (`_kp_own`: none, or one of working files only) reads that one last. Finding it lists
-  each `.ai/` it meets once, to tell whether that holds only working files; where no folder from
-  it up to its git top holds a `.ai/` of its own, it also lists the folder above the git top, for a
-  linked worktree also the one above the main worktree, and reads the team map files there (and
-  that folder's `CLAUDE.md` when an entry there cannot be read).
+  each `.ai/` it meets, to tell whether that holds only working files: once, but in a linked
+  worktree the main worktree's up to twice (`decide` asks `_kp_own(main)`, then rule 2 of
+  `kit_project` asks again). Where no folder from it up to its git top holds a `.ai/` of its own,
+  it also lists the folder above the git top, for a linked worktree also the one above the main
+  worktree, and reads the team map files there (and that folder's `CLAUDE.md` when an entry there
+  cannot be read).
 - Every file is read through `read_capped`: a regular file within a cap, opened without waiting,
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
