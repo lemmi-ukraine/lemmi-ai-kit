@@ -891,6 +891,22 @@ def test_a_repair_that_fails_at_the_same_file_is_not_called_ready(
     assert "orders: present" in cli(capsys, "status", project).lines
 
 
+def test_a_clone_with_none_of_its_files_is_not_called_ready_after_a_reset(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a reset one missing file is mostly one a member deleted, but not all of them."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", "--no-checkout", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "reset", "-q")
+    line = service_line(cli(capsys, "status", project))
+    assert "3 of the files git lists are not there, .gitattributes first" in line
+    for command in printed_git(line)[:-1]:
+        run_git(orders, *command)
+    assert "orders: present" in cli(capsys, "status", project).lines
+
+
 def test_a_path_the_system_refuses_is_a_file_not_written(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -945,6 +961,19 @@ def folder_renamed_and_reset(orders: Path) -> None:
     git(orders, "commit", "-q", "-m", "a folder")
     (orders / "sub").rename(orders / "other")
     git(orders, "add", "-A")
+    git(orders, "reset", "-q")
+
+
+def only_file_deleted_after_a_commit(orders: Path) -> None:
+    git(orders, "rm", "-q", ".gitattributes", "z.txt")
+    git(orders, "commit", "-q", "-m", "one file")
+    git(orders, "rm", "-q", "a.txt")
+    git(orders, "restore", "--staged", "a.txt")
+
+
+def everything_left_out(orders: Path) -> None:
+    git(orders, "sparse-checkout", "set", "--no-cone", "/nothing")
+    assert not (orders / "a.txt").exists()
     git(orders, "reset", "-q")
 
 
@@ -1017,6 +1046,8 @@ def submodule_not_fetched(orders: Path) -> None:
         deleted_and_stashed,
         deletion_staged_and_reset,
         folder_renamed_and_reset,
+        only_file_deleted_after_a_commit,
+        everything_left_out,
         named_and_deleted,
         sparse,
         in_conflict,

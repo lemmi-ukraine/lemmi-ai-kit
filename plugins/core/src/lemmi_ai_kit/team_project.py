@@ -1130,19 +1130,23 @@ _LEFT_OUT = 0x6000
 _IN_CONFLICT = 0x3000
 
 
-def _never_written(folder: Path, index: bytes, id_length: int) -> list[str]:
+def _never_written(
+    folder: Path, index: bytes, id_length: int
+) -> tuple[list[str], bool]:
     """The files that git's list `index` of the clone `folder` names, that are not there and that git
     never wrote: their entries hold no time, which git notes when it writes a file or finds it. A file
-    that was deleted keeps its time until the deletion is staged and taken back. Not read, and then no
-    file is named: a list in git's version 4, which a setting asks for, and one that is damaged."""
+    that was deleted keeps its time until the deletion is staged and taken back. And whether these are
+    all the files of the list that belong in the folder. Not read, and then no file is named: a list in
+    git's version 4, which a setting asks for, and one that is damaged."""
     found: list[str] = []
+    every = True
     if index[:4] != b"DIRC" or int.from_bytes(index[4:8]) not in (2, 3):
-        return found
+        return [], False
     start = 12
     for _ in range(int.from_bytes(index[8:12])):
         at = start + _ENTRY_NUMBERS.size + id_length
         if at + 2 * _FLAGS.size > len(index):
-            return []
+            return [], False
         changed, _, written, _, _, _, kind, *_ = _ENTRY_NUMBERS.unpack_from(
             index, start
         )
@@ -1154,17 +1158,16 @@ def _never_written(folder: Path, index: bytes, id_length: int) -> list[str]:
             at += _FLAGS.size
         end = index.find(b"\0", at)
         if end < 0:
-            return []
+            return [], False
         name = index[at:end].decode("utf-8", "surrogateescape")
         start += (end - start) // 8 * 8 + 8
-        if (
-            name
-            and not (changed or written or flags & _IN_CONFLICT or more & _LEFT_OUT)
-            and f"{kind:o}" != _GITLINK
-            and not os.path.lexists(folder / name)
-        ):
+        if not name or more & _LEFT_OUT or f"{kind:o}" == _GITLINK:
+            continue
+        if changed or written or flags & _IN_CONFLICT or os.path.lexists(folder / name):
+            every = False
+        else:
             found.append(name)
-    return found
+    return found, every
 
 
 def _refs_in(store: Path) -> set[bytes]:
@@ -1200,12 +1203,16 @@ def _plain_settings(config: Path) -> dict[tuple[str, str], str]:
     }
 
 
-def _only_cloned(store: Path) -> bool:
-    """Whether nothing has moved or reset `HEAD` since `git clone`, by git's own log of it: no commit,
-    no pull that brought something, no switch, no stash. After any of those a file that git's list
-    holds with no time is mostly one a member deleted."""
+def _since_clone(store: Path) -> tuple[bool, bool]:
+    """By git's own log of `HEAD`: whether nothing touched `HEAD` since `git clone`, and whether it is
+    still at the commit that was cloned, as after `git reset` or a new branch. After a commit, a pull
+    or a stash, a file that git's list holds with no time is mostly one a member deleted."""
     log = (_read(store / "logs" / "HEAD") or b"").splitlines()
-    return len(log) == 1 and b"\tclone: from " in log[0]
+    if not log or b"\tclone: from " not in log[0]:
+        return False, False
+    moves = (line.partition(b" ") for line in log[1:])
+    same = all(old and rest.startswith(old + b" ") for old, _, rest in moves)
+    return len(log) == 1, same
 
 
 # In the order to run them. No command changes a file that is there, so nothing a member changed
@@ -1232,7 +1239,10 @@ def _fetch_and_switch(config: Path) -> str:
         remote = str(names.pop())
     if not re.fullmatch(_USER, remote):
         remote = "<remote>"
-    noted = any(key == "fetch" and _remote_name(section) for section, key, _ in entries)
+    noted = any(
+        _remote_name(section) and ":refs/remotes/" in (value or "")
+        for section, _, value in entries
+    )
     branches = "" if noted else f'`git remote set-branches --add {remote} "*"`, '
     return (
         f"{_REPAIR_START}{branches}`git fetch {remote}`, `git switch <branch>` with the branch the team "
@@ -1245,10 +1255,12 @@ def _unfinished(folder: Path) -> str:
     `.git` with no git run. git writes its list of files, `index`, at the end of a checkout, so a clone
     that ended with "Clone succeeded, but checkout failed" has none, nor has one made with
     `--no-checkout` or one killed in its fetch. With the list there, `git read-tree` may have written
-    it and no file: so a file it names is looked for too, as long as nothing else was done in the clone
-    (`_only_cloned`, `_never_written`). A clone of a repository with no commit lacks no file. Not seen:
-    a clone without the list whose branches git keeps in `reftable`; one where `git add`, `git reset`
-    or `git stash` wrote the list; a file that was cut off; and what `_never_written` does not read."""
+    it and no file: so a file it names is looked for too (`_never_written`), as long as nothing else was
+    done in the clone (`_since_clone`), or none of them is there and `HEAD` is where the clone left it.
+    A clone of a repository with no commit lacks no file. Not seen: a clone without the list whose
+    branches git keeps in `reftable`; one that lacks a part of its files after `git add`, `git reset`,
+    `git stash`, a forced checkout or a new branch, or whose log of `HEAD` is switched off or has
+    expired; a file that was cut off; and what `_never_written` does not read."""
     store = folder / ".git"
     settings = _plain_settings(store / "config")
     if settings.get(("extensions", "worktreeconfig")) == "true":
@@ -1258,12 +1270,9 @@ def _unfinished(folder: Path) -> str:
     index = _read(store / "index")
     if index is not None:
         long_ids = settings.get(("extensions", "objectformat")) == "sha256"
-        files = (
-            _never_written(folder, index, 32 if long_ids else 20)
-            if _only_cloned(store)
-            else []
-        )
-        if not files:
+        files, every = _never_written(folder, index, 32 if long_ids else 20)
+        untouched, same_commit = _since_clone(store)
+        if not files or not (untouched or (every and same_commit)):
             return ""
         return (
             f"{len(files)} of the files git lists are not there, {_named(printed(files[0]))} first: "
