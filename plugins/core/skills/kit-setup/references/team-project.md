@@ -513,10 +513,12 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   releases differ, one may be a pack of the team's newer release: look there first. Else look for
   their marketplace in the team's rules, else tell the member to ask the lead.
 - **One line per service:** `present`, `present, other folder: <folder>: ...`,
-  `present, other remote`, `present, no remote`,
+  `present, other remote`, `present, no remote`, `present, without its files: <repair>`,
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
   service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
   so, not counted as left: tell the member, and leave the folder.
+- **`team project: present, without its files: <repair>`**, above the services and counted as left: the clone
+  of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
   map of a second team project beside the first. The member moves that one out, or repairs the file named.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
@@ -553,7 +555,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `status: could not measure` (exit 2).
 
 Step 5 shows each line of the clone plan with its service. Step 6 runs each one, as printed, in the
-folder the plan names, one at a time, and reports each result.
+folder the plan names, one at a time, and reports each result. A clone that ends with
+`Clone succeeded, but checkout failed` is not done: E8.
 
 Step 7, specs layout only: show the change, then write it on the member's yes:
 
@@ -622,19 +625,43 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   yourself. A clone with worktrees needs `git worktree repair` in it after the rename.
 - **E3, a row has no clone URL** (`no clone URL`). Report it and tell the member to ask the lead.
 - **E4, cloning the team project fails.** When the folder is there already and holds a clone of it, A4
-  applies. Else paste the tool's own error line word for word, in a code block, then stop. Nothing was
-  written: a failed clone removes the folder it created.
-- **E5, the connection drops during a service clone.** Report that service as not cloned. A failed
-  `git clone` removes the folder it created, so the next `status` lists the service as missing and
-  a second run clones it (measured with a repository that did not exist; a dropped connection is
-  unverified). Never delete a folder yourself.
+  applies. Else paste the tool's own error line word for word, in a code block. After `Clone succeeded, but
+  checkout failed` go on with E8 in that folder. After any other error stop: a clone that fails earlier
+  removes the folder it created, and only one that was killed leaves it (E8).
+- **E5, the connection drops during a service clone.** Report that service as not cloned. A
+  `git clone` that fails before its files are written removes the folder it created, so the next `status`
+  lists the service as missing and a second run clones it (measured with a repository that did not exist; a
+  dropped connection is unverified). One that was killed, or that failed while it wrote the files, leaves
+  the folder: E8. Never delete a folder yourself.
 - **E6, a team-map value fails its check** (`refused: <reason>`: a clone URL or a folder name).
   The service gets no command and is never cloned. Report it with the reason. A folder whose name
   differs from the map's only in case is not taken for the service, and its lessons stay in it: tell
   the member to rename it to the map's spelling.
-- **E7, `status` finds no team map** (`could not measure: no team-map block in ...`, exit 2). The
+- **E7, `status` finds no team map** (`could not measure: no team-map block in ...`, exit 2). With a line
+  `team project: present, without its files` above it, the clone is not finished: E8. Else the
   default branch does not hold the team files yet: the lead's pull request is probably not merged
   (Publish A2). Report that, then stop; after the merge the join goes on with A4.
+- **E8, a clone without its files** (`present, without its files: <repair>`, for a service or, on a line of
+  its own, for the team project). git did not finish the clone and kept its folder. Mostly it said `Clone
+  succeeded, but checkout failed`: it wrote some of the files or none, and `git status` there names the others as
+  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`).
+  A clone that was killed, as by a closed window, leaves such a folder too, and one somebody made with
+  `--no-checkout` reads the same: ask before you run anything there.
+  1. Show the member the line that `status` prints. When it says that files are not there and the member
+     deleted them, leave it so: the line goes with their next commit. Else run its commands in that folder on
+     their yes, in the order of the line. They leave a file that is there as it is, and `checkout-index` then
+     ends with 1. Take them and not the one git proposes, which leaves every file marked as deleted. In a clone
+     made with `--sparse` they write every file. In one made with `--filter`, `checkout-index` fetches the files
+     one by one, which can take long.
+  2. An `error:` or `fatal:` line of any of them names what still stops git, and why. Show it, word for word,
+     take the cause away and run the commands again from the one that printed it.
+  3. `git status` must name nothing but what the member changed. A file it calls modified that nobody changed
+     was cut off when git stopped: on the member's yes, `git restore -- <file>` writes it anew.
+  4. Run `status` again. The clone is done when it says `present`, or for the team project itself when its line
+     is gone, and step 3 found nothing more.
+
+  The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
+  `git restore` with `--staged` and `--worktree` finished one such clone.
 
 The kit writes nothing inside a service repository in any of these steps.
 

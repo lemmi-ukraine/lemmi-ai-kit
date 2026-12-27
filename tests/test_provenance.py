@@ -1133,7 +1133,7 @@ def test_a_changed_verdict_keeps_each_file_with_its_change() -> None:
         pytest.param(
             "defect",
             "the provenance block cannot be read: .ai/team-map.md:14: "
-            "a git merge-conflict marker; deleting the block lets the next write start over",
+            f"a git merge-conflict marker; {provenance.REPAIR}",
             id="reason-3",
         ),
     ],
@@ -1173,7 +1173,7 @@ def test_reason_3_masks_its_map_file_and_its_defect() -> None:
     verdict = provenance.compare(SVC, provenance.Facts(whole_map=defect))
     assert text_of(verdict) == (
         "unknown: the provenance block cannot be read: .ai/t?eam-m?p.md:7: a def?ect ?; "
-        "deleting the block lets the next write start over"
+        f"{provenance.REPAIR}"
     )
 
 

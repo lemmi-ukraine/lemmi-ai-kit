@@ -85,7 +85,6 @@ exclude = [
   "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
   "plugins/core/skills/session-retrospective/scripts/sweep_user_corrections.py",
   "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py",
-  "plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py",
 ]
 
 [tool.pytest.ini_options]

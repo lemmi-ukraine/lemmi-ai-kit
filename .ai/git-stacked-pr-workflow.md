@@ -35,7 +35,13 @@ shows `gh-stack`. Missing → use the manual workflow below and say which path y
 | Conflict recovery | **start** `gh stack rebase`, then `--continue` / `--abort` — a `sync` that hit a conflict has already rolled every branch back, so there is nothing to continue (see below). **The often-quoted "exit code 3 = conflict" mapping is UNVERIFIED**: `gh stack rebase --help` documents no exit codes. Branch on the command's output, not a remembered code. |
 | Inspect state (agent-friendly) | `gh stack view --json` |
 | Restructure layers | `gh stack modify` (clean tree required) |
-| Adopt branches made by other tooling | `gh stack link` |
+| Adopt branches made by other tooling | `gh stack link --base dev <bottom> ... <top>`. It pushes each branch given by name and opens a draft PR for one that has none; PR numbers push nothing |
+
+**Give `init` and `link` their `--base dev` every time.** Without it both take the branch that the
+clone's `origin/HEAD` names (`git symbolic-ref --short refs/remotes/origin/HEAD`; read in the source of
+v0.3.0, the help says only "default branch"). In a clone of another checkout that can be whatever was
+checked out there, and `link` then opens the bottom PR against it, or moves an open one that is
+in no stack yet to it.
 
 **Drafts are not the default on the interactive path.** `gh stack submit --help`: *"In the
 editor, new PRs default to ready for review; switch any to draft with the CREATE AS toggle.
@@ -66,9 +72,9 @@ hand, so it stops being a workflow step and becomes a guardrail.
 - Zero-conflict-marker assertion after any conflicted cascade; `own-commits >= 1` per moved
   branch; backup tags until merge.
 - **Session discipline:** cascades and outward actions (`sync` / `rebase` / `modify` / `merge` /
-  `submit` / any push) are user-authorized boundary operations — never from a session mid-layer.
-  Sessions may run `gh stack` commands only on a clean tree within their pinned layer. Layer PRs
-  open as drafts at the session-end boundary. See `parallel-session-safety` §10; topology
+  `submit` / `link` / `unstack` / any push) are user-authorized boundary operations — never from a
+  session mid-layer. Sessions may run `gh stack` commands only on a clean tree within their pinned
+  layer. Layer PRs open as drafts at the session-end boundary. See `parallel-session-safety` §10; topology
   planning (stacked spine vs sibling leaves, risk class, review lane) is the **`stacked-pr-planner`**
   skill, invoked by `orchestrate`'s plan step for a single session's work and by
   **`initiative-planner`** step 2 for anything spanning several slices. Review and comment
@@ -207,8 +213,15 @@ So after advancing the root:
 GitHub's stacked-PR feature LOCKS base branches: `PATCH /pulls/{n}` returns 422 (`"Cannot change
 the base branch because the pull request is part of a stack."`) and the GraphQL
 `updatePullRequest` mutation silently no-ops (returns null, base unchanged). Closing the PR below
-does NOT release the lock — only the web UI can change the base. When planning stack surgery,
-write base retargeting into the hand-off as an explicit manual step. Symptom if skipped: the PR
+does NOT release the lock; dissolving the stack does, by the extension's documentation and source
+(v0.3.0; read, not tried on a live stack). So change the base in the web UI, or, after the person's yes, run
+`gh stack unstack <stack number>`, then `gh stack link --base dev <PR numbers, bottom to top>`,
+which corrects each base and makes the stack again. `link` only warns when it could not change one:
+read them back (`gh pr view <n> --json baseRefName`). Without the extension, call
+`stacks/<number>/unstack` as the first section does, then
+`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=dev`. Merged and queued PRs stay in the old
+stack. When planning stack surgery, write base retargeting into the hand-off as an explicit manual
+step. Symptom if skipped: the PR
 shows a huge wrong diff (44 files instead of 1 in the observed case), because GitHub diffs
 against a base that is no longer an ancestor — the branch content is fine, only the PR pointer is
 stale. Related: a platform refusal message names a precondition, not a permanent verdict (AGENTS.md
@@ -223,8 +236,9 @@ three standard checks disagreed and each was wrong on its own:
 
 - `git merge-base --is-ancestor` said **none** of the 21 were merged — the rebase changed every
   SHA. Trusting it alone means never deleting anything.
-- `git cherry` (patch-id) got the bulk right but produced **5 false positives** where a different
-  rebase base shifted hunk offsets and blob hashes.
+- `git cherry` (patch-id) got the bulk right but produced **5 false positives**, landed commits marked
+  `+`. A patch-id ignores line offsets and blob hashes but hashes the context lines, so a commit gets
+  another one when its new base changed a line beside the change.
 - `git branch -d` refused 3 provably-safe branches, and its refusal carries its own exoneration
   one line **above** the error: `warning: not deleting branch '…' that is not yet merged to
   'refs/remotes/origin/…', even though it is merged to HEAD`. That fires for every branch whose PR
@@ -233,8 +247,9 @@ three standard checks disagreed and each was wrong on its own:
 
 To prove a rebased branch is safe to delete: (1) `git cherry -v origin/dev <ref>` for the bulk
 verdict; (2) for each `+` commit, find the same-subject commit on dev and diff the two patch
-bodies — base drift shows up ONLY as blob hashes and `@@` offsets, real divergence shows as
-content; (3) run `git branch -d` and read the whole message, not the error line; (4) for anything
+bodies — base drift shows up ONLY in the `index` and `@@` lines and in context lines, real
+divergence in a `+` or `-` line; (3) run `git branch -d` and read the whole message, not the error
+line; (4) for anything
 the branch uniquely added, check file-level survival on the integration branch. Finish with
 `git branch --list '<glob>'` — globbing after a hand-written delete list is a discovery step, and
 it surfaced 5 sibling branches the list had missed.

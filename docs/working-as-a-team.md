@@ -200,7 +200,7 @@ one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team pr
 in the folder `<folder>`."** In the specs layout the lead's sentence also names the specs repository's
 folder: keep that part. On your yes the agent clones the team project, compares your kit with the team
 release, and lists each service as present, present in a folder of another name, present with another
-remote, not a repository, missing, refused or with no clone URL.
+remote, present without its files, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
 `git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
 never cloned. A folder already there is left as it is.
@@ -215,6 +215,12 @@ never cloned. A folder already there is left as it is.
 
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
+
+**A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
+checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
+the team project itself, as present without its files, and prints the commands that finish it. They change
+no file that is there; the last one, `git status`, shows whether a file was cut off, and the line says what
+to do then.
 
 **One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
 CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is
@@ -321,12 +327,21 @@ Why a service is not unchanged: team-map --workspace <this folder> prints a line
 last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
 again. A further line says when the copy is behind what you fetched: then pull too. When that line says
 that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
-history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read as
-`origin/main` holds it, somebody shared a damaged map: your own copy is whole, so do not pull before the person who
-shared it has repaired it. The left part is the same for everyone only
-when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
-you have not pushed, are yours alone. `history cut`, `no history`
-and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
+history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read, it
+names the damaged copy, the line and what helps: follow that. Repair a damaged record by hand, with the
+command that the line prints: take only the provenance block from the printed copy (its lines from
+`lemmi-ai-kit:begin workspace-provenance` to `lemmi-ai-kit:end workspace-provenance`), because the table
+in that copy can be older than yours and lack a value that somebody typed since. In a shallow clone run
+`git fetch --unshallow` first. Deleting the record is the last way, because a service that is not cloned
+on your machine then loses its record for the whole team, and an old value counts as typed. Where it
+says that a pull would put the damaged copy over yours, do not just pull: wait until that copy is
+repaired, or merge it, repair the file by hand and share that. The line does not see a merge that is in
+progress: when you have repaired the file in one, commit the merge, then look again. When it says that
+`origin/main` holds no team map any more, ask your team before you pull: a pull can take the map out of
+your copy too.
+The left part is the same for everyone only when you have pulled and have nothing left to push: a row
+that reads `not committed yet`, and a commit you have not pushed, are yours alone. `history cut`,
+`no history` and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
 other clones reads other words there. It compares the map with each service's *shared branch*, the
 branch that the service's remote named `origin` calls its default.
 
@@ -455,7 +470,7 @@ skills do the work:
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
 
 **Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
-the set-up offers, says what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the set-up offers, says how, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
 the pattern, with your own values.
 
 ## Commit, close and push, per repository
