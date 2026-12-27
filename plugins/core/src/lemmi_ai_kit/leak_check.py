@@ -14,7 +14,7 @@ from __future__ import annotations
 import codecs
 import re
 from bisect import bisect_left
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.secret_forms import (
@@ -25,6 +25,7 @@ from lemmi_ai_kit.secret_forms import (
     SecretForm,
     _matches,  # pyright: ignore[reportPrivateUsage]
     further_readings,
+    one_backslash_less,
     secrets_in,
     secrets_in_name,
 )
@@ -118,6 +119,9 @@ _FLAGS_RE = re.compile(r"[/~!@}][0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
 # space is a part of a name, so in one only the next `&` counts.
 _BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
 _BEHIND_A_VALUE_IN_A_NAME_RE = re.compile("&")
+
+# `one_backslash_less` or `further_readings`.
+_Readings = Callable[[str], Iterator[tuple[str, re.Pattern[str]]]]
 
 # What a content is refused for beside the forms of `secret_forms.py`.
 HOLDS_A_URL = (
@@ -300,33 +304,55 @@ def masked_name(name: str) -> str:
 
 def masked(line: str, behind: re.Pattern[str] = _BEHIND_A_VALUE_RE) -> str:
     """`line` with the name of the form in brackets in the place of each value it holds, for a value
-    in a query the name before it. A value that only shows once its neighbour is taken out is taken
-    out too."""
+    in a query the name before it. All values are taken out together: one that goes before the next is
+    looked for can take the head of that one along, and its tail is no value any more. Of values that
+    share a character, the first and longest gives the name. A value that only shows once its neighbour
+    is taken out is taken out too."""
     before = ""
     while line != before:
         before = line
-        shown, at = "", 0
+        places: list[tuple[int, int, str]] = []
         for match in _in_queries(line):
-            if match.start() >= at:
-                shown += f"{line[at : match.start('value')]}[{match['name']}]"
             rest = behind.split(line[match.end() :], maxsplit=1)[0]
-            at = max(at, match.end() + len(rest))
-        line = shown + line[at:]
+            places.append(
+                (match.start("value"), match.end() + len(rest), match["name"])
+            )
         for form in FORMS:
-            shown, at = "", 0
-            for start, end in _places(form, line):
-                shown += f"{line[at:start]}[{form.name}]"
-                at = end
-            line = shown + line[at:]
+            found = _places(form, line, further_readings)
+            places += ((*place, form.name) for place in found)
+        for readings in (one_backslash_less, further_readings):
+            places += _one_by_one(line, readings)
+        shown, at = "", 0
+        for start, end, name in sorted(places, key=lambda place: (place[0], -place[1])):
+            if start >= at:
+                shown += f"{line[at:start]}[{name}]"
+            at = max(at, end)
+        line = shown + line[at:]
     return line
 
 
-def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
+def _one_by_one(line: str, readings: _Readings) -> Iterator[tuple[int, int, str]]:
+    """Where the values in `line` start and end, with the name of their form, when each form is looked
+    for in what those before it have left. That can show a value which another one hides in the whole
+    line. As many `]` stand for what is taken out: no value goes on over one."""
+    before = ""
+    while line != before:
+        before = line
+        for form in FORMS:
+            left, at = "", 0
+            for start, end in _places(form, line, readings):
+                yield start, end, form.name
+                left += line[at:start] + "]" * (end - start)
+                at = end
+            line = left + line[at:]
+
+
+def _places(form: SecretForm, line: str, readings: _Readings) -> list[tuple[int, int]]:
     """Where the values of `form` in `line` start and end, in their order. The line is read as it
-    stands and in its further readings, as `secrets_in` reads it. Where two show a value, the place is
-    that of the two together: read as it stands, a key can end before its first `\\_`."""
+    stands and in its further `readings`. Where two show a value, the place is that of the two
+    together: read as it stands, a key can end before its first `\\_`."""
     places = [match.span() for match in _matches(form, line)]
-    for reading, backslashes in further_readings(line):
+    for reading, backslashes in readings(line):
         # Where each `_` that lost its backslashes stands in the reading, and how many are left out up
         # to there: a place behind it moves by their number.
         escaped: list[int] = []

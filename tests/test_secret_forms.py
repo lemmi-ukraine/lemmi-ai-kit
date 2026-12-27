@@ -18,6 +18,7 @@ import base64
 import codecs
 import importlib.util
 import io
+import itertools
 import json
 import random
 import re
@@ -33,7 +34,7 @@ from typing import Any, cast
 
 import pytest
 
-from lemmi_ai_kit.leak_check import masked
+from lemmi_ai_kit.leak_check import masked, masked_name
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
@@ -41,6 +42,7 @@ from lemmi_ai_kit.secret_forms import (
     REFUSED_NAMES,
     Finding,
     SecretForm,
+    _matches,  # pyright: ignore[reportPrivateUsage]
     _tried,  # pyright: ignore[reportPrivateUsage]
     _values,  # pyright: ignore[reportPrivateUsage]
     refused_name,
@@ -716,6 +718,70 @@ def test_a_key_that_only_one_backslash_less_shows_is_masked_from_its_first_to_it
     before, value = "docs/a\\\\_b/", _GOOGLE_WITH_ONE.replace("_", "\\_")
     shown = masked(f"{before}{value}\\\\_c.md")
     assert shown == f"{before}[Google API key]\\\\_c.md"
+
+
+def _hidden_form_by_form(line: str) -> str:
+    """`line` with a NUL for each character that the mask hid while it knew no `\\\\_`: it looked for one
+    form after the other in what was left, as it stands and without one backslash before each `_`."""
+    before = ""
+    while line != before:
+        before = line
+        for form in FORMS:
+            kept = [at for at in range(len(line)) if not line.startswith("\\_", at)]
+            spans = [match.span() for match in _matches(form, line)]
+            for match in _matches(form, line.replace("\\_", "_")):
+                spans.append((kept[match.start()], kept[match.end() - 1] + 1))
+            for start, end in spans:
+                line = line[:start] + "\0" * (end - start) + line[end:]
+    return line
+
+
+_A_MARK = re.compile(
+    rf"\[(?:{'|'.join(re.escape(form.name) for form in FORMS)}|token)\]"
+)
+
+
+@pytest.mark.parametrize(
+    "spelling", ["_", "\\_", "\\\\_"], ids=["plain", "Markdown", "JSON"]
+)
+def test_of_two_values_side_by_side_none_hides_the_head_of_the_other(
+    spelling: str,
+) -> None:
+    """Taken out one after the other, the first took the `_eyJ` of a web token behind it along, and the
+    rest of the token was printed."""
+    a_field = f'{_FIELD}: "{_run(12)} {_run(20)}"'
+    aws, token = _ONE_EACH["AWS access key"], _ONE_EACH["JSON web token"]
+    sk, slack = "sk" + "-" + _run(20), _ONE_EACH["Slack token"]
+    values = {
+        **_ONE_EACH,
+        "a query": f"?token={_run(9)}",
+        "a field": a_field,
+        # The second of the two shows only when the first is gone, and is looked for after it, or before.
+        "two keys": aws + sk,
+        "two keys, the other way": aws + slack,
+    }
+    for (first, one), (second, other) in itertools.permutations(values.items(), 2):
+        name = f"docs/{one}_{other}.md".replace("_", spelling)
+        hidden = _hidden_form_by_form(name)
+        for shown in (masked(name), masked_name(name)):
+            # Each piece between two marks stands in the name where nothing was hidden.
+            pieces = ".+".join(map(re.escape, _A_MARK.split(shown)))
+            assert re.fullmatch(pieces, hidden, re.DOTALL), (first, second)
+
+    for form in ("GitLab token", "Google client secret"):
+        assert masked_name(f"{_ONE_EACH[form]}{spelling}{token}.md") == f"[{form}].md"
+    shown = masked_name(f"{aws}{sk}{spelling}{_run(4)}.md")
+    assert shown == "[AWS access key][key that begins with sk-].md"
+    # Two that begin at one place: the longest gives the name.
+    assert masked_name(f"a?token={token}/b.md") == "a?token=[token]"
+    # A field without its end goes on to the first `"` of the next one, but not over a key.
+    google = f"{_ONE_EACH['Google client secret']}{spelling}"
+    a_field = a_field.replace("_", spelling)
+    shown = masked_name(f"{a_field[:-1]} {google}{a_field}.md")
+    assert shown == "[private_key field in JSON].md"
+    # And it hides that one until the query before it is taken out.
+    shown = masked(f'?token={_run(9)}{_FIELD}: "{_run(9)} {a_field}')
+    assert shown == f'?token=[token] "{_run(9)} [private_key field in JSON]'
 
 
 # --- where a name ends and a key begins -------------------------------------------------------------

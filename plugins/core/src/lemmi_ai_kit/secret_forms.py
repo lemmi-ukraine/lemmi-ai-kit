@@ -367,6 +367,12 @@ def further_readings(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
     named = _PLAIN_FIELD_RE.sub('"private-key"', text)
     yield _EVERY_BACKSLASH_RE.sub("", named), _EVERY_BACKSLASH_RE
     if "\\\\_" in text and _ONE_BACKSLASH_RE.search(text):
+        yield from one_backslash_less(text)
+
+
+def one_backslash_less(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
+    """`text` without the last backslash before each `_`, as `further_readings` gives its readings."""
+    if "\\_" in text:
         yield text.replace("\\_", "_"), _LAST_BACKSLASH_RE
 
 
