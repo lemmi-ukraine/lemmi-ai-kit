@@ -1580,16 +1580,17 @@ def test_a_lookup_that_asks_for_a_pull_says_when_a_pull_would_bring_a_damaged_ma
 
 
 @pytest.mark.parametrize(
-    "there", ["a submodule", "a link", "not read here", "no default branch"]
+    "there",
+    ["a submodule", "a link", "not read here", "no default branch", "a damaged store"],
 )
 def test_a_lookup_that_asks_for_a_pull_says_when_the_shared_map_was_not_looked_at(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], there: str
 ) -> None:
     """The view says why the shared copy of the map is not known: it lies in a submodule, is a link,
-    has a content that a partial clone lacks, or no default branch is known. The lookup of billing,
-    whose line asks for a pull of the team project, and `spec-check` say the same, because that pull
-    can take the map away. The control is orders, which asks for no pull, and a shared copy that is
-    only newer."""
+    has a content that a partial clone lacks, no default branch is known, or git cannot read the
+    member's last commit. The lookup of billing, whose line asks for a pull of the team project, and
+    `spec-check` say the same, because that pull can take the map away. The control is orders, which
+    asks for no pull, and a shared copy that is only newer."""
     both, hosts = shared_services(tmp_path, capsys)
     mine, theirs = both.mine, both.theirs
     hosts["billing"].push(MAKE)
@@ -1603,6 +1604,9 @@ def test_a_lookup_that_asks_for_a_pull_says_when_the_shared_map_was_not_looked_a
     assert not any("your copy" in line for line in asked["billing"] + before)
     if there == "no default branch":
         git(mine.project, "remote", "set-head", "origin", "--delete")
+    elif there == "a damaged store":
+        gone = git(mine.project, "rev-parse", "HEAD^{tree}").strip()
+        (mine.project / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
     else:
         text = theirs.map.read_bytes()
         shutil.rmtree(theirs.project / ".ai")
