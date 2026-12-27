@@ -802,7 +802,8 @@ class _Sweep:
     def __post_init__(self) -> None:
         own = self.target.name
         last = {own, *(Path(one).name for one in self.typed)} - {"", ".."}
-        forms = [form for one in sorted(last) for form in _forms(Path(one))]
+        # As typed too: a name may hold both Unicode forms and so be neither of them.
+        forms = [form for one in sorted(last) for form in (one, *_forms(Path(one)))]
         self.called = list(dict.fromkeys(forms))
         beside: list[str] = []
         with contextlib.suppress(OSError):

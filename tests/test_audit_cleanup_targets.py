@@ -1207,6 +1207,21 @@ def test_a_sweep_finds_a_name_whose_accent_is_a_character_of_its_own(
     assert other.returncode == 1, _both(other)
 
 
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_finds_a_name_that_holds_both_forms_of_an_accent(
+    consumer: Consumer, sweep: str
+) -> None:
+    """Such a name, put together from two sources, is neither of its two Unicode forms."""
+    name = ".specs/caf\u00e9-cafe\u0301"
+    assert name not in {unicodedata.normalize(form, name) for form in ("NFC", "NFD")}
+    _write(consumer.repo, f"{name}/rates.json", "{}\n")
+    _write(consumer.repo, "src/run.py", f'RATES = open("{name}/rates.json")\n')
+
+    result = _audit(consumer, sweep, "--target", name)
+
+    assert result.returncode == 1, _both(result)
+
+
 _FORMS = {
     "./.specs/billing": ".",
     ".specs//billing": ".",
