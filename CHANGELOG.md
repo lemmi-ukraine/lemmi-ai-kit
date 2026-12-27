@@ -47,7 +47,7 @@ blocks.
 - **Why:** an address with a token in its query passed, and so did a key in a cell of a notebook. The first push would have sent either.
 - **Limits:**
   - only these four names are looked for, so `?access_token=` passes. A name behind a `;` or a `#` is not found, nor is one in `\?token\=`, as zsh pastes an address, or in `&#38;token=`. When such a value stands in the name of a file, the list of files shows it;
-  - a password passes when it reads as a variable (`$NAME`, `:name`, `@Name`), begins like a regular expression (`.+`, `[a-z]*`), or begins with `,` `;` `)` `'` or `=`;
+  - a password passes when it reads as a variable (`$NAME`, also with signs and up to three digits behind it, as `$Summer!24`), when the whole of it reads as `:name` or `@Name` (a `/g` behind it changes nothing), when it begins like a regular expression (`.+`, `[a-z]*`), or when it begins with `,` `;` `)` `]` `'` `"` `` ` `` `|` `<` `>` `=` `&` or `#`;
   - a made-up value stops the push too, since nobody can tell it from a real one, and so do a dotted variable such as `$user.token` (write `${user.token}`), a shortened token such as `eyJ...`, a badge link with a token in it, a group of `sed` in the place of the value, and a C++ reference named `token` with no space around its `&` and `=`;
   - the field `private_key` in a cell of a notebook is still not found, because JSON writes its quotes as `\"`. Where the field has its plain name, two backslashes before a `_` in its value are read as those of a Windows path, so a key there passes when no 20 of its characters stand in a row;
   - a Windows path in a JSON file stops the push when a folder's name begins with `sk-` and a long name of letters and digits follows behind `\\_`, as in `sk-learn\\_<hash>`.
@@ -110,7 +110,7 @@ blocks.
 - **Limits:**
   - a number in prose behind a citation can read as a further line, as in `scaffold.py:414, 500 ms` or ``scaffold.py:414, 3 `Edit` calls``. The message says what to do: put the citation alone in backticks;
   - `` `a.py:3`, `12` ``, `a.py:3 , 12`, `a.py:3/12`, `a.py:3; 12` and `a.py:3 and 12` are still read as line 3 only, and nothing says so;
-  - `ran: n/a, <why>`, `ran: none, <why>`, `ran: nothing was run, <why>` and `ran: not run - <why>` still count as a run.
+  - `ran: n/a, <why>`, `ran: none, <why>` and `ran: nothing was run, <why>` still count as a run.
 - **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), `plugins/prior-art/skills/practice-fit/` (`scripts/check_catalogue.py`, `scripts/test_check_catalogue.py`, `references/catalogue-format.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `practice-inventory`, `practice-fit`, and `prior-art-review`, which runs them
 - **Adopter action:** none; a catalogue or a plan that passed before can show a new problem line, and the line says what to write
