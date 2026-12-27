@@ -3497,6 +3497,22 @@ def test_a_worktree_in_a_folder_that_cannot_be_opened_is_named(
     }, _both(result)
 
 
+def test_an_answer_says_that_git_gave_no_list_of_worktrees(consumer: Consumer) -> None:
+    """Git may refuse a repository that belongs to another user, and the answer named no worktree at all."""
+    repo = _lay(consumer, {_BRIEF: "x"})
+    call = ("refs", "--target", _BRIEF)
+
+    listed = _audit(consumer, *call)
+    (repo / ".git/HEAD").write_text("damaged\n", encoding="utf-8")
+    silent = _audit(consumer, *call)
+
+    assert _passed_over(listed.stdout) == {}, _both(listed)
+    assert set(_passed_over(silent.stdout).values()) == {
+        "its other worktrees: git gave no list of them"
+    }, _both(silent)
+    assert listed.returncode == silent.returncode == 0, _both(silent)
+
+
 @pytest.mark.parametrize("gate", ["fundep", "extraction"])
 def test_an_answer_lists_what_it_opens_and_what_it_leaves_out(
     consumer: Consumer, gate: str

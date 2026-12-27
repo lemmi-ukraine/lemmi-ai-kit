@@ -1395,13 +1395,20 @@ def _checkouts_beside(
 ) -> dict[str, list[Path]]:
     """Where a reader may lie that no sweep of `folders` sees, by reason: the other worktrees of the
     repositories `tops`, and the repositories beside the outermost of `folders`. The answer says of
-    `named` already that they are not read."""
+    `named` already that they are not read. A repository whose worktrees git does not list is named itself."""
     trees: list[Path] = []
+    beside: dict[str, list[Path]] = {}
     for top in tops:
-        with contextlib.suppress(OSError):
-            for row in "".join(git(top, "worktree", "list", "--porcelain")).split("\n"):
-                if row.startswith("worktree "):
-                    trees.append(Path(row.removeprefix("worktree ")))
+        try:
+            listed = "".join(git(top, "worktree", "list", "--porcelain")).split("\n")
+        except OSError:
+            beside.setdefault(
+                "its other worktrees: git gave no list of them", []
+            ).append(top)
+            continue
+        for row in listed:
+            if row.startswith("worktree "):
+                trees.append(Path(row.removeprefix("worktree ")))
     outermost = min(folders, key=lambda folder: len(folder.parts))
     clones: list[Path] = []
     with contextlib.suppress(OSError):
@@ -1410,7 +1417,6 @@ def _checkouts_beside(
             for one in sorted(outermost.parent.iterdir())
             if os.path.lexists(one / ".git")
         ]
-    beside: dict[str, list[Path]] = {}
     seen = [*folders, *named]
     for reason, found in (
         ("another worktree of the repository", trees),
