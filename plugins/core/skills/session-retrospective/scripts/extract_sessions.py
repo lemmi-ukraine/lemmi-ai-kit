@@ -389,6 +389,8 @@ _VALUE_MARK = "=[REDACTED]"
 # `\"password\": \"<value>\"`. The value ends on its line, at a quote like the one it began with and
 # with as many backslashes. A quote with more of them or a doubled one is a part of it, and so is a
 # shell's `'\''`. A run of backslashes is read once, never again from each: that would take minutes.
+# One made-up line still does: `password=\'\'\'` again and again. Its three quotes read as one that ends
+# nothing, so each name looks to the line's end: 50 KB take 3 seconds, twice as much four times that.
 # JSON writes a tab between them as `\t`.
 QUOTED_VALUE_RE = re.compile(
     r"(?i)(?<![A-Z0-9_\-])(?=[A-Z0-9_\-]++(?:\\*[\"'])?\]?[ \t]*+(?:[=:]|\\++t))"
@@ -521,8 +523,9 @@ REDACTIONS = [
 # Markdown can write a `_` as `\_`, and its page shows a key all the same; a JSON text that holds such
 # Markdown writes `\\_`. So the masking and the leak gate read a text that holds one a second time, with
 # a plain `_` there. A match only from the first backslash of a run: tried from each, a long run would
-# take minutes. One text still does, in this reading as with a plain `_`: `eyJ` and 8 letters, again and
-# again with a `_` between them and no dot. 100 KB of it take half a second, twice as much four times that.
+# take minutes. One text of a key still does, in this reading as with a plain `_`: `eyJ` and 8 letters,
+# again and again with a `_` between them and no dot. 100 KB of it take half a second, twice as much four
+# times that.
 _ESCAPED_UNDERSCORE_RE = re.compile(r"(?<!\\)\\+_")
 # What the second reading masks: all but the home folders. In `C:\Users\name\_build` it would take the
 # next folder for a part of the name.
@@ -5521,9 +5524,10 @@ def _kit_key(name, kind=KIT_PROGRAM):
     (KIT_SCRIPT) fits KIT_KEY_RE with no blank; a program's name or a lint target (any other
     kind) fits KIT_KEY_RE with no blank and no `/`. No kind holds `..` or a backslash or starts
     with a drive letter, and none holds a shape the leak gate looks for (LEAK_PATTERNS) or an
-    `@`, and a program's or a script's holds no password behind its name (KIT_SECRET_RE): a
+    `@`, and a program's or a script's holds no password behind its name (KIT_SECRET_RE): such a
     credential or an address typed as the first word of a command is never a key, so it never
-    reaches the aggregate or the ledger. Any other name is KIT_OTHER_KEY."""
+    reaches the aggregate or the ledger. A password with no such name in the same word looks like a
+    program and does. Any other name is KIT_OTHER_KEY."""
     if (
         not isinstance(name, str)
         or ".." in name

@@ -688,7 +688,8 @@ sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only n
 are written; a reader takes a missing one as 0, except that every token figure of a session with no
 `tokens` (its `notCounted.unreadableUsage` too), and every load version of one with no `loadVersions`, reads not
 measured, never 0 (**Not measured**, below). The object holds no message text, command argument,
-path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
+path or user name, but for a word that the pass takes for a program though it is none (**Keys**,
+below). A session whose pass failed has no `kitUsage` key, and the run says so on stderr
 by the session's first 8 characters and the error's class; every other key stays, and the session
 is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
 extractor refuses to write an aggregate with any other.
@@ -761,8 +762,9 @@ TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that
 stand in the first word of a command, as in `args=(--api-key="…")`. A password that stands there without
 such a name and sign in the same word looks like a program, and is a key as it stands: one alone on a line
 of a list (`args=(`, `--password`, `"…"`, `)`), one behind another name (`--pass="…"`), or one after a blank
-(`PASSWORD= …`). `--self-check` does not report it. A program's word is looked at
-whole, before its path is left out. Any other name is counted under the key `_other` of the same
+(`PASSWORD= …`). `--self-check` does not report it, and like every key it goes on into the usage ledger,
+into the usage table and, in a team that shares its records, into the team repository. A program's word
+is looked at whole, before its path is left out. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
 item outside the ledger's version shape is left out and counted (above). The workflow kinds and the
 token quantities are the extractor's own fixed phrases. So every key and item of `kitUsage` fits the
@@ -927,8 +929,9 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   browser's `fetch` takes there.
 - Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
   something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
-  `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`, and `password=\$'…'` in a command in
-  double quotes); a number or a list in JSON; a value after another name, such as `pass` or `passwd`; one
+  `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`, `password=\$'…'` in a command in
+  double quotes, and a quote with a backtick before it, as PowerShell writes one inside quotes:
+  ``"password=`"…`""``); a number or a list in JSON; a value after another name, such as `pass` or `passwd`; one
   after KEY or TOKEN that is shorter or has no digit; one whose quotes are doubled, as CSV writes them
   (`password=""…""`), or put together from others in another way than above (`password='"'…'"'`,
   `password="\""…"\""`). Of a value over several lines, or whose closing quote is cut off or doubled, what
