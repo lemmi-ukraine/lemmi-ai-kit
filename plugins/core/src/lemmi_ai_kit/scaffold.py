@@ -664,6 +664,10 @@ def _written_relative(item: PlannedFile, action: Action) -> str | None:
     return None
 
 
+# ERROR_CANT_RESOLVE_FILENAME: the system cannot resolve the name of the file.
+_WINDOWS_LOOP = 1921
+
+
 def _link_reason(target: Path, relative: str) -> LinkReason | None:
     """Why the scaffold must not write `relative` in `target`, or None when it may.
 
@@ -684,10 +688,14 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     try:
         os.stat(path.parent)
     except OSError as error:
-        if error.errno == errno.ELOOP:
+        # Windows has no such errno for a loop, only a number of its own.
+        if error.errno == errno.ELOOP or getattr(error, "winerror", 0) == _WINDOWS_LOOP:
             return "link loop"
-    if workspace.guard(target, relative).path is None and not _inside(path, target):
-        return "outside the project"
+    try:
+        if workspace.guard(target, relative).path is None and not _inside(path, target):
+            return "outside the project"
+    except NotADirectoryError:  # Windows, for a folder's link that leads to a file
+        return "broken link"
     folders = [target / folder for folder in Path(relative).parents]
     if any(workspace.is_link(folder) and not folder.is_dir() for folder in folders):
         return "broken link"
