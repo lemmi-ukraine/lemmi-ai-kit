@@ -376,7 +376,7 @@ the next PR, the next push, or a second review pass — it once became ~15 commi
 two days, none re-authorized. Re-ask when the scope changes.
 
 **Route a comment to the PR that OWNS the code** (`.ai/git-stacked-pr-workflow.md`), not to whatever
-PR is open. Fixing it is `pr-comment-resolver`'s job — never collect fixes into a new top PR.
+PR is open. Fixing it is `pr-comment-resolver`'s job — never collect fixes into a new top PR. When this review leaves comments on the operator's own pull requests, the last line of the report to the operator offers the fix pass: `/lemmi-ai-kit-orchestration:pr-comment-resolver <PR URL>`, run in a clone of the pull request's repository or of a fork of it.
 
 **Do not claim a verdict you cannot hold.** Leave comments; approving or requesting changes on the
 operator's behalf is theirs.
