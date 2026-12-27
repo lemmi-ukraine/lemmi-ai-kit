@@ -487,8 +487,9 @@ def _is_shown_row(line: SourceLine) -> bool:
 
 def without_comments(document: Document) -> tuple[SourceLine, ...]:
     """The lines of `document`, those of an HTML comment marked as a fenced block's are, since a page
-    shows no table in either. A comment is one that opens its line; it ends with the line that holds
-    its closing mark, a line of a block of code inside it too, as `A --> B` is.
+    shows no table in either. A comment is one that opens its line, behind three spaces at most,
+    since four make it a block of code; it ends with the line that holds its closing mark, a line of
+    a block of code inside it too, as `A --> B` is.
 
     Could not measure at a comment, or at a block below one, that is never closed: a page hides or
     shows as code every line below it."""
@@ -507,7 +508,7 @@ def without_comments(document: Document) -> tuple[SourceLine, ...]:
                 block = 0
         elif fence is not None:
             block, run = line.number, fence[0]
-        elif line.text.lstrip().startswith("<!--"):
+        elif re.match(r" {0,3}<!--", line.text):
             comment = line.number
         else:
             hidden = False

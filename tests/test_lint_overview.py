@@ -195,6 +195,15 @@ def test_a_comment_that_hides_the_lines_below_it_is_not_read_past(
         pytest.param(
             [*QUESTIONS, ANSWERED, "<!-- a note -->"], id="comment-right-below"
         ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", "   <!--", *QUESTIONS, DOUBLED, "-->"],
+            id="commented-out-behind-three-spaces",
+        ),
+        # Four spaces make it a block of code, as a page shows it, and no comment.
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", "    <!--", "", *QUESTIONS, ANSWERED],
+            id="comment-in-indented-code",
+        ),
         pytest.param([*QUESTIONS, ANSWERED, "---"], id="rule-right-below"),
         pytest.param([*QUESTIONS, ANSWERED, "> a quote"], id="quote-right-below"),
         pytest.param([*QUESTIONS, ANSWERED, "1. a step"], id="number-right-below"),
