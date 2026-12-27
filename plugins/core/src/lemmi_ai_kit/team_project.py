@@ -78,21 +78,24 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   a submodule holding a key or a token of a known form (`secret_forms.FORMS`); a file, or a commit's
   message or header, holding an http or
   https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and each slash may be escaped, as JSON can write it); one holding an absolute home path
+  allowed, and each slash may be escaped, as JSON can write it); one holding a password, a token or a
+  secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which the name of a file or a branch
+  is refused for too; one holding an absolute home path
   (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
   named `home` or `Users`, at any depth, on any host and in a URL of any scheme but http and https;
   a relative path or an http or https address that does so is none, though a value in the address's
   query is read by itself; in binary content a drive letter counts only before `Users`, and a
   relative path counts as an absolute one); a branch
-  whose name holds a form, on the host (`--branch`) or without that the local one; a text that goes
-  out beside the push, such as that of a pull request (`--text`), for what a file's content is
-  refused for; more than one local branch on a first push, since it sends exactly one; and a
-  detached `HEAD`, whose commits are read on either push.
+  whose name holds a form or such a value, on the host (`--branch`) or without that the local one; a
+  text that goes out beside the push, such as that of a pull request (`--text`), for what a file's
+  content is refused for; more than one local branch on a first push, since it sends exactly one; and
+  a detached `HEAD`, whose commits are read on either push.
   One file is refused once for one reason: with the line, with the oldest unpushed commit that
   holds it and how many later versions do, or none when only the index or the working tree does, and
   with a way out. No
-  line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`, and
-  `leak_check.masked_name` for the name of a file, which can hold a space).
+  line shows a value: where a name holds one, the form, or for a value in a query the name before it,
+  stands in its place (`leak_check.masked`, and `leak_check.masked_name` for the name of a file, which
+  can hold a space).
   Each run that ends in ready or refused names or counts the files of the project: a later push with
   `--branch` counts them only. It says what it looks for (`leak_check.looked_for`) and what it
   does not read (`_NOT_READ`). It names
