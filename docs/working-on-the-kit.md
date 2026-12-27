@@ -251,6 +251,10 @@ read files or a repository the package did not write.
   [format page](../plugins/prior-art/skills/practice-fit/references/catalogue-format.md)).
   A table that a script checks by its number of cells takes no new column for a change of text: add a
   table of its own.
+- **A decode error is not an `OSError`.** `UnicodeDecodeError` is a `ValueError`, so a reader that
+  answers exit 2 for a file it cannot read catches both. `errors="replace"` is no cure there: a
+  UTF-16 file then reads as one with no rows, and the check passes. Found on 2026-12-26:
+  `review_core.py --matrix` met such a file with a traceback and exit 1.
 
 ### Code that runs git or asks a remote
 
