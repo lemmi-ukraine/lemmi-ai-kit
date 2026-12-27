@@ -342,7 +342,8 @@ reads.
   that path as a file of its own, `git add` it and commit again, and push after the second commit. A link
   that is only taken out of the index comes back with some git clients. Where git gives no answer, as
   when it is not on the path or its index is damaged, no run can tell such a file, and a write goes into
-  it.
+  it. All this was tried in clones made with `core.symlinks=false`, never on a real Windows. Only that
+  can show what Git for Windows sets there and how it treats a junction or a name in other letters.
 - **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead
   re-includes it with a line `!/CLAUDE.md` in `.gitignore`.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
