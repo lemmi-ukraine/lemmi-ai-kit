@@ -2777,10 +2777,6 @@ def test_a_web_address_in_a_file_is_no_place_on_the_disk(
     ("other", "reader", "line"),
     [
         ("billing/invoice.py", ".specs/mail/a.md", "out of `billing/invoice.py`"),
-        ("billing/a.py", ".specs/mail/a.md", "see ../../billing/a.py"),
-        (".specs/mail/billing/x.md", ".specs/mail/b/a.md", "see ../billing/x.md"),
-        (".specs/mail/billing/x.md", ".specs/mail/a.md", "see ./billing"),
-        ("src/x.py", ".specs/mail/a.md", "the billing/search teams agree"),
         (".specs/billing-v2/plan.md", "docs/a.md", "see .specs/billing-v2/plan.md"),
         ("src/billing/design.md", "src/a.md", "see billing/design.md"),
         ("src/a.py", "docs/a.md", "see billing/other.md"),
@@ -2797,16 +2793,76 @@ def test_refs_passes_over_a_path_that_leads_to_something_else(
     assert result.returncode == 0, _both(result)
 
 
-def test_refs_counts_a_path_of_a_program_that_may_start_elsewhere(
-    consumer: Consumer,
+@pytest.mark.parametrize(
+    ("reader", "line"),
+    [
+        # A script without blanks sets its words right behind a path.
+        ("a.md", "\u624b\u9806\u306f billing/briefs\u3092\u53c2\u7167"),
+        ("a.md", "\u53c2\u89c1 billing/briefs\u4e2d\u7684\u8bf4\u660e"),
+        # What a run writes there is not on the disk yet, and a disk may tell letter case apart.
+        ("a.md", "the nightly run writes to billing/briefs/nightly"),
+        ("m.sh", "ls billing/briefs/nightly"),
+        ("a.md", "agreed in billing/Design, section 2"),
+        # These name something else. No text shows that, so a person reads the line.
+        ("a.md", "the billing/search teams agree"),
+        ("a.md", "see ../../billing/a.py"),
+        ("a.md", "see ./billing"),
+        ("b/a.md", "see ../billing/x.md"),
+        ("b/m.sh", "cat ../billing/x.md"),
+    ],
+)
+def test_refs_counts_a_path_whose_end_it_does_not_know(
+    consumer: Consumer, reader: str, line: str
 ) -> None:
-    """A control: green before too. In a document the same path means the other folder alone."""
-    files = {".specs/billing/x.md": "x", ".specs/mail/billing/x.md": "x"}
-    _lay(consumer, {**files, ".specs/mail/b/m.sh": "cat ../billing/x.md"})
+    held = {".specs/billing/briefs/run.md": "x", ".specs/billing/design.md": "x"}
+    others = {"billing/a.py": "", ".specs/mail/billing/x.md": "x"}
+    _lay(consumer, {**held, **others, f".specs/mail/{reader}": line})
 
     result = _audit(consumer, "refs", "--target", ".specs/billing")
 
-    assert _listed(result.stdout) == {".specs/mail/b/m.sh"}, _both(result)
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {f".specs/mail/{reader}"}, _both(result)
+
+
+@pytest.mark.parametrize(
+    "name", ["billing v2", "billing (old)", "#12-pay", "@pay", "(auth)", "[id]", "a&b"]
+)
+def test_refs_sees_a_path_through_a_folder_with_a_sign_in_its_name(
+    consumer: Consumer, name: str
+) -> None:
+    """The path was cut at the sign, and what stood before it led to another folder that is there."""
+    held = {".specs/billing/x.md": "x", f".specs/{name}/x.md": "x"}
+    line = f"[plan](<../.specs/{name}/plan.md>)"
+    _lay(consumer, {**held, f".specs/{name}/plan.md": "x", "docs/a.md": line})
+
+    read = _audit(consumer, "refs", "--target", f".specs/{name}/plan.md")
+    free = _audit(consumer, "refs", "--target", f".specs/{name}/x.md")
+
+    assert read.returncode == 1, _both(read)
+    assert _listed(read.stdout) == {"docs/a.md"}, _both(read)
+    assert free.returncode == 0, _both(free)
+
+
+def test_refs_sees_a_path_below_a_change_of_folder_beside_a_twin(
+    consumer: Consumer,
+) -> None:
+    """Read from the file's own folder it leads to the twin, and the line above says to read it elsewhere."""
+    text = "cd ../..\nbash ./tools/run.sh\n"
+    _lay(consumer, {"tools/run.sh": "", "a/b/tools/run.sh": "", "a/b/x.md": text})
+
+    result = _audit(consumer, "refs", "--target", "tools/run.sh")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"a/b/x.md"}, _both(result)
+
+
+def test_a_path_too_long_for_the_disk_stops_no_gate(consumer: Consumer) -> None:
+    line = f"billing ./{'a' * 300}/billing/x.md ../{'b' * 300}"
+    _lay(consumer, {"tasks/billing/x.md": "x", "docs/a.md": line})
+
+    result = _audit(consumer, "refs", "--target", "tasks/billing")
+
+    assert result.returncode == 0, _both(result)
 
 
 @pytest.mark.parametrize(
@@ -2851,7 +2907,7 @@ def test_a_removed_file_is_still_found_by_the_path_that_leads_to_its_place(
         ("refs", "docs/a.md", "see billing/design.md", 1),
         ("refs", "docs/a.md", "see billing/eval/W4", 1),
         ("fundep", "tools/m.js", "read('billing/design.md')", 1),
-        ("refs", "docs/a.md", "the billing/search teams agree", 0),
+        ("refs", "docs/a.md", "see old/billing/design.md", 0),
     ],
 )
 def test_a_removed_folder_is_still_found_by_the_path_of_a_file_in_it(

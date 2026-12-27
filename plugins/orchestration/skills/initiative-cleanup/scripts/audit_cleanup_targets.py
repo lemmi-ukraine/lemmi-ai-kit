@@ -51,15 +51,18 @@ project is the one around it. A project of which git holds no file is no part of
 A path in a file is followed on the disk. `./x.md` and `../x.md` are read from the file's own folder, a
 path such as `tasks/x.md` from that folder and from each one around it, so in a service of a monorepo it is
 the service's own. The target also counts as it was typed and in full. A bare name `x.md` counts beside the
-file alone, since many files share one, and a folder's name is a word until a slash and something that it
-holds follow; once the folder is gone, a slash and anything but one plain word. Where the target of `refs` is
-a folder inside an initiative, `<folder>/x.md` counts in a file elsewhere only where that file holds the name
-of the folder around the target. Where the target is a file, its path or bare name in a line with
-`cd <folder>` is followed from that folder too.
+file alone, since many files share one. A folder's bare name is a word until a slash follows: in a file below
+the folder around it a slash is enough, in a file elsewhere something that the folder holds has to follow, or
+anything once the folder is gone. Where the target of `refs` is a folder inside an initiative,
+`<folder>/x.md` counts in a file elsewhere only where that file holds the name of the folder around the
+target. Where the target is a file, its path or bare name in a line with `cd <folder>` is followed from that
+folder too.
+For `refs`, `<folder>/x.py` that leads to something else, which is there, does not name the target. For
+`fundep` it does, since a program may be started in another folder. `../<folder>` in a file below the folder
+around the target counts for both, wherever it leads, since a line above may change the folder.
 A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
 `<initiative>/x.md`; a program holds the end of the target's path behind a variable; or it is `./x.sh` in a
-file that names the folder of `x.sh`. In a document a path that leads to something else does not count; a
-program may be started in another folder, so there it does.
+file that names the folder of `x.sh`.
 A record settles only what it names in full or by such a path; where that path leads to a file nearer to
 the record, it settles that one.
 
@@ -675,7 +678,6 @@ def _stands_whole(
 # known only by its whole text.
 _PATH_CHAR = r"[^\s\"'`()<>\[\]{}|,;:=*?$%&#!@~“”„«»‘’、。，（）「」]"
 _PATH_TEXT = re.compile(rf"{_PATH_CHAR}+")
-_RELATIVE = re.compile(rf"(?:(?<![\w./-])|(?<=_))\.\.?/{_PATH_CHAR}*")
 
 # A change of folder before a command, also behind a variable or a call: `cd "$ROOT/<folder>" && bash x.sh`.
 _CD = re.compile(rf"\bcd\s+[\"'`]?(?:[$~][^/&;|]*/)?({_PATH_CHAR}+)")
@@ -934,15 +936,12 @@ class _Sweep:
     def is_named(self, line: str, path: Path, named: bool) -> bool:
         """Does this line of the file `path` name the target, or what lies in it? `named` says that the file
         names the target's folder."""
-        for one in _readings(line):
-            own = self._without_others(one, path)
-            if (
-                self.is_led(one, path, named)
-                or self.is_cited(own, path)
-                or any(self._is_known(name, own, path) for name in self.names_for(path))
-            ):
-                return True
-        return False
+        return any(
+            self.is_led(one, path, named)
+            or self.is_cited(one, path)
+            or any(self._is_known(name, one, path) for name in self.names_for(path))
+            for one in _readings(line)
+        )
 
     def is_run(self, line: str, path: Path, named: bool) -> bool:
         """Does this line of the program `path` read the target? `named` says that the program names the
@@ -1048,14 +1047,15 @@ class _Sweep:
 
     def _is_below(self, rest: str, path: Path) -> bool:
         """Does `<name>/<rest>` in the file `path` mean the target, a folder of that name? Not where it
-        leads to something else from a folder around the file, as `<name>/invoice.py` does to code, and
-        not where it is words, as in `the <name>/search teams`."""
+        leads to something else from a folder around the file, as `<name>/invoice.py` does to code. One that
+        leads nowhere does, whatever it looks like: a run may write it there later, and in a script without
+        blanks the next word belongs to `<rest>`."""
         rest = rest.rstrip("/._-")
         inside = self.target / rest
         if self.target.parent not in path.parents:  # there the name alone is a word
             way = f"{self.target.name}/{rest}"
             return bool(rest) and (
-                (os.path.lexists(inside) or bool(self.held and not rest.isalpha()))
+                (os.path.lexists(inside) or bool(self.held))
                 and not any(os.path.lexists(folder / way) for folder in path.parents)
             )
         if not rest or os.path.lexists(inside):
@@ -1065,13 +1065,11 @@ class _Sweep:
             if any(one.startswith(inside.name) for one in os.listdir(inside.parent)):
                 return True
         name = f"{self.target.name}/{rest}"
-        if any(
+        return not any(
             os.path.lexists(folder / name)
             for folder in path.parents
             if folder != self.target.parent
-        ):
-            return False
-        return bool(self.held) or not all(part.isalpha() for part in rest.split("/"))
+        )
 
     def _is_built(self, line: str, path: Path, named: bool) -> bool:
         """Does this line of the program `path` hold the end of the target's path behind a variable or a
@@ -1101,22 +1099,6 @@ class _Sweep:
                 if named or (nearest and self._is_it(nearest.parent, way)):
                     return True
         return False
-
-    def _without_others(self, line: str, path: Path) -> str:
-        """`line` without its `./` and `../` paths that lead to something else, which is there. Only in a
-        document: a program reads them from the folder where it is started."""
-        if path.suffix not in DOC_SUFFIXES:
-            return line
-
-        def kept(found: re.Match[str]) -> str:
-            for text in (found[0], found[0].rstrip("._-")):
-                place = Path(os.path.realpath(os.path.normpath(path.parent / text)))
-                if place.exists():
-                    target = Path(os.path.realpath(self.target))
-                    return found[0] if place.is_relative_to(target) else " "
-            return found[0]
-
-        return _RELATIVE.sub(kept, line)
 
     def _goes_on(self, line: str, end: int) -> bool:
         """Does the target's name, which ends at `end`, go on there as the name of a neighbour or of another
@@ -1197,7 +1179,7 @@ class _Sweep:
         return (
             any(self.is_end(line, known) for known in self.names_for(path))
             or self.is_led(line, path)
-            or self.is_cited(self._without_others(line, path), path)
+            or self.is_cited(line, path)
         )
 
     def is_settled(self, line: str, path: Path) -> bool:
