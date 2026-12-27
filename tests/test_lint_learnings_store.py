@@ -801,7 +801,8 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
     """G-3 as written, by the coordinator's ruling of 2026-12-14: a file standing at `.ai` makes
     reading the legacy buffer and listing `.ai/learnings/` raise an `OSError`
     (`NotADirectoryError` on POSIX), so the lint, the inventory and `lint all` each name both
-    parts NOT CHECKED and exit 2, never "not found" nor the missing-file usage error. A project
+    parts NOT CHECKED and exit 2, never "not found" nor the missing-file usage error. `lint all`
+    says the same of the changelog and the hypotheses ledger, which cannot be read either. A project
     with no `.ai` at all is the positive that tells the two apart: not found under `all`, the
     usage error when named."""
     none = tmp_path / "none"
@@ -830,7 +831,9 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
 
         assert code == 2, (argv, out)
         held = [line for line in out if line.startswith("NOT CHECKED: ")]
-        assert [line.split(" ", 3)[2] for line in held] == parts, (argv, out)
+        logs = [".ai/ai-changelog.md", ".ai/improvement-hypotheses.md"]
+        named = parts + (logs if argv == ("all",) else [])
+        assert [line.split(" ", 3)[2] for line in held] == named, (argv, out)
         assert all(
             line.endswith(" cannot be read (NotADirectoryError)") for line in held
         )
@@ -840,7 +843,7 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
             if "learnings" in line and ("not found" in line or "no such" in line)
         ], (argv, out)
         assert out[-1].startswith(verdict), (argv, out)
-        assert all(part in out[-1] for part in parts), (argv, out)
+        assert all(part in out[-1] for part in named), (argv, out)
         assert _listed(out) == []
 
 
