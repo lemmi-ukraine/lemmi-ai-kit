@@ -394,6 +394,27 @@ Every file in that table, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
 count: the set is whatever the scaffold reports when you run it.
 
+The skills stay in the plugin, and what they write stays in your repository:
+
+```mermaid
+flowchart RL
+    subgraph plugin["The plugin · updated by your plugin manager"]
+        skills[Skills]
+        cli[Checks and the support CLI]
+        hooks[Hooks]
+    end
+    subgraph repo["Your repository"]
+        agents["AGENTS.md and CLAUDE.md · yours, with your own rules"]
+        templates[".ai/templates/ · copies the kit manages"]
+        logs[".ai/ logs and registers · yours"]
+        specs[".specs/ · the plans the workflows write"]
+    end
+    plugin -- "kit-setup seeds" --> agents
+    plugin -- "kit-setup refreshes when asked" --> templates
+    plugin -- "workflows add as you work" --> logs
+    plugin -- "workflows write" --> specs
+```
+
 ### Running it without an agent
 
 `kit-setup` shells out to a small Python helper for the deterministic part. You
@@ -450,7 +471,8 @@ The skill asks before it writes, in this order:
    Its `.ai/` folder also holds the team's own files: `.ai/team-kit.toml`, the team's kit release
    and packs, which the setup writes; `.ai/team-rules.md`, rules you write for every session, if
    you want any; and, in a monorepo, `.ai/service-folders.txt`.
-2. **A proposal.** It reads what each service declares and shows the team map, the workspace
+2. **A proposal.** It reads what each service declares (its build file, its `AGENTS.md` or `README.md`,
+   its OpenAPI, `.proto` and GraphQL files, and its route tables) and shows the team map, the workspace
    overview, the provenance block that records which values are the kit's and each service's source
    files, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
    carry, every value of the kit's own that it would now rewrite or remove and every interface it
@@ -1160,7 +1182,9 @@ check that `uv --version` prints 0.5.26 or newer. If you approved
 [Can a skill run commands on my machine?](faq.md#can-a-skill-run-commands-on-my-machine).
 On Codex, review Core's hooks again. On a pinned install, change the pin as
 [Stay on a numbered release](#stay-on-a-numbered-release) says. The changelog's
-[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) lists the rest.
+[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) says what is in it, and the
+[1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) list the rest of
+the steps.
 
 After an update that changed detection or templates, optionally re-run:
 
@@ -1345,6 +1369,42 @@ repository or in one service is in the README's
 configuration, with git sending the example address to a repository on the same machine. **A plugin
 repository on a real private git host was never run here:** creating it, giving people access to it
 and installing from it are unverified. So is every Codex step.
+
+**The order is from the top down.** The company does its part once
+([below](#the-company-once)). Then each team's lead installs the kit's packs and the base plugin, sets the
+team project up, publishes and shares it, and sends each member the sentence that joins it, with the team's
+kit release, its pack names and the install command of each plugin of yours
+([all the steps](working-as-a-team.md#set-up-publish-share-and-join)). Each member installs the same
+plugins, then joins with that sentence.
+
+#### What belongs on which level
+
+The README's [table of the three levels](../README.md#company-team-and-service) says what belongs on each,
+where it lives and who changes it. Put a rule on the lowest level that covers everybody who needs it.
+
+```mermaid
+flowchart LR
+    kit["This kit's packs"] -- "each person installs them" --> session["A session in one service"]
+    base["Company · the base plugin"] -- "each person installs it" --> session
+    team["Team · the team block in the team folder's CLAUDE.md"] -- "loads in the team folder and below it" --> session
+    service["Service · its own AGENTS.md"] -- "loads in that service" --> session
+```
+
+How a change reaches people:
+
+- **Company:** each person updates the plugin, or has turned auto-update on.
+- **Team:** the lead runs workspace mode again when the team rules change, and pushes, by a pull request once the
+  team project is on its host. Each member pulls. In the specs layout their agent also rewrites the team
+  folder's `CLAUDE.md`. The team lead approves a change to the rules, the map or the kit's release; a doc's
+  owner or another member approves the rest.
+- **Service:** with the service's code, on the next pull.
+
+**Outside a monorepo, a skill that one team shares goes in a plugin** that each person installs at the default
+scope, `user`, such as an optional plugin in the company's repository. A team with no such repository can make
+one the same way. A skill in the team folder's `.claude/skills` does not load in a service that is a repository
+of its own: [Claude Code's documentation](https://code.claude.com/docs/en/skills) says it looks in parent
+folders only up to the repository root. In a monorepo the root's `.claude/skills` serves every folder in Claude
+Code; Codex reads `.agents/skills/<name>/` ([both hosts](#8-your-projects-own-skills-on-both-hosts)).
 
 #### The company, once
 
