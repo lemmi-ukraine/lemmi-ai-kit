@@ -52,9 +52,10 @@ A path in a file is followed on the disk. `./x.md` and `../x.md` are read from t
 path such as `tasks/x.md` from that folder and from each one around it, so in a service of a monorepo it is
 the service's own. The target also counts as it was typed and in full. A bare name `x.md` counts beside the
 file alone, since many files share one, and a folder's name is a word until a slash and something that it
-holds follow; once the folder is gone, a slash and anything but one plain word. For `refs`, `<folder>/x.md`
-of a folder inside an initiative counts in a file elsewhere only where that file names the initiative. In a
-line with `cd <folder>` each path, and a file's bare name, is followed from that folder too.
+holds follow; once the folder is gone, a slash and anything but one plain word. Where the target of `refs` is
+a folder inside an initiative, `<folder>/x.md` counts in a file elsewhere only where that file holds the name
+of the folder around the target. Where the target is a file, its path or bare name in a line with
+`cd <folder>` is followed from that folder too.
 A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
 `<initiative>/x.md`; a program holds the end of the target's path behind a variable; or it is `./x.sh` in a
 file that names the folder of `x.sh`. In a document a path that leads to something else does not count; a
@@ -85,12 +86,20 @@ see:
     program without an ending; a folder's name behind a variable with nothing after it (`"$S/<name>"`), or
     bare in a program that does not name the folder around it and is no shell script, Python or YAML; and a
     program of a type that the answer does not list.
-  * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`), and a bare
-    name in a line below the one with `cd <folder>`: ask `fundep` too, for programs. It opens every type.
+  * `refs`: a single FILE that a hand-off or a task file names from inside its initiative. It says "Spec:
+    `.specs/<initiative>/`" and further down "run `<folder>/x.md`": that line counts for the target
+    `.specs/<initiative>/<folder>`, and not for the target `.specs/<initiative>/<folder>/x.md`. Search for the
+    name of the file by hand before you delete it.
+  * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`); a path or a
+    bare name from the folder of a `cd` in a line above, of `pushd`, of `cd <repo>/...` or of a second `cd`
+    that starts from the first; and a target that is a folder, from any `cd`. Ask `fundep` too, for programs.
+    `refs` opens every type.
   * `refs` and `fundep`: a script in UTF-16. `refs` opens no file with a NUL byte near its start.
-  * `refs`, `fundep` and `extraction`: a path through a link that gives the target another name; one in other
-    letter case, which a Mac or Windows opens all the same; one without its ending (`[[0001-x]]`), with
-    Markdown's `\\_` or a shell's `\\ ` for a blank; and a file by a pattern (`<folder>/*.sh`).
+  * `refs`, `fundep` and `extraction`: a path through a link that gives the target another name; the target's
+    own name in other letter case, which a Mac or Windows opens all the same (a folder before it in other case
+    is found where the path leads to the target on such a disk, but not behind a variable); one without its
+    ending (`[[0001-x]]`), with Markdown's `\\_` or a shell's `\\ ` for a blank; and a file by a pattern
+    (`<folder>/*.sh`).
   * `refs`, `fundep` and `extraction`: what lies in `.ai/tmp`, `backups`, `.git` (a hook may run the target),
     `node_modules` or `__pycache__`. `kinds` and `coverage` leave out the last three alone, and name each
     `node_modules` and `__pycache__`.
@@ -957,8 +966,8 @@ class _Sweep:
 
         `./` and `../` are followed from the file's own folder. A path without them is, too, and from
         each folder around that. A file's bare name counts beside the file alone, since many files share
-        one, and a folder's name is a word unless a slash and something that lies in the folder follow. Each
-        path is followed from the folder of a `cd` in the line, too.
+        one, and a folder's name is a word unless a slash and something that lies in the folder follow. A
+        path to a file is followed from the folder of a `cd` in the line, too.
 
         A path that leads nowhere leads to the target where it is its path from `.specs`, and as `./x`
         where the file is `named` to name the target's folder."""
