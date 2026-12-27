@@ -5333,12 +5333,14 @@ KIT_PROGRAM = "program"
 # a lint target fit KIT_KEY_RE, the key pattern of the usage ledger's `counts`
 # (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash, a leading
 # drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), an `@` or a shape of
-# LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. A name that
-# fits no rule is counted under KIT_OTHER_KEY; a program named `_other` fits and is counted with
-# them.
+# LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. No key of the
+# second kind holds a name such as `--password` with a `=` or `:` behind it (KIT_SECRET_RE): in a
+# list, `args=(--password="<value>")`, that is the first word. A name that fits no rule is counted
+# under KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
 KIT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
 KIT_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 KIT_DRIVE_RE = re.compile(r"[A-Za-z]:")
+KIT_SECRET_RE = re.compile(r"(?i)(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)[\w\-]*[=:]")
 KIT_OTHER_KEY = "_other"
 # The options of the support CLI's `lint` (lemmi_ai_kit.cli, _build_parser's lint_p, with
 # argparse's -h and --help), each with whether it takes a value; a test holds it equal to the
@@ -5504,8 +5506,9 @@ def _kit_key(name, kind=KIT_PROGRAM):
     (KIT_SCRIPT) fits KIT_KEY_RE with no blank; a program's name or a lint target (any other
     kind) fits KIT_KEY_RE with no blank and no `/`. No kind holds `..` or a backslash or starts
     with a drive letter, and none holds a shape the leak gate looks for (LEAK_PATTERNS) or an
-    `@`: a credential or an address typed as the first word of a command is never a key, so it
-    never reaches the aggregate or the ledger. Any other name is KIT_OTHER_KEY."""
+    `@`, and a program's or a script's holds no password behind its name (KIT_SECRET_RE): a
+    credential or an address typed as the first word of a command is never a key, so it never
+    reaches the aggregate or the ledger. Any other name is KIT_OTHER_KEY."""
     if (
         not isinstance(name, str)
         or ".." in name
@@ -5520,6 +5523,7 @@ def _kit_key(name, kind=KIT_PROGRAM):
     else:
         fits = (
             KIT_KEY_RE.fullmatch(name)
+            and not KIT_SECRET_RE.search(name)
             and " " not in name
             and (kind == KIT_SCRIPT or "/" not in name)
         )

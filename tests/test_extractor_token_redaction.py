@@ -1050,6 +1050,64 @@ def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
 
 
 @pytest.mark.parametrize(
+    "command",
+    (
+        f'args=(\n  --password="{_VALUE}"\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --password={_VALUE}\n)\nrun "${{args[@]}}"',
+        f'my-secret="a,{_VALUE}" run',
+        f'db.password="{_VALUE}"',
+        f"db.password:{_VALUE}",
+    ),
+)
+def test_a_password_that_begins_a_command_is_no_name_of_a_program(
+    command: str, tmp_path: Path
+) -> None:
+    """The first word of a command names a program in the aggregate, with no quotes around it."""
+    record = {
+        "type": "assistant",
+        "timestamp": "2026-06-20T10:00:00Z",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "t1",
+                    "name": "Bash",
+                    "input": {"command": command},
+                }
+            ]
+        },
+    }
+    prompt = {
+        "type": "user",
+        "timestamp": "2026-06-20T09:59:00Z",
+        "message": {"content": [{"type": "text", "text": "run it"}]},
+    }
+    session = "aaaaaaaa-1111-2222-3333-444444444444"
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / f"{session}.jsonl").write_text(
+        "".join(f"{json.dumps(line)}\n" for line in (prompt, record)), encoding="utf-8"
+    )
+    done = subprocess.run(
+        [
+            *(sys.executable, "-B", "-E", str(_EXTRACTOR), str(source), "out"),
+            *("--session", session, "--digest", "--self-check"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    files = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    held = {path.name: path.read_text(encoding="utf-8") for path in files}
+    usage = json.loads(held["aggregate.json"])["sessions"][0]["kitUsage"]
+    assert usage["programs"]["_other"]["main"] == 1, usage["programs"]
+    assert [name for name, text in held.items() if _VALUE in text] == []
+
+
+@pytest.mark.parametrize(
     "name", ("aggregate.json", "interaction-digest.md", "sessions/a.md")
 )
 def test_the_self_check_fails_on_a_key_with_escaped_underscores_in_each_file(
