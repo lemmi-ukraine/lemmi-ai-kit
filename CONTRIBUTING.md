@@ -276,7 +276,8 @@ deny list below exists**.
     remote's commit of each pushed ref counts, so a new branch is judged from its first commit
     on, until `git ls-remote` with the address pushed to answers.
 - **What it refuses.** In messages and in added lines: a name or a session id from your deny
-  list, and a credential shape. In added lines: a home-folder or drive path and, inside the
+  list, and a credential shape, also with its `_` written `\_` or `\\_`, as Markdown and a
+  notebook can hold it. In added lines: a home-folder or drive path and, inside the
   plugin payload, a session id or another internal reference; elsewhere a session id is only
   reported, because tests carry synthetic ones. In messages: a session id, a source
   project's name, and attribution (a `Co-Authored-By`, `Claude-Session`, `Made-with` or

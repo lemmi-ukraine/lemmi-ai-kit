@@ -1070,6 +1070,56 @@ def test_every_credential_shape_refuses_in_a_file_and_in_a_message(
     assert body not in outcome.output.lower(), "the refusal printed a credential back"
 
 
+def test_a_credential_with_escaped_underscores_refuses_the_push(tmp_path: Path) -> None:
+    """Markdown can write a `_` as `\\_`, and JSON doubles that backslash, as in a notebook: the
+    page shows the key all the same. In files and in messages, and none is printed back."""
+    body = secrets.token_hex(12)
+    keys = (
+        "gh" + "p_" + body * 2,
+        "github" + "_pat_" + "A" + body * 2,
+        "sk" + "_live_" + body,
+        "np" + "m_" + body * 2,
+        "h" + "f_" + body * 2,
+        "sk" + "-" + body[:9] + "_" + body[9:],
+    )
+    plants = [key.replace("_", sign) for sign in ("\\_", "\\\\_") for key in keys]
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    sha = _write_commit(
+        lab, {"docs/keys.md": _lines(*plants)}, "a subject\n\n" + _lines(*plants)
+    )
+
+    outcome = _push(lab, "main")
+
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {
+        _refusal(sha, where, _CLASS_CREDENTIAL)
+        for number in range(1, len(plants) + 1)
+        for where in (f"docs/keys.md:{number}", f"message:{number + 2}")
+    }
+    assert body[:9] not in outcome.output, "the refusal printed a credential back"
+
+
+def test_ordinary_escapes_and_the_allowed_example_beside_one_go(tmp_path: Path) -> None:
+    """The allowlist counts in the second reading too, which holds the whole text again. The control
+    is the same example with one more word, which no list names."""
+    example = "sk" + "-content-reduction-spec"
+    escaped = "`snake\\_case` and sk\\_learn and C:\\\\_build\\\\_two"
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    _write_commit(lab, {"docs/a.md": _lines(f"{example} {escaped}")})
+
+    outcome = _push(lab, "main")
+
+    _assert_pushed(lab, before, outcome)
+    assert _read_line(messages=1, added=1) in outcome.output, outcome.output
+    before = _remote_branch(lab, "main")
+    sha = _write_commit(lab, {"docs/a.md": _lines(f"{example}\\_two {escaped}")})
+    outcome = _push(lab, "main")
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_CREDENTIAL)}
+
+
 def test_a_session_id_in_a_message_refuses_the_push(tmp_path: Path) -> None:
     """A whole id of any session, and a listed one in fragments.
     (push-hygiene-gate#TC-02q)"""
