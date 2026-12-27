@@ -937,7 +937,9 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   (`password='…'"'"'…'`), and that is all of a value that begins with a single quote written so. Without
   quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays, also
   when the quotes stand around its name too (`"DB_PASSWORD=… …"`); all of it stays behind a name that goes on
-  after a hyphen (`--api-key-prod=…`).
+  after a hyphen (`--api-key-prod=…`). In two places the script itself has taken the quotes away, so there a
+  value in quotes stays from its first blank too: the `samples` of a rule (`ruleActions`), and the line that
+  shows the input of a structured-output call.
 - Masked though it is no secret: other text of that length after such a name, such as a sentence in
   quotes after `password:`, a word that holds one of the names (`secretary: "…"`), the code between two
   strings when the first ends in such a name (`"?password=" + word + "&next="`), and what follows such a
