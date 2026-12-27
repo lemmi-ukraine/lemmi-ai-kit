@@ -40,6 +40,7 @@ from lemmi_ai_kit.git_objects import (
 from lemmi_ai_kit.shared_branch import without_absolute_paths
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, TeamMapRow
 from lemmi_ai_kit.workspace import (
+    WorkspaceScan,
     _fuller,  # pyright: ignore[reportPrivateUsage]
     _holds_a_table,  # pyright: ignore[reportPrivateUsage]
 )
@@ -92,11 +93,61 @@ DISK_IS_NOT = "nor is the record in the file on your disk whole ({fault}): "
 WRITE_AGAIN = "delete that whole record, write the map again and share it"
 PULL_IT = "{branch} (last fetched: {day}) holds a whole one: pull, or merge it into your branch"
 MERGE_IT = "pull, or merge {branch} into your branch, then look again"
+AT_THE_MAIN = (
+    "the map here is an extra checkout's, so the services were looked for {where} the team project's "
+    "main checkout"
+)
 FRESHNESS = {
     provenance.State.UNCHANGED: "unchanged",
     provenance.State.CHANGED: CHANGED,
     provenance.State.UNKNOWN: NOT_MEASURED,
 }
+
+
+# --- where the services are -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Services:
+    """The folder in which a reader of the map finds its services, what the scan saw there, and the
+    line that says so when it is not the folder the run was given. `main` is then the main checkout
+    of the team project, and None otherwise."""
+
+    folder: Path
+    scan: WorkspaceScan
+    main: Path | None = None
+    note: str = ""
+
+
+def services_of(
+    folder: Path, block: workspace.MarkedBlock, rows: Sequence[TeamMapRow]
+) -> Services:
+    """Where the services of the map `block` are for a run on the workspace `folder`: in it, or, for
+    a map in an extra checkout of the team project, in or beside the main one, as `team-project
+    status` finds them; another extra checkout that lies there is a copy and no service. A folder
+    that holds a service of the map answers for itself: it can be a second full workspace. Could not
+    measure as `service_index.service_scan`, `service_index.services_are_here` and
+    `team_project.services_at_main` are."""
+    tracked = block.tracked_location
+    here = {
+        found.name for found in workspace.scan_workspace(folder, tracked).repositories
+    }
+    if here.isdisjoint(row.service for row in rows):
+        place = team_project.services_at_main(block, rows)
+        if place is not None:
+            services, main = place
+            where = "in" if workspace.same_path(services, main) else "beside"
+            scan = service_index.service_scan(services, main)
+            others = tuple(
+                found
+                for found in scan.repositories
+                if workspace.main_worktree(found.path) != main
+            )
+            scan = replace(scan, repositories=others)
+            return Services(services, scan, main, AT_THE_MAIN.format(where=where))
+    scan = service_index.service_scan(folder, tracked)
+    service_index.services_are_here(folder, block, rows, scan)
+    return Services(folder, scan)
 
 
 # --- the last change of each row -------------------------------------------------------------
@@ -501,22 +552,23 @@ def _origins(
 
 def _freshness_and_clones(
     folder: Path, block: workspace.MarkedBlock, rows: Sequence[TeamMapRow]
-) -> tuple[dict[str, str], dict[str, str], str]:
-    """Each service's freshness and whether this machine holds its clone, and why neither could be
-    measured, when that is so."""
+) -> tuple[dict[str, str], dict[str, str], str, str]:
+    """Each service's freshness and whether this machine holds its clone, why neither could be
+    measured, when that is so, and the line on where the services are (`Services.note`)."""
     names = list(dict.fromkeys(row.service for row in rows))
     try:
-        scan = service_index.service_scan(folder, block.tracked_location)
-        service_index.services_are_here(folder, block, rows, scan)
-        judged = service_index.verdicts(folder, block, names, scan)
-        here = {repository.name for repository in scan.repositories}
+        services = services_of(folder, block, rows)
+        judged = service_index.verdicts(
+            services.folder, block, names, services.scan, map_folder=folder
+        )
+        here = {repository.name for repository in services.scan.repositories}
         cloned = {
             name: _with_day(judged[name]) if name in here else NOT_CLONED
             for name in names
         }
         # `team-project status` names no such clone in a monorepo, whose services are folders.
-        if scan.service_folders is None and NOT_CLONED in cloned.values():
-            for service in team_project.judge_services(folder, rows):
+        if services.scan.service_folders is None and NOT_CLONED in cloned.values():
+            for service in team_project.judge_services(services.folder, rows):
                 if service.state is team_project.ServiceState.OTHER_FOLDER:
                     cloned[service.name] = "other name"
     except CouldNotMeasure as problem:
@@ -526,8 +578,10 @@ def _freshness_and_clones(
             dict.fromkeys(names, NOT_MEASURED),
             dict.fromkeys(names, NOT_KNOWN),
             problem.what if whole else problem.render(folder),
+            "",
         )
-    return {name: freshness(judged[name]) for name in names}, cloned, ""
+    fresh = {name: freshness(judged[name]) for name in names}
+    return fresh, cloned, "", services.note
 
 
 # --- the table ------------------------------------------------------------------------------
@@ -578,7 +632,7 @@ def view(
     """The view's lines over the map's `rows`, read from `block` in the workspace `folder`."""
     changes = row_changes(block)
     shared = team_branch(block)
-    fresh, cloned, problem = _freshness_and_clones(folder, block, rows)
+    fresh, cloned, problem, place = _freshness_and_clones(folder, block, rows)
     body = [
         [
             row.service,
@@ -614,6 +668,8 @@ def view(
         "",
         *(read := _read_from(where, shared)),
     ]
+    if place:
+        lines.append(place)
     if behind := map_is_behind(folder, block, shared):
         lines.append(behind)
     if changes.reason:

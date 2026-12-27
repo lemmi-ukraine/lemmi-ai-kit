@@ -3,7 +3,8 @@ the workspace they span.
 
 The tables are the master and the Mermaid blocks are views checked against them. Without a
 spec the check runs the workspace scan alone: the team map against the child repositories (in a
-monorepo, its service folders, as `service_index.service_scan` finds them), both
+monorepo, its service folders, as `service_index.service_scan` finds them; for a map in an extra
+checkout of the team project those at its main one, as `team_view.services_of` does), both
 directions, and each service's freshness (below). With `--spec` it also reads the design's
 three sections (`design.md` is required), `tasks.md` when it exists (at the design gate it does
 not, and the task, stream and merge-order checks are named as not run), and every brief under
@@ -18,8 +19,8 @@ Cannot-measure is never a pass: an input the readers cannot read stops the run w
 names it, and no finding is printed beside it. A run that found nothing because it
 read nothing (no service repository in the workspace or, with a spec, no row in its Services
 table) ends the same way, naming the empty input; a run with findings prints them and exits 1,
-however little it read. The run opens only paths that stay inside the workspace (the
-guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
+however little it read. The run opens only paths that stay inside the workspace, or inside the
+folder those services sit in (the guard of `workspace.py`) and opens the path the guard returned, never the one it was given; it
 writes nothing but the accepted-findings file, and that only on `--write-baseline`, and prints
 only ids, names, paths and line numbers, besides the freshness texts below; a printed value
 holding a control character prints as `<path:line>: unprintable value`, and a could-not-measure
@@ -309,11 +310,23 @@ class Context:
     scan: workspace.WorkspaceScan
     spec: Spec | None  # None: no --spec, the workspace scan alone
     freshness: Freshness | None = None  # None: a spec named, or no service judged
+    # Where the scan found the services: not in `workspace` for a map in an extra checkout.
+    found: team_view.Services | None = None
 
     @property
     def services(self) -> frozenset[str]:
         """The team map's Service values: folder names, matched exactly."""
         return frozenset(row.service for row in self.team_rows)
+
+    def named(self, path: Path) -> str:
+        """`path` as the accepted-findings file names it: as a run on the folder that holds the
+        services prints it. A file of an extra checkout is named as the main one's: in the specs
+        layout that name starts with the specs repository's."""
+        tracked = self.team_map.tracked_location
+        found = self.found
+        if found is None or found.main is None or not path.is_relative_to(tracked):
+            return shown(path, self.workspace)
+        return shown(found.main / path.relative_to(tracked), found.folder)
 
     def by_touch(self, name: str) -> str:
         """Blocker when the change touches `name`, a graph node touched or party, else
@@ -359,6 +372,7 @@ class Report:
     pre_existing: tuple[Finding, ...] = ()
     baseline: accepted_findings.Outcome | None = None  # what the run did with the file
     freshness: Freshness | None = None  # None: a spec named, or no service judged
+    place: str = ""  # where the services are, when not in the workspace folder
 
     @property
     def exit_code(self) -> int:
@@ -442,6 +456,7 @@ def check(
         participants,
         scope=scope,
         freshness=context.freshness,
+        place="" if context.found is None else context.found.note,
     )
     return report if baseline is None else _baselined(report, context, scope, baseline)
 
@@ -513,20 +528,18 @@ def key_of(finding: Finding, root: Path) -> accepted_findings.Key:
 
 
 def _files_read(context: Context) -> accepted_findings.Scope:
-    """The files the run read, as it prints them: the team map's and, in a run that names a
-    spec, every file under the spec folder and each `--flows` document. A run that names a spec
-    judges no freshness, so its scope exempts `changed-since-read`: such an entry is neither
+    """The files the run read, as `Context.named` names them: the team map's and, in a run that
+    names a spec, every file under the spec folder and each `--flows` document. A run that names a
+    spec judges no freshness, so its scope exempts `changed-since-read`: such an entry is neither
     judged, nor printed as stale, nor dropped by its write."""
-    root = context.workspace
     spec = context.spec
+    team_map = context.named(context.team_map.path)
     if spec is None:
-        return accepted_findings.spec_check_scope(
-            shown(context.team_map.path, root), None, ()
-        )
+        return accepted_findings.spec_check_scope(team_map, None, ())
     return accepted_findings.spec_check_scope(
-        shown(context.team_map.path, root),
-        shown(spec.folder, root),
-        (shown(document.path, root) for document in spec.flow_documents),
+        team_map,
+        context.named(spec.folder),
+        (context.named(document.path) for document in spec.flow_documents),
         ("changed-since-read",),
     )
 
@@ -557,7 +570,10 @@ def _baselined(
     root = report.workspace
     place = accepted_findings.place(context.team_map.tracked_location)
     file = shown(place, root)
-    keys = [key_of(finding, root) for finding in report.findings]
+    keys = [
+        replace(key_of(finding, root), file=context.named(finding.path))
+        for finding in report.findings
+    ]
     empty = _read_nothing(context)
     stopped = replace(report, findings=(), participants=None)
     if mode is accepted_findings.Mode.WRITE and empty is not None:
@@ -639,24 +655,23 @@ def _read(
     # the map file and the AGENTS.md of each of them.
     surface.repositories = len(workspace.scan_workspace(workspace_folder).repositories)
     block = workspace.find_team_map(workspace_folder)
-    # A monorepo's service folders, as service-index and the lookup take them.
-    scan = service_index.service_scan(workspace_folder, block.tracked_location)
-    surface.repositories = len(scan.repositories)
-    surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)
-    service_index.services_are_here(workspace_folder, block, rows, scan)
+    # A monorepo's service folders, as service-index and the lookup take them.
+    services = team_view.services_of(workspace_folder, block, rows)
+    surface.repositories = len(services.scan.repositories)
+    surface.links_skipped = services.scan.links_skipped
+    read = Context(workspace_folder, block, rows, services.scan, None, None, services)
     if spec is not None:
-        read_spec = _read_spec(workspace_folder, spec, flows, surface)
-        return Context(workspace_folder, block, rows, scan, read_spec)
-    freshness = _freshness(workspace_folder, block, rows, scan)
-    return Context(workspace_folder, block, rows, scan, None, freshness)
+        return replace(read, spec=_read_spec(workspace_folder, spec, flows, surface))
+    freshness = _freshness(workspace_folder, block, rows, services)
+    return replace(read, freshness=freshness)
 
 
 def _freshness(
     workspace_folder: Path,
     block: workspace.MarkedBlock,
     rows: Sequence[TeamMapRow],
-    scan: workspace.WorkspaceScan,
+    services: team_view.Services,
 ) -> Freshness | None:
     """The freshness of each Service of `rows`, judged once and placed at its first row; None
     when no service is judged. A service whose row names no folder of the workspace is left
@@ -666,7 +681,13 @@ def _freshness(
     first: dict[str, int] = {}
     for row in rows:
         first.setdefault(row.service, row.line)
-    verdicts = service_index.verdicts(workspace_folder, block, tuple(first), scan)
+    verdicts = service_index.verdicts(
+        services.folder,
+        block,
+        tuple(first),
+        services.scan,
+        map_folder=workspace_folder,
+    )
     judged = tuple(
         (first[service], verdict)
         for service, verdict in verdicts.items()
@@ -1782,6 +1803,8 @@ def render(report: Report) -> list[str]:
     lines.append(_scan_line(report))
     if freshness is not None:
         lines.append(provenance.BLIND_SPOT)
+    if report.place:
+        lines.append(report.place)
     if not report.spec_given:
         # A run that could not measure never says that the workspace scan ran: it stopped
         # before its scan finished, its scan read nothing, or its accepted-findings file

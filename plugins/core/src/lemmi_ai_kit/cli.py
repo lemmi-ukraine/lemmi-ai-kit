@@ -3572,7 +3572,9 @@ def _team_map_lookup(
     drop: one `freshness` line per printed service, in the order of its first row and once
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
     `service_index.service_scan` takes them), a line that takes back their advice to pull the team
-    project where a pull would do harm (`team_view.no_pull`), a `not indexed: nested (<path>)`
+    project where a pull would do harm (`team_view.no_pull`), a line that says so when the services
+    were looked for at the main checkout of the team project (`team_view.services_of`), a
+    `not indexed: nested (<path>)`
     note for the git repositories one folder too deep to be services
     (`service_index.nested_repositories`, which says what it opens; none in a monorepo, whose
     services are folders of the one repository), and the sentence on what freshness cannot see
@@ -3654,20 +3656,22 @@ def _team_map_lookup(
     # a scan that cannot be made takes only the verdicts away, never the rows.
     printed = list(dict.fromkeys(row.service for row in chosen))
     try:
-        scan = service_index.service_scan(folder, block.tracked_location)
-        service_index.services_are_here(folder, block, rows, scan)
-        judged = service_index.verdicts(folder, block, printed, scan)
+        services = team_view.services_of(folder, block, rows)
+        judged = service_index.verdicts(
+            services.folder, block, printed, services.scan, map_folder=folder
+        )
         tail = [judged[name].line for name in printed]
         if any(one.asks_for_a_pull for one in judged.values()):
             tail += filter(None, [team_view.no_pull(folder, block)])
+        tail += filter(None, [services.note])
     except spec_tables.CouldNotMeasure as problem:
         whole = problem.path == folder
         reason = problem.what if whole else problem.render(folder)
         tail = [f"freshness {name}: unknown: {reason}" for name in printed]
     else:
         # The git repositories one folder too deep to be services, as the dry run prints them.
-        if scan.service_folders is None:
-            tail += service_index.nested_repositories(folder)
+        if services.scan.service_folders is None:
+            tail += service_index.nested_repositories(services.folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 

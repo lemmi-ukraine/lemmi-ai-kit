@@ -1028,6 +1028,24 @@ def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
     return (checkout.parent if beside else checkout), checkout
 
 
+def services_at_main(
+    block: workspace.MarkedBlock, rows: Sequence[spec_tables.TeamMapRow]
+) -> tuple[Path, Path] | None:
+    """`_place_of_services` of the map `block`, whose rows are `rows`, when it stands in a linked
+    worktree; None for a map in the main checkout, and for one of a monorepo, each checkout of which
+    holds the services as folders of its own. Could not measure as `_place_of_services` is, and only
+    in a linked worktree when the map does not say where its services sit."""
+    tracked = block.tracked_location
+    if workspace.same_path(_checkout_for(tracked), tracked):
+        return None
+    folder, checkout = _place_of_services(block)
+    if workspace.same_path(folder, checkout) and _reads_as_monorepo(
+        tracked, checkout, rows
+    ):
+        return None
+    return folder, checkout
+
+
 def _checkout_for(tracked: Path) -> Path:
     """The main checkout of the team project `tracked`, or `tracked` itself where git names none, as
     for a worktree whose git folder is kept apart or is that of a submodule. Could not measure when
@@ -1417,6 +1435,19 @@ def is_monorepo(tracked: Path) -> bool:
     return _declares_in_git(tracked)
 
 
+def _reads_as_monorepo(
+    tracked: Path, checkout: Path, rows: Sequence[spec_tables.TeamMapRow]
+) -> bool:
+    """Whether the services of the map with `rows` are folders of its own checkout `tracked`, whose
+    main one is `checkout`: a monorepo (`is_monorepo`), unless a row has a clone URL, which names a
+    repository to clone and which only the lead's list outweighs."""
+    cloned = any(_clone_cell(row) is not None for row in rows)
+    if not workspace.same_path(tracked, checkout):
+        # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
+        cloned |= _has_repository(checkout, frozenset(_services_of(rows)))
+    return is_monorepo(tracked) and (not cloned or service_list_tracked(tracked))
+
+
 def _declares_in_git(tracked: Path) -> bool:
     """Whether a file git tracks in the top folder `tracked` names its service folders, the last
     question of `is_monorepo`."""
@@ -1571,16 +1602,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         tracked = block.tracked_location
         release = release_check(tracked)
         same = workspace.same_path(folder, checkout)
-        # A row with a clone URL names a repository to clone, which only the lead's list outweighs.
-        cloned = any(_clone_cell(row) is not None for row in rows)
-        if not workspace.same_path(tracked, checkout):
-            # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
-            cloned |= _has_repository(folder, frozenset(_services_of(rows)))
-        if (
-            same
-            and is_monorepo(tracked)
-            and (not cloned or service_list_tracked(tracked))
-        ):
+        if same and _reads_as_monorepo(tracked, checkout, rows):
             return _monorepo_status(release, tracked, compose)
         judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
         services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]

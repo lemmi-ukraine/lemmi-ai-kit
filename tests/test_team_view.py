@@ -1404,6 +1404,9 @@ def test_a_clone_under_another_name_is_not_a_missing_one(
     cloned = {row.service: row.cloned for row in seen.rows}
     assert cloned == {"billing": "yes", "catalog": "no", "orders": "other name"}
     assert seen.counts["not cloned here"] == 1
+    extra = extra_checkout(made.project, tmp_path / "extra")
+    there = Team(capsys, extra, extra).view()
+    assert {row.service: row.cloned for row in there.rows} == cloned
 
 
 def test_a_folder_of_a_monorepo_is_no_clone_under_another_name(
@@ -1518,6 +1521,236 @@ def test_a_wrong_or_missing_location_line_hides_no_service_that_is_here(
     after = made.printed("--view"), made.printed(), made.printed("--service", "orders")
     assert after == before
     assert made.view().counts["not cloned here"] == len(gone)
+
+
+# --- an extra checkout of the team project -------------------------------------------------------
+
+
+def local_team(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> tuple[Path, Path]:
+    """The folder the services sit in and the team project of `layout`, whose three services have no
+    remote, so the files here answer for each; all committed, and orders changed since the map was
+    written and catalog not cloned."""
+    folder = root / "ws"
+    for name in SERVICES:
+        put(repository(folder / name), GO)
+    project = repository(folder / "team-specs" if layout == "specs" else folder)
+    kept = ".gitignore" if layout == "parent" else ".specs/README.md"
+    put(project, {kept: WORKSPACE_IGNORE, RULES: "# Team rules\n"})
+    where = ("--workspace", str(folder), "--tracked-location", str(project))
+    assert main(["service-index", *where, "--write"]) == 0
+    capsys.readouterr()
+    Team(capsys, folder, project).commit(WRITTEN)
+    put(folder / "orders", MAKE)
+    (folder / "catalog").rename(root / "catalog")
+    return folder, project
+
+
+def extra_checkout(project: Path, place: Path) -> Path:
+    git(project, "worktree", "add", "-q", "-b", place.name, str(place))
+    return place
+
+
+def scan_of(
+    capsys: pytest.CaptureFixture[str], folder: Path, *flags: str
+) -> tuple[int, list[str]]:
+    """`spec-check` on `folder`, each line without the folder that the map file is named by."""
+    code = main(["spec-check", "--workspace", str(folder), *flags])
+    lines = capsys.readouterr().out.splitlines()
+    return code, [re.sub(r"(?<![\w/])[\w/.-]*\.ai/", ".ai/", line) for line in lines]
+
+
+AT_THE_MAIN = "the services were looked for {} the team project's main checkout"
+
+
+@pytest.mark.parametrize("asked", ["the checkout", "the folder above it"])
+@pytest.mark.parametrize("inside", [True, False], ids=["in it", "elsewhere"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_an_extra_checkout_finds_the_services_of_the_main_one(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: str,
+    inside: bool,
+    asked: str,
+) -> None:
+    """A linked worktree of the team project has a copy of the map and no service in it or beside it.
+    The control is the answer from the main checkout: the same word for each service, one that is
+    unchanged, one that changed and one that is not cloned. What the extra checkout has of its own is
+    the map: a row that only it holds is one of its services."""
+    folder, project = local_team(tmp_path, capsys, layout)
+    repository(folder / "attic" / "tool")  # one folder too deep: both name it
+    held = project / ".ai" / "tmp" / "changes" if inside else tmp_path / "elsewhere"
+    extra = extra_checkout(project, held / "change")
+    given = extra if asked == "the checkout" else extra.parent
+    control, here = (Team(capsys, one, one) for one in (folder, given))
+    (note,) = set(tail_of(here.printed())) - set(tail_of(control.printed()))
+    assert AT_THE_MAIN.format("in" if layout == "parent" else "beside") in note
+    assert set(tail_of(control.printed())) < set(tail_of(here.printed()))
+    assert any("nested (attic/tool)" in line for line in here.printed())
+    seen = {row.service: row[4:] for row in here.view().rows}
+    assert seen == {row.service: row[4:] for row in control.view().rows}
+    assert seen == {
+        "billing": ("unchanged", "yes"),
+        "catalog": ("not measured", "no"),
+        "orders": ("changed", "yes"),
+    }
+    assert note in here.view().lines
+    code, lines = scan_of(capsys, given)
+    assert (code, [line for line in lines if line != note]) == scan_of(capsys, folder)
+    assert note in lines and code == 1
+    text = (extra / MAP).read_text(encoding="utf-8")
+    row = next(line for line in text.split("\n") if line.startswith("| orders "))
+    more = text.replace(row, f"{row}\n{row.replace('orders', 'payments')}")
+    (extra / MAP).write_text(more, encoding="utf-8", newline="\n")
+    assert here.view()["payments"][4:] == ("not measured", "no")
+    assert "payments" not in {found.service for found in control.view().rows}
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_an_extra_checkout_that_lies_among_the_services_is_none_of_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """Two worktrees of the team project in the folder of the services: copies of it, whichever of the
+    two is asked. The control is a repository of something else there, which has no row."""
+    folder, project = local_team(tmp_path, capsys, layout)
+    code, before = scan_of(capsys, folder)
+    for name in ("fix", "other-fix"):
+        extra_checkout(project, folder / name)
+    after = scan_of(capsys, folder / "fix")
+    assert (after[0], [x for x in after[1] if "main checkout" not in x]) == (
+        code,
+        before,
+    )
+    repository(folder / "tool")
+    _, more = scan_of(capsys, folder / "fix")
+    unmapped = [line.split()[-1] for line in more if "repo-unmapped" in line]
+    assert unmapped == ["tool"]
+
+
+def tail_of(lines: list[str]) -> list[str]:
+    """The lines of a lookup below the file read."""
+    at = next(n for n, line in enumerate(lines) if line.startswith("read from "))
+    return lines[at + 1 :]
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_folder_that_holds_a_service_beside_its_own_checkout_answers_for_itself(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A second full workspace: another checkout of the team project with clones of its own. They are
+    judged, and not those of the main one, which differ."""
+    _, project = local_team(tmp_path, capsys, layout)
+    second = tmp_path / "second"
+    place = second if layout == "parent" else second / "team-specs"
+    place.parent.mkdir(exist_ok=True)
+    git(project, "worktree", "add", "-q", "-b", "second", str(place))
+    put(repository(second / "billing"), MAKE)
+    put(repository(second / "orders"), GO)
+    here = Team(capsys, second, place)
+    seen = {row.service: row.freshness for row in here.view().rows}
+    assert seen == {
+        "billing": "changed",
+        "catalog": "not measured",
+        "orders": "unchanged",
+    }
+    told = [*here.view().lines, *here.printed(), *scan_of(capsys, second)[1]]
+    assert not [line for line in told if "main checkout" in line]
+
+
+def test_an_extra_checkout_of_a_monorepo_answers_for_its_own_folders(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its services are folders of the one repository, so each checkout holds them; with a clone of
+    something else in the main one too."""
+    made, _ = monorepo_with_a_clone(tmp_path, capsys)
+    extra = extra_checkout(made.project, tmp_path / "extra")
+    here = Team(capsys, extra, extra)
+    put(made.folder / "apps/web", {"package.json": '{"name": "app"}\n'})
+    assert made.view()["apps/web"].freshness == "changed"
+    assert {row.freshness for row in here.view().rows} == {"unchanged"}
+    put(extra / "apps/admin", {"package.json": '{"name": "app"}\n'})
+    assert here.view()["apps/admin"].freshness == "changed"
+    assert made.view()["apps/admin"].freshness == "unchanged"
+    told = [*here.view().lines, *here.printed(), *scan_of(capsys, extra)[1]]
+    assert not [line for line in told if "main checkout" in line]
+
+
+def test_a_root_that_declares_folders_does_not_hide_the_services_from_an_extra_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The root of a team project names a folder of its own, for which the map has a row too. In the
+    extra checkout, which has no repository in it, that alone would read as a monorepo."""
+    folder, project = local_team(tmp_path, capsys, "parent")
+    put(
+        project,
+        {
+            ".gitignore": "/*/\n!/.ai/\n!/tools/\n",
+            "package.json": '{"name": "team", "workspaces": ["tools"]}\n',
+            "tools/package.json": '{"name": "tools"}\n',
+        },
+    )
+    made = Team(capsys, folder, project)
+    made.rewrite(lambda rows: [*rows, rows[-1].replace("orders", "tools")])
+    made.commit("2026-11-10")
+    extra = extra_checkout(project, tmp_path / "extra")
+    here = Team(capsys, extra, extra)
+    seen = {row.service: row[4:] for row in here.view().rows}
+    assert seen == {row.service: row[4:] for row in made.view().rows}
+    assert seen["billing"] == ("unchanged", "yes")
+
+
+def test_an_extra_checkout_whose_repository_was_moved_calls_no_service_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git cannot name the main checkout, which says nothing about a service."""
+    folder, project = local_team(tmp_path, capsys, "specs")
+    extra = extra_checkout(project, tmp_path / "extra")
+    folder.rename(tmp_path / "moved")
+    here = Team(capsys, extra, extra)
+    assert {row[4:] for row in here.view().rows} == {("not measured", "not known")}
+    said = [line for line in here.printed() if line.startswith("freshness ")]
+    assert len(said) == 3 and all(": unknown: git " in line for line in said), said
+    code, lines = scan_of(capsys, extra)
+    assert code == 2 and not [line for line in lines if "row-without-folder" in line]
+
+
+def test_an_extra_checkout_with_no_location_line_says_that_the_place_is_not_known(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nothing there says whether the services sit in the main checkout or beside it."""
+    _, project = local_team(tmp_path, capsys, "specs")
+    extra = extra_checkout(project, tmp_path / "extra")
+    lines = (extra / MAP).read_text(encoding="utf-8").split("\n")
+    kept = [line for line in lines if not line.startswith("Spec location:")]
+    assert len(kept) == len(lines) - 1
+    (extra / MAP).write_text("\n".join(kept), encoding="utf-8", newline="\n")
+    here = Team(capsys, extra, extra)
+    assert {row.cloned for row in here.view().rows} == {"not known"}
+    said = [line for line in here.printed() if line.startswith("freshness ")]
+    assert len(said) == 3 and all("no Spec location line" in line for line in said)
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_an_extra_checkout_is_judged_by_the_findings_the_team_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The accepted-findings file names each file as a run on the folder of the services prints it, in
+    the specs layout below the specs repository's own name. A write from the extra checkout gives the
+    same entries, in that checkout's own copy of the file."""
+    folder, project = local_team(tmp_path, capsys, layout)
+    accepted = "accepted-findings.json"
+    assert scan_of(capsys, folder, "--write-baseline")[0] == 0
+    Team(capsys, folder, project).commit("2026-11-10")
+    extra = extra_checkout(project, tmp_path / "extra")
+    before = (project / accepted).read_bytes()
+    assert before.count(b'"check"') == 2  # catalog has no folder, and orders changed
+    code, lines = scan_of(capsys, extra, "--baseline")
+    assert code == scan_of(capsys, folder, "--baseline")[0] == 0, lines
+    assert sum(line.startswith("pre-existing: ") for line in lines) == 2
+    (extra / accepted).unlink()
+    assert scan_of(capsys, extra, "--write-baseline")[0] == 0
+    assert (extra / accepted).read_bytes() == before
 
 
 # --- nothing else changes -------------------------------------------------------------------------
