@@ -13683,6 +13683,8 @@ def test_release_1_3_0s_parser_reads_a_map_this_release_wrote(
     old = importlib.util.module_from_spec(spec)
     # Process state: a dataclass reads its module from `sys.modules` while it is made.
     monkeypatch.setitem(sys.modules, spec.name, old)
+    # A `__pycache__` beside the fixture would be a file more to each later run over it.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     spec.loader.exec_module(old)
     document = old.parse_document(path, written(path))
     texts = [line.text for line in document.lines]
