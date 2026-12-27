@@ -5498,7 +5498,7 @@ def test_each_run_says_what_it_looks_for(
     said = [x for x in run.lines[at:] if x.startswith("- ")]
     assert said == run.lines[at : at + len(said)], "one list"
     assert said[: len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
-    assert len(said) == len(LIMITS) + 3 and all(x.endswith(".") for x in said), run.out
+    assert len(said) == len(LIMITS) + 4 and all(x.endswith(".") for x in said), run.out
     unread = check(capsys, member, "--text", tmp_path / "absent.txt")
     assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
 

@@ -66,17 +66,18 @@ _RAW_PASSWORD_RE = re.compile(
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
 # What stands in a query, or in a regular expression that reads one, in the place of a value: a text
-# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `%s`, `%1` or `%NAME%`
-# that a program fills in, a run of `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or
-# `undefined`, an ellipsis that is written `\u2026`, and a class such as `\w`. What stands beside one
-# is still a value, as in `$1abc`. The lengths are bounded for the time alone.
+# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `:name` of a route, an
+# `@Model.Name` of a page, a `%s`, `%q`, `%[1]s`, `%1` or `%NAME%` that a program fills in, a run of
+# `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or `undefined`, an ellipsis that is written
+# `\u2026`, and a class such as `\w`. What stands beside one is still a value, as in `$1abc`. The
+# lengths are bounded for the time alone.
 _BRACKETS = r"\[(?:\\.|[^\[\]\\\n]){0,200}\]"
 _STANDS_FOR_A_VALUE = (
     r"(?:<(?!/)(?:[=-]>|[^<>\n]){1,200}>"
     r"|\$?\{(?:[^{}\n]|\{[^{}\n]{0,80}\}){0,200}\}"
     r"|[$\\@]\((?:[^()\n]|\([^()\n]{0,80}\)){0,200}\)"
-    r"|\$(?:env:)?[a-z_]\w*|\$[0-9]"
-    r"|%(?:\(\w{1,80}\)|[0-9]\$)?[sdv]|%[a-z_]\w{0,80}%|%[0-9]"
+    r"|\$(?:env:)?[a-z_]\w*|\$[0-9]|[:@][a-z_]\w*(?:\.[a-z_]\w*)*"
+    r"|%(?:\(\w{1,80}\)|[0-9]\$|\[[0-9]\])?[sdvq]|%[a-z_]\w{0,80}%|%[0-9]"
     rf"|{_BRACKETS}|\?P(?=<)|\(\?:\w*|\\{{1,2}}(?:u2026|[a-z])"
     r"|x{3,}|redacted|undefined|null|none|your[-_][a-z_-]*"
     r"|(?-i:[A-Z_]{0,40}(?:TOKEN|PASSWORD|SECRET)))"
@@ -99,6 +100,8 @@ _QUERY_RE = re.compile(
 )
 _STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
+# An encoded `$`, `:` or `@`.
+_ENCODED_SIGN_RE = re.compile(r"%(?:24|3[Aa]|40)")
 # How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+` and
 # `ey[A-Z]{20}`, or with its end, as in `/\?token=/i.test(url)`. Whatever follows is its next part or
 # its flags, so a password that begins so is not found.
@@ -125,6 +128,10 @@ HOLDS_A_PATH = "holds an absolute home path"
 # The one form of `secret_forms.py` whose way out is not that of the others.
 HOLDS_A_KEY_BLOCK = "holds a private key block"
 # What of these is not found, for the run to print beside `secret_forms.LIMITS`.
+_QUERIES = (
+    "In a query a value passes that reads as a variable ($NAME, :name, @Name), that begins as a regular"
+    " expression does or with , ; ) ' or =, or that stands behind \\?token\\= or &#38;token=."
+)
 _WIDE_TEXTS = "A URL, a query or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
 # when the path is absolute, and any folder named `home` when it is relative or a web address.
@@ -199,12 +206,12 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
 def _in_queries(text: str) -> Iterator[re.Match[str]]:
     """Each name in a query of `text` whose value is no placeholder and no regular expression: a
     letter or a digit stays of it, its `%xx` and Markdown's `\\_` read, when what stands for a value is
-    taken out. An encoded `$` opens no name, since no program fills one in there. In an address
-    inside another, whose `=` is encoded, an encoded `&` ends the value."""
+    taken out. An encoded `$`, `:` or `@` opens no name, since no program fills one in there. In an
+    address inside another, whose `=` is encoded, an encoded `&` ends the value."""
     for match in _QUERY_RE.finditer(text):
         if _EXPRESSION_RE.match(match["value"]):
             continue
-        value = match["value"].replace("\\_", "_").replace("%24", " ")
+        value = _ENCODED_SIGN_RE.sub(" ", match["value"].replace("\\_", "_"))
         value = _ENCODED_RE.sub(lambda sign: chr(int(sign[1], 16)), value)
         if text[match.end("name")] == "%":
             value = value.partition("&")[0]
@@ -342,7 +349,7 @@ def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
 
 def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
     """The lines that say what the check finds, and what it does not: `secret_forms.LIMITS`,
-    `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
+    `_QUERIES`, `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
         "looked for: an http or https URL with user information, a URL with a password, a value "
@@ -352,5 +359,5 @@ def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
         f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
         f"{', '.join(endings)} or {last} passes",
         "nothing else is looked for:",
-        *(f"- {sentence}" for sentence in (*LIMITS, _WIDE_TEXTS, *not_read)),
+        *(f"- {sentence}" for sentence in (*LIMITS, _QUERIES, _WIDE_TEXTS, *not_read)),
     )

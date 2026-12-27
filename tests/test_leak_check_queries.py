@@ -81,6 +81,12 @@ HOST = "https://h.example.test"
         pytest.param(f"[open]({HOST}/?token={VALUE}), then", id="a link in Markdown"),
         pytest.param(f"{HOST}/?token={VALUE}\\nnext", id="before a written line end"),
         pytest.param(f"{HOST}/?password=%24{VALUE}", id="an encoded $"),
+        pytest.param(f"{HOST}/?password=%40{VALUE}", id="an encoded @"),
+        pytest.param(f"{HOST}/?password=%3a{VALUE}", id="an encoded colon"),
+        pytest.param(f"{HOST}/?password=@{REST}!{VALUE}", id="an @, goes on"),
+        pytest.param(f"{HOST}/?password={VALUE}:{REST}", id="a colon inside"),
+        pytest.param(f"{HOST}/?password=:3{VALUE}", id="a colon and a digit"),
+        pytest.param(f"{HOST}/?password=%[1]s{VALUE}", id="behind Go's numbered %s"),
         pytest.param(f"{HOST}/?password=%1$s{VALUE}", id="behind a numbered %s"),
         pytest.param(f"{HOST}/?password=[1]{VALUE}", id="behind brackets"),
         pytest.param(f"{HOST}/?password=.{VALUE}*", id="behind a dot"),
@@ -130,6 +136,9 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         f"url({HOST}/b.png?token=<token>)no-repeat {HOST}/?token=<token>;user=a",
         '{"v": "the form ?token=\\nThen a line"}',
         f"[![badge]({HOST}/b.svg?token=<token>)](https://h.example.test/page)",
+        "GET /verify-email?token=:token /reset?token=:reset_token&password=:new",
+        '<a href="/Reset?token=@Model.Token"> <a href="?pwd=@Model.User.Pwd&token=@t">',
+        'fmt.Sprintf("/?token=%q&password=%v", t, p) "/?token=%[1]s&secret=%[2]q"',
         # Regular expressions.
         "/[?&]token=([^&#]*)/ (?:\\?|&)password=(.*)",
         "\\?token=([^&\"']+) &secret=\\w+ ?pwd=[A-Za-z0-9_-]{20,}$",
@@ -221,6 +230,21 @@ def test_a_url_with_a_password_and_a_query_with_one_are_two_reasons() -> None:
     assert "?token=" in looked_for(())[0]
 
 
+def test_the_limit_on_values_in_a_query_is_true() -> None:
+    (said,) = (x for x in looked_for(()) if x.startswith("- In a query "))
+    for shown, value in (
+        ("$NAME", f"?password=${VALUE}"),
+        (":name", f"?password=:{VALUE}"),
+        ("@Name", f"?password=@{VALUE}"),
+        ("regular expression", f"?password=.+{VALUE}"),
+        *((sign, f"?password={sign}{VALUE}") for sign in ",;)'="),
+        ("\\?token\\=", f"\\?token\\={VALUE}"),
+        ("&#38;token=", f"?a=b&#38;token={VALUE}"),
+    ):
+        assert shown in said and reasons(f"{HOST}/{value}".encode()) == {}, shown
+    assert masked(said) == said and len(said) < 202
+
+
 def test_a_long_line_is_read_in_a_time_that_grows_with_its_length() -> None:
     for part in (
         "?token=",
@@ -229,6 +253,8 @@ def test_a_long_line_is_read_in_a_time_that_grows_with_its_length() -> None:
         "?token=${",
         "&",
         "?token=<",
+        "?token=@a.",
+        ":a",
         "a?",
     ):
         text = (part * (400_000 // len(part))).encode()
