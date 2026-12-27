@@ -618,7 +618,9 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   (`present, other remote`, `present, no remote`, `present, not a repository`). It is never
   touched: report it, and the member decides. Until the member moves or renames a repository like that,
   the kit takes it for the service by its name, and a session there writes its lessons and usage to the
-  team project unless it holds an `.ai/` of its own: say so. A fork of the service is meant to.
+  team project unless it holds an `.ai/` of its own: say so, and that an `.ai/` of working files alone
+  (`tmp`, `handoffs`, `retrospectives`, `tasks`) does not count, while `.ai/learnings/` does. A fork
+  of the service is meant to.
 - **A folder of another name holds the service** (`present, other folder: <folder>: ...`). It has no
   clone command, since that would make a second copy. The member renames the folder, or leaves it: until
   then the lookup, `spec-check` and the map's scan take the service as not cloned here. Never rename it

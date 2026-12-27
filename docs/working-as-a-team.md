@@ -49,7 +49,11 @@ layout when all your services already live in one repository.
 offers to set up one service with the kit, that service gets its own `.ai/` folder. Lessons, usage
 and close lines of sessions started there then stay in that service, not in the team project. In the
 parent and the specs layout the kit's check names each such service, as it does one whose `.ai/` folder
-came another way. In a monorepo it lists no service, so look for such a folder yourself.
+came another way. In a monorepo it lists no service, so look for such a folder yourself. An `.ai/`
+folder that holds only working files (`tmp`, `handoffs`, `retrospectives`, `tasks`) is no set-up:
+the service's lessons and usage still go to the team project, and the kit says so on a
+`passed over:` line when it picks a lessons file. To keep them in the service, make `.ai/learnings/`
+there, and in each linked worktree of it.
 
 ## Set up, publish, share and join
 
@@ -248,8 +252,8 @@ rest comes from Claude Code's documentation.
   ([multi-service specs](../plugins/core/skills/spec-driven-dev/references/multi-service.md)).
 - **Lessons and usage** from a session started in a service, or in a linked worktree of one,
   land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
-  service the kit was not set up in has no `.ai/` folder; one you set up on its own keeps its
-  own (see [Choose a layout](#choose-a-layout)). A linked worktree of a bare repository, of a
+  service the kit was not set up in has no `.ai/` folder, or one of working files only; one you
+  set up on its own keeps its own (see [Choose a layout](#choose-a-layout)). A linked worktree of a bare repository, of a
   submodule or of a repository whose git folder lies elsewhere keeps its own usage records and,
   from its first record on, its lessons.
 - **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
@@ -598,7 +602,7 @@ As of: 2026-12-25
 | parent layout | the team folder is the team project and ignores every service folder | a team folder that is no repository (specs layout) | `team_project.services_folder` |
 | specs layout | the team folder is no repository; a specs repository inside it is the team project | the parent layout | `team_project.services_folder` |
 | monorepo layout | one repository whose service folders are the team map's rows | a monorepo set up before this release, which had no team map | `team_project.is_monorepo`; `workspace.declares_service_folders` |
-| kit project | the folder whose `.ai/` a session's lessons, usage and close line use: for a listed service with no `.ai/` of its own, the team project | the project root, the nearest folder holding `.git` | `workspace.kit_project` |
+| kit project | the folder whose `.ai/` a session's lessons, usage and close line use: for a listed service with no `.ai/` of its own (none, or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), the team project | the project root, the nearest folder holding `.git` | `workspace.kit_project` |
 
 ## Data sources
 

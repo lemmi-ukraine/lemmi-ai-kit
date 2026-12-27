@@ -171,9 +171,11 @@ Worth knowing, none of it a vulnerability report:
      `.ai/readme-reminder-hook.json` switches it on. A repository with no `.ai/`
      of its own follows another project's file, and git then starts in that
      repository: a service that a team map lists, or a linked worktree of one,
-     follows its team project's, and any other the one in the nearest folder
-     above it that holds `.ai/`. That one call switches off the two ways we found
-     for a program to start there, git's file monitor and the fetch of a missing
+     follows its team project's, also when its `.ai/` holds only working files
+     (`tmp`, `handoffs`, `retrospectives`, `tasks`), and any other with no `.ai/`
+     the one in the nearest folder above it that holds `.ai/`. That one call
+     switches off the two ways we found for a program to start there, git's file
+     monitor and the fetch of a missing
      object. `learnings-file` switches off both, and every content filter.
      Some commands that work on a team project run git in it and in the
      services that its team map lists: `team-map`, `spec-check`, `team-docs stale`,

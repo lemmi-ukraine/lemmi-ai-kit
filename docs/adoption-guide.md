@@ -1086,7 +1086,9 @@ that folder's own language and commands, and writes its `AGENTS.md` and `CLAUDE.
 team's `### Project rules` sits in its own folder. No folder gets an `.ai/` of its own, so the
 repository keeps one learnings store at its root, and a lesson written in either folder lands
 there. If one team wants a store of its own, run kit-setup in its folder on its own: a folder
-that holds `.ai/` is its own kit project.
+that holds an `.ai/` of its own is its own kit project. An `.ai/` that holds only working files
+(`tmp`, `handoffs`, `retrospectives`, `tasks`) does not count, so a scratch folder left in a
+service folder does not take its lessons from the root's store.
 
 What each host loads in a folder:
 
