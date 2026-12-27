@@ -132,6 +132,9 @@ step 5. They stand side by side in `~/.claude/plugins/cache/lemmi/<pack>/`, each
 version with `-` for `+`; the old one also holds the host's `.orphaned_at`. Do not delete it: open
 sessions still read it, and documents can cite it by path.
 
+When a pack moved, record it with `ai-changelog`: one `INFRA-MODIFIED` entry that names each moved
+pack's old and new version from step 2's output.
+
 The update carries out no entry's `Adopter action` (a field since 2026-12-16). List each one that asks
 for something, a condition after `none` included, as an open step. These steps touch the project's
 files or the user's settings and tools, so they wait for the user's word.
