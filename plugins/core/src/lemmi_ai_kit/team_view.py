@@ -394,13 +394,14 @@ def _with_the_shared(
         files = {entry.path: entry for entry in _tree_entries(top, commit)}
         return _Copy.of(replace(shared, name=name, files=files))
 
-    def commit_of(*asked: str) -> str:
-        return _git(top, *asked).decode("ascii", "replace").strip()
+    branch = f"refs/remotes/{shared.name}"
 
-    in_both = ("merge-base", "HEAD", f"refs/remotes/{shared.name}")
+    def in_both(other: str) -> str:
+        """The last commit that `HEAD` and `other` both hold: for `HEAD` itself, its own commit."""
+        return _git(top, "merge-base", "HEAD", other).decode("ascii", "replace").strip()
 
     def common() -> _Copy:
-        return copy_of(commit_of(*in_both), COMMON_COMMIT)
+        return copy_of(in_both(branch), COMMON_COMMIT)
 
     def mend_it() -> str:
         """How to repair the record on the disk: as the last commit holds it, or the last one both
@@ -409,11 +410,8 @@ def _with_the_shared(
         name = workspace.MAP_FILE
         shown = IN_THE_HISTORY.format(name=name)
         try:
-            for where, asked in (
-                (LAST_COMMIT, ("rev-parse", "HEAD")),
-                (COMMON_COMMIT, in_both),
-            ):
-                commit = commit_of(*asked)
+            for where, other in ((LAST_COMMIT, "HEAD"), (COMMON_COMMIT, branch)):
+                commit = in_both(other)
                 if copy_of(commit, where).holds_a_whole_record():
                     shown = IN_A_COMMIT.format(
                         commit=commit[:12], name=name, where=where
