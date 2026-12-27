@@ -664,7 +664,7 @@ def test_read_names_a_whole_conflict_as_git_leaves_one_with_its_recovery(
     assert (caught.value.path, caught.value.line) == (path, line)
     what = caught.value.what
     assert what.startswith(f"a git merge conflict, lines {line} to {line + 4}; ")
-    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in what
+    assert '`git checkout "origin/<default branch>" -- .ai/team-map.md`' in what
     assert CONFLICT not in what
     assert new[0] not in what
 
@@ -1133,7 +1133,7 @@ def test_a_changed_verdict_keeps_each_file_with_its_change() -> None:
         pytest.param(
             "defect",
             "the provenance block cannot be read: .ai/team-map.md:14: "
-            "a git merge-conflict marker; deleting the block lets the next write start over",
+            f"a git merge-conflict marker; {provenance.REPAIR}",
             id="reason-3",
         ),
     ],
@@ -1173,7 +1173,7 @@ def test_reason_3_masks_its_map_file_and_its_defect() -> None:
     verdict = provenance.compare(SVC, provenance.Facts(whole_map=defect))
     assert text_of(verdict) == (
         "unknown: the provenance block cannot be read: .ai/t?eam-m?p.md:7: a def?ect ?; "
-        "deleting the block lets the next write start over"
+        f"{provenance.REPAIR}"
     )
 
 

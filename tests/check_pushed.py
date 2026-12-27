@@ -16,7 +16,8 @@ no parent has), with adjacent ones joined, and its whole message.
 allowlist included, imported and never copied:
 
 * in files and messages: names and session ids from the clone's deny list, and credential
-  shapes (`LEAK_PATTERNS` of `extract_sessions`);
+  shapes (`LEAK_PATTERNS` of `extract_sessions`), in the text as it stands and as Markdown
+  shows it (`further_readings` of `lemmi_ai_kit.secret_forms`: a `_` can be written `\\_`);
 * in files: home and drive paths (the three path shapes of `_FORBIDDEN`, in the files that
   `test_publication_hygiene` and `test_assets` scan), and, inside the plugin payload, session
   ids and the other shapes of `_INTERNAL_IDS` (`test_content_safety`). Elsewhere a session id
@@ -27,9 +28,19 @@ allowlist included, imported and never copied:
 
 **What it does not read.** Path, branch and tag names, annotated-tag messages, author names and
 e-mail addresses, files git calls binary (it prints their paths), and the letters outside ASCII
-of a file that is not UTF-8. Home paths in messages are left out, as the message test leaves
-them out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan (`.sh`,
-`.html`, no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in CI.
+of a file that is not UTF-8. A credential with a sign written as `%5F`, `&#95;`, `\\x5f` or
+`\\u005f`, or with a `-` or a `.` that Markdown wrote `\\-` or `\\.`, can pass. Home paths in
+messages are left out, as the message test leaves them out. So are paths and `_INTERNAL_IDS` in a
+file kind their tests do not scan (`.sh`, `.html`, no suffix), and the other shapes of
+`_FORBIDDEN`, which those tests check in CI.
+
+**What a printed line can still show.** A path is printed with its credentials masked
+(`leak_check.masked_name`), but a quoted `private_key` field, a key glued to other letters, or a
+Google key with a `-` or a `_` right behind it, as in `<key>-prod.json` or `<key>_old.json`, in the
+name of a file can stay readable. A branch name is printed as it is, with any key in it.
+
+**What is slow.** A text that repeats the beginning of one key thousands of times, its `_` escaped
+or not: 400 KB of it can take a minute, and twice the length takes four times that.
 
 **The deny list** is `info/push-deny-list` in the clone's git folder, never in the tree: one
 UTF-8 entry per line, `#` starting a comment line. An absent list refuses; an empty one states
@@ -125,6 +136,8 @@ _CLOSING_MARKS = '`*_)]"'  # between a word and the apostrophe of its possessive
 _LINE_MARKS = " \t#>*/"  # before the text in a line of a comment or a quotation
 
 Patterns = Sequence[re.Pattern[str]]
+# A text in, and each further reading of it with the pattern of what that one leaves out.
+Readings = Callable[[str], Iterable[tuple[str, re.Pattern[str]]]]
 Rules = Sequence[tuple[re.Pattern[str], str]]  # a pattern and why it is refused
 Allowlist = Mapping[str, tuple[str, ...]]  # the reasons a file or a subject is let off
 Hit = tuple[int, str]  # a line number and a class
@@ -281,6 +294,10 @@ class Tables:
         self.leak_patterns = cast("Patterns", table(tests, "LEAK_PATTERNS"))
         examples = table(tests, "DOC_EXAMPLE_ALLOWLIST")
         self.doc_examples = cast("frozenset[str]", examples)
+        forms = load_module("lemmi_ai_kit.secret_forms")
+        self.further_readings = cast("Readings", table(forms, "further_readings"))
+        check = load_module("lemmi_ai_kit.leak_check")
+        self.masked_name = cast("Callable[[str], str]", table(check, "masked_name"))
         gone = {_SESSION_ID_REASON} - {why for _, why in ids}
         for rules in (self.publication_rules, self.asset_rules):
             gone |= _PATH_REASONS - {why for _, why in rules}
@@ -606,9 +623,15 @@ def listed_id_hits(runs: Sequence[Run], deny: DenyList) -> list[Hit]:
 
 
 def hits_anywhere(runs: Sequence[Run], tables: Tables, deny: DenyList) -> list[Hit]:
-    """The classes no file and no message may hold."""
+    """The classes no file and no message may hold. A further reading leaves out backslashes and
+    no line break, so its lines keep their numbers."""
     shapes, examples = tables.leak_patterns, tables.doc_examples
-    leaks = pattern_hits(runs, shapes, CLASS_CREDENTIAL, examples)
+    shown = [
+        (first, reading)
+        for first, text in runs
+        for reading, _ in tables.further_readings(text)
+    ]
+    leaks = pattern_hits([*runs, *shown], shapes, CLASS_CREDENTIAL, examples)
     return [*name_hits(runs, deny), *listed_id_hits(runs, deny), *leaks]
 
 
@@ -783,11 +806,13 @@ def judge_range(
         raise CannotRun("git did not show the lines and the message of every commit")
     for adds in commits:
         reading.added_lines += sum(len(file.lines) for file in adds.files)
-        reading.unread.extend(f"{adds.sha[:8]} {path}" for path in adds.unread)
+        for path in adds.unread:
+            reading.unread.append(f"{adds.sha[:8]} {tables.masked_name(path)}")
         for file in adds.files:
             refused, reported = judge_file(file, tables, deny)
-            reading.findings += findings(adds.sha, file.path, refused)
-            reading.reported += findings(adds.sha, file.path, reported)
+            shown = tables.masked_name(file.path) if refused or reported else ""
+            reading.findings += findings(adds.sha, shown, refused)
+            reading.reported += findings(adds.sha, shown, reported)
     for sha, subject, body in messages:
         reading.messages += 1
         hits = judge_message(subject, body, tables, deny)

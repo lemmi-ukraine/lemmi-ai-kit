@@ -117,12 +117,13 @@ another text than the installed kit writes, or, in the specs layout, `team block
 Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
-name, no absolute home path, no key or token of a form it knows, no file whose name says that it holds
-keys, such as `.env`, and, on a first push, one branch only. **It finds no other secret:** a password in
-plain words or a key in an archive passes, so read the table's list of files before you say yes. It names
-those commits, and each team file that git ignores, which no member would get. After your yes it creates the
-repository as private, reads its visibility back, and pushes only when that reads private. It never
-pushes with force, tags or a mirror.
+name, no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
+path, no key or token of a form it knows, no file whose name says that it holds keys, such as `.env`,
+and, on a first push, one branch only. **It finds no other secret:** a password in plain words, a token
+behind another name (`?access_token=`) or a key in an archive passes, so read the table's list of files
+before you say yes. It names those commits, and each team file that git ignores, which no member would
+get. After your yes it creates the repository as private, reads its visibility back, and pushes only when
+that reads private. It never pushes with force, tags or a mirror.
 
 - **On GitHub** the agent uses `gh`, signed in with your own login. Sign in yourself with
   `gh auth login` (the host tool's own sign-in; unverified: not run for this page). No step asks
@@ -199,7 +200,7 @@ one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team pr
 in the folder `<folder>`."** In the specs layout the lead's sentence also names the specs repository's
 folder: keep that part. On your yes the agent clones the team project, compares your kit with the team
 release, and lists each service as present, present in a folder of another name, present with another
-remote, not a repository, missing, refused or with no clone URL.
+remote, present without its files, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
 `git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
 never cloned. A folder already there is left as it is.
@@ -214,6 +215,12 @@ never cloned. A folder already there is left as it is.
 
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
+
+**A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
+checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
+the team project itself, as present without its files, and prints the commands that finish it. They change
+no file that is there; the last one, `git status`, shows whether a file was cut off, and the line says what
+to do then.
 
 **One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
 CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is
@@ -261,11 +268,13 @@ Each member writes the map from their own clones, so the map must not follow one
   it read, and that your clone may be at another commit or hold edits. Run the lookup that the dry
   run names first, and take its steps: when it says that only your clone differs, and your whole
   team merges into the branch it names, accept nothing. In every other case accept only if your
-  clone stands on the branch your whole team merges into, pulled, with no commit of your own, and
-  `git status --ignored` there shows neither a file named above nor a folder that holds one; else
-  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  clone stands on the branch your whole team merges into, pulled, checked out whole, with no commit
+  of your own, and `git status --ignored` there shows neither a file named above nor a folder that
+  holds one; else accept nothing. In a monorepo the map goes to the team on your branch, with the
+  change: accept only when each file named above is as your branch brings it or as the branch your
+  whole team merges into has it, since accepting takes them all; else set the other edits aside
+  first. For a service with no git remote and no Clone URL in the map, accept nothing if your team
+  shares it; else accept only when the map is to say what each file named above holds.
   With any other clone you would put an old or a private value over the team's. To apply the values,
   write again with `--accept "<service>"`, which names a service, never a column. A changed clone
   URL never makes a service held, since the last write's record does not cover it: the cell is the
@@ -318,12 +327,21 @@ Why a service is not unchanged: team-map --workspace <this folder> prints a line
 last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
 again. A further line says when the copy is behind what you fetched: then pull too. When that line says
 that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
-history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read as
-`origin/main` holds it, somebody shared a damaged map: your own copy is whole, so do not pull before the person who
-shared it has repaired it. The left part is the same for everyone only
-when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
-you have not pushed, are yours alone. `history cut`, `no history`
-and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
+history only, and `git fetch --unshallow` brings the rest. When it says that the map cannot be read, it
+names the damaged copy, the line and what helps: follow that. Repair a damaged record by hand, with the
+command that the line prints: take only the provenance block from the printed copy (its lines from
+`lemmi-ai-kit:begin workspace-provenance` to `lemmi-ai-kit:end workspace-provenance`), because the table
+in that copy can be older than yours and lack a value that somebody typed since. In a shallow clone run
+`git fetch --unshallow` first. Deleting the record is the last way, because a service that is not cloned
+on your machine then loses its record for the whole team, and an old value counts as typed. Where it
+says that a pull would put the damaged copy over yours, do not just pull: wait until that copy is
+repaired, or merge it, repair the file by hand and share that. The line does not see a merge that is in
+progress: when you have repaired the file in one, commit the merge, then look again. When it says that
+`origin/main` holds no team map any more, ask your team before you pull: a pull can take the map out of
+your copy too.
+The left part is the same for everyone only when you have pulled and have nothing left to push: a row
+that reads `not committed yet`, and a commit you have not pushed, are yours alone. `history cut`,
+`no history` and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
 other clones reads other words there. It compares the map with each service's *shared branch*, the
 branch that the service's remote named `origin` calls its default.
 
@@ -355,8 +373,9 @@ start with a clone that holds what the shared branch holds:
 
 1. In the service, with no edits of your own: `git switch "<default branch>"`, then `git pull`. The
    command without `--view` names that branch, such as `main` in `origin/main`.
-2. `git status --ignored` there must say that the branch is up to date with `origin`'s, and show no
-   edit and no untracked or ignored file that the kit would read, such as a generated `openapi.yaml`.
+2. `git status --ignored` there must say that the branch is up to date with `origin`'s, name no sparse
+   checkout, and show no edit and no untracked or ignored file that the kit would read, such as a
+   generated `openapi.yaml`.
    The kit writes what this clone holds into the whole team's map. Move such a file away first; with a
    commit of your own that is not pushed, leave the update to a teammate.
 3. Commit any other edit of the map first, so that this write can be taken back alone. Then write the
@@ -372,17 +391,20 @@ start with a clone that holds what the shared branch holds:
 
 A monorepo, and a service your team does not share, with no git remote and no Clone URL in the map,
 have no shared branch to compare with. There `unchanged` and `changed` speak of the files on your
-machine: skip the fetch, look at the files, then write. In any other clone without a remote named
-`origin` the words speak of your files too, but the team shares a branch: write only when that clone
-stands on the branch your whole team merges into, pulled. In a fork, and in a team that works on
-another branch than the default one, `changed` can stay although the row is right: look at your team's
-own branch, and do not write the map for that word alone.
+machine: skip the fetch, look at each file that the dry run of the write names, since `--accept` takes
+them all, then write. In any other clone without a remote named `origin` the words speak of your files
+too, but the team shares a branch: write only when that clone stands on the branch your whole team
+merges into, pulled, checked out whole. In a fork, and in a team that works on another branch than the
+default one, `changed` can stay although the row is right: look at your team's own branch, and do not
+write the map for that word alone.
 
 **What the view cannot see.** A change your machine has not fetched, however old the fetch is. A change
 in a file the kit does not read, the code included. Whether a typed value is still true. Whether an
 owner is still the owner. Whether a clone under the right name is the right repository: `team-project
-status` compares the addresses. What your teammates have cloned. It gives no score, and it compares no
-people.
+status` compares the addresses. What your teammates have cloned. That the team took a value of yours
+back, once your branch was merged as one new commit (a squash merge): while you stay on that branch,
+your copy keeps the value and no line says that it is behind, so go on from the shared branch after such
+a merge. It gives no score, and it compares no people.
 
 ## Tasks, the progress page and shared docs
 
@@ -448,7 +470,7 @@ skills do the work:
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
 
 **Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
-the set-up offers, says what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the set-up offers, says how, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
 the pattern, with your own values.
 
 ## Commit, close and push, per repository

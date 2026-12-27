@@ -198,8 +198,8 @@ emits **redacted** transcripts for the high-signal ones (any error, or the large
    — the last two landing in `test-failure`/`tool-error`. Without that split, every
    orchestration-heavy window reads as an agent regression and cross-window comparisons are
    apples-to-oranges. Never quote the headline rate without its composition. Since v5 the extractor
-   files three shapes under `environment`: `sleep-denial` and `usage-limit` (written by the harness) and
-   `cd-denial` (written by the kit's own shell-prefix gate; see `references/extractor-output-schema.md`).
+   files refusals under `environment` by shape: `sleep-denial` and `usage-limit` (written by the harness) and
+   those of the kit's own shell-prefix gate, such as `cd-denial` (see `references/extractor-output-schema.md`).
    A project's own hook stays behavioral, so decompose what still sits in a behavioral bucket.
 2. **Bounded deep-dive of high-signal sub-agents.** CONSUME `aggregate.json`'s
    `subAgentDeepDiveCandidates` (schema v4): `selected[]` is the ≤6 deep-dive set (already
