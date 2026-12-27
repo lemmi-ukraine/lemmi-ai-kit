@@ -623,6 +623,44 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
     _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
 
 
+@pytest.mark.skipif(not os.path.exists("/dev/fd"), reason="no /dev/fd on this system")
+@pytest.mark.parametrize("target", ["/dev/stdin", "/dev/fd/0", "relative", "two links"])
+def test_a_link_to_standard_input_is_a_no_whatever_the_input_is(
+    tmp_path: Path, target: str
+) -> None:
+    """Behind such a link stands the caller's input. As the null device, which most callers give, it
+    was a store with no lessons, and as a file its entries were counted: a `yes` both times."""
+    root = _s10_close(tmp_path)
+    lessons = root / ".ai" / "learnings.md"
+    entry = tmp_path / "input.md"
+    entry.write_text(_entry("Not ours", f"{_TASK}: x", "pitfall"), encoding="utf-8")
+    lessons.unlink()
+    if target == "relative":
+        up = os.path.relpath("/dev/stdin", os.path.realpath(root / ".ai"))
+        lessons.symlink_to(up)
+    elif target == "two links":
+        (tmp_path / "second.md").symlink_to("/dev/stdin")
+        lessons.symlink_to(tmp_path / "second.md")
+    else:
+        lessons.symlink_to(target)
+
+    for given in (os.devnull, str(entry)):
+        with open(given, encoding="utf-8") as held:
+            done = subprocess.run(
+                [sys.executable, "-B", str(_SCRIPT), "--slug", _TASK]
+                + ["--no-fetch", "--paths", "task.py"],
+                cwd=root,
+                stdin=held,
+                capture_output=True,
+                encoding="utf-8",
+                check=False,
+                timeout=60,
+            )
+        why = "cannot read .ai/learnings.md (not a regular file)"
+        assert done.stdout.startswith(f"Safe to close: no - {why}; "), (given, done)
+        assert re.search(r"\d+ lesson", done.stdout) is None, (given, done)
+
+
 def test_a_dead_link_at_ai_is_a_store_that_cannot_be_read(tmp_path: Path) -> None:
     """Under such a link every system raises `FileNotFoundError`, as for a missing file, so the
     count was 0. Control: a link at `.ai` to a folder with no store in it counts 0."""

@@ -135,8 +135,8 @@ on Windows, and under such a link always the second. So what stands above the pa
 file is missing (`nothing_at`).
 
 A pipe, a socket or a device in the place of one of these files, or a link to one, such as to
-`/dev/stdin`, is not opened, because a read of it can wait for ever. The count is unknown then, and
-the line is `no`, naming it. A link to the null device is an empty file.
+`/dev/stdin` whatever the input is, is not opened, because a read of it can wait for ever. The count
+is unknown then, and the line is `no`, naming it. A link to the null device is an empty file.
 
 It reads the files of the checkout it runs in, and its kit project's: a build clone holds the task's
 commits but not the session's lessons, so run it where the session wrote them (with --paths) and
@@ -272,6 +272,8 @@ LESSONS_EXCLUDED = (f":(exclude){LEGACY}", f":(exclude){STORE}")
 # The lint's fence: one toggle per marker line, the markers themselves inside (checks.FENCE_RE).
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 ENTRY_HEAD = "### ["
+# What a link with one of these names opens is what the caller of this script holds open.
+CALLERS_FILE_RE = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/.*)|/proc/.*/fd/.*")
 TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 # The folders a search for repositories inside a task path visits before it stops and says so.
@@ -548,6 +550,25 @@ def nothing_at(path: Path) -> bool:
     return above is None or os.path.isdir(above)
 
 
+def is_no_file(path: Path) -> bool:
+    """Whether `path` is a pipe, a socket or a device, or a link to one: a read of it can wait for
+    ever, and git carries a link to `/dev/stdin` into every clone. Such a link is judged by the name
+    it holds, because the caller's input behind it can be a file or the null device too. A link to
+    the null device itself says "nothing here" and is an empty file, as for the lint
+    (checks.read_text)."""
+    named = str(path)
+    for _ in range(40):  # as many links as Linux follows
+        if not os.path.islink(named):
+            break
+        folder = os.path.realpath(os.path.dirname(named))
+        named = os.path.normpath(os.path.join(folder, os.readlink(named)))
+        if CALLERS_FILE_RE.fullmatch(named) is not None:
+            return True
+    mode = os.stat(path).st_mode
+    ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+    return not ends and not os.path.samefile(path, os.devnull)
+
+
 def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
     """The file's text, as the lint reads it: one leading byte order mark dropped, bytes that are
     not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. Nothing
@@ -555,15 +576,10 @@ def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
 
     Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file at
     `.ai` and a symbolic link that names nothing, at the path or at `.ai`, each a store that cannot
-    be read, among them. A pipe, a socket or a device, or a link to one, is not opened
-    (NotARegularFile), because a read of it can wait for ever, and git carries a link to
-    `/dev/stdin` into every clone. The null device, which a link names to say "nothing here", is an
-    empty file, as for the lint (checks.read_text)."""
+    be read, among them. What is no file (`is_no_file`) is not opened: NotARegularFile."""
     path = root / relative
     try:
-        mode = os.stat(path).st_mode
-        ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
-        if not ends and not os.path.samefile(path, os.devnull):
+        if is_no_file(path):
             raise NotARegularFile(f"cannot read {relative} (not a regular file)")
         data = path.read_bytes()
     except OSError as exc:
