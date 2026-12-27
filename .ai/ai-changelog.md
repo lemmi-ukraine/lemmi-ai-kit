@@ -12,6 +12,16 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the backup before a branch switch can be restored whatever the user set for reading diffs
+- **What:** two scripts read git's own diff, not the one that the user's settings shape
+  - `branch-switch`'s `pre_switch_backup.py` writes both patches so that `git apply` can read them again, also with a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`), colour (`color.ui always`), other path prefixes (`diff.noprefix`, `diff.srcPrefix`, `diff.dstPrefix`), `diff.relative`, fewer context lines (`diff.context`, `GIT_DIFF_OPTS`), `diff.submodule log` or `diff.ignoreSubmodules all`;
+  - the backup also holds `tracked-against-head.patch`, all tracked changes in one patch against `HEAD`, and names the files that a stopped merge left unmerged on a line that starts with `UNMERGED`: only that patch restores them;
+  - `learning-consolidator`'s `drain_audit.py` passes over a diff tool and a text conversion when it looks for the lines that a drain added.
+- **Why:** the backup said "Saved" and could not be restored. In a trial with three changed files, `git apply` took none of them back when a diff tool or colour was set, because the patch held the tool's output. With a text conversion or a driver it took back one of three, and with `diff.relative`, run from a subfolder, the patch held only what lies below that folder. The audit, with a diff tool set, called a lesson that had landed a possible loss. During a merge that stopped at a conflict, git writes an unmerged file as a combined diff, and `git apply` left that file out with exit 0, in five of the six kinds of conflict tried.
+- **Limits:** a backup still holds only the names of untracked files, and from a subfolder only the names below it. Changes inside a submodule are not saved, only the commit it stands at. The patch against `HEAD` restores what the working tree held, not which side of a conflict was already added. The switch's own stash is not touched by this.
+- **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/learning-consolidator/scripts/drain_audit.py`, `tests/test_branch_switch_backup.py`, `tests/test_drain_audit.py`
+- **Affected workflows:** `branch-switch`, its mandatory backup; `learning-consolidator`, the audit after a drain
+
 ### SKILL-MODIFIED: the review script reads the repository it is started in, names a closed folder behind `..`, and reads names outside ASCII
 - **What:** in `post-task-review`, `review_core.py`
   - reads the repository of the folder it is started in, whatever git variables are set. Not passed on to git are those that name another repository or index (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and others that git lists as local to one repository) and those that change how git reads a path (`GIT_LITERAL_PATHSPECS` and three like it). When `GIT_DIR` is set, the first line says that it is not used. Variables that carry git configuration (`GIT_CONFIG...`) and `GIT_CEILING_DIRECTORIES` still count;
