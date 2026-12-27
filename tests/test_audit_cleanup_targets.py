@@ -2221,16 +2221,44 @@ def test_a_sweep_names_what_it_cannot_open(consumer: Consumer, sweep: str) -> No
     (repo / "listed").chmod(0o444)
     try:
         result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+        _write(repo, "open.sh", "cat tasks/fix.md\n")
+        found = _audit(consumer, sweep, "--target", "tasks/fix.md")
     finally:
         (repo / "dark").chmod(0o755)
         (repo / "listed").chmod(0o755)
 
     rows = _passed_over(result.stdout)
-    assert result.returncode == 0 and len(rows) == 6, _both(result)
+    assert result.returncode == 2 and len(rows) == 6, _both(result)
     assert "... +4 more" in rows and set(rows.values()) == {"it cannot be opened"}
-    assert result.stdout.splitlines()[-1].startswith("NOT MEASURED in full: 9 "), _both(
-        result
+    assert "could not measure tasks/fix.md: 9 file(s)" in result.stdout, _both(result)
+    assert "PASS" not in result.stdout, _both(result)
+    assert found.returncode == 1 and _listed(found.stdout) == {"open.sh"}, _both(found)
+
+
+@_modes_hold
+def test_a_brief_is_not_spent_beside_a_record_that_nobody_can_open(
+    consumer: Consumer,
+) -> None:
+    """The record in the shut folder calls the brief open, and the answer was SPENT."""
+    repo = _lay(
+        consumer, {_BRIEF: "do it", ".specs/mail/roadmap.md": f"{_BRIEF}: OPEN"}
     )
+    _write(repo, ".specs/billing/topology.md", "- briefs/run.md: D-3\n")
+    call = ("extraction", "--target", _BRIEF)
+
+    seen = _audit(consumer, *call)
+    (repo / ".specs/mail").chmod(0)
+    try:
+        shut = _audit(consumer, *call)
+    finally:
+        (repo / ".specs/mail").chmod(0o755)
+    _write(repo, ".specs/mail/roadmap.md", "nothing\n")
+    free = _audit(consumer, *call)
+
+    assert seen.returncode == 1 and "STOP" in seen.stdout, _both(seen)
+    assert shut.returncode == 2 and "could not measure" in shut.stdout, _both(shut)
+    assert "SPENT" not in shut.stdout, _both(shut)
+    assert free.returncode == 0 and "  SPENT  " in free.stdout, _both(free)
 
 
 @_modes_hold
@@ -3238,8 +3266,8 @@ def test_evidence_names_a_spec_that_it_cannot_open(consumer: Consumer) -> None:
     assert _passed_over(result.stdout) == {
         one.resolve().as_posix(): "it cannot be opened" for one in shut
     }, _both(result)
-    assert result.returncode == 0, _both(result)
-    assert result.stdout.splitlines()[-1].startswith("NOT MEASURED in full: 2 ")
+    assert result.returncode == 2, _both(result)
+    assert "could not measure RATES: 2 file(s)" in result.stdout, _both(result)
 
 
 @_modes_hold

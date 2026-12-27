@@ -69,10 +69,9 @@ the record, it settles that one.
 The answer lists under "not searched" what it did not read: the repository that holds the script, when the
 working folder and the target lie elsewhere (for a worktree it may be the main checkout), the other
 worktrees of the repository and the repositories beside the searched folders, what `--within` leaves out, a
-link to a folder elsewhere, and what cannot be opened. None of these changes the exit code, so read a pass
-beside "it cannot be opened" as not measured. The census, `kinds` and `coverage` end with 2 for a folder that
-they cannot open, and `extraction` for a record. Where `refs`, `fundep` or `evidence` passes beside something
-that cannot be opened, its last line says NOT MEASURED in full.
+link to a folder elsewhere, and what cannot be opened. Only the last one changes the exit code: no gate passes
+beside a file or a folder that it could not open. It ends with 2, unless it found something to stop for: that
+is 1.
 
 A home folder under git may hold a million files. Past 100,000 files around the project the answer is
 exit 2, or exit 1 with what was found until then, and `--within <folder>` names the outermost folder to
@@ -155,7 +154,8 @@ Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that 
 (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): never
 read a 2 as ABSENT, as untracked or as a pass. A target of refs, fundep or extraction that neither
 the disk nor git holds ends with 2, and so does one with a repository around the project that is too
-large to search, unless something was found before the limit: that is 1. The census also stops with 2
+large to search, unless something was found before the limit: that is 1. So does each gate that found nothing to stop
+for and could not open a file or a folder that it had to read. The census also stops with 2
 while GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_INDEX_FILE is set, as in a git hook. Every other gate
 asks the repository of the folder it reads and uses none of the four. An option that takes a value is
 refused when it is given twice; only --code-suffix may repeat.
@@ -764,15 +764,6 @@ _CUT = "only a part of it: too many files"
 _LEFT_OUT = "not what lies in .ai/tmp, backups, .git, node_modules or __pycache__"
 
 _SHUT = "it cannot be opened"
-
-
-def _say_unread(count: int) -> None:
-    """The last line of an answer that found nothing and could not read everything."""
-    if count:
-        print(
-            f"\nNOT MEASURED in full: {count} file(s) or folder(s) could not be opened, see above. This is"
-            " no pass."
-        )
 
 
 @dataclass
@@ -1539,6 +1530,17 @@ def _unmeasured(target: str, reason: object) -> int:
     return 2
 
 
+def _shut_out(target: str, count: int) -> int:
+    """The end of an answer that found nothing to stop for while `count` files or folders stayed shut."""
+    print()
+    return _unmeasured(
+        target,
+        f"{count} file(s) or folder(s) could not be opened, see above, so this is no pass.\n"
+        "      Run it again as a user who may open them, or read them yourself and write that in the plan.\n"
+        "      --within with the project's folder leaves out those around it.",
+    )
+
+
 def _partition(root: Path, target: str) -> tuple[set[str], set[str], set[str]]:
     """The (tracked, untracked, ignored) files under `target`, named from `root`."""
     others = ("ls-files", "-z", "--others", "--exclude-standard")
@@ -2046,6 +2048,9 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
         )
         return 1
 
+    if sweep.unread.get(_SHUT):
+        return _shut_out(target, len(sweep.unread[_SHUT]))
+
     print()
     print(
         "  SPENT  the reasoning has another home. Archiving removes a duplicate, not a record."
@@ -2133,13 +2138,14 @@ def cmd_fundep(target: str, within: str | None = None) -> int:
         return 1
     if sweep.cut:
         return _unmeasured(target, sweep.cut + sweep.less)
+    if sweep.unread.get(_SHUT):
+        return _shut_out(target, len(sweep.unread[_SHUT]))
 
     print()
     print(
         "PASS  no executable was found that names this path. That is no proof that none reads it: a script\n"
         "      may build the path, and one of another type was not opened. Look into those yourself."
     )
-    _say_unread(len(sweep.unread.get(_SHUT, [])))
     return 0
 
 
@@ -2350,8 +2356,8 @@ def cmd_evidence(
             print(f"          {path.as_posix()}")
         return 1
 
-    if code:
-        _say_unread(len(unread))
+    if code and unread:
+        return _shut_out(symbol, len(unread))
     return 0 if code else 1
 
 
@@ -2436,7 +2442,8 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
         return 1
     if sweep.cut:
         return _unmeasured(target, sweep.cut + sweep.less)
-    _say_unread(len(sweep.unread.get(_SHUT, [])))
+    if sweep.unread.get(_SHUT):
+        return _shut_out(target, len(sweep.unread[_SHUT]))
     return 0
 
 

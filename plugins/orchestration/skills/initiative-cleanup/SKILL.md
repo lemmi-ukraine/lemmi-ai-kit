@@ -406,19 +406,19 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cl
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
                    --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; the plan writes each path, or a bare name that only one file has
 for name in <every deletion candidate>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name" --plan .specs/<initiative>/cleanup-plan.md  # exit 1 = live refs or an authority cite; exit 2 = not measured: no such target, or a folder around the project too large to search; the text says how to go on
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name" --plan .specs/<initiative>/cleanup-plan.md  # exit 1 = live refs or an authority cite; exit 2 = not measured: no such target, something that cannot be opened, or a folder around the project too large to search; the text says how to go on
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop; exit 2 as for refs
 done
 for brief in <every scaffolding file proposed for archive>; do
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" extraction --target "$brief"            # exit 1 = NOT SPENT, it stays; exit 2 as for refs
 done
 for sym in <every 4a symbol>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # in a fork's clone, read `dev` as `branch-diff-review` step 1 does; exit 1 = SPEC-ONLY, DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" evidence --symbol "$sym" --ref origin/dev  # in a fork's clone, read `dev` as `branch-diff-review` step 1 does; exit 1 = SPEC-ONLY, DOC-ONLY, NO VERDICT, ABSENT, or SHARED; exit 2 = a git failure (the ref or git grep), never ABSENT, or a spec that cannot be opened
 done
 ```
 
 A non-zero exit is not something to explain in the plan's prose. It means a row is wrong. `refs` prints the lines of the plan that `--plan` names as expected and does not count them. **One exception, for a brief:** the settled record that `extraction` requires stops `refs`. Read that line, since "First run briefs/x.md" reads as settled too: only where it says that the work is done, write it in the plan as expected, and repoint it once the brief is gone (4b). Every other line stops the row, and so does "+N more". In a worktree that lies inside its main checkout, `refs`, `fundep`, `extraction` and `evidence` read that checkout too: open each file they name there, and only where it speaks of that checkout's own copy run that gate again with `--within .`.
-**Record each gate's exit code in the plan, and `NOT MEASURED in full` where that is its last line:** it exits 0 and is no pass. A gate whose output you did not read is UNRUN, and
+**Record each gate's exit code in the plan.** Where a gate exits 2 because something cannot be opened, run it as a user who may open that, or read it yourself and write in the plan what it holds. A gate whose output you did not read is UNRUN, and
 "it looked fine" is how the 34-verdict / 14-false-positive pass reported itself as complete.
 
 **And a gate that passed over a population it could not see is also UNRUN.** Before quoting any
