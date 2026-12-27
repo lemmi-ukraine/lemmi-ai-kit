@@ -27,14 +27,19 @@ permissions ([what runs on your machine](#before-you-install-what-runs-on-your-m
   research a question with sources; find out what is worth taking from another project.
 - **One shared place for a team** with several services: a map of them, plans, task status and docs.
 
-<a id="see-it-work"></a>**The shortest way to try it** in Claude Code (for Codex, see [below](#codex)). You need
-Git and uv 0.5.26 or newer. The first line adds the place that the packs come from, the second installs the main
-pack, Core:
+<a id="see-it-work"></a>**The shortest way to try it** in Claude Code (for Codex, see [below](#codex)). If your
+project has rules of its own or colleagues on it, take [the prompt](#2-install-and-set-up) instead: the agent then
+also checks that nothing of yours was lost. You need Git and [uv](https://docs.astral.sh/uv/), a Python tool, 0.5.26
+or newer. The second line installs Core, the main pack:
 
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
 ```
+
+To undo it, run `claude plugin uninstall lemmi-ai-kit-core@lemmi`; the FAQ says
+[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project). An install holds for all your
+projects. With `--scope project` on the install line it holds for the project you are in.
 
 Start a new session in your project and type these two, one after the other. The second is an example; name
 your own change:
@@ -45,8 +50,8 @@ your own change:
 ```
 
 The first adds the kit's files (`AGENTS.md`, `CLAUDE.md` and `.ai/`) and keeps what you have. The second sizes
-your change: a small one needs no plan, a large one gets more documents. For one of medium size, such as a new
-part of your app, you then hold these files, and no code yet:
+your change: a small one needs no plan, a large one gets more documents. For one of medium size, as we take this
+export to be, you then hold these files, and no code yet:
 
 ```text
 .specs/csv-export/
@@ -56,12 +61,15 @@ part of your app, you then hold these files, and no code yet:
   test-plan.md    what will be tested, and how
 ```
 
-You approve, the agent builds, and the skill `post-task-review` checks the result. Its script ends with one
-line. This one is from an example repository, with two files not committed and the rest pushed:
+You approve and the agent builds. Your `AGENTS.md` then has it run the skill `post-task-review`, which checks the
+result; if that does not happen, type the skill's name. The review ends with one line, here from an example:
 
 ```text
 Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export.py; pushed; 0 lesson(s) for csv-export in .ai/learnings.md and .ai/learnings/
 ```
+
+A "no" names what is left. Here you commit the two files, or tell the agent that they belong to other work, and ask
+again. The last part counts the lessons saved for this task.
 
 [Quick start](#quick-start) · [New in 1.5.0](#what-is-new-in-150) · [How it works](#how-it-works) ·
 [Find a workflow](#choose-a-workflow) · [Teams](#work-as-a-team) · [Install](#install) ·
@@ -76,7 +84,7 @@ Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | the programs in Core, the main pack; uv fetches Python 3.11 or newer when you have none |
-| GitHub CLI (`gh`), signed in | only work with pull requests, and a team project on GitHub ([which steps, and which version](docs/adoption-guide.md#3-install)) |
+| GitHub CLI (`gh`), signed in | only work with pull requests, and a team project on GitHub ([which steps](docs/adoption-guide.md#3-install)); two skills need 2.48 or later |
 | Node.js with `npx` | only if you keep a collection of API requests with the tool Bruno |
 
 ### 2. Install and set up
@@ -86,11 +94,10 @@ Open your project in Claude Code or Codex and paste the prompt below. The agent 
 session, so that the skills load.
 
 - <a id="a-new-project"></a>**A new project:** open an empty folder; run `git init` first if you want version
-  control. Say which language and framework you plan. Otherwise setup leaves the commands for build and test open
-  and marks them for later.
+  control. Say which language and framework you plan; otherwise setup leaves the build and test commands open.
 - <a id="an-existing-project"></a>**An existing project:** setup keeps your `AGENTS.md` and `CLAUDE.md`, your settings
-  and what is already in `.ai/`. It adds only missing files and clearly marked sections. Read `git diff` before
-  you commit.
+  and what is already in `.ai/`. It adds only missing files and clearly marked sections. Before you
+  commit, read `git status`, which also lists the new files, and `git diff`.
 
 <!-- agent-install-prompt:begin -->
 ```text
@@ -126,8 +133,16 @@ new tools. Do not commit, push or deploy.
 ```
 <!-- agent-install-prompt:end -->
 
-For more packs, add a line such as **"Also install Orchestration."** or **"Install all six kit packs."**
-[What each pack is for](#what-you-get) and [the commands to install by hand](#install) are below.
+`--reseed`, which the prompt forbids, would replace your `AGENTS.md`, `CLAUDE.md` and logs with fresh templates.
+For [more packs](#what-you-get), add a line such as **"Also install Orchestration."** or **"Install all six kit
+packs."**
+
+#### One repository, several people
+
+Commit `AGENTS.md`, `CLAUDE.md` and `.ai/`. Git already ignores the folders in `.ai/` that stay on your machine, such
+as usage records. Specs in `.specs/` go in with the code they plan. Each colleague then installs the same packs on
+their own machine and starts a new session. Somebody without the kit still has your commands and rules, which are
+plain text, but not the skills that `AGENTS.md` names.
 
 #### A team with several repositories
 
@@ -143,8 +158,8 @@ For several services in repositories of their own, or in one repository (a monor
    [that sentence](docs/working-as-a-team.md#join-a-member): *"Use lemmi-ai-kit's kit-setup to join the team
    project at `<address>`, in the folder `<folder>`."*
 
-These steps arrived in release 1.5.0, so every machine of the team needs 1.5.0 or later. The team prompt has
-not been tried yet, nor has the step that shares the repository; [the other limits](#what-is-new-in-150).
+Every machine of the team needs release 1.5.0 or later. The team prompt has not been tried yet, nor has the step
+that shares the repository; [the other limits](#what-is-new-in-150).
 <a id="a-company-with-several-teams"></a>A company with several teams starts with
 [a plugin of its own](docs/adoption-guide.md#a-plugin-for-the-whole-company).
 
@@ -165,33 +180,40 @@ deletion."* A small change needs no plan: ask for it as you do today.
   lessons, tasks and docs. `team-progress` keeps the status of tasks and one progress page, and `team-docs`
   keeps docs about several services. Each change becomes one pull request, after your yes.
   [Working as a team](docs/working-as-a-team.md)
-- **Checks that passed when they should not.** The line `Safe to close:` could say "yes" although files were
-  changed and not committed. The review script, and the checks that run before old plans are deleted, could
-  report success without having read every file. They now say no, or say that they could not measure.
-  [Changelog](CHANGELOG.md)
+- **Checks that passed when they should not.** The line `Safe to close:` could say "yes" although
+  [files were changed](CHANGELOG.md#skill-modified-the-close-line-says-no-for-a-changed-file-whose-path-is-typed-in-other-letters-and-takes-plain-names-only)
+  and not committed. [The review script](CHANGELOG.md#skill-modified-the-review-script-names-what-it-could-not-read-and-lists-readers-it-left-out),
+  and [the checks that run before old plans are deleted](CHANGELOG.md#skill-modified-the-clean-up-gates-look-for-readers-in-every-repository-around-the-project-no-longer-pass-a-target-that-is-not-there-and-take-no-name-for-another),
+  could report success without having read every file. They now say no, or say that they could not measure.
 - **Prior Art,** the pack that studies another project. When it finds that you have a practice already, it now
   says whether anybody ever ran it. If you study a local folder a second time, it can tell which files changed.
   When you go on with a run that was stopped, it checks the unfinished parts first. The last two have not been
   tried in a real run yet. [Prior Art](plugins/prior-art/README.md)
 
-**What you have to do when you update**
+**What you have to do when you update.** These are the steps most people need; the
+[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) has the full list.
 
 - [Update](#update) all packs together, then start new sessions.
-- Run `/lemmi-ai-kit-core:kit-setup` once more. It adds a `.gitignore` file that was missing in a folder of `.ai/`.
-- In your `AGENTS.md`, write `# lint` or a similar label above each command that a review should run.
-  `post-task-review` runs only the commands marked as checks.
-- Look for passwords in the session reports in `.ai/retrospectives/` and the usage records in `.ai/usage/`.
-  Earlier versions could write one down.
+- In each project, run `/lemmi-ai-kit-core:kit-setup` once more. It adds the missing file
+  `.ai/consolidation-gates/.gitignore`.
+- In your `AGENTS.md`, say above each command what it checks: `# lint`, `# type check` or `# tests`, for example.
+  `post-task-review` runs only commands marked as checks, and lists the others as not run.
+- Look for passwords in `.ai/retrospectives/`, in `.ai/usage/` and, if your team shares its usage records, in
+  `.ai/team-usage/`. Earlier versions could write one down. Change any password you find, because a deleted line
+  stays in git, and then clean up [in this order](CHANGELOG.md#skill-modified-the-session-report-masks-a-password-that-stands-in-quotes-behind-its-name).
+- Did you plan a clean-up with `initiative-cleanup` and not carry it out yet? Run its checks again first. They may
+  now find files that still need what you are about to delete.
 - `pr-comment-resolver` and `pr-review-concise` need the GitHub CLI (`gh`) 2.48 or later.
 - Do you run skills unattended? `metric-validity-check`, `parallel-deep-research`, `research-source-claim`,
   `research-source-planner`, `skill-content-reviewer` and `skill-researcher` no longer approve every shell
-  command in advance. Allow the commands they need in your settings.
-- In a team, every member updates first. Then the lead runs the team set-up again:
-  `/lemmi-ai-kit-core:kit-setup workspace`.
-
-The [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) has the full list for each release.
-Coming from 1.3.0 or earlier? Do the steps of the
-[1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) too.
+  command in advance. Run each once yourself: Claude Code asks about each command, and "Yes, and don't ask again"
+  [saves your answer](https://code.claude.com/docs/en/permissions) for that repository.
+- Do you have a team map? Every member updates first, because a 1.4.0 kit that writes the map takes the team's
+  release out of `AGENTS.md`. Then the lead sets `release = "1.5.0"` in `.ai/team-kit.toml`, if that file is there,
+  runs `/lemmi-ai-kit-core:kit-setup workspace` again, and commits and shares the change. At later releases
+  [the lead goes first](docs/working-as-a-team.md#move-the-team-release).
+- Coming from 1.3.0 or earlier? Do the steps of the
+  [1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) too.
 
 **Not tried yet.** Team projects were built and run by hand on macOS only. On Windows only the kit's tests run
 them, and some still fail there. On GitHub, creating a private repository, pushing to it and joining it were run
@@ -200,9 +222,9 @@ step was run in Codex. A company plugin on a private git host was not run either
 
 ## How it works
 
-The work moves through phases. You start a phase's skill, or the agent loads it when the phase comes up
-([in Codex, name it yourself](#in-codex-name-the-skill-you-want)); a small change skips the spec and is built
-when you ask for the change. A *spec* is the written plan of one change.
+The work moves through phases. You start a phase's skill, or the agent loads it
+([in Codex, name it yourself](#in-codex-name-the-skill-you-want)). A *spec* is the written plan of one change; a
+small change needs none.
 
 ```mermaid
 flowchart LR
@@ -224,21 +246,15 @@ flowchart LR
 | Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
 
-The skills stay in the plugin. What they write stays in your repository, and
-[who owns each file](docs/adoption-guide.md#what-it-writes-and-who-owns-it) is written down.
+The skills stay in the plugin; [what they write](#set-up-a-project) stays in your repository.
 
 ## Choose a workflow
 
 <a id="plan-and-deliver"></a><a id="review-and-resolve"></a><a id="research-and-diagnose"></a><a id="improve-the-process-and-create-skills"></a>
 Each row opens a card that says what you type and what you get. In Claude Code, type
-`/lemmi-ai-kit-<pack>:<skill>`; in Codex, ask for the skill by its full name. For example:
+`/lemmi-ai-kit-<pack>:<skill>`; in Codex, ask for the skill by its full name.
 
-```text
-Use lemmi-ai-kit-orchestration:pr-review-concise to review <PR URL>.
-Use lemmi-ai-kit-research:parallel-deep-research to compare PostgreSQL and SQLite for a desktop app.
-```
-
-The rows are no fixed order: start the one that fits. Three words in the table: an *initiative* is work too big
+The rows have no fixed order. Three words in the table: an *initiative* is work too big
 for one session, its parts are *slices*, and *dependent PRs* are pull requests that build on each other.
 
 | I want to… | Skill | Pack |
@@ -283,12 +299,11 @@ several services share. It has one of three layouts:
 - **a specs repository** beside the service repositories;
 - **one monorepo,** where each service is a folder.
 
-`kit-setup` proposes the team map from what each service declares, such as its build file and its API files.
-What it cannot find stays empty, and it lists the gaps. In Claude Code, a short *team block* then loads in every
-session in the team folder or below it: where the map is, which kit release the team uses, and the rules your
-team wrote.
+`kit-setup` proposes the team map from what each service declares, such as its build file and its API files, and
+lists what it could not find. In Claude Code, a short *team block* then loads in every session in the team folder or
+below it: where the map is, which kit release the team uses, and the rules your team wrote.
 
-From then on you ask in your own words:
+Then you ask in your own words:
 
 | You say | What happens |
 |---|---|
@@ -313,9 +328,8 @@ Rules can live on three levels. Put each rule on the lowest level that covers ev
 **When two levels disagree, neither is sure to win** in Claude Code: it
 [may pick either](https://code.claude.com/docs/en/memory). So keep each rule on one level. A service that needs an
 exception says in its own `AGENTS.md` which rule it replaces, so that the two no longer contradict each other.
-[Codex is different](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree). The adoption guide says
-[how a change reaches people](docs/adoption-guide.md#what-belongs-on-which-level) and
-[how a company sets up its plugin](docs/adoption-guide.md#a-plugin-for-the-whole-company).
+[Codex is different](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree). The adoption guide also says
+[how a change reaches people](docs/adoption-guide.md#what-belongs-on-which-level).
 
 ## What you get
 
@@ -331,13 +345,13 @@ Start with Core, then add the packs your work needs.
 | [Prior Art](plugins/prior-art/README.md) | Studying another project, agent setup or article, and planning what to take from it | Core ≥ 1.4.0 |
 
 [Every skill, in one line each](CLAUDE.md). In a new installation, Claude Code adds Core by itself when a pack
-requires it. If you have an older Core, update it first. In Codex, always add Core first. Core also brings a
+requires it; in Codex, add it first. If you have an older Core, update it first. Core also brings a
 [file search](plugins/core/README.md#fff-file-search) for Claude Code (Codex: unverified).
 
 ## Install
 
-With the [prompt in the quick start](#2-install-and-set-up) your agent does the installation and asks for your
-permission where it needs it. To do it by hand, run the lines below for the packs you want.
+The [prompt in the quick start](#2-install-and-set-up) has your agent install the kit. To do it by hand, run the
+lines for the packs you want.
 
 ### Claude Code
 
@@ -351,12 +365,12 @@ claude plugin install lemmi-ai-kit-python@lemmi
 claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```
 
-These lines follow the `main` branch. You can also
-[stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
+These lines follow the `main` branch, so two people who install on different days can hold different versions. A
+group that wants the same one installs [a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
 
 Claude Code loads a skill by itself when a task calls for it, with one exception: `commit-message`, which drafts
-a commit message, runs only when you type it. Some skills are not in your `/` menu. That is correct: the agent
-loads them, or another skill calls them.
+a commit message, runs only when you type it. Some skills are not in your `/` menu, on purpose: the agent loads
+them, or another skill calls them.
 
 ### Codex
 
@@ -370,9 +384,9 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Codex does not add Core by itself, so keep Core first. You can also pick the packs from the **Lemmi**
-marketplace in Codex's plugin directory. Then start a new session in your project and ask: *"Use
-lemmi-ai-kit-core:kit-setup to set up this project."*
+Codex does not add Core by itself, so add it before Orchestration, Skill Authoring or Prior Art. You can also pick
+the packs from the **Lemmi** marketplace in Codex's plugin directory. Then start a new session in your project and
+ask: *"Use lemmi-ai-kit-core:kit-setup to set up this project."*
 
 #### In Codex, name the skill you want
 
@@ -387,27 +401,29 @@ skill, not its description. So it can miss a skill that would help:
   end, so a long file can lose it; `kit-setup refresh` measures yours.
 - **Or bring the descriptions back** with the setting on
   [Codex's page on skills](https://learn.chatgpt.com/docs/build-skills#skill-descriptions-in-codex-cli). It
-  covers all your skills and makes every session's prompt longer. With many skills Codex cuts the descriptions
-  short; the same page says how to raise that limit.
+  covers all your skills and makes every session's prompt longer; with many skills Codex cuts them short.
 
-This is from Codex's documentation and source, read on 2026-12-26 at release 0.180.0. It was not run here
+This is from Codex's documentation and source, read on 2026-12-26 at release 0.180.0; it was not run here
 (unverified).
 
 ### Update
 
-Run this line for every pack you installed, with that pack's name in it, then start a new session:
+The first line lists your packs, with version and scope. Run the second for each pack, with its name in it, then
+start a new session:
 
 ```sh
+claude plugin list
 claude plugin update lemmi-ai-kit-core@lemmi
 ```
 
-Add `--scope project` if you installed the pack for one project only. In Codex, run the pack's `codex plugin add`
-line again.
+For a pack with the scope `project`, add `--scope project` and run the line in that project. In Codex, run the
+pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 
-- **Which version do I have?** `claude plugin details lemmi-ai-kit-core` shows Core's version and its skills; in
-  Codex, `codex plugin list` lists the packs. From release 1.4.0 on, a version begins with the release and ends
-  with a time stamp, such as `1.4.0+codex.20261227193823`, in Claude Code too. Each release shows an update for
-  every pack, even for one that did not change.
+- **Did you install a numbered release?** Then the update line keeps you on it and says "already at the latest
+  version". [Change the release](docs/adoption-guide.md#stay-on-a-numbered-release) instead; the first step erases
+  the packs' saved options and data.
+- **What does a version say?** From release 1.4.0 on, it begins with the release and ends with a time stamp, such as
+  `1.4.0+codex.20261227193823`. Each release shows an update for every pack, even for one that did not change.
 - **Does it update by itself?** In Claude Code only after you
   [turn auto-update on](docs/faq.md#how-do-skills-get-updated).
 - **Did your commands stop working after an update from 0.1.x?**
@@ -426,8 +442,8 @@ line again.
 
 ## Set up a project
 
-`/lemmi-ai-kit-core:kit-setup` reads your project and writes these files. What it cannot find out stays marked
-`TODO(project)`; it does not guess.
+`/lemmi-ai-kit-core:kit-setup` reads your project and writes these files. What it cannot find out, it marks
+`TODO(project)`.
 
 | File | What it holds | Who owns it |
 |---|---|---|
@@ -439,16 +455,16 @@ line again.
 [Every file, and what a refresh changes](docs/adoption-guide.md#what-it-writes-and-who-owns-it)
 
 Write your own rules in the `### Project rules` section of `AGENTS.md`. Where a rule of yours disagrees with one
-of the kit's, name the kit rule that it replaces. So you change the kit's behaviour without a copy of the kit;
-[the adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach) shows how, also for a
+of the kit's, name the kit rule that it replaces.
+[The adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach) shows how, also for a
 project that already has rules. You can
-[run setup again later](docs/faq.md#what-happens-if-i-run-setup-again-later); it shows a change to a text of yours
-first and makes it only after your yes.
+[run setup again later](docs/faq.md#what-happens-if-i-run-setup-again-later); it changes a text of yours only after
+your yes.
 
 ## Before you install: what runs on your machine
 
-A skill is instructions that your agent follows. Some skills run shell commands in your repository, with your
-agent's permissions. There is no sandbox between a skill and your files, so decide this on purpose.
+Some skills run shell commands in your repository, with your agent's permissions. There is no sandbox between a
+skill and your files.
 
 - **Core registers six hooks,** small programs that your client starts at certain moments; two are for Claude
   Code only. One is always on: it stops an agent from removing saved lessons without a plan that was approved
@@ -459,7 +475,7 @@ agent's permissions. There is no sandbox between a skill and your files, so deci
   ([what you see](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
   If `uv` can find no Python and fetch none, they can block edits and shell calls on any system until it can.
 - **Core brings a program that is not ours,** the file search FFF, for your client to start. Some skills download
-  a tool the first time they need it.
+  a tool when they first need it.
 
 [What to check before you install](SECURITY.md#if-you-install-this-kit) has the whole list.
 
@@ -467,7 +483,7 @@ agent's permissions. There is no sandbox between a skill and your files, so deci
 
 | If you want to | Read |
 |---|---|
-| Put the kit into a repository, above all one that has rules already | [Adoption guide](docs/adoption-guide.md), also on what is not built yet |
+| Put the kit into a repository, above all one that has rules already | [Adoption guide](docs/adoption-guide.md) |
 | Know what a workflow does and what you get from it | [Workflows, one by one](docs/workflows.md) |
 | Set up, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) |
 | Share rules among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) |
@@ -483,4 +499,4 @@ agent's permissions. There is no sandbox between a skill and your files, so deci
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

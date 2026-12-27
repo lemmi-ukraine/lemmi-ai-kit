@@ -288,8 +288,9 @@ too. This guide has no steps for it, because they depend on how you added the ma
 [workspace mode](#several-service-repositories-workspace-mode)) records the team's release in
 `.ai/team-kit.toml`: `release`, the Core version the team runs, and `packs`, the packs it uses.
 kit-setup writes the file once, at team setup, from your installed kit. To move the team, the lead
-edits `release` and commits it. The file pins no one's install: each member still moves their own,
-with the steps above. The kit's `team-project status` command compares a member's installed release
+edits `release`, runs workspace mode again and commits both
+([in which order](working-as-a-team.md#move-the-team-release)). The file pins no one's install: each
+member still moves their own, with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
 your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
@@ -320,12 +321,11 @@ Be aware of what has and has not been proven:
   Fresh Claude configurations installed Research and Python independently, and
   Orchestration and Skill Authoring with their declared Core dependency. A native
   Codex configuration override selected Research alone without changing the saved
-  enabled set. That run installed from a local checkout. The README's "How far
-  these have been proven" section says the repository is public and publishes its
-  releases. On 2026-12-09, `git ls-remote --tags origin` listed the tags `1.0.0`,
-  `1.1.0`, `1.2.0` and `v0.1.0-preview.1`, and `git log` dated their tagged
-  commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03. For the tags
-  today, run `git ls-remote --tags origin` in a clone, or read the releases page.
+  enabled set. That run installed from a local checkout. On 2026-12-09,
+  `git ls-remote --tags origin` listed the tags `1.0.0`, `1.1.0`, `1.2.0` and
+  `v0.1.0-preview.1`, and `git log` dated their tagged commits 2026-09-14,
+  2026-12-04, 2026-12-04 and 2026-07-03. For the tags today, run
+  `git ls-remote --tags origin` in a clone, or read the releases page.
 - **A pinned install on Claude Code — verified on 2026-12-16** with Claude Code 2.1.341 in clean
   configurations. All five packs, pinned to `1.3.0` from GitHub, matched the tag byte for byte. With a copy of
   the repository standing in for GitHub, the steps in [Stay on a numbered release](#stay-on-a-numbered-release)

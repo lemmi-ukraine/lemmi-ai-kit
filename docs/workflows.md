@@ -255,7 +255,7 @@ decline is never routed.
 
 - **When:** A change needing deeper investigation
 - **Skill:** Orchestration · [scout-review](../plugins/orchestration/skills/scout-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-orchestration:scout-review` for your uncommitted work, `scout-review base=<branch>` for the branch you are on against that one, or `scout-review <PR URL>`
+- **You type:** `/lemmi-ai-kit-orchestration:scout-review` for your uncommitted work, `/lemmi-ai-kit-orchestration:scout-review base=<branch>` for the branch you are on against that one, or `/lemmi-ai-kit-orchestration:scout-review <PR URL>`
 - **You get:** Parallel reviewers trace leads beyond the diff and try to disprove findings before reporting
 
 ### Fix what reviewers asked for

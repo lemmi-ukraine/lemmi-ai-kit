@@ -564,6 +564,15 @@ own commit and push:
 The team release is the `release` line of `.ai/team-kit.toml`: three numbers, as the kit's tags are
 written. A full commit id is also accepted, but then the check reads "unknown".
 
+**From 1.4.0 to 1.5.0 the members move first,** and then the lead does steps 1 and 2 below. The 1.4.0
+tag knows no team release, and its write of the team map takes the `Team kit:` line out of `AGENTS.md`
+([what else it does](#what-an-earlier-kit-release-shows)). Until the lead has set `release = "1.5.0"`,
+a file that says 1.4.0 makes the status check of a member on 1.5.0 print the way back to 1.4.0: do not
+follow it.
+
+From 1.5.0 on the lead goes first, because each member's check reads from the `release` line where to
+move:
+
 1. **The lead moves first:** their own install, then the `release` line.
 2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
    team block, and commits and pushes the team project, by a pull request once it is on its host.
