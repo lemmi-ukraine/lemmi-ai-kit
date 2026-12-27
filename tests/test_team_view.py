@@ -30,6 +30,7 @@ from test_shared_branch import (
     PROGRAM_SETTINGS,
     Files,
     Link,
+    Service,
     cloned,
     entries,
     hosted,
@@ -899,7 +900,9 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     git(both.theirs.project, "push", "-q", "origin", "again:main")
     both.fetch()
     (line,) = both.said
-    assert "as origin/main holds it (.ai/team-map.md:" in line
+    assert (
+        "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:" in line
+    )
     git(both.mine.project, "remote", "remove", "origin")
     assert both.said == [] and both.read.endswith("holds it")
     (both.mine.project / ".git").rename(tmp_path / "history")
@@ -926,7 +929,11 @@ def test_conflict_marks_on_the_shared_branch_call_for_no_command_on_a_whole_copy
     both.fetch()
     both.mine.fill("billing", Owner="Team Blue")
     (line,) = both.said
-    assert "not known" in line and "as origin/main holds it (.ai/team-map.md:" in line
+    assert (
+        "not known" in line
+        and "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:"
+        in line
+    )
     assert "a git merge conflict, lines " in line and "git checkout" not in line
     assert (
         "the file on your disk is whole, and a pull would put that copy over it" in line
@@ -937,7 +944,10 @@ def test_conflict_marks_on_the_shared_branch_call_for_no_command_on_a_whole_copy
     git(both.mine.project, "merge", "-q", "-X", "theirs", "origin/main")
     both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
     (line,) = both.said
-    assert "as origin/main holds it" in line and "commit it and share it" in line
+    assert (
+        "as origin/main (last fetched: 2026-12-01) holds it" in line
+        and "commit it and share it" in line
+    )
     assert "a pull would" not in line
     both.theirs.map.write_text(whole, encoding="utf-8", newline="\n")
     both.push("2026-11-13")
@@ -1154,7 +1164,10 @@ def test_a_shared_map_that_the_kit_cannot_read_calls_for_no_pull(
     both.push("2026-11-12")
     both.fetch()
     (line,) = both.said
-    assert "as origin/main holds it (.ai/team-map.md:" in line and cause in line
+    assert (
+        "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:" in line
+        and cause in line
+    )
     assert (
         "the file on your disk is whole, and a pull would put that copy over it" in line
     )
@@ -1183,7 +1196,7 @@ def test_a_damaged_pointer_on_the_shared_branch_calls_for_no_pull(
     both.push("2026-11-12")
     both.fetch()
     (line,) = both.said
-    assert "as origin/main holds it (AGENTS.md:" in line
+    assert "as origin/main (last fetched: 2026-12-01) holds it (AGENTS.md:" in line
     assert "a pull would put that copy over it: wait until" in line
     git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
     both.mine.printed("--view", code=2)
@@ -1202,7 +1215,9 @@ def test_a_damaged_record_on_the_disk_is_not_called_whole(
     git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
     (line,) = both.said
     assert "is whole" not in line and "a pull would" not in line
-    assert "as origin/main holds it (.ai/team-map.md:" in line
+    assert (
+        "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:" in line
+    )
     assert "nor is the record in the file on your disk whole (.ai/team-map.md:" in line
     assert "write the map again" in line
     both.theirs.map.write_text(whole, encoding="utf-8", newline="\n")
@@ -1259,7 +1274,10 @@ def test_a_repair_that_the_last_commit_holds_is_to_be_shared_and_not_waited_for(
             both.push("2026-11-14")
             both.fetch()
         (line,) = both.said
-        assert "as origin/main holds it (.ai/team-map.md:" in line, more
+        assert (
+            "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:"
+            in line
+        ), more
         assert "is whole, and so is your last commit: share that commit" in line, more
         assert "wait" not in line and "a pull would" not in line, more
     git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
@@ -1476,13 +1494,10 @@ def test_a_damaged_map_in_the_last_common_commit_is_no_ones_to_repair(
     assert both.said == []
 
 
-@pytest.mark.parametrize("specs", [False, True], ids=["parent", "specs"])
-def test_a_lookup_that_asks_for_a_pull_says_when_a_pull_would_bring_a_damaged_map(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], specs: bool
-) -> None:
-    """billing changed on its shared branch, so its line asks for a pull of the team project, and so
-    does the note of `spec-check`: with a damaged map there, and with none there any more, a line says
-    not to. No line for a service that asks for no pull, and none once the shared map reads."""
+def shared_services(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], specs: bool = False
+) -> tuple[SharedMap, dict[str, Service]]:
+    """A member's team project with a shared branch, and its two services with one each."""
     hosts = {name: hosted(tmp_path, GO, name) for name in ("billing", "orders")}
     for host in hosts.values():
         cloned(host)
@@ -1506,7 +1521,18 @@ def test_a_lookup_that_asks_for_a_pull_says_when_a_pull_would_bring_a_damaged_ma
     git(project, "remote", "set-head", "origin", "main")
     git(tmp_path, "clone", "-q", (tmp_path / "team.git").as_uri(), "theirs")
     theirs = tmp_path / "theirs"
-    both = SharedMap(mine, Team(capsys, theirs, theirs))
+    return SharedMap(mine, Team(capsys, theirs, theirs)), hosts
+
+
+@pytest.mark.parametrize("specs", [False, True], ids=["parent", "specs"])
+def test_a_lookup_that_asks_for_a_pull_says_when_a_pull_would_bring_a_damaged_map(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], specs: bool
+) -> None:
+    """billing changed on its shared branch, so its line asks for a pull of the team project, and so
+    does the note of `spec-check`: with a damaged map there, and with none there any more, a line says
+    not to. No line for a service that asks for no pull, and none once the shared map reads."""
+    both, hosts = shared_services(tmp_path, capsys, specs)
+    mine, folder = both.mine, both.mine.folder
     whole = both.theirs.map.read_text(encoding="utf-8")
 
     def scanned(code: int) -> list[str]:
@@ -1545,6 +1571,62 @@ def test_a_lookup_that_asks_for_a_pull_says_when_a_pull_would_bring_a_damaged_ma
     both.fetch()
     assert mine.printed("--service", "billing") == before["billing"]
     assert scanned(0) == scan
+
+
+@pytest.mark.parametrize(
+    "there", ["a submodule", "a link", "not read here", "no default branch"]
+)
+def test_a_lookup_that_asks_for_a_pull_says_when_the_shared_map_was_not_looked_at(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], there: str
+) -> None:
+    """The view says why the shared copy of the map is not known: it lies in a submodule, is a link,
+    has a content that a partial clone lacks, or no default branch is known. The lookup of billing,
+    whose line asks for a pull of the team project, and `spec-check` say the same, because that pull
+    can take the map away. The control is orders, which asks for no pull, and a shared copy that is
+    only newer."""
+    both, hosts = shared_services(tmp_path, capsys)
+    mine, theirs = both.mine, both.theirs
+    hosts["billing"].push(MAKE)
+    hosts["billing"].fetch()
+    theirs.fill("orders", Owner="Team Red")
+    both.push("2026-11-10")
+    both.fetch()
+    _, before = scan_of(capsys, mine.folder)
+    asked = {name: mine.printed("--service", name) for name in hosts}
+    assert "pull the team project" in "\n".join(asked["billing"])
+    assert not any("your copy" in line for line in asked["billing"] + before)
+    if there == "no default branch":
+        git(mine.project, "remote", "set-head", "origin", "--delete")
+    else:
+        text = theirs.map.read_bytes()
+        shutil.rmtree(theirs.project / ".ai")
+        if there == "a submodule":
+            host = repository(tmp_path / "kit")
+            put(host, {"team-map.md": text})
+            git(host, "add", "-A")
+            git(host, *IDENTITY, "commit", "-q", "-m", "map")
+            git(theirs.project, "rm", "-q", "-r", "--cached", ".ai")
+            allowed = ("-c", "protocol.file.allow=always")
+            added = ("submodule", "--quiet", "add", "-f", host.as_uri(), ".ai")
+            git(theirs.project, *allowed, *added)
+        elif there == "a link":
+            put(theirs.project, {MAP: Link("elsewhere.md")})
+        else:
+            put(theirs.project, {MAP: without_the_end(text.decode("utf-8"))})
+        both.push("2026-11-12")
+        if there == "not read here":
+            git(tmp_path / "team.git", "config", "uploadpack.allowFilter", "true")
+            git(mine.project, "config", "remote.origin.promisor", "true")
+            git(mine.project, "fetch", "-q", "--filter=blob:none", "origin")
+        both.fetch()
+    (line,) = both.said
+    assert "is not known: " in line and "cannot be read" not in line
+    now = mine.printed("--service", "billing")
+    assert set(now) - set(asked["billing"]) == {line}
+    assert mine.printed("--service", "orders") == asked["orders"]
+    _, after = scan_of(capsys, mine.folder)
+    (note,) = set(after) - set(before)
+    assert note.endswith(f": note: {line}")
 
 
 def test_a_lookup_that_finds_no_row_says_that_the_copy_is_behind(

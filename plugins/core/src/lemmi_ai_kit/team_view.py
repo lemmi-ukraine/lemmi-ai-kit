@@ -334,9 +334,10 @@ def map_is_behind(
 
 def no_pull(folder: Path, block: workspace.MarkedBlock) -> str:
     """The line of `map_is_behind` where a pull would bring a map that the kit cannot read, or take
-    the map out; empty for any other. It stands beside a line that asks for a pull."""
-    line, harmful = _compared(folder, block, team_branch(block))
-    return line if harmful else ""
+    the map out, or where the shared copy was not looked at, so that nobody can tell; empty for any
+    other. It stands beside a line that asks for a pull."""
+    line, wanted = _compared(folder, block, team_branch(block))
+    return line if wanted else ""
 
 
 def _compared(
@@ -344,11 +345,12 @@ def _compared(
     block: workspace.MarkedBlock,
     shared: shared_branch.Branch | shared_branch.NotKnown | None,
 ) -> tuple[str, bool]:
-    """The line of `map_is_behind`, and whether a pull would harm the reader's copy."""
+    """The line of `map_is_behind`, and whether an advice to pull has to have it beside it: a pull
+    would harm the reader's copy, or the shared one was not looked at."""
     if shared is None:
         return "", False
     if isinstance(shared, shared_branch.NotKnown):
-        return MAP_NOT_COMPARED.format(reason=shared.reason), False
+        return MAP_NOT_COMPARED.format(reason=shared.reason), True
     top = block.tracked_location
     held = block.path.relative_to(top)
     on_the_way = (part.as_posix() for part in (held, *held.parents[:-1]))
@@ -363,7 +365,7 @@ def _compared(
     ):
         if mode in modes:
             reason = text.format(branch=shared.name)
-            return MAP_NOT_COMPARED.format(reason=reason), False
+            return MAP_NOT_COMPARED.format(reason=reason), True
     try:
         return _with_the_shared(folder, block, shared)
     except _GitFailed as failed:
@@ -373,9 +375,9 @@ def _compared(
             if failed.code == 1
             else without_absolute_paths(failed.line, top, Path(top.name))
         )
-        return MAP_NOT_COMPARED.format(reason=reason), False
+        return MAP_NOT_COMPARED.format(reason=reason), failed.code != 1
     except shared_branch.NotWhole as problem:
-        return MAP_NOT_COMPARED.format(reason=problem), False
+        return MAP_NOT_COMPARED.format(reason=problem), True
 
 
 def _with_the_shared(
@@ -439,7 +441,8 @@ def _with_the_shared(
                 repair = DISK_IS_WHOLE + (SHARE_IT if mended else COMMIT_IT)
             else:
                 repair = DISK_IS_WHOLE + (SHARE_COMMIT if mended else WAIT)
-        return not_read(f"{shared.name} holds it", fault, repair), True
+        where = "{branch} (last fetched: {day}) holds it".format(**named)
+        return not_read(where, fault, repair), True
     theirs, _ = there.lines()
     mine, fault = last.lines()
     if fault and theirs:
