@@ -922,9 +922,9 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   inside that command, and in one inside that. After SECRET, PASSWORD, PWD and CRED a value needs 4
   characters; after TOKEN and API_KEY, ACCESS_KEY, AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter;
   after another KEY 16, with a digit, a small and a capital letter. Two things stay, each only as the whole
-  value: a placeholder (`<password>`, `${NAME}`, `$NAME`, `$(command)`, `{{ name }}`, `{name}`, `***`,
-  `...`), and after the name `credentials` the words `include`, `same-origin` and `omit`, which a browser's
-  `fetch` takes there.
+  value: a placeholder (`<password>`, `${NAME}`, `$NAME` in capitals, `$(command)`, `{{ name }}`, `{name}`,
+  `***`, `...`), and after the name `credentials` the words `include`, `same-origin` and `omit`, which a
+  browser's `fetch` takes there.
 - Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
   something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
   `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`, and `password=\$'…'` in a command in
@@ -935,12 +935,14 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   follows the first blank after its fourth character stays; of one over several lines all stays when the
   first line has fewer than 4 characters. What a shell joins to a value behind its closing quote stays too
   (`password='…'"'"'…'`), and that is all of a value that begins with a single quote written so. Without
-  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays; all
-  of it stays behind a name that goes on after a hyphen (`--api-key-prod=…`).
+  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays, also
+  when the quotes stand around its name too (`"DB_PASSWORD=… …"`); all of it stays behind a name that goes on
+  after a hyphen (`--api-key-prod=…`).
 - Masked though it is no secret: other text of that length after such a name, such as a sentence in
   quotes after `password:`, a word that holds one of the names (`secretary: "…"`), the code between two
   strings when the first ends in such a name (`"?password=" + word + "&next="`), and what follows such a
-  string up to a blank (the `&& run` of `echo "Enter password:" && run it`). A single quote behind a
+  string up to a blank (the `&& run` of `echo "Enter password:" && run it`). So are a variable in small
+  letters (`"$password"`) and a command up to a quote in it (`"$(read-it "…")"`). A single quote behind a
   backslash, or behind two, ends no value while another single quote follows on the line: from `'…\'` or
   `'…\\'` the mask goes on to that one. With more than 31 backslashes before the quote that opens a value,
   all the rest of the line is masked.
