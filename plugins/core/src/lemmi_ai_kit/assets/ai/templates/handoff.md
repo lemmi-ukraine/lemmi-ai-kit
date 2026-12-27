@@ -23,9 +23,9 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
     If your brief bars the store and names another writer: `not run - drafted for <writer>`, each draft kept in Status, under Not done.
   - `Delegation:` `none, because <reason>`, or the pieces you handed to sub-agents, `<piece>; <piece>`.
   - `Safe to close:` `yes`, `yes - <note>`, or `no - <what is still running or not committed>`, as post-task-review's `close_state.py` prints it.
-    When it cannot measure, it exits 2 and says why. First correct a path it refused (a wrong name; a file of another repository
-    goes after that repository's `--repo`, a file of none is left out) and run it again. Only when it still cannot measure, write
-    `yes - ` or `no - ` yourself, with the script's reason after the dash. A git-ignored path is named in its notes and still measured.
+    When it cannot measure, it exits 2 and says why. First correct a path it refused (a wrong name; with files of several repositories,
+    each one gets its own `--repo` before its `--paths`, this one too; a file of none is left out) and run it again. Only when it still
+    cannot measure, write `yes - ` or `no - ` yourself, with the script's reason after the dash. A git-ignored path is named in its notes and still measured.
 - This folder is gitignored and never committed: a hand-off is a POINTER. A fact that must outlive it goes to git (a task file,
   a doc, a code comment) and a lesson to the learnings intake, each only NAMED here; a memory note may hold status, never a lesson. Never paste a credential or token.
 - Write a figure with the time you measured it; the receiver re-derives it. Preconditions and Verification are commands with
