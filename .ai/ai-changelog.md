@@ -12,6 +12,12 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the page of fixture traps opens with a table that says which section to read when
+- **What:** `post-task-review`'s `references/fixture-design.md` has a table under its opening: for each numbered section (1 to 19, and 11a), the situation it is for and a link to it. No section text changes.
+- **Why:** a session that needed one part of the page had to load all of it (647 lines at e54ffd79), because nothing at the top said which part was for what.
+- **Files:** `plugins/core/skills/post-task-review/references/fixture-design.md`
+- **Affected workflows:** `post-task-review`. No new hypothesis: a navigation table, and no measured behaviour is claimed.
+
 ### INFRA-MODIFIED: a test run started in the kit's repository removes its own `--basetemp` folder when it ends green
 - **What:** `pyproject.toml` sets `tmp_path_retention_policy = "failed"`, and a new root `conftest.py` removes the whole folder after a green run, or after any run under `none`. The test commands in `AGENTS.md` and `docs/working-on-the-kit.md` no longer end in `&& rm -rf`.
 - **Why:** the rule to remove the folder was text only, and a count on 2026-12-27 found 683 leftover folders holding 66.9 GB on one machine, most of them made by the kit's own suite.
