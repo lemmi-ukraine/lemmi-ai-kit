@@ -89,9 +89,9 @@ revised; a decision, a returned spec or a revised plan has no such trigger. Evid
 observed in one cluster of hand-off notes, not yet repeated; defaults to adopt and re-measure, not
 calibrated rules. Each check is a command or a comparison:
 
-- **Sweep on the change.** In the same edit session, grep every dispatched and pending prompt, and
+- **Sweep on the change.** In the same edit session, search every dispatched and pending prompt, and
   every approved spec and plan, for the old wording and for the name of each row or file the change
-  touches (a search for the old wording misses a prompt that names the row by id only). A builder
+  touches, as the `post-task-review` skill's `references/rule-text-review.md` says in its section "Searching for the old wording" (Core pack, in a release that carries it). A builder
   works from its spec: after two rules changed, the prompts were corrected and the old start commit
   still stood in 11 places in specs and plans. Fix or mark each hit, and keep the rule in one file
   that the others point to. The step that receives a returned spec runs this as a "conflicts with

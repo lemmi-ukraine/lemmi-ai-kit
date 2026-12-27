@@ -283,8 +283,8 @@ fire has the same failure mode — so make them commands.**
 
 **The sweep covers the plan too.** When a revision adds or withdraws a dependency, search every plan
 document, tracked or not, for every name of each changed pair (branch, row label, session label,
-item id), trigger commands, `Depends on (why)` cells and order rationale included. A search for the
-old wording misses a command that names the pair.
+item id), trigger commands, `Depends on (why)` cells and order rationale included, by the method of the
+section "Searching for the old wording" in the `post-task-review` skill's `references/rule-text-review.md` (Core pack, in a release that carries it).
 
 Each trigger is a command **with an expected result** — the `parallel-session-safety` §9 contract
 ("preconditions and verification are commands, never prose"). Escaped pipes below are markdown table

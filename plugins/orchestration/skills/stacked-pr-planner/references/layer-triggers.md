@@ -17,9 +17,9 @@ git -c core.quotePath=false diff --name-only --no-renames <base>...<layer> | gre
 Fires when the output is non-empty. A correction to one layer's guard is a topology revision: grep
 every other layer's guard and the table's rows for the old pattern in the same edit.
 
-Before a layer that rewords a message is approved, search the tree for the old message's key words
-and declare each hit's file, or name it as left out: a review found two paraphrases outside the
-declared set, so that layer could not fix them.
+Before a layer that rewords a message is approved, search for the old message as the `post-task-review`
+skill's `references/rule-text-review.md` says in its section "Searching for the old wording" (Core pack, in a release that carries it),
+and declare each hit's file, or name it as left out: a review found two paraphrases outside the declared set, so that layer could not fix them.
 
 ## The class counters have an accepted mixed reading
 
