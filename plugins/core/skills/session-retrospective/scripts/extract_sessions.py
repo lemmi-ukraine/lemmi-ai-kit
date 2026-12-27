@@ -389,39 +389,47 @@ _VALUE_MARK = "=[REDACTED]"
 # `\"password\": \"<value>\"`. The value ends on its line, at a quote like the one it began with and
 # with as many backslashes. A quote with more of them or a doubled one is a part of it, and so is a
 # shell's `'\''`. A run of backslashes is read once, never again from each: that would take minutes.
+# JSON writes a tab between them as `\t`.
 QUOTED_VALUE_RE = re.compile(
-    r"(?i)(?<![A-Z0-9_\-])(?=[A-Z0-9_\-]++(?:\\*[\"'])?\]?[ \t]*+[=:])"
+    r"(?i)(?<![A-Z0-9_\-])(?=[A-Z0-9_\-]++(?:\\*[\"'])?\]?[ \t]*+(?:[=:]|\\++t))"
     r"(?=[A-Z0-9_\-]*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED))"
-    r"(?P<name>[A-Z0-9_\-]++)(?P<name_end>\\*[\"'])?\]?[ \t]*+[=:]++>?[ \t]*+[BFRU@$]{0,2}"
+    r"(?P<name>[A-Z0-9_\-]++)(?P<name_end>\\*[\"'])?\]?(?:[ \t]|\\++t)*+[=:]++>?(?:[ \t]|\\++t)*+"
+    r"[BFRU@$]{0,2}"
     r"(?P<slashes>\\*)(?P<quote>[\"'])"
     r"(?P<value>(?:(?<!\\)(?P=slashes)\\++'|(?P=slashes)\\(?:(?P=slashes)[\\\"]|[^\r\n])"
     r"|(?P=slashes)(?P=quote)(?:\\++')?(?P=slashes)(?P=quote)"
     r"|(?!\\*+(?P=quote))(?:\\++|[^\\\r\n]))*+)(?P<end>(?P=slashes)(?P=quote))?"
 )
 _QUOTED_MARK = "[REDACTED]"
-# Which value is a secret, by its name. In quotes KEY and TOKEN stand before much that is none, such as
-# `"key": "Enter"`, an object's path or `"max_tokens": "4096"`, so there it has to look like one.
+# Which value is a secret, by its name: the first name that fits says how a value has to look. In
+# quotes KEY and TOKEN stand before much that is none (`"key": "Enter"`, `"max_tokens": "4096"`), so
+# there it needs a length, a digit and a letter. Any sign may stand in it. `credentials` is also a
+# setting of a browser's `fetch`, with three words.
 _SECRETS_IN_QUOTES = (
+    (
+        re.compile(r"(?i)\Acredentials\Z"),
+        re.compile(r"(?!(?:include|same-origin|omit)\Z).{4,}"),
+    ),
     (
         re.compile(r"(?i)SECRET|PASSWORD|PWD|CRED(?!IT)"),
         re.compile(r".{4,}"),
     ),
     (
         re.compile(r"(?i)TOKEN(?!IZ)|(?:API|ACCESS|AUTH|PRIVATE)[_\-]?KEY"),
-        re.compile(r"(?=.*[0-9])(?=.*[A-Za-z])[\w\-+/=.:~%]{8,}(?:[\\\"'].*)?"),
+        re.compile(r"(?=.*[0-9])(?=.*[A-Za-z]).{8,}"),
     ),
     (
         re.compile(""),
-        re.compile(r"(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])[\w\-+/=]{16,}(?:[\\\"'].*)?"),
+        re.compile(r"(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z]).{16,}"),
     ),
 )
 # What such quotes hold instead of a value, and people need to read: `<password>`, `${DB_PASSWORD}`,
-# `$DB_PASSWORD`, `$(a command)`, `{password}`, `***`, `...`, a piece of code (`' + password + '`), and
-# a mark of this script.
+# `$DB_PASSWORD`, `$(a command)`, `{{ password }}`, `{password}`, `***`, `...`, and a mark of this
+# script. Each only as the whole value: a password can begin with any of these signs.
 _PLACEHOLDER_RE = re.compile(
-    r"<[^<>]*>|\$\{[\w.\\]+(?::?[-=?+])?\}|\$[A-Z_\\][A-Z0-9_\\]*|\$\(.*|`.*"
-    r"|\{\{?\s*[\w.\\]+\s*\}?\}|\*+|\.{3,}|\u2026"
-    r"|(?:\\*[\"']|\s)\s*\+.*\+\s*(?:\\*[\"']|\s)|\[REDACTED[A-Z_]*\]"
+    r"<[\w .,:'/\\-]+>|\$\{[\w.\\]+(?::?[-=?+])?\}|\$[A-Z_\\][A-Z0-9_\\]*"
+    r"|\$\((?:[^()]|\((?:[^()]|\([^()]*\))*+\))*+\)"
+    r"|\{\{\s*[\w.\\]+\s*\}\}|\{[A-Za-z_][\w.\\]*\}|\*+|\.{3,}|\u2026|\[REDACTED[A-Z_\\]*\]"
 )
 
 REDACTIONS = [
@@ -632,15 +640,19 @@ def _named_values(text):
 
 
 def _closes_a_string(text, match):
-    """Whether the quote after a name ends a string, as in `"password=" + word + "&"`: a value seldom
-    begins with what follows then, and an odd number of quotes stands before it on its line. On a line
-    so long that counting them would take long the answer is no."""
-    if match["name_end"] or not re.match(r"[\s),;\]}:+|&.>]", match["value"]):
+    """Whether the quote after a name ends a string that began on its line, as in `"password=" + word`.
+    Asked only where the value begins as code goes on after a string. A quote behind a letter or a
+    digit begins no string (`it's`, `5"`), less the letters that Python writes there. On a line of 2000
+    characters or more the answer is no: to look through it again for each name would take long."""
+    if match["name_end"] or not re.match(r"[\s),;\]}+]", match["value"]):
         return False
-    at = match.start("slashes")
+    at = match.end("quote")
     line = re.split(r"[\r\n]", text[max(0, at - 2000) : at])[-1]
     quote = re.escape(match["slashes"] + match["quote"])
-    return len(line) < 2000 and len(re.findall(rf"(?<!\\){quote}", line)) % 2 == 1
+    strings = rf"(?i)(?<![\w\\])[BFRU]{{0,2}}{quote}.*?(?<!\\){quote}"
+    return len(line) < 2000 and any(
+        string.end() == len(line) for string in re.finditer(strings, line)
+    )
 
 
 def _quoted_values(text):
@@ -650,8 +662,8 @@ def _quoted_values(text):
     while match := QUOTED_VALUE_RE.search(text, at):
         at = match.start("value")
         value = match["value"]
-        if not match["end"]:  # not closed on its line: as far as a value without quotes goes
-            value = re.match(r"[^\s,;\"']*", value)[0]
+        if not match["end"]:  # not closed on its line, so nobody knows its end: to the first blank
+            value = re.match(r"\S*", value)[0]
         secret = next(
             secret for name, secret in _SECRETS_IN_QUOTES if name.search(match["name"])
         )

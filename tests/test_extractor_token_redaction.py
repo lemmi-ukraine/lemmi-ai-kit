@@ -27,6 +27,7 @@ import importlib.util
 import json
 import random
 import re
+import string
 import subprocess
 import sys
 import time
@@ -677,6 +678,9 @@ _IN_QUOTES = (
     f'user: me\n  db_password: "{_VALUE}"\n  port: 1',
     f'os.environ["DB_PASSWORD"] = b"{_VALUE}"',
     f"'db_password' => '{_VALUE}'",
+    f'db_password := "{_VALUE}"',
+    f"DB_PWD='{_VALUE}'",
+    f'"db_password"\t:\t"{_VALUE}"',
     f'"stripe_key": "{_VALUE}{_SECOND}"',
     # two side by side, one that an unquoted name before it takes for its own value, and one after a
     # quote that ends a string
@@ -699,34 +703,67 @@ _WHOLE_VALUES = (
     '"{}\'{}"',
     '"""{} {}"""',
     '"<{}> <{}>"',
+    '"<{}&{}>"',
     '"${{{}}}{}"',
+    '"{{{}&{}}}"',
+    '"$({})({})"',
+    '"$({}) {}"',
+)
+# What may stand in quotes instead of a value, each only as all that stands there.
+_PLACEHOLDERS = (
+    "<password>",
+    "<the password of the test user>",
+    "${DB_PASSWORD}",
+    "${DB_PASSWORD:-}",
+    "$DB_PASSWORD",
+    "$(read-it --from store)",
+    "$(read-it --at $(where (it) is) --quiet)",
+    "{{ password }}",
+    "{password}",
+    "***",
+    "********",
+    "...",
+    "\u2026",
+    "[REDACTED]",
+    "[REDACTED_KEY]",
+)
+# Every sign a password can begin with.
+_FIRST_SIGNS = string.punctuation + " "
+# Where a password stands, with a quote in the text before it that begins no string or a whole one.
+_PLACES = (
+    'password="{}"',
+    '"password": "{}"',
+    "it's my password='{}'",
+    "the users' password: '{}'",
+    'a 5" disk, password="{}"',
+    'say "yes", password="{}"',
+    'API_KEY="{}"',
+    '"token": "{}"',
 )
 # Nothing here is a secret, and people need to read it.
 _NO_SECRET_IN_QUOTES = (
     'password=""',
     '"password": ""',
-    '"password": "<password>"',
-    'password="${DB_PASSWORD}"',
-    'password="$DB_PASSWORD"',
-    '"password": "{password}"',
-    '"password": "***"',
-    '"password": "********"',
-    'export DB_PASSWORD="$(read-it --from store)"',
-    "'{\"password\": \"' + word + '\"}'",
-    '\'{"password": "[REDACTED]"}\'',
     '"max_tokens": "4096"',
     '"max_output_tokens":"128000"',
     'token: str = "a type hint, 1"',
     '"key": "Enter"',
     '"sort_key": "created_at"',
     '"cache_key": "notes-of-2026-12-26"',
-    '"Key": "uploads/2026/12/Photo1.png"',
+    '"Key": "uploads/2026/12/photo1.png"',
     '"tokenizer": "words-100k-base"',
     '"token": "color.primary"',
     '"credit": "Photo by a friend"',
+    'fetch(url, { credentials: "include" })',
+    '{"credentials": "same-origin"}',
+    "credentials: 'omit'",
     "Now type the password:",
     'Now type the password:\n"Next" goes on.',
     'url = "?password=" + word + "&next=" + more',
+    'url = r"?password=" + word + "&next=" + more',
+    'label = f("password:", first, "second")',
+    '{"label":"password:","next":"other"}',
+    'found = ("password=") or "nothing"',
     'grep "password:" notes.md "other notes.md"',
 )
 
@@ -764,17 +801,108 @@ def test_a_value_in_quotes_is_masked_to_its_end(
     assert out.startswith(_in_json(start, times)) and out.endswith(", more"), out
 
 
-def test_an_odd_quote_before_a_name_in_quotes_does_not_hide_its_value() -> None:
-    text = f'5" wide, "password": ", {_VALUE}"'
-    assert _redact(text) == '5" wide, "password": "[REDACTED]"'
+@pytest.mark.parametrize(
+    "before",
+    (
+        '5" wide, "password": ',
+        'see "this, "password-": ',  # a string that never ends
+        f'"{"w" * 3000} ", password=',  # one longer than what is looked through
+    ),
+)
+def test_an_odd_quote_before_a_name_does_not_hide_its_value(before: str) -> None:
+    assert _redact(f'{before}", {_VALUE}"') == f'{before}"[REDACTED]"'
+
+
+def test_the_words_of_a_browser_stay_only_after_credentials() -> None:
+    for name, value in (
+        ("credentials", f"include{_VALUE}"),
+        ("credentials", "includes"),
+        ("db_credentials", "include"),
+        ("password", "same-origin"),
+    ):
+        assert _redact(f'{name}: "{value}"') == f'{name}: "[REDACTED]"'
+
+
+@pytest.mark.parametrize("before", ("b", "rb", "f", "U", "$", "@", "$@"))
+@pytest.mark.parametrize("quote", ('"', "'"))
+def test_what_a_language_writes_before_a_quote_does_not_hide_the_value(
+    before: str, quote: str
+) -> None:
+    for start in ("password=", "password: ", '"password": '):
+        text = f"{start}{before}{quote}{{}}{quote};"
+        assert _redact(text.format(_VALUE)) == text.format("[REDACTED]")
+        text = _in_json(text, 1)
+        assert _redact(text.format(_VALUE)) == text.format("[REDACTED]")
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("sign", _FIRST_SIGNS)
+def test_a_value_is_masked_whatever_sign_it_begins_with(sign: str, place: str) -> None:
+    if sign in (place[-1], "\\"):
+        sign = f"\\{sign}"
+    for value in (sign + _VALUE, sign * 2 + _VALUE, f"{sign}{_VALUE}{sign}!"):
+        out = _redact(place.format(value))
+        assert out == place.format("[REDACTED]"), out
+
+
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("placeholder", _PLACEHOLDERS)
+def test_a_placeholder_stays_only_as_the_whole_value(
+    placeholder: str, place: str, backslashes: str
+) -> None:
+    text = _escaped(place.format(placeholder), backslashes)
+    assert _redact(text) == text
+    for value in (
+        *(placeholder + _VALUE, _VALUE + placeholder, f"{placeholder} {_VALUE}"),
+        *(f"{placeholder[:-1]}{_VALUE}", f"{placeholder}{_VALUE}{placeholder}"),
+    ):
+        out = _redact(_escaped(place.format(value), backslashes))
+        assert _VALUE not in out, out
+
+
+@pytest.mark.parametrize(
+    ("name", "least"),
+    (
+        *(("password", 4), ("DB_PWD", 4), ("my_secret", 4), ("aws_cred", 4)),
+        *(("credentials", 4), ("token", 8), ("API_KEY", 8), ("access-key", 8)),
+        *(("authKey", 8), ("PRIVATE_KEY", 8), ("stripe_key", 16), ("key", 16)),
+    ),
+)
+def test_a_name_says_from_which_length_its_value_is_masked(
+    name: str, least: int
+) -> None:
+    value = f"a7B!{'c?' * 20}"
+    for quote in ('"', "'"):
+        text = f"{name}={quote}{value[:least]}{quote}"
+        assert _redact(text) == f"{name}={quote}[REDACTED]{quote}"
+        short = f"{name}={quote}{value[: least - 1]}{quote}"
+        assert _redact(short) == short
+
+
+@pytest.mark.parametrize(
+    ("name", "values"),
+    (
+        ("token", ("abcdefgh-ijklmnop", "12345678.90")),
+        ("api_key", ("abcdefgh-ijklmnop", "1234567890")),
+        ("key", ("abcdefghijklmnop12", "ABCDEFGHIJKLMNOP12", "abcdefghijkLMNOPqr")),
+    ),
+)
+def test_after_key_and_token_a_value_with_no_look_of_a_key_stays(
+    name: str, values: tuple[str, ...]
+) -> None:
+    for value in values:
+        text = f'"{name}": "{value}"'
+        assert _redact(text) == text
 
 
 @pytest.mark.parametrize("quote", ('"', "'"))
-def test_a_value_whose_quote_is_cut_off_is_masked_as_one_without_quotes(
+def test_a_value_whose_quote_is_cut_off_is_masked_to_its_first_blank(
     quote: str,
 ) -> None:
-    text = f"password={quote}{_VALUE} and more\nthe next line"
-    assert _redact(text) == text.replace(_VALUE, "[REDACTED]")
+    """Nobody knows where it ends, so it is masked to its first blank."""
+    text = f"password={quote}{_VALUE},;{_SECOND} and more\nthe next line"
+    assert _redact(text) == text.replace(f"{_VALUE},;{_SECOND}", "[REDACTED]")
 
 
 @pytest.mark.parametrize("backslashes", _SPELLINGS)
@@ -789,10 +917,13 @@ def test_what_is_no_secret_in_quotes_is_left_alone(text: str, backslashes: str) 
     (
         'password=", ' * 20_000,
         'password="' + '\\"' * 50_000,
-        "password=" + "\\" * 50_000 + '"' + "\\" * 50_000 + "x",
+        "password=" + "\\" * 200_000 + '"' + "\\" * 200_000 + "x",
         "password-" * 40_000 + '="',
+        ('"x" ' * 400 + 'password=", y"\n') * 200,
+        'password="$(' + "(" * 200_000,
+        "password" + "\\t" * 100_000,
     ),
-    ids=("quotes", "escaped quotes", "backslashes", "name"),
+    ids=("quotes", "escaped quotes", "backslashes", "name", "strings", "open", "tabs"),
 )
 def test_a_long_line_of_names_and_quotes_takes_no_more_than_seconds(text: str) -> None:
     start = time.monotonic()
@@ -888,6 +1019,8 @@ def test_no_file_of_a_run_holds_a_key_with_escaped_underscores(
         f'"password": "{_VALUE}"',
         f'\\"password\\": \\"{_VALUE}\\"',
         f"db\\_password: '{_VALUE}'",
+        f'password\t=\t"{_VALUE}"',
+        f'"token": "1|{_VALUE}"',
     ),
 )
 def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
