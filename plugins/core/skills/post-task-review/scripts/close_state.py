@@ -77,7 +77,8 @@ with `sparse.expectFilesOutsideOfPatterns` on. In a sparse checkout, a git befor
 file that a person marked and deleted from one that is left out. A clean file marked
 `--assume-unchanged` is a `no` when a sparse checkout leaves out the `.gitattributes` that sets its
 line ends. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both names
-are given.
+are given. Two states of a marked file are a wrong `yes`: an empty file added with `git add -N`, and
+a file whose folder became a link to a folder that holds an equal file, unless the folder is given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
