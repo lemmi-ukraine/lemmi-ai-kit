@@ -12,6 +12,15 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the search for the old wording has one home, and the other pages point to it
+- **What:** `post-task-review`'s `references/rule-text-review.md` gains the section "Searching for the old wording" (When, Where, What, Then), the union of what 13 places said. Each of them keeps its trigger, its own places, its own key and its evidence, and names the section: in `post-task-review` the remedy and batch lines of the same page, `review-checklist.md`'s Step 0 wording-family item and Step 7 promise item, section 2a of `fix-rounds.md`, and the rename and summarizer sweeps of `SKILL.md` (line for line, 499 lines); C5 of `consolidation-critic` (404 lines, unchanged); § 7 of `orchestrate`'s `references/dispatch-gates.md`; `stacked-pr-planner`'s Step 6 plan sweep and the reworded-message trigger of `references/layer-triggers.md`; the guide's bullet on reworded printed lines. Pointers within `post-task-review` and from the guide are links; the others name the section in text, those in the Orchestration pack with "(Core pack, in a release that carries it)".
+- **Why:** the copies gave three methods, and a change to one did not reach the others; the census of `e54ffd79` found 13 places, one of them only by a search with whitespace collapsed.
+- **Limits:**
+  - the searches with another key stay where they are and are not pointers: a printed command's section title, a reworded skill's size words, the ordinals of an output that gained a line, a corrected guard's pattern, the numbers and answers in an approved spec, a behaviour claim's subject identifiers, a standardization's old code pattern;
+  - a reader at a pointer must open the section for the method; nothing measures whether it does.
+- **Files:** as in `CHANGELOG.md`
+- **Affected workflows:** `post-task-review`, `consolidation-critic`, `orchestrate`, `stacked-pr-planner`
+
 ### SKILL-MODIFIED: a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
 - **What:**
   - `parallel-session-safety`, `references/shared-index-protocol.md` 12l: a dirty path is attributed to a session from its own dated start record or from a call in its transcript that wrote the path. A new paragraph says how to find such a call: search the Bash commands of the sessions and their sub-agents, beside their Write and Edit calls, for the file's name, and take its folder from the call's `cd` or working folder; print the time, the tool and the write form, never the command; a call that only reads proves nothing, and a sweep over a folder names only a candidate;
