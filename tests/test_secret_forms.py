@@ -652,7 +652,7 @@ def test_a_windows_path_in_the_field_is_no_key_as_json_writes_it() -> None:
     """There a folder's name can begin with a `_`, and no Markdown has written the field's name."""
     key = _run(12) + "{}" + _run(12)
     for path in (
-        "C:\\certs\\_production-eu12026\\site.pem",
+        "C:" + "\\certs\\_production-eu12026\\site.pem",
         "..\\agent7f3b2c1d9e\\_work\\1\\s\\site.pem",
         "certs\\_0f1e2d3c4b5a6978.key",
     ):
