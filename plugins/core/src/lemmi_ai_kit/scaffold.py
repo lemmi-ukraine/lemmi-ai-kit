@@ -518,6 +518,10 @@ def plan(
     return planned
 
 
+# Said of a file, a pipe or the like where a planned file needs a folder.
+_NO_FOLDER = "it is no folder; move it or take it away"
+
+
 def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
     """The docs home `given` on the command line, checked as the team kit file's is. Raises
     `ValueError` when it cannot be used, or when that file stays and names another one or cannot be
@@ -530,6 +534,9 @@ def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
     except CouldNotMeasure as problem:
         where = shown(problem.path, target)
         raise ValueError(f"{where}: {problem.what}") from None
+    except NotADirectoryError:
+        folder = Path(team_project.TEAM_KIT_FILE).parent.as_posix()
+        raise ValueError(f"{folder}: {_NO_FOLDER}") from None
     if other:
         raise ValueError(other)
     return home
@@ -574,16 +581,36 @@ def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str
     return again
 
 
-def _refuse_what_is_no_file(target: Path, planned: Sequence[PlannedFile]) -> None:
-    """Raises `ValueError` when something else than a plain file, links followed, is where a file of
-    `planned` belongs, so the run stops before its first write. Such a path is never opened: a read
-    of a named pipe that nobody writes to does not end."""
+def _refuse_what_is_in_the_way(target: Path, planned: Sequence[PlannedFile]) -> None:
+    """Raises `ValueError` when a file of `planned` cannot be placed or read where it belongs, so
+    the run stops before its first write: something else than a folder is on the way to it, unless
+    a link there keeps the run from writing (`_link_reason`); something else than a plain file,
+    links followed, is in its place; or the file there cannot be read. A path that is no plain file
+    is never opened: a read of a named pipe that nobody writes to does not end."""
     for item in planned:
         path = target / item.relative
-        if path.exists() and not path.is_file():
-            raise ValueError(
-                f"{item.relative}: it is no plain file; move it or take it away"
-            )
+        try:
+            for folder in Path(item.relative).parents:
+                way = target / folder
+                if (
+                    way.exists()
+                    and not way.is_dir()
+                    and _link_reason(target, item.relative) is None
+                ):
+                    raise ValueError(f"{folder.as_posix()}: {_NO_FOLDER}")
+            if path.exists() and not path.is_file():
+                raise ValueError(
+                    f"{item.relative}: it is no plain file; move it or take it away"
+                )
+            with path.open("rb") as file:
+                file.read(1)
+        except OSError as error:
+            # Nothing there, or a link that loops, which `_link_reason` names, is no fault here.
+            if isinstance(error, PermissionError) or path.exists():
+                raise ValueError(
+                    f"{item.relative}: it cannot be read ({type(error).__name__}); make it "
+                    "readable or move it"
+                ) from None
 
 
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
@@ -940,7 +967,7 @@ def scaffold(
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
     check and before the write, on a dry run too, so they are the bytes the write replaces
     and a linked file has none. Raises `ValueError`, with nothing written, for what `plan`,
-    `_team_places` and `_refuse_what_is_no_file` turn away.
+    `_team_places` and `_refuse_what_is_in_the_way` turn away.
     """
     report = Report()
     home: str | None = None
@@ -950,7 +977,7 @@ def scaffold(
     planned = plan(manifest, team_packs, ai_folder, home)
     if home is not None:
         planned += _team_places(target, home)
-    _refuse_what_is_no_file(target, planned)
+    _refuse_what_is_in_the_way(target, planned)
     for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)

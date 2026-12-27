@@ -550,6 +550,32 @@ def _ignores_letter_case(folder: Path) -> bool:
         probe.unlink()
 
 
+@pytest.mark.parametrize("flags", [(DRY_RUN,), ()])
+def test_a_file_in_the_place_of_a_folder_stops_a_run_only_where_the_run_would_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
+) -> None:
+    """Behind a link that leaves the project the run writes nothing, whatever is there, so it goes
+    on. A link that stays inside is followed, and the same file there stops it."""
+    root, outside = tmp_path / "project", tmp_path / "outside"
+    for folder in (root / "kept", outside):
+        _plant(folder, "templates", OUTSIDE_BYTES)
+    _symlink(outside, root / ".ai", folder=True)
+    code, out = _run(root, capsys, *flags)
+    prefix = DRY_PREFIX if flags else ""
+    assert code == 0, out
+    assert _skipped_links(out, prefix) == [_item(r, OUTSIDE) for r in _planned_ai()]
+
+    os.unlink(root / ".ai")
+    _symlink("kept", root / ".ai", folder=True)
+    before = _tree(root)
+    code, out = _run(root, capsys, *flags)
+    assert code == 2, out
+    assert out.startswith(f"error: could not measure: {TEMPLATES}: it is no folder"), (
+        out
+    )
+    assert _tree(root) == before
+
+
 def test_an_ai_folder_linked_inside_by_other_letter_case_is_followed(
     tmp_path: Path,
 ) -> None:
