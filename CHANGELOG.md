@@ -37,6 +37,18 @@ blocks.
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: the stacked pull request page gives `gh stack link` its base, and says what unlocks a base and why `git cherry` misses a landed commit
+- **What:** in `.ai/git-stacked-pr-workflow.md`,
+  - `gh stack init` and `gh stack link` always get `--base <trunk>`. Without it both take the branch that the clone's `origin/HEAD` names, and in a clone of another checkout that is the branch that was checked out there;
+  - `link` and `unstack` are among the actions that need the person's yes, because `link` pushes each branch given by name and opens a pull request for one that has none, and `unstack` dissolves the stack on GitHub. The same list in `agent-delegate`, `orchestrate`, `parallel-session-safety` and `pr-comment-resolver` names them too;
+  - the base of a stacked pull request can be changed outside the web page: unstack, then link again with `--base`, or change it with `gh api` when the extension is missing;
+  - a patch id ignores line offsets and blob hashes and does hash the context lines, so `git cherry` marks a landed commit `+` when its new base changed a line beside the change. The page had it the other way round, also in the check that follows. The branch planner's reference on layers says what a `+` can mean.
+- **Why:** without `--base` the bottom pull request can end on a branch that is not the trunk. A reader who took "only the web UI" at its word had no way out from a terminal, and one who compared two patches by the old rule read a changed context line as another change.
+- **Limits:** the first three points are read in the documentation and the source of the extension's v0.3.0, not tried on a live stack; the page says so for the base. The last was tried in a scratch repository with git 2.54.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `.ai/git-stacked-pr-workflow.md`, `plugins/orchestration/skills/` (`agent-delegate/SKILL.md`, `orchestrate/SKILL.md`, `parallel-session-safety/SKILL.md`, `pr-comment-resolver/SKILL.md`, `stacked-pr-planner/references/layer-mechanics.md`), `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core and of Orchestration, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every skill that sends a reader to the page: `stacked-pr-planner`, `pr-comment-resolver`, `parallel-session-safety`, `orchestrate`, `agent-delegate`
+- **Adopter action:** none for the skills. A project that already holds `.ai/git-stacked-pr-workflow.md` keeps its copy: copy the changed parts in, or refresh the file as its first lines say
+
 ### INFRA-MODIFIED: the join check no longer calls a service ready whose clone stopped before its files were written, and the page for members without the kit says how to work on the host's web page
 - **What:**
   - `team-project status` has a new state, `present, without its files`, for a clone that git did not finish: one that ended with `Clone succeeded, but checkout failed`, one that was killed, and one made with `--no-checkout`. It counts as left, so the last line is no longer `status: ready`, and the line prints the commands that finish the clone. They change no file that is there;
