@@ -623,6 +623,64 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
     _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("form", ["alone", "groups"])
+@pytest.mark.parametrize("shape", ["a named pipe", "a link to standard input"])
+@pytest.mark.parametrize("place", [".ai/learnings.md", ".ai/learnings/alpha-task.md"])
+def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
+    tmp_path: Path, place: str, shape: str, form: str
+) -> None:
+    """Git carries a link to `/dev/stdin` into every clone, and a run that opened one read its own
+    input, for ever where the caller holds it open; a named pipe waits for a writer. Guard: a run
+    that waits fails at the time limit. Controls: a link to a regular file is read as the file, and
+    one to the null device is an empty file, as for the lints."""
+    root = _s10_close(tmp_path)
+    group = ["--repo", "."] if form == "groups" else ["--no-fetch"]
+    held_open, writer = os.pipe()
+
+    def close() -> str:
+        done = subprocess.run(
+            [sys.executable, "-B", str(_SCRIPT), "--slug", _TASK]
+            + [*group, "--paths", "task.py"],
+            cwd=root,
+            stdin=held_open,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        assert (done.returncode, done.stderr) == (0, ""), done
+        return done.stdout
+
+    try:
+        alone = close()
+        moved = (root / place).rename(tmp_path / "moved.md")
+        (root / place).symlink_to(moved)
+        linked = close()
+        (root / place).unlink()
+        (root / place).symlink_to(os.devnull)
+        emptied = close()
+        (root / place).unlink()
+        if shape == "a named pipe":
+            os.mkfifo(root / place)
+        else:
+            (root / place).symlink_to("/dev/stdin")
+        refused = close()
+    finally:
+        os.close(held_open)
+        os.close(writer)
+
+    assert alone.startswith("Safe to close: yes - "), alone
+    assert f"6 lesson(s) for {_TASK} in " in alone, alone
+    assert linked == alone
+    assert emptied.startswith("Safe to close: yes - "), emptied
+    assert re.search(rf"\b[0-5] lesson\(s\) for {_TASK} in ", emptied), emptied
+    why = f"cannot read {place} (not a regular file)"
+    assert refused.startswith(f"Safe to close: no - {why}"), refused
+    assert f"lesson count for {_TASK} unknown: {why}" in refused, refused
+    assert re.search(r"\d+ lesson", refused) is None, refused
+
+
 # Uncommitted team usage files. A team's sharing run writes its records as a new file under
 # `.ai/team-usage/` in the team repository, and someone must commit it: until then the line says
 # `no` and names it. The script looks in the repository root, in the root's parent folder and in
@@ -1209,6 +1267,27 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
     assert str(team_map) in grouped.stdout, grouped
     assert re.search(r"\d+ lesson", grouped.stdout) is None, grouped
     assert not (orders / ".ai").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_pipe_in_the_team_projects_store_is_a_no_in_a_listed_service(
+    tmp_path: Path,
+) -> None:
+    """The team project's store is read by the same rule as the root's, and the line names it."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _git(orders, "add", "--", "AGENTS.md")
+    _git(orders, "commit", "-q", "-m", "base", "--", "AGENTS.md")
+    (team / ".ai" / "learnings").mkdir()
+    os.mkfifo(team / ".ai" / "learnings" / "demo-task.md")
+    why = "cannot read .ai/learnings/demo-task.md (not a regular file) in the kit project "
+
+    for form in (["--no-fetch"], ["--repo", "."]):
+        done = _run(orders, *form, "--paths", "AGENTS.md", slug="demo-task")
+        assert done.stdout.startswith(f"Safe to close: no - {why}{team}; "), done
+        assert f"lesson count for demo-task unknown: {why}{team}" in done.stdout, done
 
 
 @pytest.mark.usefixtures("isolated_git")

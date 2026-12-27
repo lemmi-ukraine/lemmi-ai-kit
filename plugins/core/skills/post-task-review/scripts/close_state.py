@@ -131,6 +131,10 @@ missing legacy buffer, folder or task file holds no lesson. A file standing at `
 store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
 `NotADirectoryError`, which is never a missing file.
 
+A pipe, a socket or a device in the place of one of these files, or a link to one, such as to
+`/dev/stdin`, is not opened, because a read of it can wait for ever. The count is unknown then, and
+the line is `no`, naming it. A link to the null device is an empty file.
+
 It reads the files of the checkout it runs in, and its kit project's: a build clone holds the task's
 commits but not the session's lessons, so run it where the session wrote them (with --paths) and
 read a clone only for the push state. 0 lessons after a task that recorded some is a wrong-folder signal.
@@ -280,6 +284,10 @@ class Unmeasured(Exception):
 
 class Unreadable(Exception):
     """A lessons file or the store folder that cannot be read: the count is unknown, never 0."""
+
+
+class NotARegularFile(Unreadable):
+    """A pipe, a socket or a device in the place of a lessons file: the line is `no` too."""
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
@@ -533,9 +541,16 @@ def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
 
     Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file
     at `.ai` (`NotADirectoryError`) and a symbolic link that names nothing (`lstat` sees it, and
-    opening it fails), each a store that cannot be read, among them."""
+    opening it fails), each a store that cannot be read, among them. A pipe, a socket or a device,
+    or a link to one, is not opened (NotARegularFile), because a read of it can wait for ever, and
+    git carries a link to `/dev/stdin` into every clone. The null device, which a link names to say
+    "nothing here", is an empty file, as for the lint (checks.read_text)."""
     path = root / relative
     try:
+        mode = os.stat(path).st_mode
+        ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+        if not ends and not os.path.samefile(path, os.devnull):
+            raise NotARegularFile(f"cannot read {relative} (not a regular file)")
         data = path.read_bytes()
     except OSError as exc:
         if missing_ok and isinstance(exc, FileNotFoundError) and not path.is_symlink():
@@ -1219,17 +1234,25 @@ def kit_lessons(kit: Path, slug: str) -> int:
     try:
         return lessons_for(kit, slug)
     except Unreadable as exc:
-        raise Unreadable(f"{exc} in the kit project {kit}") from exc
+        raise type(exc)(f"{exc} in the kit project {kit}") from exc
 
 
-def lessons_note(root: Path, slug: str, kit: Path | None = None) -> str:
-    """The lessons note; it names the store, and never gives a number it could not count."""
+def no_regular_file(exc: Unreadable) -> str | None:
+    """The reason for `no` when the store holds a pipe, a socket or a device, else None."""
+    return str(exc) if isinstance(exc, NotARegularFile) else None
+
+
+def lessons_note(
+    root: Path, slug: str, kit: Path | None = None
+) -> tuple[str, str | None]:
+    """The lessons note, and a reason for `no` (`no_regular_file`). The note names the store, and
+    never gives a number it could not count."""
     try:
         count = lessons_for(root, slug) + (0 if kit is None else kit_lessons(kit, slug))
     except Unreadable as exc:
-        return f"lesson count for {slug} unknown: {exc}"
+        return f"lesson count for {slug} unknown: {exc}", no_regular_file(exc)
     where = "" if kit is None else f", here and in the kit project {kit}"
-    return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/{where}"
+    return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/{where}", None
 
 
 def push_note(root: Path, fetch: bool) -> str:
@@ -2085,7 +2108,7 @@ def group_state(
 def group_kit(slug: str) -> tuple[Path, str, str | None]:
     """For groups: the kit project of the working folder (the working folder itself when it has
     none or it cannot be measured), the lessons note counted in its store, and the reason when it
-    cannot be measured. Only files are read here: no git."""
+    cannot be measured or by `no_regular_file`. Only files are read here: no git."""
     try:
         found = kit_project(str(Path.cwd()))
     except KitProjectUnknown as exc:
@@ -2095,13 +2118,9 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
         return Path.cwd(), unknown, f"kit project unknown: {exc}"
     kit = Path(found) if found is not None else Path.cwd()
     try:
-        count = lessons_for(kit, slug)
+        count = kit_lessons(kit, slug)
     except Unreadable as exc:
-        return (
-            kit,
-            f"lesson count for {slug} unknown: {exc} in the kit project {kit}",
-            None,
-        )
+        return kit, f"lesson count for {slug} unknown: {exc}", no_regular_file(exc)
     note = f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/ of the kit project {kit}"
     return kit, note, None
 
@@ -2244,14 +2263,18 @@ def report(args: argparse.Namespace) -> int:
     reasons += team_reasons(root, kit)
     if unknown is not None:
         reasons.append(f"kit project unknown: {unknown}")
+        lessons = (
+            f"lesson count for {args.slug} unknown: the kit project could not be measured"
+        )
+    else:
+        lessons, refused = lessons_note(root, args.slug, kit)
+        reasons += [refused] if refused is not None else []
     pushed = push_note(root, fetch=not args.no_fetch)
     notes = [
         *nested_notes,
         *unread,
         f"{root.name}: {pushed}" if nested else pushed,
-        lessons_note(root, args.slug, kit)
-        if unknown is None
-        else f"lesson count for {args.slug} unknown: the kit project could not be measured",
+        lessons,
         *map(scratch_note, args.scratch),
     ]
     if ignored:
