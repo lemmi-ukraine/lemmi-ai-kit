@@ -19,6 +19,14 @@
 
 ## 2026-12-27
 
+### [SKILL-MODIFIED] a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
+- **Category:** Quality
+- **Hypothesis:** By sizing the fidelity read at one fresh reader per about 35 entries, we expect few misleading gaps to get past a first reader, because in the drain of 2026-12-25 packs of about 65 lessons missed gaps that packs of about 33 found (68 in 195 lessons, 17 of which would have misled a session).
+- **Signal:** The first drain of this repository's store with more than 40 promotions whose session follows this text, or the drains up to 2027-02-28, whichever comes first. The session that runs `hypothesis-validator` gives a second fresh reader 40 entries that a first reader passed, each beside its lesson. Confirm at 1 misleading gap or none; refute at 3 or more (about 3.5 would be expected at the rate of the larger packs); 2 is inconclusive. No such drain by the date is inconclusive. Starting values, uncalibrated.
+- **Risk:** A second reader finds gaps at any pack size, so the count mixes the size with the reader. Twice as many readers cost about twice the reading of the briefs and files that each one opens.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
+
 ### [SKILL-MODIFIED] the clean-up gates follow a path in a file to where it leads, never pass beside something they could not open, and count no sketch in a spec folder as code
 - **Category:** Quality
 - **Hypothesis:** By following each path in a file on the disk, we expect the clean-up gates to pass no file that a document or a program still reads by a path, and to stop no row for a line that the clean-up plan itself wrote, because the gates compared text until now, and each way to write a path that they did not know passed.
