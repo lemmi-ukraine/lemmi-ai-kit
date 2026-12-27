@@ -335,7 +335,16 @@ reads.
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
   the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
-  that `CLAUDE.md`: make each a file of its own to take the block.
+  that `CLAUDE.md`: make each a file of its own to take the block. A link that git wrote as a small text
+  file, as it can on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
+  also once somebody has saved the file or deleted it without a commit. Making it a plain file takes two
+  commits: note the path that the text holds, delete the file and commit that; then write what stands at
+  that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),
+  `git add` it and commit again, and push after the second commit. A link that is only taken out of the
+  index comes back with some git clients. Where git gives no answer, as when it is not on the path or
+  its index is damaged, no run can tell such a file, and a write goes into it. All this was tried in
+  clones made with `core.symlinks=false`, never on a real Windows. Only that can show what Git for
+  Windows sets there and how it treats a junction or a name in other letters.
 - **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead
   re-includes it with a line `!/CLAUDE.md` in `.gitignore`.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
@@ -352,9 +361,9 @@ from the map and `.ai/team-kit.toml`, so such an edit is lost.
 The run refuses a block with broken markers in either file, a table it cannot read, the team's own
 text in the pointer or beside the table (it names the line; move the text below the block, or a write
 would remove it), a provenance block it cannot parse, such as one holding a digest that is not
-`sha256:` and 16 lower-case hex digits (it names the line, and deleting the whole block lets the next
-write start over), a tracked location whose repository ignores the map file's path, a row the team
-wrote for a service whose name holds a pipe (the pointer's line naming it would read as a table), and an
+`sha256:` and 16 lower-case hex digits (it names the line and how to repair it by hand; deleting the
+whole block is the last way, with the cost named under `unknown` below), a tracked location whose
+repository ignores the map file's path, a row the team wrote for a service whose name holds a pipe (the pointer's line naming it would read as a table), and an
 `AGENTS.md` of 32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
 but the size check, which runs only with `--write`: the dry run prints the would-be size instead.
 The way back (below) writes no provenance block and no pointer: a provenance block whose markers are
@@ -512,11 +521,14 @@ line:
   whether the shared branch does. Read the named files in your clone before you rely on the row.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
-  cannot be read, at the line it names, and deleting the whole block lets the next write start over
-  (a well-formed `file` line that disagrees with the kit's source rule stops no write, and the next
-  write replaces it: a file whose content can change a value with no digest, a file counted by its
-  name with one, or a path that is no source file); no service repository directly inside the
-  workspace has the row's exact name, which the line says as
+  cannot be read, at the line it names: repair it there by hand, and only when that cannot be done
+  delete the whole block and write the map again, because each service not cloned on that machine
+  then loses its record for the whole team, and an old value counts as typed (a well-formed
+  `file` line that disagrees with the kit's source rule stops no write: a file whose content can
+  change a value with no digest, a file counted by its name with one, or a path that is no source
+  file. A write with `--accept <service>` replaces such a line where that service is cloned; a plain
+  write keeps it, and for a service that is not cloned there you repair it by hand); no service
+  repository directly inside the workspace has the row's exact name, which the line says as
   `no service repository directly inside the workspace is named <service>` (no such folder, a
   folder that is no git repository, the specs repository, a child link, or a folder the row names
   in another form, such as another case); the block has no entry for the service yet; the last
@@ -829,7 +841,9 @@ It visits every folder of each child, skipping dot-folders, `node_modules`, `ven
 as a source below, each through a check that refuses a path resolving outside the workspace. A child
 of the workspace that is itself a link is never entered, wherever it leads, and stops no run: it is
 listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
-row without a folder.
+row without a folder. A link that git holds as a small text file, as it can on Windows, is read as the file it
+leads to, within its own repository. A `.ai/team-map.md` of that kind is not: `team-map` then says that
+the file holds no `team-map` block.
 
 | Value | Declared source (the first hit wins, except for Language and Produces) |
 |---|---|

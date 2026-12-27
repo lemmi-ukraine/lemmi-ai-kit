@@ -688,7 +688,8 @@ sub-agents) or `workflow` (Workflow agents under `subagents/workflows/`). Only n
 are written; a reader takes a missing one as 0, except that every token figure of a session with no
 `tokens` (its `notCounted.unreadableUsage` too), and every load version of one with no `loadVersions`, reads not
 measured, never 0 (**Not measured**, below). The object holds no message text, command argument,
-path or user name. A session whose pass failed has no `kitUsage` key, and the run says so on stderr
+path or user name, but for a word that the pass takes for a program though it is none (**Keys**,
+below). A session whose pass failed has no `kitUsage` key, and the run says so on stderr
 by the session's first 8 characters and the error's class; every other key stays, and the session
 is listed in `unmeasured` as `unreadable`. Only a session listed there may lack the key: the
 extractor refuses to write an aggregate with any other.
@@ -756,7 +757,14 @@ version (`loadVersions`) fit the usage ledger's key pattern (1 to 80 characters,
 the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
 `/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
-any kind and counts under `_other`. Any other name is counted under the key `_other` of the same
+any kind and counts under `_other`. So does any name but a skill's or a subcommand's that has KEY,
+TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that: a password can
+stand in the first word of a command, as in `args=(--api-key="…")`. A password that stands there without
+such a name and sign in the same word looks like a program, and is a key as it stands: one alone on a line
+of a list (`args=(`, `--password`, `"…"`, `)`), one behind another name (`--pass="…"`), or one after a blank
+(`PASSWORD= …`). `--self-check` does not report it, and like every key it goes on into the usage ledger,
+into the usage table and, in a team that shares its records, into the team repository. A program's word
+is looked at whole, before its path is left out. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
 item outside the ledger's version shape is left out and counted (above). The workflow kinds and the
 token quantities are the extractor's own fixed phrases. So every key and item of `kitUsage` fits the
@@ -908,6 +916,41 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   PuTTY key files, Google/AWS key prefixes, GitHub tokens
   (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
+- Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`. The quote
+  after the name and its sign always opens the value, and the next same quote that is not escaped (`\"`,
+  `""`) ends it, whatever other signs stand between and whatever quotes stand before the name. In a
+  command that stands in single quotes itself, a shell writes a single quote as `'\''` or `'"'"'`: each of
+  these opens and ends a value too, as in `ssh h 'mysql --password='\''…'\'''`, and so it does in a command
+  inside that command, and in one inside that. After SECRET, PASSWORD, PWD and CRED a value needs 4
+  characters; after TOKEN and API_KEY, ACCESS_KEY, AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter;
+  after another KEY 16, with a digit, a small and a capital letter. Two things stay, each only as the whole
+  value: a placeholder (`<password>`, `${NAME}`, `$NAME` in capitals, `$(command)`, `{{ name }}`, `{name}`,
+  `***`, `...`), and after the name `credentials` the words `include`, `same-origin` and `omit`, which a
+  browser's `fetch` takes there.
+- Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
+  something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
+  `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`, `password=\$'…'` in a command in
+  double quotes, and a quote with a backtick before it, as PowerShell writes one inside quotes:
+  ``"password=`"…`""``); a number or a list in JSON; a value after another name, such as `pass` or `passwd`; one
+  after KEY or TOKEN that is shorter or has no digit; one whose quotes are doubled, as CSV writes them
+  (`password=""…""`), or put together from others in another way than above (`password='"'…'"'`,
+  `password="\""…"\""`). Of a value over several lines, or whose closing quote is cut off or doubled, what
+  follows the first blank after its fourth character stays; of one over several lines all stays when the
+  first line has fewer than 4 characters. What a shell joins to a value behind its closing quote stays too
+  (`password='…'"'"'…'`), and that is all of a value that begins with a single quote written so. Without
+  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays, also
+  when the quotes stand around its name too (`"DB_PASSWORD=… …"`); all of it stays behind a name that goes on
+  after a hyphen (`--api-key-prod=…`). In two places the script itself has taken the quotes away, so there a
+  value in quotes stays from its first blank too: the `samples` of a rule (`ruleActions`), and the line that
+  shows the input of a structured-output call.
+- Masked though it is no secret: other text of that length after such a name, such as a sentence in
+  quotes after `password:`, a word that holds one of the names (`secretary: "…"`), the code between two
+  strings when the first ends in such a name (`"?password=" + word + "&next="`), and what follows such a
+  string up to a blank (the `&& run` of `echo "Enter password:" && run it`). So are a variable in small
+  letters (`"$password"`) and a command up to a quote in it (`"$(read-it "…")"`). A single quote behind a
+  backslash, or behind two, ends no value while another single quote follows on the line: from `'…\'` or
+  `'…\\'` the mask goes on to that one. With more than 31 backslashes before the quote that opens a value,
+  all the rest of the line is masked.
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and

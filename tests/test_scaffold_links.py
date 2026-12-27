@@ -21,6 +21,7 @@ Windows, whose permission model differs.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
@@ -484,7 +485,69 @@ def test_a_chain_of_parent_links_too_deep_to_follow_is_skipped_as_a_loop_is(
     assert list((tmp_path / "ai").iterdir()) == []
 
 
+class _LoopOnWindows(OSError):
+    """What Windows raises for a link that loops: no `ELOOP`, but a number of its own."""
+
+    winerror = 1921
+
+
+def test_a_parent_link_that_loops_is_named_as_a_loop_where_windows_says_so(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / ".ai").mkdir()
+    _symlink("templates", tmp_path / TEMPLATES, folder=True)
+    real = os.stat
+
+    def as_windows(path: str | Path, **options: bool) -> os.stat_result:
+        try:
+            return real(path, **options)
+        except OSError as error:
+            if error.errno != errno.ELOOP:
+                raise
+            raise _LoopOnWindows(errno.EINVAL, "cannot be resolved") from None
+
+    # Replaces code, as a stand-in for a system that is not here: only the error of a loop differs.
+    monkeypatch.setattr(os, "stat", as_windows)
+    code, out = _run(tmp_path, capsys)
+
+    looped = [name for name in _planned() if name.startswith(f"{TEMPLATES}/")]
+    assert code == 0 and looped, out
+    assert _skipped_links(out) == [_item(name, LOOP) for name in looped], out
+
+
 # --- a parent link that leads to no folder ------------------------------------------------------
+
+
+@pytest.mark.parametrize("linked", [".ai", TEMPLATES])
+def test_a_folders_link_to_a_file_is_reported_where_windows_does_not_resolve_it(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    linked: str,
+) -> None:
+    """Windows resolves no path through a link of the folder kind that leads to a file. The base
+    ended there with the system's error, which names no link."""
+    end = tmp_path / "moved"
+    end.write_bytes(ADOPTER)
+    (tmp_path / linked).parent.mkdir(exist_ok=True)
+    _symlink(end, tmp_path / linked, folder=True)
+    real = os.path.realpath
+
+    def as_windows(path: str | Path, *, strict: bool = False) -> str:
+        if (tmp_path / linked) in Path(path).parents:
+            raise NotADirectoryError(errno.ENOTDIR, "The directory name is invalid")
+        return real(path, strict=strict)
+
+    # Replaces code, as a stand-in for a system that is not here: only such a path raises.
+    monkeypatch.setattr(os.path, "realpath", as_windows)
+    code, out = _run(tmp_path, capsys)
+
+    under = [name for name in _planned() if name.startswith(f"{linked}/")]
+    assert code == 0 and under, out
+    assert _skipped_links(out) == [_item(name, BROKEN) for name in under], out
+    assert end.read_bytes() == ADOPTER
 
 
 @pytest.mark.parametrize("linked", [".ai", TEMPLATES])
