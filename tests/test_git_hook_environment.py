@@ -368,6 +368,120 @@ def test_a_project_below_the_top_is_judged_right_in_its_own_repositorys_hook(
     assert case.says in inside, inside
 
 
+# The review script reads the working tree, so a file is changed after the project's commit.
+_REVIEW = _Case(
+    {
+        "AGENTS.md": "# A\n\n## Commands\n\n```bash\nruff check .\n```\n",
+        "a.py": "def alpha(x):\n    return x\n",
+        "src/user.py": "alpha(1)\n",
+    },
+    lambda root: _script(
+        _CORE_SKILLS / "post-task-review" / "scripts", "review_core.py"
+    ),
+    "\nM\ta.py\n",
+)
+# Each of these alone changed the script's answer: what it names in the stranger, or a value.
+_REVIEW_VARIABLES = {
+    **_AT,
+    "GIT_OBJECT_DIRECTORY": ".git/objects",
+    "GIT_SHALLOW_FILE": ".git/HEAD",
+    "GIT_LITERAL_PATHSPECS": "",
+    "GIT_GLOB_PATHSPECS": "",
+    "GIT_NOGLOB_PATHSPECS": "",
+}
+
+
+def _review_outside_a_hook(root: Path, env: Mapping[str, str]) -> str:
+    """What the script says of the project at `root`, which is made here with one changed file."""
+    _asked(root, env, _REVIEW)
+    _write(root, "a.py", "def alpha(x, y):\n    return x\n")
+    outside = _run(_REVIEW, root, env)
+    for said in (_REVIEW.says, "\n  UNKNOWN\tsrc/user.py\t1 hit(s)\n", "\nexit 0\n"):
+        assert said in outside, outside
+    return outside
+
+
+@pytest.mark.parametrize("form", list(_FORMS))
+def test_a_review_in_a_hook_of_another_repository_reads_its_own(
+    tmp_path: Path, form: str
+) -> None:
+    env = _environment(tmp_path / "host")
+    root = tmp_path / "asked"
+    outside = _review_outside_a_hook(root, env)
+    said = tmp_path / "said.txt"
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    given = _commit_with_hook(stranger, env, form, _hook_lines(_REVIEW, root, said))
+    assert given == _FORMS[form]
+    inside = said.read_text(encoding="utf-8")
+    assert (f"; {_NOT_USED}" in inside.split("\n")[0]) == ("GIT_DIR" in given), inside
+    assert inside.replace(f"; {_NOT_USED}", "") == outside
+
+
+@pytest.mark.parametrize("variable", list(_REVIEW_VARIABLES))
+def test_no_variable_alone_changes_what_a_review_reads(
+    tmp_path: Path, variable: str
+) -> None:
+    env = _environment(tmp_path / "host")
+    root = tmp_path / "asked"
+    outside = _review_outside_a_hook(root, env)
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    at = _REVIEW_VARIABLES[variable]
+    told = _run(_REVIEW, root, {**env, variable: str(stranger / at) if at else "1"})
+    assert told.replace(f"; {_NOT_USED}", "") == outside
+
+
+@pytest.mark.parametrize("form", list(_FORMS))
+def test_a_review_in_its_own_repositorys_hook_reads_the_whole_working_tree(
+    tmp_path: Path, form: str
+) -> None:
+    """Started below the top: with a linked worktree's `GIT_DIR` git takes that folder for the top.
+    The other form is the control: a commit with an index of its own, `index.lock`."""
+    env = _environment(tmp_path / "host")
+    top = _asked(tmp_path / "own" / "top", env, _REVIEW)
+    folder = top if form == "commit -a" else top.parent / "linked"
+    said = tmp_path / "said.txt"
+    lines = _hook_lines(_REVIEW, folder / "src", said)
+    assert _commit_with_hook(top, env, form, lines) == _FORMS[form]
+    inside = said.read_text(encoding="utf-8")
+    assert _REVIEW.says in inside and "\nexit 0\n" in inside, inside
+    assert "changed: 1 (1 tracked, 0 untracked) of 3 tracked and 0 untracked" in inside
+
+
+@pytest.mark.parametrize("around", ["no repository", "a repository with no commit"])
+def test_a_review_that_cannot_start_says_that_git_dir_is_not_used(
+    tmp_path: Path, around: str
+) -> None:
+    """Only `GIT_DIR` names the project's git folder. The control is the run without it."""
+    env = _environment(tmp_path / "host", GIT_CEILING_DIRECTORIES=str(tmp_path))
+    root = _asked(tmp_path / "around" / "asked", env, _REVIEW)
+    (root / ".git").rename(tmp_path / "apart.git")
+    if around != "no repository":
+        _git(root.parent, env, "init", "-q")
+    without = _run(_REVIEW, root, env)
+    told = _run(_REVIEW, root, {**env, "GIT_DIR": str(tmp_path / "apart.git")})
+    assert _NOT_USED not in without and "\nexit 2\n" in without, without
+    assert told.count(f"; {_NOT_USED}\n") == 1, told
+    assert told.replace(f"; {_NOT_USED}", "") == without
+
+
+def test_a_review_keeps_the_configuration_given_in_the_environment(
+    tmp_path: Path,
+) -> None:
+    """A container may mark its checkout as safe that way; here it names a global ignore file."""
+    env = _environment(tmp_path / "host")
+    root = tmp_path / "asked"
+    _review_outside_a_hook(root, env)
+    _write(root, "run.log", "x\n")
+    _write(tmp_path, "rules", "*.log\n")
+    assert "\n?\trun.log\n" in _run(_REVIEW, root, env), "control: not ignored"
+    given = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.excludesFile",
+        "GIT_CONFIG_VALUE_0": (tmp_path / "rules").as_posix(),
+    }
+    assert "run.log" not in _run(_REVIEW, root, {**env, **given})
+
+
 def _probe(tmp_path: Path) -> Path:
     """A program that opens the flow validators' probe project and prints whether it is a
     repository."""
