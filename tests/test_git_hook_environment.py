@@ -34,6 +34,7 @@ import pytest
 _CORE_SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
 _FLOW_SCRIPTS = _CORE_SKILLS / "flow-mapping" / "scripts"
 _RETROSPECTIVE = _CORE_SKILLS / "session-retrospective" / "scripts"
+_CLEAN_UP = _CORE_SKILLS.parents[1] / "orchestration/skills/initiative-cleanup/scripts"
 _TIMEOUT_SECONDS = 120
 _DATE = "2031-02-20"
 _LESSON = "# Learnings\n\n## Pitfalls\n\n### [2031-02-19] {title}\n- **Entity**: none\n"
@@ -129,6 +130,20 @@ _CASES: dict[str, _Case] = {
             *("--project", str(root), "--today", _DATE),
         ),
         "committed: 1 yes, 0 no, 0 unknown",
+    ),
+    "audit_cleanup_targets, code": _Case(
+        {"src/run.py": "b = 1\n"},
+        lambda root: _script(
+            _CLEAN_UP, "audit_cleanup_targets.py", "evidence", "--symbol", "a = 2"
+        ),
+        "verdict : ABSENT",
+    ),
+    "audit_cleanup_targets, a reader": _Case(
+        {".specs/late/spec.md": "x\n", "src/run.py": "# see .specs/late/spec.md\n"},
+        lambda root: _script(
+            _CLEAN_UP, "audit_cleanup_targets.py", "refs", "--target", ".specs/late"
+        ),
+        "live inbound references : 1",
     ),
     "check_report": _Case(
         {
