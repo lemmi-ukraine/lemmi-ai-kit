@@ -592,11 +592,13 @@ what it cannot see and changes nothing silently:
   uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it names
   first, and take its steps: when it says that only your clone differs, and your whole team merges
   into the branch it names, accept nothing. In every other case accept only if your clone stands on
-  the branch your whole team merges into, pulled, with no commit of your own, and
+  the branch your whole team merges into, pulled, checked out whole, with no commit of your own, and
   `git status --ignored` there shows neither a file named above nor a folder that holds one; else
-  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  accept nothing. In a monorepo the map goes to the team on your branch, with the change: accept only
+  when each file named above is as your branch brings it or as the branch your whole team merges into
+  has it, since accepting takes them all; else set the other edits aside first. For a service with no
+  git remote and no Clone URL in the map, accept nothing if your team shares it; else accept only when
+  the map is to say what each file named above holds.
   The write runs no git in a service, so this check is yours: `git fetch`, then
   `git status --ignored`, in the service. To apply the values, write again with `--accept <service>`.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing

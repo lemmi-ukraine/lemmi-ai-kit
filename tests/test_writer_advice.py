@@ -97,8 +97,9 @@ def test_the_line_of_a_held_service_with_a_remote_word_for_word(
         'billing: first run the kit\'s `team-map` with --service "billing", and take the steps it '
         "names: when it says that only your clone differs, and your whole team merges into the "
         "branch it names, accept nothing. In every other case accept only if your clone stands on "
-        "the branch your whole team merges into, pulled, with no commit of your own, and "
-        "`git status --ignored` there shows neither a file named above nor a folder that holds one; "
+        "the branch your whole team merges into, pulled, checked out whole, with no commit of your "
+        "own, and `git status --ignored` there shows neither a file named above nor a folder that "
+        "holds one; "
         "else accept nothing. To apply this and record your clone's stamp, write again with "
         '--accept "billing"'
     )
@@ -131,6 +132,10 @@ def accepts(
         ).strip()
         == merges_into,
         "pulled": "behind" not in status[0],
+        # The letter of a file that git was told not to look at, as in a sparse checkout, is no `H`.
+        "checked out whole": all(
+            line.startswith("H ") for line in git(clone, "ls-files", "-v").splitlines()
+        ),
         "with no commit of your own": not unpushed,
         "`git status --ignored` there shows neither a file named above nor a folder that holds "
         "one": not any(
@@ -191,8 +196,23 @@ def not_pushed(made: Service) -> None:
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
 
+def without_a_part(made: Service) -> None:
+    """A sparse checkout, which leaves files out that the branch holds. git calls it clean."""
+    pulled(made)
+    git(
+        made.clone,
+        "sparse-checkout",
+        "set",
+        "--no-cone",
+        "/*",
+        "!/proto/",
+        f"!/{OPENAPI}",
+    )
+    assert not (made.clone / OPENAPI).exists()
+
+
 def hidden(made: Service) -> None:
-    """An edit that git was told not to look at, as in a clone that checks out a part of the files."""
+    """An edit that git was told not to look at, as at a file that a sparse checkout leaves out."""
     pulled(made)
     git(made.clone, "update-index", "--skip-worktree", OPENAPI)
     put(made.clone, {OPENAPI: API.format("hidden-api")})
@@ -255,6 +275,7 @@ def advice(
         ("main", "main", not_pushed, ONLY_CLONE, False),
         ("main", "main", generated, ONLY_CLONE, False),
         ("main", "main", hidden, ONLY_CLONE, False),
+        ("main", "main", without_a_part, ONLY_CLONE, False),
         ("develop", "main", on_a_feature_branch, ONLY_CLONE, False),
         ("develop", "main", on_develop, ONLY_CLONE, True),
         ("develop", "main", on_develop_not_pulled, ONLY_CLONE, False),
@@ -269,6 +290,8 @@ def advice(
         ("main", "older main", not_added, CHANGED, False),
         ("main", "older main", not_added_in_a_folder, CHANGED, False),
         ("main", "older main", edited, CHANGED, False),
+        ("main", "older main", hidden, CHANGED, False),
+        ("main", "older main", without_a_part, CHANGED, False),
         ("develop", "older main", pulled, CHANGED, False),
         # The map holds what `develop` held when a colleague wrote it.
         ("develop", "develop", on_a_feature_branch, CHANGED, False),
@@ -353,15 +376,16 @@ def test_a_service_with_no_remote_is_not_told_to_pull(
     assert line == (
         "billing: its `.git/config` names no remote, so this clone has no shared branch to compare or "
         "pull: if your team shares this service, accept nothing here; else look at the files named "
-        "above and accept only what the map is to say, and no file in your clone that git ignores or "
-        "does not track. To apply this and record your clone's stamp, "
+        "above. Accepting takes them all, so accept only when the map is to say what each of them "
+        "holds, and none is a file in your clone that git ignores or does not track. "
+        "To apply this and record your clone's stamp, "
         'write again with --accept "billing"'
     )
     for page in PAGES:
         text = " ".join((ROOT / page).read_text(encoding="utf-8").split())
         assert (
             "For a service with no git remote and no Clone URL in the map, accept nothing if your "
-            "team shares it; else look at the files and accept what the map is to say."
+            "team shares it; else accept only when the map is to say what each file named above holds."
             in text
         ), page
     git(made.clone, "remote", "add", "elsewhere", made.host.as_uri())
@@ -392,23 +416,95 @@ def test_a_clone_that_lost_its_remote_is_told_the_rule_for_a_shared_branch(
     assert "no shared branch" not in line, line
 
 
-def test_a_monorepos_service_may_be_accepted_on_the_branch_that_changes_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+ONLY_MINE = "npm run only-mine"
+
+
+def the_change(shop: Path) -> set[str]:
+    """The change that the member's branch is to bring to the team, and the files it is in."""
+    git(shop, "switch", "-q", "-c", "feature/x")
+    put(shop, {f"apps/web/{OPENAPI}": API.format("feature-api")})
+    return {f"apps/web/{OPENAPI}"}
+
+
+def the_change_and_a_private_edit(shop: Path) -> set[str]:
+    brings = the_change(shop)
+    put(shop, {"apps/web/AGENTS.md": f"# Rules\n\nTest command: `{ONLY_MINE}`\n"})
+    return brings
+
+
+def the_change_and_an_ignored_file(shop: Path) -> set[str]:
+    (shop / ".git" / "info" / "exclude").write_text("generated*\n", encoding="utf-8")
+    put(shop, {"apps/web/generated.openapi.yaml": API.format("generated-api")})
+    return the_change(shop)
+
+
+def a_change_nobody_wrote_down(shop: Path) -> set[str]:
+    """The change is on `main` already, and whoever merged it left the map as it was."""
+    put(shop, {f"apps/web/{OPENAPI}": API.format("feature-api")})
+    git(shop, "commit", "-q", "-am", "a merged change")
+    return set()
+
+
+def accepts_in_a_monorepo(
+    advice: str, shop: Path, named: Sequence[str], brings: set[str]
+) -> bool:
+    """Whether `advice` lets the member accept whose held line names the files `named` and whose
+    branch is to bring those of `brings`: read as `accepts` reads its rule, each file by itself."""
+    rule = re.search(
+        r"only when each (?:of them|file named above) is (.+?)[,;]",
+        " ".join(advice.split()),
+    )
+    assert rule, advice
+    on_main = set(git(shop, "ls-tree", "-r", "--name-only", "main").splitlines())
+    edited = set(git(shop, "diff", "--name-only", "main").splitlines())
+    holds: dict[str, Callable[[str], bool]] = {
+        "as your branch brings it": lambda name: name in brings,
+        "as the branch your whole team merges into has it": lambda name: (
+            name in on_main and name not in edited
+        ),
+    }
+    ways = [holds[one] for one in rule[1].split(" or ")]
+    return all(any(way(name) for way in ways) for name in named)
+
+
+@pytest.mark.parametrize(
+    ("stands", "may"),
+    [
+        (the_change, True),
+        (the_change_and_a_private_edit, False),
+        (the_change_and_an_ignored_file, False),
+        (a_change_nobody_wrote_down, True),
+    ],
+)
+def test_a_monorepos_service_may_be_accepted_when_the_team_gets_every_file_that_differs(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    stands: Callable[[Path], set[str]],
+    may: bool,
 ) -> None:
     """In a monorepo the map goes to the team with the change, on one branch, and no lookup compares
-    a branch there: the line asks for neither, and the accept puts the change into the map."""
+    a branch there, so the line asks for neither. `--accept` takes every file of the service, a
+    private edit beside the change too: the printed line and each page that gives the same advice
+    then say no."""
     web = {f"apps/web/{name}": str(text) for name, text in FILES.items()}
     shop = monorepo(tmp_path / "shop", {**web, LEAD_LIST: "apps/web\n"})
     git(shop, "commit", "-q", "-m", "shop")
+    git(shop, "branch", "-M", "main")
     written(capsys, shop)
-    git(shop, "switch", "-q", "-c", "feature/x")
-    put(shop, {f"apps/web/{OPENAPI}": API.format("feature-api")})
-    line = held_lines(si(capsys, shop))[-1]
-    assert "accept only what your branch is to bring to the team" in line
-    assert "no file git ignores in your clone" in line
+    brings = stands(shop)
+    first, *_, line = held_lines(si(capsys, shop))
+    named = re.findall(r"(apps/web/\S+) \(", first)
+    assert named, first
     assert "team-map" not in line and "accept nothing" not in line
+    pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
+    advised = [
+        accepts_in_a_monorepo(one, shop, named, brings) for one in (line, *pages)
+    ]
+    assert advised == [may] * 4
     written(capsys, shop, *shlex.split(line[line.index("--accept") :]))
-    assert "feature-api" in map_of(shop).read_text(encoding="utf-8")
+    row = map_of(shop).read_text(encoding="utf-8")
+    assert "feature-api" in row
+    assert (ONLY_MINE in row or "generated-api" in row) == (not may)
 
 
 def test_the_steps_after_a_change_offer_no_write_from_a_feature_branch() -> None:

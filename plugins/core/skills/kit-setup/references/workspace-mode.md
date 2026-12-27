@@ -574,8 +574,8 @@ the service's folder, `git show 'origin/main:<file>'`, with the branch the line 
 without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
 update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no untracked or ignored source file. Where the printed name of a file holds a
-`?`, the line could not print a character of it, such as a letter outside ASCII: take the real name from
+date, no sparse checkout, no edit and no untracked or ignored source file. Where the printed name of
+a file holds a `?`, the line could not print a character of it, such as a letter outside ASCII: take the real name from
 `git -c core.quotePath=false ls-tree -r --name-only origin/main`, because `git show` prints nothing for the
 name with the `?`.
 
@@ -589,10 +589,10 @@ name with the `?`.
   ignores there, such as a generated document: the map was written from a clone that held it. Neither a
   pull nor `--accept` ends that line. Ask the person to move the file away, or write from a clone without
   it.
-- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
-  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
-  because that records your own files as the team's map: leave the write to a clone that stands on
-  the branch.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch and
+  is checked out whole. In a clone on another branch, in a sparse checkout, or with commits or edits
+  of its own, never write with `--accept`, because that records what your clone holds as the team's
+  map: leave the write to a clone that stands on the branch.
 
 **When the team works on another branch.** The line names the branch that the host calls the
 default. In a fork, or in a team that works on another branch than that one, a difference can stay
@@ -708,11 +708,13 @@ writer's. So a write never takes one member's clone state for the team's:
   `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
   that service and take the steps its line names: when it says that only your clone differs, and
   your whole team merges into the branch it names, accept nothing. In every other case accept only
-  if your clone stands on the branch your whole team merges into, pulled, with no commit of your own,
-  and `git status --ignored` there shows neither a file named above nor a folder that holds one; else
-  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  if your clone stands on the branch your whole team merges into, pulled, checked out whole, with no
+  commit of your own, and `git status --ignored` there shows neither a file named above nor a folder
+  that holds one; else accept nothing. In a monorepo the map goes to the team on your branch, with
+  the change: accept only when each file named above is as your branch brings it or as the branch your
+  whole team merges into has it, since accepting takes them all; else set the other edits aside first.
+  For a service with no git remote and no Clone URL in the map, accept nothing if your team shares it;
+  else accept only when the map is to say what each file named above holds.
   To accept, show the held lines, ask one yes per service that quotes every held value, and only
   then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
   no service of the map is refused with exit 2.
@@ -746,9 +748,10 @@ The rules members follow when they write the map:
 
 - pull the team project first;
 - a service you have not cloned is fine: its row is kept;
-- accept a service only when your clone of it is at the commit the map should describe, which you
-  check in that service by hand, with `git status --ignored` and `git log` (the write runs no git in
-  a service; of the map's commands only `team-map` and `spec-check` do, and they only read);
+- accept a service only when your clone of it is at the commit the map should describe and checked out
+  whole, which you check in that service by hand, with `git status --ignored` and `git log` (the write
+  runs no git in a service; of the map's commands only `team-map` and `spec-check` do, and they only
+  read);
 - a file in your clone that git ignores or does not track, such as a generated document, counts as a
   source file too: never accept a service for one, because every other member's clone would then
   differ;
@@ -785,11 +788,12 @@ service the map lists:
    file the kit reads, so compare those cells with what the task changed yourself.
 2. Nothing differs: say so in one line. Otherwise show each old and new value. Offer to update the
    map now only when your clone may accept, by the rule under "Held" in [Several
-   writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
-   commit, edit or untracked file of its own. On a feature branch, or in any other clone, write nothing
-   and go to step 4, because the map describes what the team shares. A monorepo is the exception: the
-   map travels on the same branch as the change, so offer it now. So is a service that the team
-   does not share, with no git remote and no Clone URL in the map.
+   writers](#several-writers): it stands on the branch the whole team merges into, pulled, checked out
+   whole, with no commit, edit or untracked file of its own. On a feature branch, or in any other clone,
+   write nothing and go to step 4, because the map describes what the team shares. A monorepo is the
+   exception: the map travels on the same branch as the change, so offer it now, unless the dry run names
+   a file that the branch does not bring. So is a service that the team does not share, with no git
+   remote and no Clone URL in the map.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge

@@ -14538,8 +14538,9 @@ NOT_IN_MAP = "not in the team map"
 # `test_writer_advice.py` holds the text for a service with one.
 APPLY_ORDERS = (
     "orders: its `.git/config` names no remote, so this clone has no shared branch to compare or pull: "
-    "if your team shares this service, accept nothing here; else look at the files named above and "
-    "accept only what the map is to say, and no file in your clone that git ignores or does not track. "
+    "if your team shares this service, accept nothing here; else look at the files named above. "
+    "Accepting takes them all, so accept only when the map is to say what each of them holds, and none "
+    "is a file in your clone that git ignores or does not track. "
     'To apply this and record your clone\'s stamp, write again with --accept "orders"'
 )
 

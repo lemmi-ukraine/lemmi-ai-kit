@@ -5818,19 +5818,20 @@ def _changed_file(service: str, path: str, change: str) -> str:
     return f"{service}/{name} ({change})"
 
 
-# Who may accept a held service. No condition alone is enough: a clone that checks out a part of the
-# files meets the second sentence, and only the lookup knows that the shared branch matches the map.
+# Who may accept a held service. The lookup comes first, since only it knows whether the shared branch
+# matches the map. The rule names a clone that checks out a part of the files, which git calls clean.
 WHO_MAY_ACCEPT = (
     "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
     "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
     "In every other case accept only if your clone stands on the branch your whole team merges "
-    "into, pulled, with no commit of your own, and `git status --ignored` there shows neither a "
-    "file named above nor a folder that holds one; else accept nothing."
+    "into, pulled, checked out whole, with no commit of your own, and `git status --ignored` there "
+    "shows neither a file named above nor a folder that holds one; else accept nothing."
 )
 IN_A_MONOREPO = (
-    "in a monorepo the map goes to the team on your branch, with the change: look at the files "
-    "named above and accept only what your branch is to bring to the team, and no file git ignores "
-    "in your clone."
+    "in a monorepo the map goes to the team on your branch, with the change. Accepting takes every "
+    "file named above, so accept only when each of them is as your branch brings it or as the "
+    "branch your whole team merges into has it, and none is a file git ignores in your clone; else "
+    "set the other edits and files aside first."
 )
 # In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
 # above would let nobody accept. Where the map holds a Clone URL the team shares the service, and
@@ -5838,9 +5839,9 @@ IN_A_MONOREPO = (
 # does not say whether the team shares it, so the text asks that first.
 WITH_NO_REMOTE = (
     "its `.git/config` names no remote, so this clone has no shared branch to compare or pull: if "
-    "your team shares this service, accept nothing here; else look at the files named above and "
-    "accept only what the map is to say, and no file in your clone that git ignores or does not "
-    "track."
+    "your team shares this service, accept nothing here; else look at the files named above. "
+    "Accepting takes them all, so accept only when the map is to say what each of them holds, and "
+    "none is a file in your clone that git ignores or does not track."
 )
 KEEPS_ITS_FORM = (
     'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
