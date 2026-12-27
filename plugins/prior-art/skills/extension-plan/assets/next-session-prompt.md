@@ -94,8 +94,8 @@ section.
 - {{the rules that bind the build, from the plan's Build grouping, each with its citation}}
 - Tracked text names no consumer project, person, session id or machine path.
 - Host facts come from the host's official documentation, read in the session that writes them, with the date.
-- Name the model on every sub-agent call; each sub-agent writes a checkpoint in its output file within its
-  first three tool calls.
+- Name the model on every sub-agent call; each sub-agent keeps a checkpoint in its output file as soon as it
+  has read its brief.
 - Keep a checkpoint of your own ({{the checkpoint or hand-off file the project uses}}): what is done, what is
   left, where the results are, the next wake condition; at each milestone and at least every hour.
 

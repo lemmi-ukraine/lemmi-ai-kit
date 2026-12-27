@@ -57,8 +57,8 @@ brief templates and the worker rules: [references/briefs.md](references/briefs.m
 3. **The depth caps the agents**: its count plus the two additions its row names under "Depth and
    agents", nothing else, and no second wave. An agent that takes the run past 6 waits for the
    engineer's word, given after you showed its token estimate.
-4. **Files, not returns.** Every worker writes one output file, with a checkpoint section from its
-   first three tool calls, and returns its path and at most 10 lines. Read the file, never the summary
+4. **Files, not returns.** Every worker writes one output file, with a checkpoint section once it
+   has read its brief, and returns its path and at most 10 lines. Read the file, never the summary
    alone: a worker stopped by a usage limit returns exactly what one that found nothing returns.
 5. **Code decides what code can check.** Run the catalogue checker yourself (its lines are in
    run-protocol.md, "The checker lines") on every area file, the catalogue and the plan; its exit code
@@ -155,11 +155,12 @@ own (a resume continues its own); the root's check and the run's files: run-prot
 The two additions are the only agents a run may add, each recorded by name in the agents table: the
 claim-check rerun on the strong model (phase 5, when the checker did not refute its planted claim)
 and plan-critic's fresh reader (phase 7: its rules ask for one, because the plan puts rows to the
-owner). Each costs about 0.37M on top of the budget above; ask the engineer first, with that figure,
-for each one that takes the run past 6 agents. The full count of a standard or deep run leaves no
-room for the fresh reader, so ask for it once: in the phase-1 reply, or beside a deeper depth you
-propose later. On a no, with no answer or with nobody to ask, you re-read the plan yourself as run 2,
-and its saved file says so.
+owner; where they ask for a second reader beside it, the one reader does both jobs). Each costs
+about 0.37M on top of the budget above; ask the engineer first, with that figure, for each one that
+takes the run past 6 agents. The full count of a standard or deep run leaves no room for the fresh
+reader, so ask for it once: in the phase-1 reply, or beside a deeper depth you propose later. On a
+no, with no answer or with nobody to ask, you re-read the plan yourself as run 2, and its saved file
+says so.
 
 - The strong model is Opus on Claude Code and the cheaper one Sonnet (elsewhere the host's strongest
   and a cheaper one); name it on every sub-agent call, because a call that names none inherits yours.

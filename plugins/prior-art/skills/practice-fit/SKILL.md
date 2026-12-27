@@ -98,8 +98,8 @@ suggestions and the owner page (`extension-plan`), the whole run with its agents
 
 ### Step 0 — Checkpoint and read
 
-Run as a sub-agent, write a `## Checkpoint` section into your output file within your first three
-tool calls (done, left, where results are) and update it after every ten rows. Read `scope.md`,
+Run as a sub-agent, write a `## Checkpoint` section into your output file once you have read your
+brief (done, left, where results are) and update it after every ten rows. Read `scope.md`,
 `target-index.md` and the file you judge. If `target-index.md` is missing, run Step 1 first. Run
 alone with no `scope.md`, ask the engineer which packs are out of scope and whether remote reads
 are allowed, and record both in `target-index.md`'s header.

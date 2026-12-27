@@ -48,7 +48,7 @@ metadata:
 5. **Print the denominator beside every zero.** A surface with no file shows `0` beside the
    pattern searched; every file left unread is listed with its reason.
 6. **Checkpoint first; return a path, not a body.** As a sub-agent, create your output file with
-   a `## Checkpoint` section within your first three tool calls and keep it current. Return the
+   a `## Checkpoint` section once you have read your brief and keep it current. Return the
    file's path and at most 10 lines. If the harness refuses the write, return the text and say so.
 7. **Privacy and quotes.** For a private harness carry ideas, never wording; no names of
    companies, customers, projects or people in a row's text, a card or a lesson; the run folder
