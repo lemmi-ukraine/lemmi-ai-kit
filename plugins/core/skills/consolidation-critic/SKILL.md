@@ -224,7 +224,7 @@ home plus a consumer that must not miss it). Three or more means the drain scatt
 ### C5 — Self-contradiction sweep
 
 A promotion that corrects a fact must correct **every** statement of that fact in the same file and
-its siblings. Grep the *old* claim, not the new one — the stale copy is what you are hunting.
+its siblings: search for the *old* claim as the `post-task-review` skill's `references/rule-text-review.md` says, in its section "Searching for the old wording".
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
@@ -237,8 +237,8 @@ run on the files the batch created or cited; and a rule about citing a path is c
 durable-path checks the kit already has: the consolidator's section on the handoff lint's
 dead-anchor check, and the untracked-dependency check of `post-task-review` (its step 7).
 
-The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and
-README that cites a promoted rule, because a contradiction sits where the diff does not look. The
+The sweep for the old claim reaches the files the batch did not edit, every skill, reference and README that cites a
+promoted rule, because a contradiction sits where the diff does not look. The
 fresh reader of C6 carries the same sweep and checks that each pointer in the batch names a section
 number or a stable heading name, never only a line number, a commit id, or a row or decision number
 of the plan (the plan stays local, so no later reader can resolve one). Its return ends with what
