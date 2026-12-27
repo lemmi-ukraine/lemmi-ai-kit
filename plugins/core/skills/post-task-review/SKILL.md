@@ -27,7 +27,7 @@ A close with no changed files still runs every step at the task's close, reading
 diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
-that counts for any step a gate left out.
+that counts for any step a gate left out. After a compaction during this review, read this file again before you go on.
 
 ## Review Pipeline
 

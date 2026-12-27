@@ -32,7 +32,7 @@ Follow these steps in order at the close of every task and at each event above:
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
 is not yet a finding and may wait if the report names it; a finding already settled is appended
-now, and Step 5's rule that the append itself is never deferred stands.
+now, and Step 5's rule that the append itself is never deferred stands. After a compaction during this run, read this file again before you go on.
 
 ### Step 0: Measure the Task's Sessions (counts always, interaction entries gated)
 
