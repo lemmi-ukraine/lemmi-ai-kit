@@ -68,6 +68,13 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/?token=%s&password={VALUE}", id="behind a filled-in one"),
         pytest.param(f"[open]({HOST}/?token={VALUE}), then", id="a link in Markdown"),
         pytest.param(f"{HOST}/?token={VALUE}\\nnext", id="before a written line end"),
+        pytest.param(f"{HOST}/?password=%24{VALUE}", id="an encoded $"),
+        pytest.param(f"{HOST}/?password=%1$s{VALUE}", id="behind a numbered %s"),
+        pytest.param(f"{HOST}/?password=[1]{VALUE}", id="behind brackets"),
+        pytest.param(f"{HOST}/?password=.{VALUE}*", id="behind a dot"),
+        pytest.param(f"{HOST}/?password=***/{VALUE}", id="behind stars and a slash"),
+        pytest.param(f"sed 's/?token={VALUE}/?token=***/g'", id="taken out by sed"),
+        pytest.param(f"sed 's/?token=[^&]*/?token={VALUE}/g'", id="put in by sed"),
     ],
 )
 def test_a_value_in_a_query_is_refused(text: str) -> None:
@@ -103,6 +110,8 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         f'<a href="{HOST}/?token=<?= $user->token ?>&x=1">x</a> ?token=***REDACTED***',
         f"{HOST}/?token=[REDACTED] {HOST}/?token=YOUR_TOKEN {HOST}/?token=your-token",
         f"{HOST}/?token=TOKEN ?token=__TOKEN__ ?password=PASSWORD&secret=MY_SECRET",
+        f"{HOST}/?token=YOUR\\_TOKEN {HOST}/?token=your\\_token {HOST}/?token=%24%7Bt%7D",
+        f'curl {HOST}/?token=%1 {{"v": "{HOST}/?token=\\u2026"}}',
         f"the page opens {HOST}/?token=undefined, or {HOST}/?token=null&password=None.",
         f"[{HOST}/?token=<token>](https://h.example.test/page) ?token=#top",
         f"url({HOST}/b.png?token=<token>)no-repeat {HOST}/?token=<token>;user=a",
@@ -113,6 +122,14 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         "\\?token=([^&\"']+) &secret=\\w+ ?pwd=[A-Za-z0-9_-]{20,}$",
         "\\?token=(?P<token>[^&]+) ?token=(?<token>.+?) (\\?token=|\\?code=)",
         "\\?token=[\\da-f]{32} \\?token=ey[A-Za-z0-9_-]+ &token=v1_[^&]* \\?pwd=(?:a|b)",
+        # With what stands behind them: flags, a call, the next part of the expression.
+        "url.replace(/\\?token=[^&]*/g, '') sed 's/?token=[^&]*//g' access.log",
+        "/&token=[^&]+/i.test(url) /\\?token=\\w+$/i.test(x) /\\?token=.+/.test(url)",
+        "/\\?token=ey[A-Z]+/i.test(x) /\\?token=\\d{6}/i.test(x) /\\?pwd=(?:.+x)/",
+        "\\?token=(?P<token>ey[A-Z]+) \\?token=(?<token>v1_[a-z]+x) \\?pwd=(ey[A-Z]+x)",
+        "\\?token=\\S+\\sHTTP \\?token=[^&]+/callback '\\\\?token=\\\\w+/users'",
+        "sed 's/?token=[^&]*/?token=***/g' sed 's/&pwd=[^&]*/\\&pwd=REDACTED/gI'",
+        "sed 's/?token=[^&]*/?token=<your token>/g' sed 's/?pwd=.*/?pwd=xxxx/2'",
         # Types and code.
         "function send(token?: string, password?: string): void {}",
         "type Login = { token?: string; secret?: string | null }",

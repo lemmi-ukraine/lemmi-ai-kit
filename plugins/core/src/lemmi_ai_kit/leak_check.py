@@ -63,18 +63,18 @@ _RAW_PASSWORD_RE = re.compile(
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
 # What stands in a query, or in a regular expression that reads one, in the place of a value: a text
-# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `%s` or `%NAME%` that a
-# program fills in, a run of `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or `undefined`, a
-# class such as `\w`, and the letters before a class that is repeated, as in `ey[A-Z]+`. What stands
-# beside one is still a value, as in `$1abc`. The lengths are bounded for the time alone.
+# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `%s`, `%1` or `%NAME%`
+# that a program fills in, a run of `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or
+# `undefined`, an ellipsis that is written `\u2026`, and a class such as `\w`. What stands beside one
+# is still a value, as in `$1abc`. The lengths are bounded for the time alone.
+_BRACKETS = r"\[(?:\\.|[^\[\]\\\n]){0,200}\]"
 _STANDS_FOR_A_VALUE = (
     r"(?:<(?!/)(?:[=-]>|[^<>\n]){1,200}>"
     r"|\$?\{(?:[^{}\n]|\{[^{}\n]{0,80}\}){0,200}\}"
     r"|[$\\@]\((?:[^()\n]|\([^()\n]{0,80}\)){0,200}\)"
     r"|\$(?:env:)?[a-z_]\w*|\$[0-9]"
-    r"|%(?:\(\w{1,80}\)|[0-9]\$)?[sdv]|%[a-z_]\w{0,80}%"
-    r"|\[(?:\\.|[^\[\]\\\n]){0,200}\]|\w{1,20}(?=\[[^\[\]\n]{1,200}\][+*{])"
-    r"|\?P(?=<)|\(\?:\w*|\\{1,2}[a-z]"
+    r"|%(?:\(\w{1,80}\)|[0-9]\$)?[sdv]|%[a-z_]\w{0,80}%|%[0-9]"
+    rf"|{_BRACKETS}|\?P(?=<)|\(\?:\w*|\\{{1,2}}(?:u2026|[a-z])"
     r"|x{3,}|redacted|undefined|null|none|your[-_][a-z_-]*"
     r"|(?-i:[A-Z_]{0,40}(?:TOKEN|PASSWORD|SECRET)))"
 )
@@ -96,6 +96,16 @@ _QUERY_RE = re.compile(
 )
 _STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
+# How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+` and
+# `ey[A-Z]{20}`. Whatever follows is its next part or its flags, so a password that begins so is not
+# found.
+_EXPRESSION_RE = re.compile(
+    r"(?:\((?:\?(?::|P?<\w{1,80}>))?)?"
+    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:[*+]|\{{[0-9])",
+    re.IGNORECASE,
+)
+# The flags behind what `sed` writes in the place of a value, as in `<your token>/g`.
+_FLAGS_RE = re.compile(r"/[0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
 # Where a printed line shows again what stands behind such a value: before that it can be its rest.
 _BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
 
@@ -180,14 +190,19 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
 
 
 def _in_queries(text: str) -> Iterator[re.Match[str]]:
-    """Each name in a query of `text` whose value is no placeholder: a letter or a digit stays of it,
-    its `%xx` read, when what stands for a value is taken out. In an address inside another, whose
-    `=` is encoded, an encoded `&` ends the value."""
+    """Each name in a query of `text` whose value is no placeholder and no regular expression: a
+    letter or a digit stays of it, its `%xx` and Markdown's `\\_` read, when what stands for a value is
+    taken out. An encoded `$` opens no name, since no program fills one in there. In an address
+    inside another, whose `=` is encoded, an encoded `&` ends the value."""
     for match in _QUERY_RE.finditer(text):
-        value = _ENCODED_RE.sub(lambda sign: chr(int(sign[1], 16)), match["value"])
+        if _EXPRESSION_RE.match(match["value"]):
+            continue
+        value = match["value"].replace("\\_", "_").replace("%24", " ")
+        value = _ENCODED_RE.sub(lambda sign: chr(int(sign[1], 16)), value)
         if text[match.end("name")] == "%":
             value = value.partition("&")[0]
-        if any(map(str.isalnum, _STANDS_FOR_A_VALUE_RE.sub("", value))):
+        rest = _FLAGS_RE.sub("", _STANDS_FOR_A_VALUE_RE.sub("", value))
+        if any(map(str.isalnum, rest)):
             yield match
 
 
