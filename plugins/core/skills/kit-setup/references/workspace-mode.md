@@ -738,7 +738,9 @@ writer's. So a write never takes one member's clone state for the team's:
   naming its lines and the recovery: keep the version the team pushed,
   `git checkout "origin/<default branch>" -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
   alike, then run the write again, read its dry run, redo any cell you had edited by hand,
-  `git add` it and finish the merge or rebase. A conflict over a kit block
+  `git add` it and finish the merge or rebase. A branch name with a `"`, a `$` or a backtick goes into
+  no command, because a shell reads those inside quotes too: `origin/HEAD` stands for it, as the run
+  then prints. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
 
 ```bash

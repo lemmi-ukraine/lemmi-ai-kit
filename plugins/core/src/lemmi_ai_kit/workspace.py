@@ -80,6 +80,7 @@ from lemmi_ai_kit.checks import find_project_root, marks_a_project
 from lemmi_ai_kit.git_objects import (
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
+    a_shell_reads_the_default_branch,
 )
 
 # `_is_row` is the line test `read_table` applies, so a block in `AGENTS.md` is a table exactly
@@ -764,14 +765,20 @@ def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
     """The stop on a conflict in a map file, which only the kit writes: take the whole file as
     the team pushed it and write again. The version is named by its ref, since which side of a
     conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
-    a `git stash pop`."""
+    a `git stash pop`. The reader fills in the branch, unless its name is one for no command."""
     name = f"{MAP_FOLDER}/{path.name}"
+    branch, why = "<default branch>", ""
+    if a_shell_reads_the_default_branch(path.parent.parent):
+        branch = "HEAD"
+        why = (
+            " (HEAD stands for the default branch, whose name a shell can read as more)"
+        )
     return CouldNotMeasure(
         path,
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
         "until it is resolved. Keep the version the team pushed: "
-        f'`git checkout "origin/<default branch>" -- {name}`; '
+        f'`git checkout "origin/{branch}" -- {name}`{why}; '
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )

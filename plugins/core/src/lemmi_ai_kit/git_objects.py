@@ -242,6 +242,18 @@ def default_branch(repository: Path) -> DefaultBranch:
     return DefaultBranch(BranchState.KNOWN, named.removeprefix(_ORIGIN_BRANCHES))
 
 
+def a_shell_reads_the_default_branch(repository: Path) -> bool:
+    """Whether the default branch of `origin` is known here and some shell can read its name, also
+    between double quotes, as more than a name (`_SHOWN_NAME_RE`). Such a name goes into no command:
+    a printed one says `origin/HEAD`, git's own name for that branch, which it has while the branch
+    is known."""
+    try:
+        name = default_branch(repository).name
+    except _GitFailed:
+        return False
+    return bool(name) and _SHOWN_NAME_RE.fullmatch(name) is None
+
+
 def branch_not_known(repository: Path, shown: Path | None = None) -> str:
     """What to print for `BranchState.NOT_KNOWN`, with the way out. When `origin/HEAD` names a branch
     that the repository has no remote-tracking copy of, the text says so, and which one when its name
