@@ -820,6 +820,23 @@ def test_a_change_in_a_folder_that_the_projects_name_matches_does_not_hold_its_f
     assert _pick_with_err(capsys, top / "a[1]", "--task", _SLUG) == default
 
 
+def test_a_change_in_a_file_that_the_name_behind_a_link_matches_does_not_hold_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default file is a link to `real[1].md`, which as a pattern names `real1.md` too."""
+    names = ("real[1].md", "real1.md")
+    root = _repo(tmp_path, {f"docs/{name}": _COMMITTED for name in names})
+    _linked(root, _DEFAULT, "../../docs/real[1].md")
+    _repo(root, {})
+    _append(root, "docs/real1.md", _lesson("A peer's uncommitted lesson"))
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_DEFAULT}\n", "")
+
+    _append(root, "docs/real[1].md", _lesson("A peer's uncommitted lesson"))
+    given = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert given == (0, f"{_part(2)}\n", "")
+
+
 def _linked(root: Path, name: str, to: str) -> None:
     """A link at `name` below `root` that names `to`."""
     path = root.joinpath(*name.split("/"))
