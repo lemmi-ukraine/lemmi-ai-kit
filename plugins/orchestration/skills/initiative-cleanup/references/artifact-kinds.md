@@ -61,7 +61,7 @@ A record settles a brief only where it names it in full, by its path from the pr
 holds the record, or by a path with `./` or `../` that leads there from the record's own folder. The bare
 name settles only in a record beside the brief; a web address and a path with backslashes settle nothing.
 An OPEN line counts in each of these forms, the bare name in any record too. The script knows a line as open
-by its words alone: "Next session: run briefs/x.md" holds none and settles the brief, so read each line that it
+by its words alone: "First run briefs/x.md" holds none and settles the brief, so read each line that it
 prints. A record in a worktree or a clone inside the project counts as the project's.
 
 **Measured case worth internalising:** a brief describing an archiving operation that

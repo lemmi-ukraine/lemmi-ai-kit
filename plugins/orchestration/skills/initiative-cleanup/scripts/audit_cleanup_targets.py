@@ -52,10 +52,13 @@ A path in a file is followed on the disk. `./x.md` and `../x.md` are read from t
 path such as `tasks/x.md` from that folder and from each one around it, so in a service of a monorepo it is
 the service's own. The target also counts as it was typed and in full. A bare name `x.md` counts beside the
 file alone, since many files share one, and a folder's name is a word until a slash and something that it
-holds follow. A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
+holds follow; once the folder is gone, a slash and anything but one plain word. For `refs`, `<folder>/x.md`
+of a folder inside an initiative counts in a file elsewhere only where that file names the initiative. In a
+line with `cd <folder>` each path, and a file's bare name, is followed from that folder too.
+A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
 `<initiative>/x.md`; a program holds the end of the target's path behind a variable; or it is `./x.sh` in a
-file that names the folder of `x.sh`, as after `cd <folder> &&`. In a document a path that leads to something
-else does not count; a program may be started in another folder, so there it does.
+file that names the folder of `x.sh`. In a document a path that leads to something else does not count; a
+program may be started in another folder, so there it does.
 A record settles only what it names in full or by such a path; where that path leads to a file nearer to
 the record, it settles that one.
 
@@ -77,24 +80,26 @@ These gates read one line after the other, so a pass is no proof that nothing re
 see:
   * `fundep`: a path that the program puts together in a way that no line shows, such as a name that it
     takes from a list or an argument, or a folder in parts in several lines; an import by an alias (`@/x`),
-    with the name on a later line, or through a changed search path (`sys.path`); a folder's bare name in
-    a program that does not name the folder around it and is no shell script, Python or YAML; and a program
-    of a type that the answer does not list.
-  * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`): ask `fundep`
-    too. It opens every type.
+    with the name on a later line, behind another statement, in `python -c` or `python -m`, through
+    `importlib` or a changed search path (`sys.path`), of a folder's `__init__.py` or `index.ts`, or in a
+    program without an ending; a folder's name behind a variable with nothing after it (`"$S/<name>"`), or
+    bare in a program that does not name the folder around it and is no shell script, Python or YAML; and a
+    program of a type that the answer does not list.
+  * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`), and a bare
+    name in a line below the one with `cd <folder>`: ask `fundep` too, for programs. It opens every type.
   * `refs` and `fundep`: a script in UTF-16. `refs` opens no file with a NUL byte near its start.
   * `refs`, `fundep` and `extraction`: a path through a link that gives the target another name; one in other
-    letter case, which a Mac or Windows opens all the same; one without its ending (`[[0001-x]]`) or with
-    Markdown's `\\_`.
+    letter case, which a Mac or Windows opens all the same; one without its ending (`[[0001-x]]`), with
+    Markdown's `\\_` or a shell's `\\ ` for a blank; and a file by a pattern (`<folder>/*.sh`).
   * `refs`, `fundep` and `extraction`: what lies in `.ai/tmp`, `backups`, `.git` (a hook may run the target),
     `node_modules` or `__pycache__`. `kinds` and `coverage` leave out the last three alone, and name each
     `node_modules` and `__pycache__`.
   * `refs`, `fundep` and `extraction`: a worktree or a clone beside the project, unless a searched folder
     lies around both. The answer names them; `--within` can name a folder around them, which is then read.
-  * `extraction`: what a line means. "Next session: run briefs/x.md" holds no open word and reads as settled,
-    so read each line that it prints.
+  * `extraction`: what a line means. "First run briefs/x.md" holds no open word and reads as settled, so read
+    each line that it prints.
 `evidence` cannot tell what a code file does with the symbol: a test, a script or a comment that holds it
-reads IMPLEMENTED. In a spec folder it is a sketch and reads SPEC-ONLY.
+reads IMPLEMENTED. In a spec folder it is a sketch and reads SPEC-ONLY, also when the script is started there.
 
 Subcommands
 -----------
@@ -349,6 +354,12 @@ OPEN_STATE_MARKERS = (
     "todo",
     "still to",
     "in progress",
+    "planned",
+    "queued",
+    "to run",
+    "not done",
+    "starts after",
+    "next session",
 )
 
 MANIFEST_NAME = "cleanup-kinds.txt"
@@ -657,6 +668,9 @@ _PATH_CHAR = r"[^\s\"'`()<>\[\]{}|,;:=*?$%&#!@~“”„«»‘’、。，（�
 _PATH_TEXT = re.compile(rf"{_PATH_CHAR}+")
 _RELATIVE = re.compile(rf"(?:(?<![\w./-])|(?<=_))\.\.?/{_PATH_CHAR}*")
 
+# A change of folder before a command, also behind a variable or a call: `cd "$ROOT/<folder>" && bash x.sh`.
+_CD = re.compile(rf"\bcd\s+[\"'`]?(?:[$~][^/&;|]*/)?({_PATH_CHAR}+)")
+
 # What a program writes between two parts of a path: `"billing", "x.json"` or `"billing" / "x.json"`.
 _PARTS = re.compile(r"""["']\s*[,/]\s*[bfru]*["']""")
 
@@ -943,10 +957,16 @@ class _Sweep:
 
         `./` and `../` are followed from the file's own folder. A path without them is, too, and from
         each folder around that. A file's bare name counts beside the file alone, since many files share
-        one, and a folder's name is a word unless a slash and something that lies in the folder follow.
+        one, and a folder's name is a word unless a slash and something that lies in the folder follow. Each
+        path is followed from the folder of a `cd` in the line, too.
 
         A path that leads nowhere leads to the target where it is its path from `.specs`, and as `./x`
-        where the file is `named` to name the target's folder: `cd <folder> && ./x`."""
+        where the file is `named` to name the target's folder."""
+        moved = [
+            above / re.sub("/{2,}", "/", one)
+            for one in _CD.findall(line)
+            for above in path.parents
+        ]
         for before, way, rest in self._paths_in(line):
             if before in ("$", "~"):
                 continue
@@ -955,10 +975,12 @@ class _Sweep:
                 if way.split("/", 1)[0] not in ("", ".", ".."):
                     folders = list(path.parents)
             elif self.is_folder():
-                if rest is not None and self._is_below(rest, path):
+                # Each initiative may have a folder of that name: in a file elsewhere it is that file's own.
+                near = named or not self.short or self.target.parent in path.parents
+                if rest is not None and near and self._is_below(rest, path):
                     return True
                 continue
-            if any(self._is_it(folder, way) for folder in folders):
+            if any(self._is_it(folder, way) for folder in (*folders, *moved)):
                 return True
             end = re.sub(r"^(?:\.\.?/)+", "", way)
             lost = not any(os.path.lexists(folder / way) for folder in folders)
@@ -1024,7 +1046,7 @@ class _Sweep:
         if self.target.parent not in path.parents:  # there the name alone is a word
             way = f"{self.target.name}/{rest}"
             return bool(rest) and (
-                os.path.lexists(inside)
+                (os.path.lexists(inside) or bool(self.held and not rest.isalpha()))
                 and not any(os.path.lexists(folder / way) for folder in path.parents)
             )
         if not rest or os.path.lexists(inside):
@@ -2168,12 +2190,13 @@ def _spec_dirs_naming(base: Path, symbol: str) -> tuple[list[str], list[Path]]:
 
 def _spec_folders(root: Path, spec_root: str) -> set[str]:
     """The names under which git holds the spec folders of the project `root`: `.specs` and `spec_root`,
-    which may be typed in full or in other letter case."""
-    top, named = (
-        _as_listed(one) for one in (root.resolve(), root / spec_root.replace("\\", "/"))
-    )
-    inside = named.relative_to(top).as_posix() if named.is_relative_to(top) else "."
-    return {".specs", inside} - {"."}
+    which may be typed in full, in other letter case or, from inside it, as `..`."""
+    named = _as_listed(root / spec_root.replace("\\", "/"))
+    tops = [_as_listed(one.resolve()) for one in (root, _top_of(root) or root)]
+    inside = [
+        named.relative_to(top).as_posix() for top in tops if named.is_relative_to(top)
+    ]
+    return {".specs", *inside} - {"."}
 
 
 def cmd_evidence(
@@ -2234,10 +2257,14 @@ def cmd_evidence(
         if Path(p).suffix in DOC_SUFFIXES and Path(p).suffix not in counted
     ]
     folders = _spec_folders(root, spec_root)
+    # git names a path from `root`, which may itself lie in a spec folder, also behind a link.
+    ways = _ways_here() if root == Path.cwd() else [root]
+    above = [way.relative_to(_top_of(way) or way).as_posix() for way in ways]
     specs = [
         p
         for p in paths
-        if p not in docs and any(f"/{folder}/" in f"/{p}" for folder in folders)
+        if p not in docs
+        and any(f"/{folder}/" in f"/{one}/{p}" for folder in folders for one in above)
     ]
     code = [p for p in paths if p not in specs and Path(p).suffix in counted]
     other = [p for p in paths if p not in (*docs, *specs, *code)]

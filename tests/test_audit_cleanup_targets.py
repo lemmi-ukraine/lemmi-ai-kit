@@ -2626,6 +2626,36 @@ _LEADS_THERE = {
         "README.md",
         "cd .specs/billing && ./run.sh",
     ),
+    "after a change of folder, the bare name": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "docs/a.md",
+        "`cd .specs/billing`, then `bash run.sh`",
+    ),
+    "after a change of folder, a path below it": (
+        ".specs/billing/scripts/m.py",
+        ".specs/billing/scripts/m.py",
+        "README.md",
+        "cd .specs/billing && python3 scripts/m.py",
+    ),
+    "after a change of folder behind a variable": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        'cd "$ROOT/.specs/billing" && bash run.sh',
+    ),
+    "after a change of folder behind a call": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        'cd "$(git rev-parse --show-toplevel)/.specs/billing" && bash run.sh',
+    ),
+    "a folder below an initiative that the file names": (
+        ".specs/billing/evidence/a.md",
+        ".specs/billing/evidence",
+        "docs/a.md",
+        "billing\n\nsee evidence/a.md",
+    ),
     "beside words that are no folder": (
         ".specs/billing/design.md",
         ".specs/billing",
@@ -2652,6 +2682,27 @@ def test_refs_follows_a_path_from_the_file_that_holds_it(
 
     assert result.returncode == 1, _both(result)
     assert _listed(result.stdout) == {reader}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("target", "reader", "line"),
+    [
+        (".specs/billing/evidence", ".specs/mail/notes.md", "see evidence/a.md"),
+        (".specs/billing/evidence", "docs/a.md", "see evidence/a.md of our own"),
+        (".specs/billing/run.sh", "docs/a.md", "cd .specs/mail && bash run.sh"),
+        (".specs/billing/run.sh", "docs/a.md", "abcd .specs/billing && bash run.sh"),
+    ],
+)
+def test_refs_does_not_take_the_file_of_another_initiative_for_the_target(
+    consumer: Consumer, target: str, reader: str, line: str
+) -> None:
+    """Many initiatives have an `evidence` folder: 80 lines of others stood before the true ones."""
+    held = {".specs/billing/evidence/a.md": "x", ".specs/billing/run.sh": "x"}
+    _lay(consumer, {**held, ".specs/mail/run.sh": "x", reader: line})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 0, _both(result)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
@@ -2710,6 +2761,8 @@ def test_a_web_address_in_a_file_is_no_place_on_the_disk(
         f'cat "//example.org/acme/{_BRIEF}" "$U//example.org/{_BRIEF}"',
         f"done: {address} and briefs/run.md, \\\\host\\share\\old briefs/run.md",
         f'"///example.org/{_BRIEF}" billing///example.org/briefs/run.md',
+        "cd //example.org/acme && cat briefs/run.md",
+        "cd $U///example.org/acme && cat briefs/run.md, cd \\\\host\\share && cat run.md",
     ]
     text = "\n".join(lines)
     _lay(consumer, {_BRIEF: "x", ".specs/billing/roadmap.md": text, "m.sh": text})
@@ -2792,6 +2845,32 @@ def test_a_removed_file_is_still_found_by_the_path_that_leads_to_its_place(
     assert _listed(result.stdout) == {".specs/billing/sub/m.sh"}, _both(result)
 
 
+@pytest.mark.parametrize(
+    ("command", "reader", "line", "exits"),
+    [
+        ("refs", "docs/a.md", "see billing/design.md", 1),
+        ("refs", "docs/a.md", "see billing/eval/W4", 1),
+        ("fundep", "tools/m.js", "read('billing/design.md')", 1),
+        ("refs", "docs/a.md", "the billing/search teams agree", 0),
+    ],
+)
+def test_a_removed_folder_is_still_found_by_the_path_of_a_file_in_it(
+    consumer: Consumer, command: str, reader: str, line: str, exits: int
+) -> None:
+    """The sweep after the removal passed over a line that the one before it had listed."""
+    held = {".specs/billing/design.md": "x", ".specs/billing/eval/W4/a.md": "x"}
+    repo = _lay(consumer, {**held, reader: line})
+    before = _audit(consumer, command, "--target", ".specs/billing")
+    _git(repo, "rm", "-q", "-r", "--", ".specs/billing")
+    _commit(repo, "the initiative goes")
+
+    after = _audit(consumer, command, "--target", ".specs/billing")
+
+    assert before.returncode == exits, _both(before)
+    assert after.returncode == exits, _both(after)
+    assert _listed(after.stdout) == ({reader} if exits else set()), _both(after)
+
+
 _SETTLED = {".specs/billing/topology.md": "- briefs/run.md: D-3"}
 
 
@@ -2813,6 +2892,38 @@ def test_an_open_line_counts_with_a_path_from_the_records_own_folder(
 
     assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
     assert f"OPEN     {record}:1: " in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["planned", "queued", "to run", "not done", "starts after T3", "next session"],
+)
+def test_a_line_that_says_the_work_is_to_come_settles_nothing(
+    consumer: Consumer, words: str
+) -> None:
+    _lay(
+        consumer,
+        {_BRIEF: "do it", ".specs/billing/roadmap.md": f"| briefs/run.md | {words} |"},
+    )
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+
+
+def test_an_open_line_counts_with_a_path_that_a_link_encodes(
+    consumer: Consumer,
+) -> None:
+    brief = ".specs/billing/briefs/my run.md"
+    records = {
+        ".specs/billing/topology.md": "- briefs/my run.md: D-3",
+        ".specs/billing/roadmap.md": "[run](briefs/my%20run.md) is OPEN",
+    }
+    _lay(consumer, {brief: "do it", **records})
+
+    result = _audit(consumer, "extraction", "--target", brief)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
 
 
 @pytest.mark.parametrize(
@@ -2894,6 +3005,82 @@ def test_a_sketch_is_no_code_however_the_spec_root_is_typed(
         pytest.skip("this disk tells letter case apart")
 
     result = _audit(consumer, "evidence", "--symbol", "RATES", "--spec-root", root)
+
+    assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("specs", "start", "typed"),
+    [
+        (".specs", ".specs", ".specs"),
+        (".specs", ".specs/billing", ".specs"),
+        ("services/a/.specs", "services/a/.specs/billing", ".specs"),
+        ("docs/specs", "docs/specs/billing", "docs/specs"),
+        ("docs/specs", "docs/specs/billing", ".."),
+    ],
+)
+def test_a_sketch_is_no_code_from_inside_its_spec_folder(
+    consumer: Consumer, specs: str, start: str, typed: str
+) -> None:
+    """A shell stays in the folder that it changed to, and git names a path from there."""
+    repo = _lay(consumer, {f"{specs}/billing/x.sql": "RATES"})
+    inside = Consumer(consumer.script, repo / start)
+
+    result = _audit(inside, "evidence", "--symbol", "RATES", "--spec-root", typed)
+
+    assert result.returncode == 1, _both(result)
+    assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
+
+
+def test_code_counts_from_a_folder_below_the_project(consumer: Consumer) -> None:
+    """Also where the project itself lies in the spec folder of another one."""
+    repo = consumer.repo / ".specs/billing/clone"
+    repo.mkdir(parents=True)
+    _init(repo)
+    _write(repo, "services/a/rates.py", "RATES = {}")
+    _commit(repo, "the code")
+
+    result = _audit(
+        Consumer(consumer.script, repo / "services"), "evidence", "--symbol", "RATES"
+    )
+
+    assert result.returncode == 0, _both(result)
+
+
+def test_code_counts_for_a_copy_in_the_project_started_in_a_spec_folder(
+    consumer: Consumer,
+) -> None:
+    """That copy reads the project from its top, so the start folder is no part of a path."""
+    repo = _lay(consumer, {".specs/billing/spec.md": "x", "src/a.py": "RATES = {}"})
+    script = repo / ".claude/audit.py"
+    script.parent.mkdir()
+    shutil.copy(consumer.script, script)
+
+    result = _audit(
+        Consumer(script, repo / ".specs/billing"), "evidence", "--symbol", "RATES"
+    )
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_a_sketch_is_no_code_behind_a_link_to_the_spec_folder(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    """The project's `.specs` is a link into a repository that keeps the specs of several."""
+    store = _repository(tmp_path / "store")
+    _write(store, "all/billing/x.sql", "RATES")
+    _commit(store, "the specs")
+    (consumer.repo / ".specs").symlink_to(store / "all", target_is_directory=True)
+    inside = consumer.repo / ".specs/billing"
+
+    result = _audit(
+        Consumer(consumer.script, inside),
+        "evidence",
+        "--symbol",
+        "RATES",
+        env={"PWD": inside.as_posix()},
+    )
 
     assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
 
