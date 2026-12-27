@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-27
+
+### SKILL-MODIFIED: the review script reads the repository it is started in, names a closed folder behind `..`, and reads names outside ASCII
+- **What:** in `post-task-review`, `review_core.py`
+  - reads the repository of the folder it is started in, whatever git variables are set. Not passed on to git are those that name another repository or index (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and others that git lists as local to one repository) and those that change how git reads a path (`GIT_LITERAL_PATHSPECS` and three like it). When `GIT_DIR` is set, the first line says that it is not used. Variables that carry git configuration (`GIT_CONFIG...`) and `GIT_CEILING_DIRECTORIES` still count;
+  - takes a `..` out of a `--roots` path by its text, as git does. `--roots src/../lib` names a folder in `lib` that the account may not open, as `--roots lib` does; an earlier entry named that case as left out. Where a link before the `..` leads elsewhere on disk, git's reading is searched as before, and a NOT CHECKED line says so, exit 2;
+  - prints a NOT CHECKED line and exits 2 for a root that git refuses, such as `:(bad)src`, also when a folder is closed to the account;
+  - names a changed definition or value whose name starts with a letter outside ASCII, in every language it reads;
+  - reads the changes as git itself writes them, whatever the user has set. Passed over are a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`) and additional context lines (`diff.interHunkContext`, `GIT_DIFF_OPTS`). So a removed test line behind a text conversion that prints nothing is a row now; its file was NOT CHECKED, exit 2.
+- **Why:** each was a wrong or a missing answer. Started by a git hook of another repository, or with `GIT_DIR` set by hand, the script listed that repository's files and exited 0; in a hook of a linked worktree it took the folder it was started in for the top. With `GIT_LITERAL_PATHSPECS` set it searched 0 code files and said that nobody reads a changed name. A closed folder behind `src/../lib` was not named when the plan led elsewhere, exit 0. A refused root beside a closed folder ended in a traceback, exit 1. A changed signature of `über` was named nowhere. For a user with a diff tool set in git, the script derived no name at all and exited 0; with context lines set it missed some.
+- **Limits:** a name is read up to its first combining mark, so a name in a script that writes vowels as marks can be cut short; the script's output says so. A path in git's own `:` form is not checked for a link before a `..`.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`, `tests/test_review_core.py`, `tests/test_review_core_test_changes.py`, `tests/test_git_hook_environment.py`
+- **Affected workflows:** `post-task-review`, Step 0 and the steps that read the script's output
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service
