@@ -6,7 +6,19 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **15**. v15 renames and removes no key. It adds `skillFiles` to
+`schemaVersion`: **16**. v16 renames and removes no key. It adds five shapes to every
+`environmentShapes`, one for each refusal of the kit's shell-prefix gate beside `cd-denial`:
+`shadow-denial`, `assign-denial`, `modifier-denial`, `status-denial` and `pipestatus-denial`. It
+also MOVES their counts to `environment` (§ `errorTaxonomy`, below): v15 filed the refusal of `$?`
+after a pipe as `test-failure`, because its text says "failed", and the others as `runtime-exit`.
+The same build MOVES home reads, which alone would move no version: the project of a run is now the
+service or the checkout it was started in, where v15 took the specs repository beside the service,
+or a worktree inside the checkout, and counted the project's own reads as `outsideRoot` (§
+`sessions[].knowledgeUse`, below). **A report that compares a window with one built by v15 must say
+so:** those two classes read higher there, and the home reads of a run from such a service or
+worktree are not comparable.
+
+v15 renames and removes no key. It adds `skillFiles` to
 `sessions[].knowledgeUse.homeReads`, main thread and sub-agents apart: the reads of each skill's
 `SKILL.md` by the skill's name. It also MOVES the home reads of a session that started in a folder
 above the project the run is for: they are measured against that project, where v14 counted the
@@ -142,7 +154,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -247,7 +259,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   },
   "userRejected": { "count": 1, "sessions": ["0f65932c"], "samples": ["[id/Bash] The user doesn't want to proceed…"] },
   "hookDenials":  { "count": 2, "sessions": ["0f65932c"], "samples": ["[id/Bash] PreToolUse:Bash hook error: …"] },   // v4 (additive)
-  "environmentShapes": { "sleep-denial": 2, "usage-limit": 1, "cd-denial": 0 }   // v5 — the environment count by shape, main thread; every shape listed
+  "environmentShapes": { "sleep-denial": 2, "usage-limit": 1, "cd-denial": 0, … }   // v5 — the environment count by shape, main thread; every shape listed
 }
 ```
 - **`userRejected` is a SEPARATE bucket** — permission denials are *friction*, not agent mistakes.
@@ -275,8 +287,8 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   first built on). Nothing else in the bare form's record names a hook (the harness's
   `toolDenialKind` stamp is shared with don't-ask mode, built-in safety checks and protected
   paths), so that form is NOT counted and the count is a floor. The kit's own shell-prefix gate is
-  read under `environment` (`cd-denial`) in both forms, and in the prefixed one it is counted here
-  as well. Sub-agent denials are counted the same way, in `sessions[].subAgents.hookDenials` and
+  read under `environment` in both forms, and in the prefixed one it is counted here as well.
+  Sub-agent denials are counted the same way, in `sessions[].subAgents.hookDenials` and
   `subAgentErrorTaxonomy.hookDenials` (v6), and keep their ordinary category there too.
 - Category definitions:
   | Category | Meaning |
@@ -288,7 +300,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   | `skill-blocked` | Skill tool result errored (e.g. `disable-model-invocation`) |
   | `runtime-exit` | Shell non-zero exit, other |
   | `tool-error` | Any other non-shell tool with `is_error` — the non-shell catch-all |
-  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of three shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); `cd-denial`, the kit shell-prefix gate's own MOVE text (`CD_DENIAL_ANCHOR`, which a test holds equal to the hook's text; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
+  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of these shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); and one for each refusal of the kit's shell-prefix gate, known by the opening of its text (`GATE_DENIAL_ANCHORS`, which a test holds equal to the hook's texts; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `): `cd-denial` (a move of the working directory) and, since v16, `shadow-denial` (`cd` redefined), `assign-denial` (a leading variable assignment), `modifier-denial` (`$name:path` in zsh), `status-denial` (`$?` after a pipe) and `pipestatus-denial` (`PIPESTATUS` in zsh). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
   | `other` | Reserved/forward-compat bucket — always emitted, currently always 0; `classify_error()` never returns it (catch-alls are `tool-error` for non-shell, `runtime-exit` for shell) |
 
   Shell errors are tested `build-compile` **before** `test-failure` (a result matching both
@@ -328,7 +340,7 @@ before v3.
   "agentsWithErrors": 12,     // sub-agents with >=1 classified error
   "transcriptsEmitted": 31,   // redacted sub-agent transcripts written under sessions/sub/
   "hookDenials": 9,           // v6 — sub-agent results a PreToolUse hook blocked (see errorTaxonomy.hookDenials), counted beside byCategory, which still holds them; NOT capped
-  "environmentShapes": { "sleep-denial": 4, "usage-limit": 6, "cd-denial": 0 }   // v5 — the sub-agents' environment count by shape; every shape listed
+  "environmentShapes": { "sleep-denial": 4, "usage-limit": 6, "cd-denial": 0, … }   // v5 — the sub-agents' environment count by shape; every shape listed
 }
 ```
 Samples carry an `[id/sub]` provenance tag so a sub-agent finding traces to its parent session. A
@@ -533,15 +545,20 @@ flags that cannot go together) is `not-counted` in `rules`, with its reason, and
 `counts`; the others are counted. Both threads carry the same status: they read one file.
 
 **Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
-either thread, does not move it. Since v15 the run's kit project (`kit project: <path>` on stderr,
-else the run's working directory) is the root instead when it lies below that folder: in a session
-started in a folder that holds several projects, the reads of the project the run is for count, and
-those of the others are `outsideRoot`. A session that started anywhere else keeps its own folder, as
-does every session of a run whose kit project cannot be measured. `root` says which folder it was.
-The kit project can be another folder than the one the work was in, and that folder's own reads are
-then `outsideRoot`: in the specs layout, for a run from a service and a session started in the team
-folder, it is the specs repository; for a run from a linked worktree inside the checkout that holds
-its own `.ai/`, and a session started in the checkout, it is the worktree.
+either thread, does not move it. Since v15 the project of the run is the root instead when it lies
+below that folder: in a session started in a folder that holds several projects, the reads of the
+project the run is for count, and those of the others are `outsideRoot`. A session that started
+anywhere else keeps its own folder, as does every session of a run whose kit project cannot be
+measured. `root` says which folder it was.
+
+The project of the run is its kit project (`kit project: <path>` on stderr, else the run's working
+directory). Since v16 it is the repository the run was started in when the kit project lies beside
+that one, as the specs repository of a service does, and a linked worktree inside its checkout
+counts as the checkout, but not for a run started in a submodule of that worktree. A worktree
+anywhere else, and a worktree's copy of a project that is one folder of its repository, is the root
+itself when the session started above it; else the same folder of the main checkout is. Where the
+kit project is the team folder above the service, such a worktree is not the root. Only one folder
+is the root, so reads in the other are `outsideRoot`.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root
@@ -895,7 +912,9 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and
   `--self-check` scans them too (it rglobs `sessions/`), so they cannot leak either.
-- `--self-check` greps the artifacts for high-confidence secret shapes; exit code 3 on any hit.
+- `--self-check` greps the artifacts for high-confidence secret shapes; exit code 3 on any hit. It and
+  the redaction also find a key whose `_` is written `\_`, as Markdown can write it. It does not report
+  a value that is secret only for the name before it, such as a password.
 - `interaction-digest.md` (see § Session scoping) quotes **user messages verbatim** and is therefore
   the highest-risk artifact emitted. It is listed explicitly in `self_check()`, and on a leak the
   digest is **deleted** before exit 3 — a consumed artifact must not remain readable after failing

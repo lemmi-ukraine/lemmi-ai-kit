@@ -1595,7 +1595,7 @@ def _minimal_session_rows(ts="2026-06-20T10:00:00Z", extra=None):
 
 
 def test_slash_commands_captured_and_merged(tmp_path, monkeypatch):
-    """v4 (C-2): user-typed /skill runs (<command-name> pseudo-user messages) are captured per
+    """v4: user-typed /skill runs (<command-name> pseudo-user messages) are captured per
     session and merged into stats.skillsUsed with an invocation-mode breakdown."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -1702,7 +1702,7 @@ def test_the_aggregate_adds_up_sub_agent_skill_loads_over_sessions(
 
 
 def test_models_and_compactions_captured(tmp_path, monkeypatch):
-    """v4 (C-4): per-session assistant model ids and compact_boundary count."""
+    """v4: per-session assistant model ids and compact_boundary count."""
     sdir = tmp_path / "src"
     sdir.mkdir()
     rows = _minimal_session_rows(
@@ -1820,7 +1820,7 @@ def test_a_subagent_with_only_a_ripgrep_error_is_error_bearing(tmp_path, monkeyp
 
 
 def test_deep_dive_candidate_selection_rule():
-    """v4 (C-1): deterministic Phase-3 selection — qualify, rank, cap, no silent drop."""
+    """v4: deterministic Phase-3 selection — qualify, rank, cap, no silent drop."""
 
     def fake(sid, tool_use, user_msgs=0, tbytes=0):
         return {
@@ -1846,7 +1846,7 @@ def test_deep_dive_candidate_selection_rule():
 
 
 def test_subagent_deep_dive_and_error_agents_not_emitted(tmp_path, monkeypatch):
-    """v4 (C-8 + C-1): with more error-bearing sub-agents than the emission cap, the overflow
+    """v4: with more error-bearing sub-agents than the emission cap, the overflow
     count is recorded per session, and the aggregate emits a ranked, capped candidate list."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -2095,7 +2095,7 @@ def test_the_extractor_limits_one_parents_share_of_the_sub_agent_picks(
 
 
 def test_check_file_gate(tmp_path, monkeypatch):
-    """v4 (C-7): --check-file runs the leak patterns over one file (report-privacy gate)."""
+    """v4: --check-file runs the leak patterns over one file (report-privacy gate)."""
     leaky = tmp_path / "draft.md"
     leaky.write_text("finding cites sk-abcdefghij1234567890LEAK", encoding="utf-8")
     clean = tmp_path / "clean.md"
@@ -2114,7 +2114,7 @@ def test_check_file_gate(tmp_path, monkeypatch):
 
 
 def test_prescan_skips_out_of_range_and_falls_back(tmp_path, monkeypatch):
-    """v4 (C-3): clearly out-of-range sessions are skipped BEFORE processing (no transcript
+    """v4: clearly out-of-range sessions are skipped BEFORE processing (no transcript
     written); sessions with undeterminable dates are still fully parsed (never silently skipped)."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -2157,7 +2157,7 @@ def test_prescan_skips_out_of_range_and_falls_back(tmp_path, monkeypatch):
 
 
 def test_stale_transcripts_cleared_between_runs(tmp_path, monkeypatch):
-    """v4 (C-3): leftover transcripts from a previous run are cleared (with a notice), so
+    """v4: leftover transcripts from a previous run are cleared (with a notice), so
     Phase-5 grep verification can't hit stale files."""
     sdir = tmp_path / "src"
     sdir.mkdir()
@@ -5126,8 +5126,8 @@ _MOVE = "<MOVE>"  # stands for the gate's MOVE text in a table; filled in by _fi
 
 
 def _gate_texts():
-    """(the gate's MOVE text, its other texts), from the hook loaded by path. Bytecode is not
-    written, because the hook sits inside the plugin payload."""
+    """{the shape of each refusal the gate gives: its text}, from the hook loaded by path.
+    Bytecode is not written, because the hook sits inside the plugin payload."""
     assert _GATE_HOOK.is_file(), f"the kit gate is not where it was: {_GATE_HOOK}"
     spec = importlib.util.spec_from_file_location(
         "gate_shell_prefix_for_extractor_tests", _GATE_HOOK
@@ -5140,13 +5140,14 @@ def _gate_texts():
         spec.loader.exec_module(gate)
     finally:
         sys.dont_write_bytecode = previous
-    texts = dict(gate._TEXTS)
-    move = texts.pop(gate.MOVE)
-    return move, list(texts.values())
+    return {
+        "cd-denial" if family == gate.MOVE else f"{family}-denial": text
+        for family, text in gate._TEXTS.items()
+    }
 
 
 def _filled(text):
-    return text.replace(_MOVE, _gate_texts()[0])
+    return text.replace(_MOVE, _gate_texts()["cd-denial"])
 
 
 def _opens(anchor, text):
@@ -5225,31 +5226,71 @@ def test_an_error_result_opening_with_the_usage_limit_sentence_is_an_environment
     assert ex.environment_shape(origin, True, text) == "usage-limit"
 
 
-@pytest.mark.parametrize("origin", ["Bash", "PowerShell"])
-def test_an_error_shell_result_opening_with_the_gates_move_text_is_a_cd_denial(origin):
-    move = _gate_texts()[0]
-    assert ex.classify_error(origin, True, move) == "environment"
-    assert ex.environment_shape(origin, True, move) == "cd-denial"
+# The gate's refusals by shape, listed so that a refusal the gate gains fails a test by name.
+_GATE_SHAPES = [
+    "cd-denial",
+    "shadow-denial",
+    "assign-denial",
+    "modifier-denial",
+    "status-denial",
+    "pipestatus-denial",
+]
 
 
 @pytest.mark.parametrize("origin", ["Bash", "PowerShell"])
-def test_the_gates_move_text_behind_the_hook_error_prefix_is_a_cd_denial(origin):
-    """The gate denies by JSON, and a JSON denial has come back behind the harness's hook-error
-    prefix as well as bare: behind it the move text is the same refusal, and the record is still
-    counted as a hook denial."""
-    text = f"PreToolUse:{origin} hook error: " + _gate_texts()[0]
+@pytest.mark.parametrize("shape", _GATE_SHAPES)
+def test_an_error_shell_result_opening_with_a_refusal_of_the_gate_is_that_shape(
+    shape, origin
+):
+    """Each refusal is the hook's doing, whatever its words: the one about `$?` after a pipe says
+    "failed", which filed it as a failed test run."""
+    text = _gate_texts()[shape]
     assert ex.classify_error(origin, True, text) == "environment"
-    assert ex.environment_shape(origin, True, text) == "cd-denial"
+    assert ex.environment_shape(origin, True, text) == shape
+
+
+@pytest.mark.parametrize("origin", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("shape", _GATE_SHAPES)
+def test_a_refusal_of_the_gate_behind_the_hook_error_prefix_is_the_same_shape(
+    shape, origin
+):
+    """The gate denies by JSON, and a JSON denial has come back behind the harness's hook-error
+    prefix as well as bare: behind it the text is the same refusal, and the record is still
+    counted as a hook denial."""
+    text = f"PreToolUse:{origin} hook error: " + _gate_texts()[shape]
+    assert ex.classify_error(origin, True, text) == "environment"
+    assert ex.environment_shape(origin, True, text) == shape
     assert ex.is_hook_denial(True, text) is True
 
 
-def test_the_cd_denial_anchor_opens_the_gates_move_text_and_no_other():
-    move, others = _gate_texts()
-    assert _opens(ex.CD_DENIAL_ANCHOR, move)
-    # the comparison can fail: a reworded opening, a cut inside a word, the gate's other texts
-    assert not _opens(ex.CD_DENIAL_ANCHOR, move.replace("move", "change", 1))
-    assert not _opens(ex.CD_DENIAL_ANCHOR[:-1], move)
-    assert others and not any(_opens(ex.CD_DENIAL_ANCHOR, text) for text in others)
+@pytest.mark.parametrize("shape", _GATE_SHAPES)
+def test_a_refusal_of_the_gate_anywhere_but_the_opening_of_a_shell_error_is_no_shape(
+    shape,
+):
+    """A command that prints the text, a result that is no error, and a tool that is no shell
+    keep the class they had."""
+    text = _gate_texts()[shape]
+    printed = "Exit code 1\nthe hook said: " + text
+    assert ex.environment_shape("Bash", True, printed) is None
+    assert ex.classify_error("Bash", True, printed) in {"runtime-exit", "test-failure"}
+    assert ex.environment_shape("Bash", False, text) is None
+    assert ex.classify_error("Bash", False, text) is None
+    assert ex.environment_shape("Edit", True, text) is None
+    assert ex.classify_error("Edit", True, text) == "tool-error"
+
+
+def test_each_anchor_opens_its_own_text_of_the_gate_and_no_other():
+    """The gate and the extractor are held equal both ways: a text the gate gains, loses or words
+    anew at its opening fails here."""
+    texts, anchors = _gate_texts(), ex.GATE_DENIAL_ANCHORS
+    assert list(texts) == list(anchors) == _GATE_SHAPES
+    for shape, anchor in anchors.items():
+        opened = [other for other, text in texts.items() if _opens(anchor, text)]
+        assert opened == [shape], (shape, opened)
+    # the comparison can fail: a reworded opening, a cut inside a word
+    anchor, move = anchors["cd-denial"], texts["cd-denial"]
+    assert not _opens(anchor, move.replace("move", "change", 1))
+    assert not _opens(anchor[:-1], move)
 
 
 # (origin, is_error, text, the class it keeps): the three texts quoted inside other records, the
@@ -5443,9 +5484,9 @@ def test_a_usage_limit_stop_counts_once_in_the_main_walk_and_once_in_the_sub_age
 def test_the_aggregate_rolls_environment_up_by_shape_for_sessions_and_sub_agents(
     tmp_path, monkeypatch
 ):
-    """Two sleep refusals, a usage-limit stop and a gate denial in the main thread; two sleep
-    refusals in a Workflow agent. The refusals ran pytest, so before the class existed they were
-    filed as test failures."""
+    """Two sleep refusals, a usage-limit stop and two gate denials in the main thread; two sleep
+    refusals in a Workflow agent. The sleep refusals ran pytest and the gate's text on `$?` says
+    "failed", so before each had its shape they were filed as test failures."""
     sdir = tmp_path / "src"
     sid = "env00002-0000-0000-0000-000000000000"
     main_rows = [
@@ -5453,7 +5494,8 @@ def test_the_aggregate_rolls_environment_up_by_shape_for_sessions_and_sub_agents
             [
                 ("Bash", _SLEEP_DENIAL),
                 ("Bash", _SLEEP_DENIAL),
-                ("PowerShell", _gate_texts()[0]),
+                ("PowerShell", _gate_texts()["cd-denial"]),
+                ("Bash", _gate_texts()["status-denial"]),
             ]
         ),
         _limit_stop(),
@@ -5467,30 +5509,20 @@ def test_the_aggregate_rolls_environment_up_by_shape_for_sessions_and_sub_agents
 
     assert agg["schemaVersion"] >= 5
     s = agg["sessions"][0]
-    assert s["errorsByCategory"] == {"environment": 4}
-    assert s["environmentShapes"] == {
-        "sleep-denial": 2,
-        "usage-limit": 1,
-        "cd-denial": 1,
-    }
+    assert s["errorsByCategory"] == {"environment": 5}
+    seen = {"sleep-denial": 2, "usage-limit": 1, "cd-denial": 1, "status-denial": 1}
+    assert s["environmentShapes"] == seen
     assert s["subAgents"]["errorsByCategory"] == {"environment": 2}
     assert s["subAgents"]["environmentShapes"] == {"sleep-denial": 2}
 
     tax = agg["errorTaxonomy"]
-    assert tax["byCategory"]["environment"]["count"] == 4
+    assert tax["byCategory"]["environment"]["count"] == 5
     assert tax["byCategory"]["test-failure"]["count"] == 0
-    assert tax["environmentShapes"] == {
-        "sleep-denial": 2,
-        "usage-limit": 1,
-        "cd-denial": 1,
-    }
+    every = dict.fromkeys(["sleep-denial", "usage-limit", *_GATE_SHAPES], 0)
+    assert tax["environmentShapes"] == {**every, **seen}
     sub_tax = agg["subAgentErrorTaxonomy"]
     assert sub_tax["byCategory"]["environment"]["count"] == 2
-    assert sub_tax["environmentShapes"] == {
-        "sleep-denial": 2,
-        "usage-limit": 0,
-        "cd-denial": 0,
-    }
+    assert sub_tax["environmentShapes"] == {**every, "sleep-denial": 2}
     assert list(tax["byCategory"]) == ex.ERROR_CATEGORIES
 
 
@@ -5540,7 +5572,7 @@ def test_a_helper_with_an_error_of_its_own_goes_before_helpers_the_gate_denied_b
     _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows())
     helpers = sdir / sid / "subagents"
     denied = ex.MAX_SUBAGENT_EMIT_PER_SESSION + 1
-    denial = "PreToolUse:Bash hook error: " + _gate_texts()[0]
+    denial = "PreToolUse:Bash hook error: " + _gate_texts()["cd-denial"]
     worked = {"type": "assistant", "message": {"content": [_text("worked " * 80)]}}
     for i in range(denied):
         rows = [_A_TASK, worked, *_tool_error_rows([("Bash", denial)])]
@@ -6904,7 +6936,7 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 15, every v6 key kept, knowledgeUse v7's one new
+    """The schemaVersion is 16, every v6 key kept, knowledgeUse v7's one new
     session key (v8 then adds transcriptOmittedBytes, v9 none, v10 kitUsage, v14 cutReplies)
     holding homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
     knowledgeUse block, its version and that version's paragraph agree with the code."""
@@ -6912,7 +6944,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 15
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 16
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -6951,7 +6983,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     version = f'"schemaVersion": {ex.SCHEMA_VERSION},'
     assert version in doc
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
-    assert paragraph is not None and "skillFiles" in paragraph, paragraph
+    assert paragraph is not None and "environmentShapes" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
     # no paragraph of the current version.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
@@ -7429,6 +7461,122 @@ def test_a_session_started_elsewhere_is_measured_against_its_own_folder(
     in_service = uses[_KU_SID2]["homeReads"]["main"]
     assert in_service["root"] == ex.redact(str(below))
     assert _ku_seen(in_service) == {"readme": 1, "outsideRoot": 1}
+
+
+def _ku_git(folder, *args):
+    """git in `folder`, with an identity of its own and none of the variables a hook sets."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    who = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+    command = ["git", "-C", str(folder), *who, "-c", "commit.gpgsign=false", *args]
+    subprocess.run(command, check=True, capture_output=True, env=env)
+
+
+# Every folder of _ku_layouts whose docs/README.md the session reads.
+_KU_LAYOUT_FOLDERS = [
+    "team/team-project",
+    "team/orders",
+    "team/orders/.claude/worktrees/feat",
+    "team/orders-beside",
+    "team/billing",
+    "away/orders",
+    "shop/orders",
+    "shop/billing",
+    "away/shop-orders",
+    "repo",
+    "repo/apps/web",
+    "repo/apps/api",
+    "repo/.claude/worktrees/feat",
+    "repo/.claude/worktrees/feat/apps/web",
+    "repo/.claude/worktrees/other",
+    "away/repo",
+]
+
+
+@pytest.fixture(scope="module")
+def _ku_layouts(tmp_path_factory):
+    """A folder of real repositories. `team` is the specs layout: no repository, holding
+    `team-project`, whose map lists `orders`, and `orders` and `billing` beside it. `shop` is the
+    parent layout: the team folder is the repository that holds the map. `repo` is a project of
+    its own whose folder `apps/web` is one too. `orders` and `repo` have linked worktrees inside
+    their checkout, beside it and in `away`, `shop/orders` one in `away`; those of `repo` hold its
+    `.ai/`."""
+    space = tmp_path_factory.mktemp("layouts")
+    for name in ("team/team-project", "team/orders", "team/billing", "shop"):
+        (space / name).mkdir(parents=True)
+    for name in ("shop/orders", "shop/billing", "repo"):
+        (space / name).mkdir()
+    for name in ("team/team-project", "shop"):
+        (space / name / ".ai").mkdir()
+        (space / name / ".ai" / "team-map.md").write_bytes(_TEAM_MAP.encode("utf-8"))
+    for name in ("team/team-project", "team/billing", "shop", "shop/billing"):
+        _ku_git(space / name, "init", "-q")
+    for name, worktrees in {
+        "team/orders": [".claude/worktrees/feat", "../orders-beside", "../../away/orders"],
+        "shop/orders": ["../../away/shop-orders"],
+        "repo": [".claude/worktrees/feat", ".claude/worktrees/other", "../away/repo"],
+    }.items():
+        _ku_git(space / name, "init", "-q")
+        _ku_git(space / name, "commit", "-q", "--allow-empty", "-m", "start")
+        for worktree in worktrees:
+            _ku_git(space / name, "worktree", "add", "-q", "--detach", worktree)
+    (space / "team" / "orders" / "src").mkdir()
+    for name in ("repo", "repo/.claude/worktrees/feat", "away/repo"):
+        (space / name / ".ai").mkdir()
+        (space / name / "apps" / "web" / ".ai").mkdir(parents=True)
+    return space
+
+
+@pytest.mark.parametrize(
+    ("started", "run_from", "root"),
+    [
+        # the specs layout: the service is the project, not the specs repository beside it
+        ("team", "team/orders", "team/orders"),
+        ("team", "team/orders/src", "team/orders"),
+        ("team", "team/team-project", "team/team-project"),
+        ("team", "team/billing", "team/billing"),
+        ("team/billing", "team/orders", "team/billing"),
+        ("team", "away", "team"),
+        # the parent layout: the team folder is the project of each service in it
+        ("shop", "shop/orders", "shop"),
+        (".", "away/shop-orders", "shop"),
+        # a linked worktree inside the checkout is part of the checkout
+        ("team", "team/orders/.claude/worktrees/feat", "team/orders"),
+        ("repo", "repo/.claude/worktrees/feat", "repo"),
+        (".", "repo/.claude/worktrees/feat", "repo"),
+        # one anywhere else is the project when the session started above it, else its checkout is
+        ("team", "team/orders-beside", "team/orders-beside"),
+        ("team", "away/orders", "team/orders"),
+        ("repo", "away/repo", "repo"),
+        ("repo/.claude/worktrees", "repo/.claude/worktrees/feat", "repo/.claude/worktrees/feat"),
+        # a project that is one folder of its repository never widens to the repository
+        (
+            "repo",
+            "repo/.claude/worktrees/feat/apps/web",
+            "repo/.claude/worktrees/feat/apps/web",
+        ),
+        ("repo", "away/repo/apps/web", "repo/apps/web"),
+    ],
+)
+def test_the_reads_of_the_project_the_run_was_started_in_count_and_no_others(
+    started, run_from, root, _ku_layouts, tmp_path, monkeypatch
+):
+    """The session reads the module README of the same name in every folder. Those of the folders
+    below the root count, each once, and every other one is outside."""
+    space, cwd = _ku_layouts, str(_ku_layouts / started)
+    rows = [
+        _ku_read(f"r{n}", space / name / "docs" / "README.md", cwd)
+        for n, name in enumerate(_KU_LAYOUT_FOLDERS)
+    ]
+    store = _ku_write(tmp_path, cwd, rows)
+    out = space / run_from / "out"
+    assert _task_run(store, out, monkeypatch, "--self-check") == 0
+    (written,) = space.rglob("out/aggregate.json")  # under the kit project of the run
+    reads = _ku(json.loads(written.read_text(encoding="utf-8")))["homeReads"]["main"]
+    shutil.rmtree(written.parent)
+    folders = [space / name for name in _KU_LAYOUT_FOLDERS]
+    own = [folder for folder in folders if folder.is_relative_to(space / root)]
+    assert reads["root"] == ex.redact(str(space / root))
+    assert (reads["readme"], reads["outsideRoot"]) == (len(own), len(rows) - len(own))
 
 
 # One call each: (tool, a Read's path or a command, the skills it names). `{there}` is a folder

@@ -623,7 +623,7 @@ class LearningsRead:
 
 def _store_listing(folder: Path) -> tuple[list[Path], bool, int]:
     """The store's files, sorted by name: every `*.md` directly in `<folder>/.ai/learnings/` but
-    `README.md`, a `*.md` in a subfolder being no store file (G-4). Then whether anything stands
+    `README.md`, a `*.md` in a subfolder being no store file. Then whether anything stands
     at the store's path, and 1 when it is no folder that can be listed (a file where the folder
     belongs, a link that names nothing, or a folder this user may not list: a store that cannot
     be read, never no store), else 0."""

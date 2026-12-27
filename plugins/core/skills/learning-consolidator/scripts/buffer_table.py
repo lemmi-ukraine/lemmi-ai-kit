@@ -567,6 +567,34 @@ def unused_git_dir() -> str:
     return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
+def another_git_dir(root: Path) -> bool:
+    """Whether a yes for `root` may be another project's: `GIT_DIR`, which was left out, names another
+    git folder than the repository around `root`, and may name the project's own. No in a hook of
+    that repository, where both are one folder, and no for a `root` at the top of one."""
+    given = os.environ.get("GIT_DIR")
+    if given is None:
+        return False
+    kept = {k: v for k, v in os.environ.items() if k not in PINNED}
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    try:
+        # A relative `GIT_DIR` counts from the folder this process runs in.
+        own, named = (
+            subprocess.run(
+                [find_program("git"), *question],
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="surrogateescape",
+            ).stdout.split("\n")
+            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
+        )
+        return own[0] != "" and not os.path.samefile(own[1], named[1])
+    except (OSError, IndexError):
+        return True  # `GIT_DIR` names no git folder
+
+
 def _first_line(text: str) -> str:
     return next(
         (line.strip() for line in text.split("\n") if line.strip()), "no message"
@@ -902,7 +930,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"committed: {states.count('yes')} yes, {states.count('no')} no, "
         f"{states.count('unknown')} unknown"
-        f"{unused_git_dir() if states.count('yes') < len(states) else ''}"
+        f"{unused_git_dir() if states.count('yes') < len(states) or another_git_dir(root) else ''}"
     )
     flagged = False
     for reason, paths in unknown.items():

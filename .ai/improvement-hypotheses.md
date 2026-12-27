@@ -46,7 +46,7 @@
 ### [SKILL-MODIFIED] the session report names the skills read as files, and counts home reads for the project of the run
 - **Category:** Coverage
 - **Hypothesis:** By naming each skill whose `SKILL.md` a session read, we expect a retrospective to give a cause for a skill with no load that was followed from its file, because until now nothing in the extractor's output named it.
-- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none. The session that runs `hypothesis-validator` takes the count, by the date.
+- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15 or later, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none. The session that runs `hypothesis-validator` takes the count, by the date.
 - **Risk:** A read can be a review or an edit, so in a repository that maintains skills the count is high without any use.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-26 — the session report names the skills read as files, and counts home reads for the project of the run

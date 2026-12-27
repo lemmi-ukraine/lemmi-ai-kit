@@ -23,9 +23,10 @@ It is `no` when a task path has uncommitted changes, or when the session declare
 that still runs (`--running`, repeatable): its own background jobs and agents, which no command here
 can see. Notes, never a `no`: the commits not yet pushed, checked after a `git fetch` with prompts off
 and a 30-second limit that ends what git started too (a fetch that fails or times out says the push
-state is unknown), and the task's lessons. The operator pushes, and may keep the lessons
-uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
-another session's work in a shared checkout, is not the task's and does not count.
+state is unknown), and the task's lessons, except that a pipe, a socket or a device in the place of a
+lessons file is a `no` (below). The operator pushes, and may keep the lessons uncommitted, so neither
+is a reason to keep a session open. A file outside `--paths`, such as another session's work in a
+shared checkout, is not the task's and does not count.
 
 So no lessons path is a task path, and a session need not pass one. A lessons path is the legacy
 buffer `.ai/learnings.md`, the store `.ai/learnings/` or a path in it, read from the root:
@@ -77,7 +78,8 @@ with `sparse.expectFilesOutsideOfPatterns` on. In a sparse checkout, a git befor
 file that a person marked and deleted from one that is left out. A clean file marked
 `--assume-unchanged` is a `no` when a sparse checkout leaves out the `.gitattributes` that sets its
 line ends. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both names
-are given.
+are given. Two states of a marked file are a wrong `yes`: an empty file added with `git add -N`, and
+a file whose folder became a link to a folder that holds an equal file, unless the folder is given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -127,9 +129,18 @@ When the legacy buffer or one of the task's files cannot be read (an `OSError`, 
 file should be, or a symbolic link that names nothing), or `.ai/learnings/` cannot be listed, is a
 file or is a link that names nothing, the note says "lesson count for <slug> unknown: <what could
 not be read>" and gives no number: a store that could not be read is never reported as empty. A
-missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself is a
-store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
-`NotADirectoryError`, which is never a missing file.
+missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself, or a
+symbolic link there that names nothing, is a store that cannot be read. The system's error does not
+say so everywhere: under a file it is `NotADirectoryError` on macOS and Linux and `FileNotFoundError`
+on Windows, and under such a link always the second. So what stands above the path decides whether a
+file is missing (`nothing_at`).
+
+A pipe, a socket or a device in the place of the buffer or of one of the task's files, or a link that
+leads to one, is not opened, because a read of it can wait for ever. The count is unknown then, and
+the line is `no`, naming it and what to do, also when another of these files could not be read
+either. A link to `/dev/stdin`, `/dev/fd/<n>` or `/proc/<n>/fd/<n>`, by further links too, counts as
+one also when the null device or a file stands behind it. A link to the null device itself is an
+empty file.
 
 It reads the files of the checkout it runs in, and its kit project's: a build clone holds the task's
 commits but not the session's lessons, so run it where the session wrote them (with --paths) and
@@ -265,6 +276,10 @@ LESSONS_EXCLUDED = (f":(exclude){LEGACY}", f":(exclude){STORE}")
 # The lint's fence: one toggle per marker line, the markers themselves inside (checks.FENCE_RE).
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 ENTRY_HEAD = "### ["
+# What a link with one of these names opens is what the caller of this script holds open.
+CALLERS_FILE_RE = re.compile(
+    r"/dev/(?:stdin|stdout|stderr|fd/.*)|/proc/.*/fd/.*", re.IGNORECASE
+)
 TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
 # The folders a search for repositories inside a task path visits before it stops and says so.
@@ -280,6 +295,10 @@ class Unmeasured(Exception):
 
 class Unreadable(Exception):
     """A lessons file or the store folder that cannot be read: the count is unknown, never 0."""
+
+
+class NotARegularFile(Unreadable):
+    """A pipe, a socket or a device in the place of a lessons file: the line is `no` too."""
 
 
 # A copy of the support CLI's lemmi_ai_kit.programs (its docstring says why), kept equal to it
@@ -504,7 +523,7 @@ def entries(text: str) -> list[list[str]]:
     """Each entry's unfenced lines, its heading first.
 
     A `### [` heading outside a fenced block opens an entry; any other unfenced `## ` or `### `
-    heading closes it and opens none, so a `### ` heading without `[` is not an entry (G-5).
+    heading closes it and opens none, so a `### ` heading without `[` is not an entry.
     Lines are the store's one line model, the lint's: a CRLF and a lone CR each end a line, and
     then a line ends at the newline alone, so a line separator or a form feed inside a line ends
     nothing (`read_text` has already dropped a byte order mark)."""
@@ -526,19 +545,52 @@ def entries(text: str) -> list[list[str]]:
     return found
 
 
+def nothing_at(path: Path) -> bool:
+    """Whether a path the system did not find is missing: nothing stands there, and the nearest entry
+    above it is a folder, or a link to one. A file above it, for which Windows raises the same
+    `FileNotFoundError` as for a missing file, or a link that names nothing, there or above, is a
+    store that cannot be read."""
+    if os.path.lexists(path):
+        return False
+    above = next((each for each in path.parents if os.path.lexists(each)), None)
+    return above is None or os.path.isdir(above)
+
+
+def is_no_file(path: Path) -> bool:
+    """Whether `path` is a pipe, a socket or a device, or a link to one: a read of it can wait for
+    ever, and git carries a link to `/dev/stdin` into every clone. That one is told by its name, once
+    each link to a folder on the way is followed, because the caller's input behind it can be a file
+    or the null device too. A link to the null device itself says "nothing here" and is an empty file,
+    as for the lint (checks.read_text)."""
+    named = str(path)
+    for _ in range(40):  # as many links as Linux follows
+        folder = os.path.realpath(os.path.dirname(named))
+        named = os.path.join(folder, os.path.basename(named))
+        if CALLERS_FILE_RE.fullmatch(named) is not None:
+            return True
+        if not os.path.islink(named):
+            break
+        named = os.path.join(folder, os.readlink(named))
+    mode = os.stat(path).st_mode
+    ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+    return not ends and not os.path.samefile(path, os.devnull)
+
+
 def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
     """The file's text, as the lint reads it: one leading byte order mark dropped, bytes that are
     not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. Nothing
-    at the path is "" when `missing_ok`: no file holds no lesson.
+    at the path (`nothing_at`) is "" when `missing_ok`: no file holds no lesson.
 
-    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file
-    at `.ai` (`NotADirectoryError`) and a symbolic link that names nothing (`lstat` sees it, and
-    opening it fails), each a store that cannot be read, among them."""
+    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file at
+    `.ai` and a symbolic link that names nothing, at the path or at `.ai`, each a store that cannot
+    be read, among them. What is no file (`is_no_file`) is not opened: NotARegularFile."""
     path = root / relative
     try:
+        if is_no_file(path):
+            raise NotARegularFile(f"cannot read {relative} (not a regular file)")
         data = path.read_bytes()
     except OSError as exc:
-        if missing_ok and isinstance(exc, FileNotFoundError) and not path.is_symlink():
+        if missing_ok and isinstance(exc, FileNotFoundError) and nothing_at(path):
             return ""
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot read {relative} ({why})") from exc
@@ -550,17 +602,18 @@ def task_files(root: Path, slug: str) -> list[str]:
     """The task's own store files, sorted by path: `<slug>.md` and every `<slug>--<n>.md`.
 
     A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
-    file; a file at `.ai/learnings`, where the folder should be, a symbolic link there that names
-    nothing, a folder that cannot be listed, or a file at `.ai`, under which the folder's path
-    raises `NotADirectoryError`, is a store that cannot be read, never "no store"."""
+    file (`nothing_at`); a file at `.ai/learnings`, where the folder should be, a symbolic link
+    there that names nothing, a folder that cannot be listed, or a file or such a link at `.ai`, is
+    a store that cannot be read, never "no store"."""
     folder = root / STORE
     try:
         names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
-    except FileNotFoundError as exc:
-        if folder.is_symlink():
-            raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
-        return []
     except OSError as exc:
+        if isinstance(exc, FileNotFoundError):
+            if nothing_at(folder):
+                return []
+            if folder.is_symlink():
+                raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot list {STORE}/ ({why})") from exc
     if names is None:
@@ -575,18 +628,39 @@ def task_files(root: Path, slug: str) -> list[str]:
 
 def lessons_for(root: Path, slug: str) -> int:
     """The task's lessons: the legacy buffer's entries whose Context opens with the slug, quoted
-    or not, and every entry of the task's own store files. Unreadable when any of them is."""
+    or not, and every entry of the task's own store files. When any of them is Unreadable the others
+    are still looked at, and `told` says which one is raised."""
     opens = re.compile(rf"- \*\*Context\*\*:\s*[`'\"(\[]?{re.escape(slug)}(?![\w-])")
     count = 0
-    for entry in entries(read_text(root, LEGACY, missing_ok=True)):
-        context = next(
-            (line for line in entry if line.startswith("- **Context**:")), ""
-        )
-        if opens.match(context) is not None:
-            count += 1
-    for relative in task_files(root, slug):
-        count += len(entries(read_text(root, relative)))
+    failed: list[Unreadable] = []
+    try:
+        for entry in entries(read_text(root, LEGACY, missing_ok=True)):
+            context = next(
+                (line for line in entry if line.startswith("- **Context**:")), ""
+            )
+            if opens.match(context) is not None:
+                count += 1
+    except Unreadable as exc:
+        failed.append(exc)
+    try:
+        own = task_files(root, slug)
+    except Unreadable as exc:
+        own = []
+        failed.append(exc)
+    for relative in own:
+        try:
+            count += len(entries(read_text(root, relative)))
+        except Unreadable as exc:
+            failed.append(exc)
+    if failed:
+        raise told(failed)
     return count
+
+
+def told(failed: Sequence[Unreadable]) -> Unreadable:
+    """The failure that the line names: the first that makes it a `no` (NotARegularFile), else the
+    first of all."""
+    return next((each for each in failed if isinstance(each, NotARegularFile)), failed[0])
 
 
 # --- kit project: begin ---------------------------------------------------------------------------
@@ -1219,17 +1293,34 @@ def kit_lessons(kit: Path, slug: str) -> int:
     try:
         return lessons_for(kit, slug)
     except Unreadable as exc:
-        raise Unreadable(f"{exc} in the kit project {kit}") from exc
+        raise type(exc)(f"{exc} in the kit project {kit}") from exc
 
 
-def lessons_note(root: Path, slug: str, kit: Path | None = None) -> str:
-    """The lessons note; it names the store, and never gives a number it could not count."""
-    try:
-        count = lessons_for(root, slug) + (0 if kit is None else kit_lessons(kit, slug))
-    except Unreadable as exc:
-        return f"lesson count for {slug} unknown: {exc}"
+def no_regular_file(exc: Unreadable) -> str | None:
+    """The reason for `no`, with the way out, when the store holds a pipe, a socket or a device,
+    else None."""
+    if not isinstance(exc, NotARegularFile):
+        return None
+    return f"{exc}: put a regular file in its place or remove it"
+
+
+def lessons_note(
+    root: Path, slug: str, kit: Path | None = None
+) -> tuple[str, str | None]:
+    """The lessons note, and a reason for `no` (`no_regular_file`). The note names the store, and
+    never gives a number it could not count."""
+    count = 0
+    failed: list[Unreadable] = []
+    for counted, store in ((lessons_for, root), (kit_lessons, kit)):
+        try:
+            count += 0 if store is None else counted(store, slug)
+        except Unreadable as exc:
+            failed.append(exc)
+    if failed:
+        exc = told(failed)
+        return f"lesson count for {slug} unknown: {exc}", no_regular_file(exc)
     where = "" if kit is None else f", here and in the kit project {kit}"
-    return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/{where}"
+    return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/{where}", None
 
 
 def push_note(root: Path, fetch: bool) -> str:
@@ -2085,7 +2176,7 @@ def group_state(
 def group_kit(slug: str) -> tuple[Path, str, str | None]:
     """For groups: the kit project of the working folder (the working folder itself when it has
     none or it cannot be measured), the lessons note counted in its store, and the reason when it
-    cannot be measured. Only files are read here: no git."""
+    cannot be measured or by `no_regular_file`. Only files are read here: no git."""
     try:
         found = kit_project(str(Path.cwd()))
     except KitProjectUnknown as exc:
@@ -2095,13 +2186,9 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
         return Path.cwd(), unknown, f"kit project unknown: {exc}"
     kit = Path(found) if found is not None else Path.cwd()
     try:
-        count = lessons_for(kit, slug)
+        count = kit_lessons(kit, slug)
     except Unreadable as exc:
-        return (
-            kit,
-            f"lesson count for {slug} unknown: {exc} in the kit project {kit}",
-            None,
-        )
+        return kit, f"lesson count for {slug} unknown: {exc}", no_regular_file(exc)
     note = f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/ of the kit project {kit}"
     return kit, note, None
 
@@ -2244,14 +2331,18 @@ def report(args: argparse.Namespace) -> int:
     reasons += team_reasons(root, kit)
     if unknown is not None:
         reasons.append(f"kit project unknown: {unknown}")
+        lessons = (
+            f"lesson count for {args.slug} unknown: the kit project could not be measured"
+        )
+    else:
+        lessons, refused = lessons_note(root, args.slug, kit)
+        reasons += [refused] if refused is not None else []
     pushed = push_note(root, fetch=not args.no_fetch)
     notes = [
         *nested_notes,
         *unread,
         f"{root.name}: {pushed}" if nested else pushed,
-        lessons_note(root, args.slug, kit)
-        if unknown is None
-        else f"lesson count for {args.slug} unknown: the kit project could not be measured",
+        lessons,
         *map(scratch_note, args.scratch),
     ]
     if ignored:

@@ -1581,7 +1581,8 @@ def _lint_learnings(
     a usage error when named. A part that cannot be read prints its NOT CHECKED line in both
     modes and is handed back as a check that did not run, so the command's one exit order
     decides the exit: 1 beside a failing finding, else 2, never the 0 a skipped file gives. A
-    file standing at `.ai` is such a store, both parts NOT CHECKED, never one not found.
+    file standing at `.ai`, or a link there that points nowhere, is such a store, both parts NOT
+    CHECKED, never one not found.
     """
     store = checks.read_learnings_store(root)
     legacy = checks.display_path(checks.target_path("learnings", root), root)
@@ -2098,17 +2099,32 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
 def _lint_data_file(
     root: Path, name: str, named: bool, since: date | None, inventory_only: bool
 ) -> _LintRun:
-    """The changelog or the hypotheses ledger, one file, linted or listed."""
+    """The changelog or the hypotheses ledger, one file, linted or listed.
+
+    Only a missing one is not found: skipped under `all`, a usage error when named. Whatever
+    else stands there and cannot be read, a pipe, a folder or a link to nothing among them,
+    prints its NOT CHECKED line and is handed back as a check that did not run. So does one in a
+    folder that is a link to nothing."""
     path = checks.target_path(name, root)
     where = checks.display_path(path, root)
-    if not path.is_file():
-        # An explicitly named missing file is a user error. Under `all` it is not: a project
-        # may not have scaffolded every log yet, and nothing to lint is not a lint failure.
-        if named:
-            raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
-        print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0, read=False)
-    text = checks.read_text(path)
+    try:
+        text = checks.read_text(path)
+    except OSError as error:
+        missing = isinstance(error, FileNotFoundError) and not path.is_symlink()
+        if missing and not checks.in_a_dead_link(path):
+            # An explicitly named missing file is a user error. Under `all` it is not: a project
+            # may not have scaffolded every log yet, and nothing to lint is not a lint failure.
+            if named:
+                raise _UsageError(
+                    f"no such file: {where} (run `scaffold` to create it)"
+                ) from error
+            print(checks.ascii_safe(f"{where}: not found, skipped"))
+            return _LintRun(0, read=False)
+        # Its own place, not where a link points.
+        where = path.relative_to(root).as_posix()
+        why = type(error).__name__
+        print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
+        return _LintRun(0, (f"the {name} file was not read ({where})",))
     if inventory_only:
         for line in checks.heading_inventory(text, where):
             print(checks.ascii_safe(line))

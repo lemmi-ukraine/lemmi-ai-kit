@@ -291,9 +291,12 @@ NEVER_COPY = (
 # Contents that make a file a credential whatever its name; the reason is printed, never the bytes.
 CREDENTIAL_CONTENT = (
     (rb"PRIVATE KEY( BLOCK)?-----", "holds a private key"),
-    # The first line of an SSH2 key and of a PuTTY key.
+    # The first and the last line of an SSH2 key; the first line of a PuTTY key, the one above its
+    # private part and those below it. The number or the code behind a name is part of the shape, so
+    # a text about these lines is copied.
     (
-        rb"---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:",
+        rb"---- (?:BEGIN|END) SSH2 [A-Z0-9 ]*PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:"
+        rb"|(?<![\w-])Private-(?:Lines:[ \t]*[0-9]|(?:MAC|Hash):[ \t]*[0-9A-Fa-f]{16})",
         "holds a private key",
     ),
     (rb'"type"\s*:\s*"service_account"', "holds a service-account key"),
