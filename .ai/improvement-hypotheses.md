@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-27
+
+### [SKILL-MODIFIED] the clean-up gates follow a path in a file to where it leads, never pass beside something they could not open, and count no sketch in a spec folder as code
+- **Category:** Quality
+- **Hypothesis:** By following each path in a file on the disk, we expect the clean-up gates to pass no file that a document or a program still reads by a path, and to stop no row for a line that the clean-up plan itself wrote, because the gates compared text until now, and each way to write a path that they did not know passed.
+- **Signal:** The next two clean-ups of this repository's maintainers that run on an Orchestration build carrying this change, by 2027-03-31, read from each clean-up's report: the exit code of `refs` and `fundep` for each target, and each dead reference that the sweep of Step 4b finds after the removal. Confirmed when no file that both gates passed is found to be read by a path in a file of a listed type, and no row was stopped by the plan's own line; refuted by one such file or one such row; inconclusive with fewer than two clean-ups by the date. A single file that a document names from inside its initiative is a stated limit and does not refute. The session that runs `hypothesis-validator` takes the count, by the date.
+- **Risk:** A person who trusts the wider search reads the limits less: a path that a program puts together in several lines is still not seen.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — the clean-up gates follow a path in a file to where it leads, never pass beside something they could not open, and count no sketch in a spec folder as code
+
 ## 2026-12-26
 
 ### [SKILL-MODIFIED] workers read free memory before a heavy run, and end every program a time limit stops
@@ -46,7 +56,7 @@
 ### [SKILL-MODIFIED] the session report names the skills read as files, and counts home reads for the project of the run
 - **Category:** Coverage
 - **Hypothesis:** By naming each skill whose `SKILL.md` a session read, we expect a retrospective to give a cause for a skill with no load that was followed from its file, because until now nothing in the extractor's output named it.
-- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none. The session that runs `hypothesis-validator` takes the count, by the date.
+- **Signal:** The first retrospective of this repository's maintainers on an installed build with `schemaVersion` 15 or later, by 2027-03-31, read from its report and its `aggregate.json`: for each skill under Skills Never Used that has a `skillFiles` count in the window, the report names the sessions that read it. Confirmed when it does so for every such skill; refuted when it leaves one out; not measurable when there is none. The session that runs `hypothesis-validator` takes the count, by the date.
 - **Risk:** A read can be a review or an edit, so in a repository that maintains skills the count is high without any use.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-26 — the session report names the skills read as files, and counts home reads for the project of the run

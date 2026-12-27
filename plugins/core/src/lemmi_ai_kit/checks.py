@@ -27,10 +27,12 @@ Windows, macOS and Linux where the originals only ever ran on one:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import itertools
 import os
 import re
+import stat
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -91,14 +93,32 @@ def find_project_root(start: Path | None = None) -> Path | None:
     return None
 
 
+class NotARegularFile(OSError):
+    """A pipe, a socket or a device where a file is expected. A class of its own, because a run
+    names a file it could not read by its path and the class of the error."""
+
+
+def _refuse_a_pipe(path: Path) -> None:
+    """Raise `NotARegularFile` for a pipe, a socket or a device at `path`, or a link to one: a read
+    of one can wait for ever, and git carries a link to `/dev/stdin` into every clone. Two reads
+    end at once and are left alone: a folder's fails in the system's own words, and the null
+    device, which a link names to say "nothing here", is an empty file to every reader."""
+    mode = os.stat(path).st_mode
+    ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+    if not ends and not os.path.samefile(path, os.devnull):
+        raise NotARegularFile(errno.EINVAL, "not a regular file", str(path))
+
+
 def read_text(path: Path) -> str:
-    """Read a text file the way a lint must: never crash, never trip over a byte-order mark.
+    """Read a text file the way a lint must: never crash, never wait, never trip over a byte-order
+    mark. A pipe or a device is not opened (`_refuse_a_pipe`).
 
     `utf-8-sig` strips a BOM when one is present and is a no-op when it is not. A file
     written by a Windows editor can carry one, and a BOM left in place silently breaks the
     very first line's `## heading` or `---` match. `errors="replace"` keeps a mis-encoded
     file reportable rather than fatal.
     """
+    _refuse_a_pipe(path)
     return path.read_text(encoding="utf-8-sig", errors="replace")
 
 
@@ -1217,7 +1237,7 @@ def learning_entries(text: str) -> list[tuple[int, str]]:
     """Each entry of a learnings file as `(line, title)`: a `### [` heading outside a fence.
 
     A fenced example of the format, a `### ` heading without `[`, and a deeper or an indented
-    heading are not entries (the spec's G-5). Only the listing and the counting read this; the
+    heading are not entries. Only the listing and the counting read this; the
     lint still parses every `### ` heading and reports one whose title is not
     `[YYYY-MM-DD] title`. Read with `startswith`, which a heading of many spaces cannot slow.
     """
@@ -1238,12 +1258,11 @@ class LearningsStore:
     the store is then not found, never empty. `texts` holds each file read, as `(path, text)`.
     `unreadable` holds each part that could not be read, as `(path, why)`, in the same order: a
     file whose opening raises an `OSError` (a folder where a file is expected does), and the
-    folder when it cannot be listed or is not a folder (the spec's G-3: a store that cannot be
-    read, never no store). A path that cannot even be looked at is such a part, never a missing
-    one: under a file standing at `.ai` both paths raise `NotADirectoryError`, so both are named
-    (G-3 as written, the coordinator's ruling of 2026-12-14). `nested` names every `*.md` below
-    the folder's top level, which no reader lists (G-4). Every path is relative to the project
-    root.
+    folder when it cannot be listed or is not a folder (a store that cannot be read, never no
+    store). A path that cannot even be looked at is such a part, never a missing one: under a file
+    standing at `.ai` both paths raise `NotADirectoryError`, so both are named, and so they are when
+    `.ai` is a link that points nowhere (`in_a_dead_link`). `nested` names every `*.md` below the
+    folder's top level, which no reader lists. Every path is relative to the project root.
     """
 
     found: bool
@@ -1303,6 +1322,12 @@ def _standing(path: Path) -> tuple[bool, str | None]:
     return True, None
 
 
+def in_a_dead_link(path: Path) -> bool:
+    """Whether the folder of `path`, a missing file, is a link that points nowhere: what the project
+    keeps there cannot be seen, which is not the same as missing."""
+    return path.parent.is_symlink() and not os.path.exists(path.parent)
+
+
 def read_learnings_store(root: Path) -> LearningsStore:
     """Read the learnings store of the project at `root`: the one listing every reader shares."""
     legacy = target_path("learnings", root)
@@ -1313,6 +1338,9 @@ def read_learnings_store(root: Path) -> LearningsStore:
     # A legacy buffer that cannot be looked at is listed, and reading it fails the same way.
     legacy_there, _ = _standing(legacy)
     folder_there, folder_blocked = _standing(folder)
+    if not legacy_there and in_a_dead_link(legacy):  # the folder `.ai`, of both
+        legacy_there = folder_there = True
+        folder_blocked = FileNotFoundError.__name__
     nested: tuple[str, ...] = ()
     if legacy_there:
         listed.append((_FILE_TARGETS["learnings"], legacy))
@@ -2177,6 +2205,35 @@ def unused_git_dir() -> str:
     return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
+def another_git_dir(root: Path) -> bool:
+    """Whether a yes for `root` may be another project's: `GIT_DIR`, which was left out, names another
+    git folder than the repository around `root`, and may name the project's own. No in a hook of
+    that repository, where both are one folder, and no for a `root` at the top of one."""
+    given = os.environ.get("GIT_DIR")
+    if given is None:
+        return False
+    kept = git_environment()
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    try:
+        # A relative `GIT_DIR` counts from the folder this process runs in.
+        own, named = (
+            subprocess.run(
+                [find_program("git"), *question],
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="surrogateescape",
+                timeout=_GIT_TIMEOUT_SECONDS,
+            ).stdout.split("\n")
+            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
+        )
+        return own[0] != "" and not os.path.samefile(own[1], named[1])
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return True  # `GIT_DIR` names no git folder
+
+
 class AnchorState(Enum):
     """What git says about one anchor.
 
@@ -2213,30 +2270,32 @@ _NOT_CHECKED = AnchorVerdict(AnchorState.NOT_CHECKED)
 
 @dataclass(frozen=True)
 class RefCensus:
-    """How many refs each namespace held when the run asked git, as `describe` prints them."""
+    """How many refs each namespace held when the run asked git, as `describe` prints them, and
+    what the line adds where they may be another project's (`another_git_dir`)."""
 
     heads: int
     remotes: int
     tags: int
     backups: int
     other: int
+    unused: str = ""
 
     @classmethod
-    def of(cls, refs: Sequence[str]) -> RefCensus:
+    def of(cls, refs: Sequence[str], unused: str = "") -> RefCensus:
         """Count full ref names by the namespace each sits under. A ref sits under one."""
         heads = sum(ref.startswith(_HEADS_PREFIX) for ref in refs)
         remotes = sum(ref.startswith(_REMOTES_PREFIX) for ref in refs)
         tags = sum(ref.startswith(_TAGS_PREFIX) for ref in refs)
         backups = sum(ref.startswith(BACKUP_REF_PREFIXES) for ref in refs)
         other = len(refs) - heads - remotes - tags - backups
-        return cls(heads, remotes, tags, backups, other)
+        return cls(heads, remotes, tags, backups, other, unused)
 
     def describe(self) -> str:
         """The one line a run prints, so a reader can tell what the classes were judged against."""
         return (
             f"anchor refs seen: heads {self.heads}, remotes {self.remotes}, "
             f"tags {self.tags}, backups {self.backups}, other {self.other} "
-            f"(backups: {', '.join(BACKUP_REF_PREFIXES)})"
+            f"(backups: {', '.join(BACKUP_REF_PREFIXES)}){self.unused}"
         )
 
 
@@ -2301,7 +2360,8 @@ class AnchorResolver:
             except _GitUnavailable as exc:
                 self.not_checked = str(exc)
             else:
-                self._census = RefCensus.of(refs)
+                unused = unused_git_dir() if another_git_dir(self.root) else ""
+                self._census = RefCensus.of(refs, unused)
         return self._census
 
     def _classify(self, token: str) -> AnchorVerdict:
@@ -3429,11 +3489,12 @@ def _folders_above(root: Path) -> tuple[tuple[Path, str], ...]:
 def _read_standing(path: Path) -> tuple[bool, bytes | None, str | None]:
     """Whether anything stands at `path`, its bytes, and why they cannot be read. A folder or a
     link that names nothing stands there (`_standing` finds it), and reading it then fails: it is
-    a file that cannot be read, never an absent one."""
+    a file that cannot be read, never an absent one. So is a pipe or a device, which is not opened."""
     there, blocked = _standing(path)
     if not there or blocked is not None:
         return there, None, blocked
     try:
+        _refuse_a_pipe(path)
         return True, path.read_bytes(), None
     except OSError as error:
         return True, None, type(error).__name__
@@ -3495,7 +3556,7 @@ def _config_tracking(root: Path) -> str:
     `AnchorResolver` starts git. A git that fails, cannot start or does not answer in time is
     an answer of its own, never tracked or untracked. For a work tree that only `GIT_DIR` leads to,
     the repository around it answers, or none, so an answer other than tracked names that variable
-    (`unused_git_dir`)."""
+    (`unused_git_dir`), and tracked does where it may be that repository's (`another_git_dir`)."""
     try:
         done = subprocess.run(
             [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
@@ -3508,7 +3569,7 @@ def _config_tracking(root: Path) -> str:
     except (OSError, subprocess.SubprocessError):
         return CONFIG_UNANSWERED
     if done.returncode == 0 and done.stdout:
-        return CONFIG_TRACKED
+        return CONFIG_TRACKED + (unused_git_dir() if another_git_dir(root) else "")
     answer = CONFIG_UNTRACKED if done.returncode == 0 else CONFIG_UNANSWERED
     return f"{answer}{unused_git_dir()}"
 
@@ -3613,7 +3674,7 @@ def instructions_report(
     stand on a line of their own, outside it, since Codex loads that file whole and spends
     `project_doc_max_bytes` on project files only, and a global file that cannot be read is a NOTE
     beside the verdict. Every `#` heading from the cut line on is listed, the heading on
-    the cut line among them (the spec's G-9): its section is lost. At a budget of 0 the cut is
+    the cut line among them: its section is lost. At a budget of 0 the cut is
     before line 1, and every heading is listed."""
     root_file = files.root_file
     if root_file is None:
@@ -3805,7 +3866,7 @@ def _buffer_titles(text: str) -> frozenset[str]:
 
     Read with `startswith`, not the entry pattern, which a heading of many spaces turns
     quadratic. An entry above the first `## ` counts: its title is in the file all the same. A
-    heading without `[` is no entry (the spec's G-5) but is kept here: a `Lessons:` title always
+    heading without `[` is no entry but is kept here: a `Lessons:` title always
     opens with its date bracket, so such a heading can never match one. Lines are the store's
     one line model, the inventory's: the text as `read_text` gives it, split on the newline
     alone (`newline_lines`), so a line separator or a form feed inside a line ends nothing, and
@@ -4449,7 +4510,7 @@ def inventory(text: str, where: str) -> list[str]:
     """A learnings file's per-section counts plus every `line<TAB>title`.
 
     An entry is a `### [` heading outside a fenced block and a section a `## ` heading outside
-    one, as `learning_entries` reads them (the spec's G-5), so a fenced example and a heading
+    one, as `learning_entries` reads them, so a fenced example and a heading
     without `[` are neither counted nor listed. Lines are numbered on the newline alone, as git
     numbers them. The changelog and the hypotheses ledger, whose entries open with no bracket,
     are listed by `heading_inventory`.

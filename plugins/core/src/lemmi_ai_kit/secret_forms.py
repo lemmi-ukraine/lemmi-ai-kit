@@ -11,8 +11,8 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    tests/test_secret_forms.py compares them. Not taken over is what the script masks by the words
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
-   hexadecimal texts, which are masked too. The other way round, only this module reads a `\\_` as `_`:
-   the script leaves a key that Markdown shows so as it is, and does not report it.
+   hexadecimal texts, which are masked too. Both read a `_` with backslashes before it as a plain one as
+   well, see `further_readings`.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -54,8 +54,7 @@ class SecretForm:
     run: re.Pattern[str] | None = None
 
 
-# What is not found, for a caller to print, one sentence on a line. None of them holds a value. The
-# session report's script misses one thing more, a key with `\_` for `_`: see rule 2 above.
+# What is not found, for a caller to print, one sentence on a line. None of them holds a value.
 LIMITS: tuple[str, ...] = (
     "A key of a form that is not in the list is not found.",
     "A key that is split over two lines is not found.",
@@ -68,7 +67,7 @@ LIMITS: tuple[str, ...] = (
     "These pass on purpose: words or numbers after sk-, small words after glpat- or GOCSPX-, and a"
     " value that ends in 12 equal characters.",
     "In a private_key field these pass too: a value in <...> or ${...}, most paths, a short value, and"
-    " a key in short groups with a colon, a hyphen or a space between them, as hex can be written.",
+    " a key in short groups with a colon, a hyphen, a space or backslashes between them, as in hex.",
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
@@ -250,6 +249,15 @@ FORMS: tuple[SecretForm, ...] = (
     ),
 )
 
+# Every backslash before a `_`. A match begins only at the first of them: tried from each, a long run
+# would take minutes. The pattern looks behind that one only after it, which is several times as fast.
+_EVERY_BACKSLASH_RE = re.compile(r"\\(?<!\\\\)\\*(?=_)")
+# The last backslash before a `_`, and a `_` with only one.
+_LAST_BACKSLASH_RE = re.compile(r"\\(?=_)")
+_ONE_BACKSLASH_RE = re.compile(r"\\(?<!\\\\)_")
+# The name of the field `private_key`, written plain, before a value with a `\\_`.
+_PLAIN_FIELD_RE = re.compile(r'"private_key"(?=\s*:\s*"[^"]*\\\\_)')
+
 # A file whose name ends in one of these after a dot, such as `.env.example`, is an example without
 # secrets.
 EXAMPLE_ENDINGS = ("example", "sample", "template", "dist")
@@ -322,7 +330,7 @@ def secrets_in(content: bytes) -> tuple[Finding, ...]:
     a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
 
     Markdown can write a `_` as `\\_`, and its page shows the key all the same. So each reading that
-    holds a `\\_` is searched a second time with `_` in its place.
+    holds a `\\_` is searched again, see `further_readings`.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
@@ -344,12 +352,35 @@ def _wide_readings(content: bytes) -> Iterator[str]:
             yield content[start:].decode(encoding, errors="replace")
 
 
-def _findings(text: str) -> list[Finding]:
-    """The values of `text`, then its values with each `\\_` read as `_`. One that both hold is given
-    twice."""
-    found = _values(text)
+def further_readings(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
+    """`text` as Markdown shows it, with the pattern of what is left out. None without a `\\_`.
+
+    First without every backslash before a `_`, since JSON doubles them, as in a notebook. Where the
+    field `private_key` has its plain name, no Markdown wrote it, and two backslashes before a `_` in
+    its value are those of a Windows path. So that name is changed, to one of the same length, and its
+    form passes over the field.
+
+    Then, when a `_` with one backslash and one with more are there, without the last backslash of
+    each: next to such a value the first reading can add a character to it, or pass over its field."""
+    if "\\_" not in text:
+        return
+    named = _PLAIN_FIELD_RE.sub('"private-key"', text)
+    yield _EVERY_BACKSLASH_RE.sub("", named), _EVERY_BACKSLASH_RE
+    if "\\\\_" in text and _ONE_BACKSLASH_RE.search(text):
+        yield from one_backslash_less(text)
+
+
+def one_backslash_less(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
+    """`text` without the last backslash before each `_`, as `further_readings` gives its readings."""
     if "\\_" in text:
-        found += _values(text.replace("\\_", "_"))
+        yield text.replace("\\_", "_"), _LAST_BACKSLASH_RE
+
+
+def _findings(text: str) -> list[Finding]:
+    """The values of `text`, then those of its further readings. One that two hold is given twice."""
+    found = _values(text)
+    for reading, _ in further_readings(text):
+        found += _values(reading)
     return found
 
 

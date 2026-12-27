@@ -66,7 +66,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -237,7 +237,13 @@ def read(workspace_folder: Path, path: Path) -> dict[str, Entry] | None:
     naming the first's line, since no reader can tell which one the last write made. Then the
     first line that is no record of the block's grammar is could not measure at that line.
     """
-    blocks = workspace.marked_blocks(workspace_folder, path, workspace.PROVENANCE)
+    return entries_in(
+        workspace.marked_blocks(workspace_folder, path, workspace.PROVENANCE)
+    )
+
+
+def entries_in(blocks: Sequence[workspace.MarkedBlock]) -> dict[str, Entry] | None:
+    """What `read` gives for `blocks`, the provenance blocks of one file, wherever it was read."""
     if not blocks:
         return None
     if len(blocks) > 1:
@@ -257,6 +263,16 @@ def read(workspace_folder: Path, path: Path) -> dict[str, Entry] | None:
         if what is not None:
             raise CouldNotMeasure(blocks[0].path, line.number, what)
     return {draft.service: draft.entry() for draft in drafts}
+
+
+def by_service(block: workspace.MarkedBlock) -> Iterator[tuple[str, str]]:
+    """Each line of `block` with the service line it stands under, empty above the first: no other
+    record names its service."""
+    service = ""
+    for line in block.body:
+        if line.text.startswith(f"{_SERVICE} "):
+            service = line.text
+        yield service, line.text
 
 
 def _defect(text: str) -> str | None:
@@ -412,6 +428,17 @@ NEVER_COMPARED = (
     "{paths}: a submodule, or a link git's list cannot follow, which is not compared"
 )
 
+# The last way out of a block that cannot be read, with what it costs the team. It stands behind a
+# way that loses nothing.
+LAST_WAY = (
+    "only when that cannot be done, delete the whole provenance block and write the map again: a "
+    "service not cloned here then loses its record, and an old value counts as typed"
+)
+REPAIR = (
+    "repair it by hand (`git log -p` on that file shows what it held before); "
+    f"{LAST_WAY}"
+)
+
 # What each reason prints after `unknown: `: `{service}` is the service's name, `{paths}` the
 # reason's paths, joined by `, `, and `{where}` the block's defect with its map file and line.
 _REASON_TEXTS = {
@@ -424,8 +451,7 @@ _REASON_TEXTS = {
         "approves records them"
     ),
     Reason.BLOCK_UNREADABLE: (
-        "the provenance block cannot be read: {where}; deleting the block lets the next "
-        "write start over"
+        f"the provenance block cannot be read: {{where}}; {REPAIR}"
     ),
     Reason.NO_FOLDER: (
         "no service repository directly inside the workspace is named {service}"
@@ -632,6 +658,11 @@ class Judged:
         if states == (State.UNCHANGED, State.CHANGED):
             return State.ONLY_SHARED
         return self.clone.state
+
+    @property
+    def asks_for_a_pull(self) -> bool:
+        """Whether `note` says to pull the team project."""
+        return self.shared is not None and self.shared.state is State.CHANGED
 
     @property
     def measured(self) -> str:

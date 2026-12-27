@@ -37,9 +37,9 @@ chain below lands, never into that chain's open branch, which would put its comm
 the other initiative's pull request. The rule stays the operator's to waive, so do not
 waive it for them. Ask only when the chain below has already landed on the trunk as new
 commits: `git cherry origin/<trunk> HEAD` marks a commit landed by rebase or cherry-pick with `-`,
-but a squash merge of several commits leaves every row `+`, so on a squash-merging trunk check
-whether the chain's pull requests are merged. Then recommend the trunk, with the preview below as
-the cost of staying on the chain.
+or with `+` when the trunk had changed a line beside its change, and a squash merge of several
+commits leaves every row `+`: at a `+`, check whether the chain's pull requests are merged. Then
+recommend the trunk, with the preview below as the cost of staying on the chain.
 
 ```bash
 git merge-tree --write-tree --name-only origin/<trunk> HEAD

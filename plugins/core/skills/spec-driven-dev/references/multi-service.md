@@ -81,9 +81,10 @@ lines whole. What to do at each:
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
-  `service-index` stops on it too, deleting the block lets the next write start over, and if not,
-  the next write replaces it; no service repository directly inside the workspace has the row's
-  exact name (the line reads
+  `service-index` stops on it too, repair it there by hand (deleting the block is the last way, and
+  costs each service not cloned here its record), and if not, a write with `--accept <service>`
+  replaces the line where that service is cloned, and else you repair it by hand; no
+  service repository directly inside the workspace has the row's exact name (the line reads
   `no service repository directly inside the workspace is named <service>`: no such folder, a folder
   that is no git repository, the specs repository, a child link, or a name in another form such as
   another case); the block has no entry for the service; the last write could not read one of the
@@ -133,7 +134,7 @@ service's name in front; a name printed with a `?` is not the real one, which
 person and offer the update (kit-setup's [workspace
 mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no untracked or ignored source file.
+date, no sparse checkout, no edit and no untracked or ignored source file.
 
 - At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
   ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
@@ -142,9 +143,9 @@ date, with no edit and no untracked or ignored source file.
   person's own: ask whether to switch to the named branch first, or leave the write to a clone that
   stands on it. A file marked `(gone)` that your clone still holds after the pull is one git ignores
   there: the write must come from a clone without it.
-- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
-  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
-  because that records your own files as the team's map.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch and
+  is checked out whole. In a clone on another branch, in a sparse checkout, or with commits or edits
+  of its own, never write with `--accept`, because that records what your clone holds as the team's map.
 - In a fork, or in a team that works on another branch than the one the line names, a difference can
   stay though the row is right, and `matches the map` says nothing about the team's branch: read the
   files on the team's own branch, and write nothing because of the line.

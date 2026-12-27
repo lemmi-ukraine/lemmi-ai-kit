@@ -1207,6 +1207,21 @@ def test_a_sweep_finds_a_name_whose_accent_is_a_character_of_its_own(
     assert other.returncode == 1, _both(other)
 
 
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_sweep_finds_a_name_that_holds_both_forms_of_an_accent(
+    consumer: Consumer, sweep: str
+) -> None:
+    """Such a name, put together from two sources, is neither of its two Unicode forms."""
+    name = ".specs/caf\u00e9-cafe\u0301"
+    assert name not in {unicodedata.normalize(form, name) for form in ("NFC", "NFD")}
+    _write(consumer.repo, f"{name}/rates.json", "{}\n")
+    _write(consumer.repo, "src/run.py", f'RATES = open("{name}/rates.json")\n')
+
+    result = _audit(consumer, sweep, "--target", name)
+
+    assert result.returncode == 1, _both(result)
+
+
 _FORMS = {
     "./.specs/billing": ".",
     ".specs//billing": ".",
@@ -1393,6 +1408,7 @@ _GATES = {
 }
 _SEARCHED = "  searched in : "
 _HOLDS_THE_SCRIPT = "it holds this script, the working folder lies elsewhere"
+_BESIDE = "a repository beside the searched folders"
 
 
 def _project(consumer: Consumer) -> dict[str, int]:
@@ -1420,7 +1436,9 @@ def test_a_plugin_whose_folder_is_under_git_reads_the_project(
     place = tmp_path.resolve().as_posix()
     around = f"{' ' * len(_SEARCHED)}{place}\n"
     aside = f"  not searched: {place}/plugin cache ({_HOLDS_THE_SCRIPT})\n"
-    same = after.stdout.replace(around, "").replace(aside, "")
+    # The folder around both lies beside those of other tests.
+    same = re.sub(rf".* \({_BESIDE}\)\n", "", after.stdout)
+    same = same.replace(around, "").replace(aside, "")
     assert same == before.stdout, _both(before) + _both(after)
 
 
@@ -2080,7 +2098,7 @@ def test_the_call_that_leaves_hits_out_stands_after_each_file_that_holds_one(
 
     result = _audit(inside, sweep, "--target", ".specs/billing")
     before, call, _ = result.stdout.partition("\n  --within ")
-    _write(service, "run.sh", "cat .specs/billing-v2/design.md\n")
+    _write(service, "run.sh", "cat .specs/billing-v2\n")
     own = _audit(inside, sweep, "--target", ".specs/billing")
 
     assert result.returncode == 1 and call, _both(result)
@@ -2180,7 +2198,8 @@ def test_a_repository_that_only_holds_the_script_is_named_and_not_searched(
     place = aside.resolve().as_posix()
     assert _passed_over(apart.stdout) == {place: _HOLDS_THE_SCRIPT}
     assert "script aside/run.sh" not in apart.stdout, _both(apart)
-    assert _passed_over(inside.stdout) == _passed_over(none.stdout) == {}
+    beside = {} if gate == "evidence" else {place: _BESIDE}
+    assert _passed_over(inside.stdout) == _passed_over(none.stdout) == beside
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
@@ -2217,13 +2236,63 @@ def test_a_sweep_names_what_it_cannot_open(consumer: Consumer, sweep: str) -> No
     (repo / "listed").chmod(0o444)
     try:
         result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+        _write(repo, "open.sh", "cat tasks/fix.md\n")
+        found = _audit(consumer, sweep, "--target", "tasks/fix.md")
     finally:
         (repo / "dark").chmod(0o755)
         (repo / "listed").chmod(0o755)
 
     rows = _passed_over(result.stdout)
-    assert result.returncode == 0 and len(rows) == 6, _both(result)
+    assert result.returncode == 2 and len(rows) == 6, _both(result)
     assert "... +4 more" in rows and set(rows.values()) == {"it cannot be opened"}
+    assert "could not measure tasks/fix.md: 9 file(s)" in result.stdout, _both(result)
+    assert "PASS" not in result.stdout, _both(result)
+    assert found.returncode == 1 and _listed(found.stdout) == {"open.sh"}, _both(found)
+
+
+@_modes_hold
+def test_a_brief_is_not_spent_beside_a_record_that_nobody_can_open(
+    consumer: Consumer,
+) -> None:
+    """The record in the shut folder calls the brief open, and the answer was SPENT."""
+    repo = _lay(
+        consumer, {_BRIEF: "do it", ".specs/mail/roadmap.md": f"{_BRIEF}: OPEN"}
+    )
+    _write(repo, ".specs/billing/topology.md", "- briefs/run.md: D-3\n")
+    call = ("extraction", "--target", _BRIEF)
+
+    seen = _audit(consumer, *call)
+    (repo / ".specs/mail").chmod(0)
+    try:
+        shut = _audit(consumer, *call)
+    finally:
+        (repo / ".specs/mail").chmod(0o755)
+    _write(repo, ".specs/mail/roadmap.md", "nothing\n")
+    free = _audit(consumer, *call)
+
+    assert seen.returncode == 1 and "STOP" in seen.stdout, _both(seen)
+    assert shut.returncode == 2 and "could not measure" in shut.stdout, _both(shut)
+    assert "SPENT" not in shut.stdout, _both(shut)
+    assert free.returncode == 0 and "  SPENT  " in free.stdout, _both(free)
+
+
+@_modes_hold
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_what_cannot_be_opened_stands_before_what_is_never_read(
+    consumer: Consumer, tmp_path: Path, sweep: str
+) -> None:
+    """It stood behind the rows of other checkouts, which are there on every run."""
+    repo = consumer.repo
+    _write(repo, "tasks/fix.md", "x\n")
+    _write(repo, "shut.sh", "cat tasks/fix.md\n")
+    _repository(tmp_path / "clone")
+    (repo / "shut.sh").chmod(0)
+
+    result = _audit(consumer, sweep, "--target", "tasks/fix.md")
+
+    rows = {"shut.sh": "it cannot be opened"}
+    rows[(tmp_path / "clone").resolve().as_posix()] = _BESIDE
+    assert list(_passed_over(result.stdout).items()) == list(rows.items())
 
 
 @pytest.mark.parametrize("known", ["ignored", "untracked"])
@@ -2310,6 +2379,1566 @@ def test_a_name_that_only_git_still_has_is_no_answer_about_the_new_one(
 
     assert (old.returncode, new.returncode) == (0, 1), _both(old) + _both(new)
     assert "Nothing of that name is there to delete" in old.stdout, _both(old)
+
+
+# --- where the path in a file leads ----------------------------------------------------------
+
+_RATES = ".specs/billing/rates.json"
+_BRIEF = ".specs/billing/briefs/run.md"
+_PLAN = ".specs/billing/cleanup-plan.md"
+_PLAN_CALL = ("coverage", "--root", ".specs/billing", "--per-file", "--plan", "plan.md")
+
+
+def _lay(consumer: Consumer, files: dict[str, str]) -> Path:
+    """The repository with these files, committed."""
+    for name, text in files.items():
+        _write(consumer.repo, name, f"{text}\n")
+    _commit(consumer.repo, "the files of a case")
+    return consumer.repo
+
+
+# How a program may write the path of `.specs/billing/rates.json`: the program, and what it holds.
+_PROGRAMS = {
+    "beside it": (".specs/billing/m.sh", "python m.py ./rates.json"),
+    "from a folder below": (".specs/billing/tools/m.sh", "cat ../rates.json"),
+    "behind a variable": (".specs/billing/m.sh", 'cat "$HERE/rates.json"'),
+    "behind a call": (".specs/billing/m.sh", 'cat "$(dirname "$0")/rates.json"'),
+    "behind a call, one up": (
+        ".specs/billing/tools/m.sh",
+        'cat "$(dirname "$0")/../rates.json"',
+    ),
+    "in an f-string": (".specs/billing/m.py", 'open(f"{HERE}/rates.json")'),
+    "its bare name beside it": (".specs/billing/m.py", 'open("rates.json")'),
+    "the folder in a variable": (
+        "tools/m.sh",
+        'SPEC=.specs/billing\ncat "$SPEC/rates.json"',
+    ),
+    "the folder and the name apart": (
+        "tools/m.py",
+        'SPEC = ".specs/billing"\nopen(os.path.join(SPEC, "rates.json"))',
+    ),
+    "after a change of folder": ("tools/m.sh", "cd .specs/billing\ncat rates.json"),
+    "in parts": (
+        "tools/m.py",
+        'open(os.path.join(".specs", "billing", "rates.json"))',
+    ),
+    "with backslashes": ("tools/m.ps1", "Get-Content .specs\\billing\\rates.json"),
+    "in a Makefile": ("Makefile", "x:\n\tcat .specs/billing/rates.json"),
+    "in package.json": (
+        "package.json",
+        '{"scripts": {"x": "cat .specs/billing/rates.json"}}',
+    ),
+    "in a module": ("tools/m.mjs", 'read(".specs/billing/rates.json")'),
+    "in a script without an ending": (
+        "bin/m",
+        "#!/bin/sh\ncat .specs/billing/rates.json",
+    ),
+    "after a change of folder, with ./": (
+        "Makefile",
+        "x:\n\tcd .specs/billing && cat ./rates.json",
+    ),
+    "in a working directory": (
+        ".github/workflows/a.yml",
+        "- working-directory: .specs/billing\n  run: cat ./rates.json",
+    ),
+    "in a format": (".specs/billing/m.py", "open('%s/rates.json' % HERE)"),
+    "in a printf": (".specs/billing/m.sh", "printf '%s/rates.json' \"$HERE\""),
+    "behind the folder of a batch file": (
+        ".specs/billing/m.cmd",
+        "type %~dp0rates.json",
+    ),
+    "as a module": (".specs/billing/m.js", "const rates = require('./rates')"),
+}
+
+
+@pytest.mark.parametrize("way", _PROGRAMS)
+def test_fundep_sees_each_way_a_program_writes_the_path(
+    consumer: Consumer, way: str
+) -> None:
+    """Each of them passed, and the file that the program reads could go."""
+    program, text = _PROGRAMS[way]
+    _lay(consumer, {_RATES: "{}", program: text})
+
+    result = _audit(consumer, "fundep", "--target", _RATES)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {program}, _both(result)
+
+
+@pytest.mark.parametrize(
+    "line", ['Path(ROOT) / ".specs" / "billing"', '(".specs", "billing")']
+)
+def test_fundep_sees_a_folder_that_a_program_writes_in_parts(
+    consumer: Consumer, line: str
+) -> None:
+    _lay(consumer, {_RATES: "{}", "tools/m.py": f"read({line})"})
+
+    result = _audit(consumer, "fundep", "--target", ".specs/billing")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"tools/m.py"}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("program", "text"),
+    [
+        (".specs/orders/m.sh", 'cat "$HERE/rates.json"'),
+        (".specs/orders/m.sh", "cat ./rates.json"),
+        (".specs/billing/m.sh", "cat ./old-rates.json ./rates.json.bak"),
+        (".specs/billing/m.sh", "# ./rates.json is written by hand"),
+        ("bin/notes", "no script: .specs/billing/rates.json"),
+        ("Makefile", "x:\n\tcd tools && cat ./rates.json"),
+        (".specs/orders/m.js", "const rates = require('./rates')"),
+    ],
+)
+def test_fundep_does_not_take_another_file_for_the_target(
+    consumer: Consumer, program: str, text: str
+) -> None:
+    """A control: green before too. A program with a file of that name beside it reads that one."""
+    _lay(consumer, {_RATES: "{}", ".specs/orders/rates.json": "{}", program: text})
+
+    result = _audit(consumer, "fundep", "--target", _RATES)
+
+    assert result.returncode == 0, _both(result)
+
+
+# A module, a program that imports it, and its line.
+_IMPORTS = [
+    ("tools/util.py", "tools/m.py", "from util import a"),
+    ("tools/util.py", "tools/m.py", "    import os, util as u"),
+    ("tools/util.py", "tools/m.py", "from .util import a"),
+    ("tools/util.py", "tools/m.py", "from . import util"),
+    ("tools/util.py", "tools/m.py", "from util import *"),
+    ("tools/util.py", "tools/m.py", "from util import (\n    a,\n)"),
+    ("tools/util.py", "tools/sub/m.py", "from ..util import a"),
+    ("tools/util.py", "tests/m.py", "from tools import paths, util"),
+    ("tools/util.py", "tests/m.py", "import tools.util"),
+    ("tools/util.ts", "tools/m.ts", 'import { a } from "./util"'),
+    ("tools/util.ts", "tools/m.ts", "export * from './util.js'"),
+    ("tools/util.js", "tools/sub/m.js", "const a = require('../util')"),
+    ("tools/util.js", "tools/m.mjs", "const a = await import('./util')"),
+    ("tools/util.js", "tools/m.mjs", "import './util'"),
+]
+
+
+@pytest.mark.parametrize(("module", "program", "line"), _IMPORTS)
+def test_fundep_sees_a_program_that_imports_the_file(
+    consumer: Consumer, module: str, program: str, line: str
+) -> None:
+    """An import names the file without its ending, so no text of the line was the file's name."""
+    _lay(consumer, {module: "a", program: line})
+
+    result = _audit(consumer, "fundep", "--target", module)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {program}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("program", "line"),
+    [
+        ("src/m.py", "from util import a"),
+        ("src/m.py", "from src.util import a"),
+        ("tools/m.py", "import utility, util_two"),
+        ("tools/m.py", "from util_two import util"),
+        ("src/m.js", "const a = require('./util')"),
+    ],
+)
+def test_fundep_does_not_take_another_module_for_the_target(
+    consumer: Consumer, program: str, line: str
+) -> None:
+    """A control: green before too. An import is followed on the disk, as any path is."""
+    ending = Path(program).suffix
+    files = {f"{folder}/util{ending}": "a" for folder in ("src", "tools")}
+    _lay(consumer, {**files, program: line})
+
+    result = _audit(consumer, "fundep", "--target", f"tools/util{ending}")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("program", "text", "exits"),
+    [
+        ("src/a.ts", 'import { auth } from "./lib"', 0),
+        ("src/a.ts", "const user = auth.user; // the user", 0),
+        ("src/a.ts", 'const bold = "<b>auth</b>"', 0),
+        ("src/a.ts", "import { authGuard } from '@x/y'", 0),
+        ("src/a.ts", 'router.push("/auth")', 0),
+        ("src/a.ts", 'import { auth } from "./auth/client"', 0),
+        ("package.json", '{"auth": "github:acme/auth"}', 0),
+        ("Makefile", "auth: src/a.c\n\tcc src/a.c", 0),
+        ("src/a.ts", "import { a } from './auth' // see .specs/mail/a.md", 0),
+        # What reads the folder still stops.
+        ("src/a.ts", 'read(path.join(SPECS, "auth", "spec.md"))', 1),
+        ("src/a.ts", "read(`${SPECS}/auth/spec.md`)", 1),
+        ("src/a.ts", 'const S = ".specs"\nread(S + "/" + "auth")', 1),
+        ("Makefile", "x:\n\tfor d in auth mail; do cat .specs/$$d/spec.md; done", 1),
+        ("m.sh", "for d in auth mail; do cat /specs/$d/spec.md; done", 1),
+    ],
+)
+def test_fundep_does_not_take_a_word_of_a_program_for_a_folder(
+    consumer: Consumer, program: str, text: str, exits: int
+) -> None:
+    """In a TypeScript project every import line has a slash, so each spec with an ordinary name stopped.
+    A folder's bare name counts there only in a program that names the folder around it."""
+    _lay(consumer, {".specs/auth/spec.md": "x", program: text})
+
+    result = _audit(consumer, "fundep", "--target", ".specs/auth")
+
+    assert result.returncode == exits, _both(result)
+
+
+# A file, the target, the file that names it, and its line. The last two are controls: green before too.
+_LEADS_THERE = {
+    "up and into a folder that is no .specs": (
+        "specs/billing/design.md",
+        "specs/billing",
+        "specs/mail/design.md",
+        "see [billing](../billing/design.md)",
+    ),
+    "up from a folder below": (
+        ".specs/billing/design.md",
+        ".specs/billing/design.md",
+        ".specs/billing/briefs/a.md",
+        "read ../design.md first",
+    ),
+    "beside it": ("adr/1-x.md", "adr/1-x.md", "adr/2-y.md", "after [one](./1-x.md)"),
+    "beside it, the bare name": (
+        "adr/1-x.md",
+        "adr/1-x.md",
+        "adr/2-y.md",
+        "after [one](1-x.md)",
+    ),
+    "a folder, from the one that holds it": (
+        ".specs/billing/briefs/a.md",
+        ".specs/billing/briefs",
+        ".specs/billing/design.md",
+        "see briefs/a.md",
+    ),
+    "down and up again": (
+        ".specs/billing/design.md",
+        ".specs/billing/design.md",
+        "docs/a.md",
+        "see .specs/mail/../billing/design.md",
+    ),
+    "a blank as a link writes it": (
+        "docs/my notes.md",
+        "docs/my notes.md",
+        "docs/a.md",
+        "see [n](./my%20notes.md)",
+    ),
+    "the blank alone encoded": (
+        "docs/\u00fc notes.md",
+        "docs/\u00fc notes.md",
+        "docs/a.md",
+        "see [n](./\u00fc%20notes.md)",
+    ),
+    "every byte encoded": (
+        "docs/\u00fc notes.md",
+        "docs/\u00fc notes.md",
+        "docs/a.md",
+        "see [n](./%C3%BC%20notes.md)",
+    ),
+    "a blank in a folder above it": (
+        "docs/old notes/a/plan.md",
+        "docs/old notes/a/plan.md",
+        "docs/b/a.md",
+        "see [n](../old%20notes/a/plan.md)",
+    ),
+    "from the folder of the specs, in a file elsewhere": (
+        ".specs/billing/design.md",
+        ".specs/billing/design.md",
+        "docs/a.md",
+        "see billing/design.md",
+    ),
+    "a folder from there, by what it holds": (
+        ".specs/billing/design.md",
+        ".specs/billing",
+        "docs/a.md",
+        "see `billing/design.md`",
+    ),
+    "a folder below an initiative": (
+        ".specs/billing/eval/W4/a.md",
+        ".specs/billing/eval",
+        "tasks/a.md",
+        "see billing/eval/W4",
+    ),
+    "after a change of folder": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        "cd .specs/billing && ./run.sh",
+    ),
+    "after a change of folder, the bare name": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "docs/a.md",
+        "`cd .specs/billing`, then `bash run.sh`",
+    ),
+    "after a change of folder, a path below it": (
+        ".specs/billing/scripts/m.py",
+        ".specs/billing/scripts/m.py",
+        "README.md",
+        "cd .specs/billing && python3 scripts/m.py",
+    ),
+    "after a change of folder behind a variable": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        'cd "$ROOT/.specs/billing" && bash run.sh',
+    ),
+    "after a change of folder behind a call": (
+        ".specs/billing/run.sh",
+        ".specs/billing/run.sh",
+        "README.md",
+        'cd "$(git rev-parse --show-toplevel)/.specs/billing" && bash run.sh',
+    ),
+    "a folder below an initiative that the file names": (
+        ".specs/billing/evidence/a.md",
+        ".specs/billing/evidence",
+        "docs/a.md",
+        "billing\n\nsee evidence/a.md",
+    ),
+    "beside words that are no folder": (
+        ".specs/billing/design.md",
+        ".specs/billing",
+        "docs/a.md",
+        "read .specs/billing--and/or ask",
+    ),
+    "copied from elsewhere, it leads nowhere": (
+        ".specs/billing/design.md",
+        ".specs/billing",
+        ".specs/mail/briefs/a.md",
+        "see ../billing/design.md",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _LEADS_THERE)
+def test_refs_follows_a_path_from_the_file_that_holds_it(
+    consumer: Consumer, case: str
+) -> None:
+    held, target, reader, line = _LEADS_THERE[case]
+    _lay(consumer, {held: "x", ".specs/mail/spec.md": "x", reader: line})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {reader}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("target", "reader", "line"),
+    [
+        (".specs/billing/evidence", ".specs/mail/notes.md", "see evidence/a.md"),
+        (".specs/billing/evidence", "docs/a.md", "see evidence/a.md of our own"),
+        (".specs/billing/run.sh", "docs/a.md", "cd .specs/mail && bash run.sh"),
+        (".specs/billing/run.sh", "docs/a.md", "abcd .specs/billing && bash run.sh"),
+    ],
+)
+def test_refs_does_not_take_the_file_of_another_initiative_for_the_target(
+    consumer: Consumer, target: str, reader: str, line: str
+) -> None:
+    """Many initiatives have an `evidence` folder: 80 lines of others stood before the true ones."""
+    held = {".specs/billing/evidence/a.md": "x", ".specs/billing/run.sh": "x"}
+    _lay(consumer, {**held, ".specs/mail/run.sh": "x", reader: line})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_refs_follows_a_path_through_a_link_in_the_project(consumer: Consumer) -> None:
+    repo = _lay(consumer, {".specs/billing/design.md": "x", "docs/a.md": "x"})
+    (repo / "docs/specs").symlink_to("../.specs", target_is_directory=True)
+    _write(repo, "README.md", "see docs/specs/billing/design.md\n")
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing/design.md")
+
+    assert _listed(result.stdout) == {"README.md"}, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+@pytest.mark.parametrize("removed", [False, True])
+@pytest.mark.parametrize("target", [".specs/billing/design.md", ".specs/billing"])
+def test_refs_counts_a_link_to_the_target(
+    consumer: Consumer, target: str, removed: bool
+) -> None:
+    """No line names it, and it hangs once the target is gone."""
+    repo = _lay(consumer, {".specs/billing/design.md": "x", "docs/a.md": "x"})
+    (repo / "docs/plan.md").symlink_to("../.specs/billing/design.md")
+    if removed:
+        _git(repo, "rm", "-q", "-r", "--", target)
+    (repo / "docs/other.md").symlink_to("a.md")
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/plan.md"}, _both(result)
+
+
+_ASKED = """
+import os, runpy, sys
+def noting(ask):
+    def asks(place, *more, **named):
+        if isinstance(place, (str, os.PathLike)) and os.fspath(place).startswith("//"):
+            print("ASKED", os.fspath(place), file=sys.stderr)
+        return ask(place, *more, **named)
+    return asks
+os.stat, os.lstat = noting(os.stat), noting(os.lstat)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize("gate", [*_SWEEPS, "extraction"])
+def test_a_web_address_in_a_file_is_no_place_on_the_disk(
+    consumer: Consumer, gate: str
+) -> None:
+    """On Windows `//host/a` is a folder of another machine: a gate would ask each host that a document
+    names, and may offer it the user's sign-in."""
+    address = "https://example.org/acme/repo"
+    lines = [
+        f"done: {address}/blob/{_BRIEF}",
+        f'cat "//example.org/acme/{_BRIEF}" "$U//example.org/{_BRIEF}"',
+        f"done: {address} and briefs/run.md, \\\\host\\share\\old briefs/run.md",
+        f'"///example.org/{_BRIEF}" billing///example.org/briefs/run.md',
+        "cd //example.org/acme && cat briefs/run.md",
+        "cd $U///example.org/acme && cat briefs/run.md, cd \\\\host\\share && cat run.md",
+    ]
+    text = "\n".join(lines)
+    _lay(consumer, {_BRIEF: "x", ".specs/billing/roadmap.md": text, "m.sh": text})
+
+    result = _audit(consumer, gate, "--target", _BRIEF, start=("-c", _ASKED))
+
+    assert "ASKED" not in result.stderr, _both(result)
+    assert result.returncode == (0 if gate == "extraction" else 1), _both(result)
+
+
+@pytest.mark.parametrize(
+    ("other", "reader", "line"),
+    [
+        ("billing/invoice.py", ".specs/mail/a.md", "out of `billing/invoice.py`"),
+        (".specs/billing-v2/plan.md", "docs/a.md", "see .specs/billing-v2/plan.md"),
+        ("src/billing/design.md", "src/a.md", "see billing/design.md"),
+        ("src/a.py", "docs/a.md", "see billing/other.md"),
+    ],
+)
+def test_refs_passes_over_a_path_that_leads_to_something_else(
+    consumer: Consumer, other: str, reader: str, line: str
+) -> None:
+    """Each stopped the row of a folder that nobody names."""
+    _lay(consumer, {".specs/billing/design.md": "x", other: "x", reader: line})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("reader", "line"),
+    [
+        # A script without blanks sets its words right behind a path.
+        ("a.md", "\u624b\u9806\u306f billing/briefs\u3092\u53c2\u7167"),
+        ("a.md", "\u53c2\u89c1 billing/briefs\u4e2d\u7684\u8bf4\u660e"),
+        # What a run writes there is not on the disk yet, and a disk may tell letter case apart.
+        ("a.md", "the nightly run writes to billing/briefs/nightly"),
+        ("m.sh", "ls billing/briefs/nightly"),
+        ("a.md", "agreed in billing/Design, section 2"),
+        # These name something else. No text shows that, so a person reads the line.
+        ("a.md", "the billing/search teams agree"),
+        ("a.md", "see ../../billing/a.py"),
+        ("a.md", "see ./billing"),
+        ("b/a.md", "see ../billing/x.md"),
+        ("b/m.sh", "cat ../billing/x.md"),
+    ],
+)
+def test_refs_counts_a_path_whose_end_it_does_not_know(
+    consumer: Consumer, reader: str, line: str
+) -> None:
+    held = {".specs/billing/briefs/run.md": "x", ".specs/billing/design.md": "x"}
+    others = {"billing/a.py": "", ".specs/mail/billing/x.md": "x"}
+    _lay(consumer, {**held, **others, f".specs/mail/{reader}": line})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {f".specs/mail/{reader}"}, _both(result)
+
+
+@pytest.mark.parametrize(
+    "name", ["billing v2", "billing (old)", "#12-pay", "@pay", "(auth)", "[id]", "a&b"]
+)
+def test_refs_sees_a_path_through_a_folder_with_a_sign_in_its_name(
+    consumer: Consumer, name: str
+) -> None:
+    """The path was cut at the sign, and what stood before it led to another folder that is there."""
+    held = {".specs/billing/x.md": "x", f".specs/{name}/x.md": "x"}
+    line = f"[plan](<../.specs/{name}/plan.md>)"
+    _lay(consumer, {**held, f".specs/{name}/plan.md": "x", "docs/a.md": line})
+
+    read = _audit(consumer, "refs", "--target", f".specs/{name}/plan.md")
+    free = _audit(consumer, "refs", "--target", f".specs/{name}/x.md")
+
+    assert read.returncode == 1, _both(read)
+    assert _listed(read.stdout) == {"docs/a.md"}, _both(read)
+    assert free.returncode == 0, _both(free)
+
+
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize(
+    ("line", "exits"),
+    [
+        ("cp -r $ROOT/.specs/billing v2/old", 1),
+        ("cat $ROOT/.specs/billing;v2/run.sh", 1),
+        ("cp -r $ROOT/.specs/billing-v2/old x", 0),
+    ],
+)
+def test_a_neighbour_with_a_blank_in_its_name_excuses_no_line(
+    consumer: Consumer, sweep: str, line: str, exits: int
+) -> None:
+    """The blank ends the path in a program: the line copies `billing` into a folder `v2`."""
+    names = ("billing", "billing v2", "billing;v2", "billing-v2")
+    held = {
+        f".specs/{name}/old": "x"
+        for name in names
+        if os.name != "nt" or ";" not in name
+    }
+    _lay(consumer, {**held, "tools/m.sh": line})
+
+    result = _audit(consumer, sweep, "--target", ".specs/billing")
+
+    assert result.returncode == exits, _both(result)
+
+
+def test_a_neighbour_of_a_name_with_a_blank_excuses_no_line(consumer: Consumer) -> None:
+    held = {".specs/billing v2/plan.md": "x", ".specs/billing v2.md": "x"}
+    _lay(consumer, {**held, "docs/a.md": "see [x](<../.specs/billing v2.md>)"})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing v2")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+def test_refs_sees_a_path_below_a_change_of_folder_beside_a_twin(
+    consumer: Consumer,
+) -> None:
+    """Read from the file's own folder it leads to the twin, and the line above says to read it elsewhere."""
+    text = "cd ../..\nbash ./tools/run.sh\n"
+    _lay(consumer, {"tools/run.sh": "", "a/b/tools/run.sh": "", "a/b/x.md": text})
+
+    result = _audit(consumer, "refs", "--target", "tools/run.sh")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"a/b/x.md"}, _both(result)
+
+
+def test_a_path_too_long_for_the_disk_stops_no_gate(consumer: Consumer) -> None:
+    line = f"billing ./{'a' * 300}/billing/x.md ../{'b' * 300}"
+    _lay(consumer, {"tasks/billing/x.md": "x", "docs/a.md": line})
+
+    result = _audit(consumer, "refs", "--target", "tasks/billing")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("line", "exits"),
+    [
+        ("cat ../../billing/a.py ../billing/design.md", 1),
+        ("cat billing/a.py", 1),
+        ("cat .specs/billing-v2/plan.md", 0),
+    ],
+)
+def test_fundep_follows_no_path_that_may_start_elsewhere(
+    consumer: Consumer, line: str, exits: int
+) -> None:
+    """A program reads a path from the folder where it is started, which its text does not show."""
+    files = {".specs/billing/design.md": "x", ".specs/billing-v2/plan.md": "x"}
+    _lay(consumer, {**files, "billing/a.py": "", ".specs/mail/m.sh": line})
+
+    result = _audit(consumer, "fundep", "--target", ".specs/billing")
+
+    assert result.returncode == exits, _both(result)
+
+
+@pytest.mark.parametrize("command", ["refs", "fundep"])
+def test_a_removed_file_is_still_found_by_the_path_that_leads_to_its_place(
+    consumer: Consumer, command: str
+) -> None:
+    repo = _lay(
+        consumer, {_RATES: "{}", ".specs/billing/sub/m.sh": "cat ../rates.json"}
+    )
+    _git(repo, "rm", "-q", "--", _RATES)
+    _commit(repo, "the rates go")
+
+    result = _audit(consumer, command, "--target", _RATES)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {".specs/billing/sub/m.sh"}, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("command", "reader", "line", "exits"),
+    [
+        ("refs", "docs/a.md", "see billing/design.md", 1),
+        ("refs", "docs/a.md", "see billing/eval/W4", 1),
+        ("fundep", "tools/m.js", "read('billing/design.md')", 1),
+        ("refs", "docs/a.md", "see old/billing/design.md", 0),
+    ],
+)
+def test_a_removed_folder_is_still_found_by_the_path_of_a_file_in_it(
+    consumer: Consumer, command: str, reader: str, line: str, exits: int
+) -> None:
+    """The sweep after the removal passed over a line that the one before it had listed."""
+    held = {".specs/billing/design.md": "x", ".specs/billing/eval/W4/a.md": "x"}
+    repo = _lay(consumer, {**held, reader: line})
+    before = _audit(consumer, command, "--target", ".specs/billing")
+    _git(repo, "rm", "-q", "-r", "--", ".specs/billing")
+    _commit(repo, "the initiative goes")
+
+    after = _audit(consumer, command, "--target", ".specs/billing")
+
+    assert before.returncode == exits, _both(before)
+    assert after.returncode == exits, _both(after)
+    assert _listed(after.stdout) == ({reader} if exits else set()), _both(after)
+
+
+def test_a_removed_folder_counts_a_path_that_nothing_answers_any_more(
+    consumer: Consumer,
+) -> None:
+    """Git cannot say what a folder held that was never committed, so a word below it counts too."""
+    repo = _lay(
+        consumer,
+        {".specs/billing/a.md": "x", "docs/a.md": "the billing/search teams agree"},
+    )
+    _git(repo, "rm", "-q", "-r", "--", ".specs/billing")
+    _commit(repo, "the initiative goes")
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+_SETTLED = {".specs/billing/topology.md": "- briefs/run.md: D-3"}
+
+
+@pytest.mark.parametrize(
+    ("record", "line"),
+    [
+        (".specs/billing/roadmap.md", "[run](./briefs/run.md) | OPEN, blocks the gate"),
+        (".specs/billing/research/roadmap.md", "../briefs/run.md is OPEN"),
+        ("docs/roadmap.md", "../.specs/billing/briefs/run.md is OPEN"),
+    ],
+)
+def test_an_open_line_counts_with_a_path_from_the_records_own_folder(
+    consumer: Consumer, record: str, line: str
+) -> None:
+    """Beside a record that settles the brief it read SPENT."""
+    _lay(consumer, {_BRIEF: "do it", **_SETTLED, record: line})
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+    assert f"OPEN     {record}:1: " in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    "words",
+    ["planned", "queued", "to run", "not done", "starts after T3", "next session"],
+)
+def test_a_line_that_says_the_work_is_to_come_settles_nothing(
+    consumer: Consumer, words: str
+) -> None:
+    _lay(
+        consumer,
+        {_BRIEF: "do it", ".specs/billing/roadmap.md": f"| briefs/run.md | {words} |"},
+    )
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+
+
+def test_an_open_line_counts_with_a_path_that_a_link_encodes(
+    consumer: Consumer,
+) -> None:
+    brief = ".specs/billing/briefs/my run.md"
+    records = {
+        ".specs/billing/topology.md": "- briefs/my run.md: D-3",
+        ".specs/billing/roadmap.md": "[run](briefs/my%20run.md) is OPEN",
+    }
+    _lay(consumer, {brief: "do it", **records})
+
+    result = _audit(consumer, "extraction", "--target", brief)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("record", "line", "other", "spent"),
+    [
+        (".specs/billing/topology.md", "- ./briefs/run.md: D-3", "", True),
+        ("docs/roadmap.md", "- ../.specs/billing/briefs/run.md: D-3", "", True),
+        # Another file of that path lies beside the record, or none does.
+        (".specs/mail/topology.md", "- ./briefs/run.md: D-3", "mail/briefs", False),
+        (
+            ".specs/mail/topology.md",
+            "- briefs/run.md, at ./briefs/run.md: D-3",
+            "mail/briefs",
+            False,
+        ),
+        ("docs/roadmap.md", "- ./briefs/run.md: D-3", "", False),
+        # The line leaves the record's folder first.
+        (
+            ".specs/billing/briefs/topology.md",
+            "- `cd .. && cat ./run.md`: D-3",
+            "billing",
+            False,
+        ),
+        # A folder whose name holds a blank, and a path as Windows writes it.
+        (
+            ".specs/billing/topology.md",
+            "- `old briefs/run.md`: D-3",
+            "billing/old briefs",
+            False,
+        ),
+        (
+            ".specs/billing/briefs/topology.md",
+            "- old\\run.md: D-3",
+            "billing/briefs/old",
+            False,
+        ),
+    ],
+)
+def test_a_record_settles_the_brief_that_its_path_leads_to(
+    consumer: Consumer, record: str, line: str, other: str, spent: bool
+) -> None:
+    files = {f".specs/{other}/run.md": "another brief"} if other else {}
+    _lay(consumer, {_BRIEF: "do it", **files, record: line})
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == (0 if spent else 1), _both(result)
+    assert ("NOT SPENT" in result.stdout) is not spent, _both(result)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd .. && cat ./run.md",
+        'cd "$WORK" && cat ./run.md',
+        "cd ${WORK}; cat ./run.md",
+        "cd && cat ./run.md",
+        "cd - && cat ./run.md",
+        "pushd ../../mail && cat ./run.md",
+        "CD ..\\mail & type ./run.md",
+        "Set-Location $work; cat ./run.md",
+        "git -C ../../mail show ./run.md",
+    ],
+)
+def test_a_record_settles_no_brief_by_a_path_from_another_folder(
+    consumer: Consumer, command: str
+) -> None:
+    """Where the line changes the folder first, `./run.md` is no path from the record's own folder."""
+    record = ".specs/billing/briefs/topology.md"
+    _lay(consumer, {_BRIEF: "do it", record: f"- `{command}`: D-3"})
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == 1 and "NOT SPENT" in result.stdout, _both(result)
+    why = "not in a line that changes the folder (`cd`, `pushd`, `git -C`)."
+    assert why in _fold(result.stdout), _both(result)
+
+    _write(consumer.repo, record, "- `cat ./run.md`: D-3, after the CI/CD run\n")
+    control = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert control.returncode == 0, _both(control)
+
+
+# --- what an answer counts, and what it says that it did not read ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("place", "code", "verdict"),
+    [
+        (".specs/billing/openapi.yaml", "", "SPEC-ONLY"),
+        ("services/a/.specs/billing/x.sql", "", "SPEC-ONLY"),
+        ("docs/specs/billing/x.sql", "", "SPEC-ONLY"),
+        (".specs/billing/openapi.yaml", "src/routes.py", "IMPLEMENTED"),
+    ],
+)
+def test_a_sketch_in_a_spec_folder_is_no_code(
+    consumer: Consumer, place: str, code: str, verdict: str
+) -> None:
+    """Of a spec that nobody built, its own `openapi.yaml` read IMPLEMENTED."""
+    built = {code: "class InvoiceRouter: ..."} if code else {}
+    _lay(consumer, {place: "InvoiceRouter", **built})
+    root = ("--spec-root", "docs/specs") if place.startswith("docs") else ()
+
+    result = _audit(consumer, "evidence", "--symbol", "InvoiceRouter", *root)
+
+    assert result.returncode == (0 if code else 1), _both(result)
+    assert f"  verdict : {verdict}" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    "typed", ["{repo}/docs/specs", "Docs/Specs", "docs/x/../specs/"]
+)
+def test_a_sketch_is_no_code_however_the_spec_root_is_typed(
+    consumer: Consumer, typed: str
+) -> None:
+    repo = _lay(consumer, {"docs/specs/billing/x.sql": "RATES", "docs/x/a.md": "x"})
+    root = typed.format(repo=repo.resolve().as_posix())
+    if not (repo / root).is_dir():
+        pytest.skip("this disk tells letter case apart")
+
+    result = _audit(consumer, "evidence", "--symbol", "RATES", "--spec-root", root)
+
+    assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize(
+    ("specs", "start", "typed"),
+    [
+        (".specs", ".specs", ".specs"),
+        (".specs", ".specs/billing", ".specs"),
+        ("services/a/.specs", "services/a/.specs/billing", ".specs"),
+        ("docs/specs", "docs/specs/billing", "docs/specs"),
+        ("docs/specs", "docs/specs/billing", ".."),
+    ],
+)
+def test_a_sketch_is_no_code_from_inside_its_spec_folder(
+    consumer: Consumer, specs: str, start: str, typed: str
+) -> None:
+    """A shell stays in the folder that it changed to, and git names a path from there."""
+    repo = _lay(consumer, {f"{specs}/billing/x.sql": "RATES"})
+    inside = Consumer(consumer.script, repo / start)
+
+    result = _audit(inside, "evidence", "--symbol", "RATES", "--spec-root", typed)
+
+    assert result.returncode == 1, _both(result)
+    assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
+
+
+def test_code_counts_from_a_folder_below_the_project(consumer: Consumer) -> None:
+    """Also where the project itself lies in the spec folder of another one."""
+    repo = consumer.repo / ".specs/billing/clone"
+    repo.mkdir(parents=True)
+    _init(repo)
+    _write(repo, "services/a/rates.py", "RATES = {}")
+    _commit(repo, "the code")
+
+    result = _audit(
+        Consumer(consumer.script, repo / "services"), "evidence", "--symbol", "RATES"
+    )
+
+    assert result.returncode == 0, _both(result)
+
+
+def test_code_counts_for_a_copy_in_the_project_started_in_a_spec_folder(
+    consumer: Consumer,
+) -> None:
+    """That copy reads the project from its top, so the start folder is no part of a path."""
+    repo = _lay(consumer, {".specs/billing/spec.md": "x", "src/a.py": "RATES = {}"})
+    script = repo / ".claude/audit.py"
+    script.parent.mkdir()
+    shutil.copy(consumer.script, script)
+
+    result = _audit(
+        Consumer(script, repo / ".specs/billing"), "evidence", "--symbol", "RATES"
+    )
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_a_sketch_is_no_code_behind_a_link_to_the_spec_folder(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    """The project's `.specs` is a link into a repository that keeps the specs of several."""
+    store = _repository(tmp_path / "store")
+    _write(store, "all/billing/x.sql", "RATES")
+    _commit(store, "the specs")
+    (consumer.repo / ".specs").symlink_to(store / "all", target_is_directory=True)
+    inside = consumer.repo / ".specs/billing"
+
+    result = _audit(
+        Consumer(consumer.script, inside),
+        "evidence",
+        "--symbol",
+        "RATES",
+        env={"PWD": inside.as_posix()},
+    )
+
+    assert "  verdict : SPEC-ONLY" in result.stdout, _both(result)
+
+
+def test_two_specs_in_two_folders_of_a_monorepo_share_a_symbol(
+    consumer: Consumer,
+) -> None:
+    """Each `.specs` was asked alone, and holds one spec of that symbol. One spec of one name in both,
+    as in two checkouts, is no second one."""
+    files = {".specs/mail/spec.md": "RATES", "services/a/src/a.py": "RATES = {}"}
+    repo = _lay(consumer, {**files, "services/a/.specs/billing/spec.md": "RATES"})
+    service = Consumer(consumer.script, repo / "services/a")
+
+    shared = _audit(service, "evidence", "--symbol", "RATES")
+    alone = _audit(service, "evidence", "--symbol", "RATES", "--within", ".")
+    (repo / ".specs/mail").rename(repo / ".specs/billing")
+    twin = _audit(service, "evidence", "--symbol", "RATES")
+
+    assert shared.returncode == 1 and "it is SHARED" in shared.stdout, _both(shared)
+    assert alone.returncode == 0, _both(alone)
+    left = {repo.resolve().as_posix(): "--within leaves it out"}
+    assert _passed_over(alone.stdout) == left, _both(alone)
+    assert twin.returncode == 0 and "SHARED" not in twin.stdout, _both(twin)
+
+
+def test_evidence_says_that_nobody_looked_for_a_shared_symbol(
+    consumer: Consumer,
+) -> None:
+    """The project keeps its specs in `docs/specs`: both hold the symbol, and the answer was silent."""
+    specs = {f"docs/specs/{name}/spec.md": "RATES" for name in ("billing", "mail")}
+    _lay(consumer, {**specs, "src/a.py": "RATES = {}"})
+    call = ("evidence", "--symbol", "RATES")
+
+    silent = _audit(consumer, *call)
+    told = _audit(consumer, *call, "--spec-root", "docs/specs")
+
+    assert silent.returncode == 0 and "NOTE  there is no folder .specs" in silent.stdout
+    assert "a sketch in it counts as code" in silent.stdout, _both(silent)
+    assert told.returncode == 1 and "it is SHARED" in told.stdout, _both(told)
+    assert "NOTE" not in told.stdout, _both(told)
+
+
+@_modes_hold
+def test_evidence_names_a_spec_that_it_cannot_open(consumer: Consumer) -> None:
+    repo = _lay(
+        consumer,
+        {
+            ".specs/billing/spec.md": "RATES",
+            ".specs/mail/spec.md": "RATES",
+            ".specs/dark/spec.md": "RATES",
+            "src/a.py": "RATES = {}",
+        },
+    )
+    shut = [repo / ".specs/mail/spec.md", repo / ".specs/dark"]
+    for one in shut:
+        one.chmod(0)
+    try:
+        result = _audit(consumer, "evidence", "--symbol", "RATES")
+    finally:
+        for one in shut:
+            one.chmod(0o755)
+
+    assert _passed_over(result.stdout) == {
+        one.resolve().as_posix(): "it cannot be opened" for one in shut
+    }, _both(result)
+    assert result.returncode == 2, _both(result)
+    assert "could not measure RATES: 2 file(s)" in result.stdout, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("gate", ["kinds", "coverage"])
+def test_a_list_that_cannot_be_opened_is_not_measured(
+    consumer: Consumer, gate: str
+) -> None:
+    """The kinds manifest and the plan: each ended in a traceback, and that reads as a failed gate."""
+    manifest = ".specs/billing/cleanup-kinds.txt"
+    repo = _lay(
+        consumer, {_BRIEF: "do it", manifest: "instrument: *.ts", "plan.md": ""}
+    )
+    calls = {"kinds": ("kinds", "--root", ".specs/billing"), "coverage": _PLAN_CALL}
+    shut = repo / (manifest if gate == "kinds" else "plan.md")
+    shut.chmod(0)
+    try:
+        result = _audit(consumer, *calls[gate])
+    finally:
+        shut.chmod(0o644)
+
+    assert result.returncode == 2, _both(result)
+    assert "could not measure" in result.stdout, _both(result)
+    assert shut.name in result.stdout and not result.stderr, _both(result)
+
+
+@pytest.mark.parametrize("gate", ["kinds", "coverage"])
+def test_a_gate_counts_what_lies_in_backups_and_names_a_cache(
+    consumer: Consumer, gate: str
+) -> None:
+    """What someone put in a `backups` folder may exist nowhere else, and was left out unsaid."""
+    call = _PLAN_CALL if gate == "coverage" else ("kinds", "--root", ".specs/billing")
+    cache = ".specs/billing/tools/__pycache__"
+    design = ".specs/billing/design.md"
+    _lay(consumer, {design: "x", f"{cache}/m.pyc": "x", "plan.md": design})
+
+    clean = _audit(consumer, *call)
+    for name in ("backups/odd.zzz", ".ai/tmp/odd.zzz"):
+        _write(consumer.repo, f".specs/billing/{name}", "x\n")
+    found = _audit(consumer, *call)
+
+    assert clean.returncode == 0, _both(clean)
+    assert _rows_of(clean.stdout, "left out") == ["tools/__pycache__ (a cache)"]
+    assert found.returncode == 1, _both(found)
+    for name in ("backups/odd.zzz", ".ai/tmp/odd.zzz"):
+        assert f"        .specs/billing/{name}\n" in found.stdout, _both(found)
+
+
+def test_coverage_of_a_scratch_folder_counts_its_files(consumer: Consumer) -> None:
+    """It passed with 0 files, since the folder's own path lies in the scratch."""
+    _lay(consumer, {".ai/tmp/billing/raw.csv": "1", "plan.md": "nothing"})
+    call = ("coverage", "--per-file", "--root", ".ai/tmp/billing", "--plan", "plan.md")
+
+    result = _audit(consumer, *call)
+
+    assert result.returncode == 1 and "raw.csv" in result.stdout, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("mode", [0, 0o444])
+@pytest.mark.parametrize("gate", ["kinds", "coverage"])
+def test_a_gate_over_a_folder_that_it_cannot_open_is_not_measured(
+    consumer: Consumer, gate: str, mode: int
+) -> None:
+    design = ".specs/billing/design.md"
+    call = _PLAN_CALL if gate == "coverage" else ("kinds", "--root", ".specs/billing")
+    repo = _lay(
+        consumer,
+        {design: "x", "plan.md": design, ".specs/billing/dark/odd.zzz": "x"},
+    )
+    (repo / ".specs/billing/dark").chmod(mode)
+    try:
+        result = _audit(consumer, *call)
+    finally:
+        (repo / ".specs/billing/dark").chmod(0o755)
+
+    assert result.returncode == 2, _both(result)
+    assert "could not measure" in result.stdout and "dark" in result.stdout
+
+
+def test_the_file_of_another_folder_is_no_row_for_the_file_of_the_start_folder(
+    consumer: Consumer,
+) -> None:
+    """Started in the initiative with `--root .`, its files are named by their bare names."""
+    files = {".specs/billing/design.md": "x", "plan.md": ".specs/mail/design.md goes"}
+    repo = _lay(consumer, files)
+    inside = Consumer(consumer.script, repo / ".specs/billing")
+    call = ("coverage", "--per-file", "--root", ".", "--plan", "../../plan.md")
+
+    other = _audit(inside, *call)
+    _write(repo, "plan.md", "design.md goes\n")
+    own = _audit(inside, *call)
+
+    assert other.returncode == 1, _both(other)
+    assert own.returncode == 0, _both(own)
+
+
+def test_coverage_asks_for_no_row_for_the_git_folder(consumer: Consumer) -> None:
+    repo = _lay(consumer, {".specs/billing/design.md": "x", "plan.md": "billing goes"})
+    _init(repo / ".specs")
+
+    result = _audit(consumer, "coverage", "--root", ".specs", "--plan", "plan.md")
+
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_the_census_and_kinds_give_a_linked_folder_a_row(consumer: Consumer) -> None:
+    """The census passed over it, so nobody read that the clean-up removes a way to a folder elsewhere."""
+    repo = _lay(consumer, {".specs/billing/design.md": "x", "data/a.csv": "1"})
+    (repo / ".specs/billing/data").symlink_to("../../data", target_is_directory=True)
+
+    census = _audit(consumer, "census", "--root", ".specs/billing")
+    kinds = _audit(consumer, "kinds", "--root", ".specs/billing")
+
+    assert "(2 entries, 2 files on disk)" in census.stdout, _both(census)
+    assert _unclassified(kinds.stdout) == [".specs/billing/data"], _both(kinds)
+
+
+def test_the_two_files_of_the_clean_up_itself_have_a_kind(consumer: Consumer) -> None:
+    names = ("cleanup-plan.md", "cleanup.md")
+    _lay(consumer, {f".specs/billing/{name}": "x" for name in names})
+
+    result = _audit(consumer, "kinds", "--root", ".specs/billing", "--list")
+
+    assert result.returncode == 0, _both(result)
+    assert sorted(_kind_members(result.stdout)["decision-record"]) == sorted(names)
+
+
+def test_kinds_lists_the_files_only_when_asked(consumer: Consumer) -> None:
+    """A control: green before too."""
+    _lay(consumer, {".specs/billing/design.md": "x"})
+
+    result = _audit(consumer, "kinds", "--root", ".specs/billing")
+
+    assert result.returncode == 0 and "design.md" not in result.stdout, _both(result)
+
+
+# The file that names a brief, its line, and whether `refs` counts that line.
+_EXPECTED = {
+    "the plan": (".specs/billing/cleanup-plan.md", "`briefs/run.md` goes", 0),
+    "the plan of another": (".specs/mail/cleanup-plan.md", f"{_BRIEF} goes", 1),
+    "a record of what comes next": (
+        ".specs/billing/forward-plan.md",
+        "Next session: run briefs/run.md",
+        1,
+    ),
+    "a row of a roadmap": (
+        ".specs/billing/roadmap.md",
+        "| T4 | briefs/run.md | starts after T3 |",
+        1,
+    ),
+    "a record of another initiative": (
+        ".specs/mail/roadmap.md",
+        f"reuse {_BRIEF} for our T1",
+        1,
+    ),
+    "a settled record": (".specs/billing/roadmap.md", "briefs/run.md: done, D-3", 1),
+    "a document": (".specs/billing/design.md", "see briefs/run.md", 1),
+}
+
+
+@pytest.mark.parametrize("case", _EXPECTED)
+def test_refs_does_not_count_the_plan_and_counts_every_other_line(
+    consumer: Consumer, case: str
+) -> None:
+    """The plan names each file that it removes. A record that names a brief may send the next session to
+    it, and a script cannot tell that from a settled one: a person reads the line."""
+    reader, line, counted = _EXPECTED[case]
+    files = {_BRIEF: "x", ".specs/billing/cleanup-plan.md": "x", reader: line}
+    _lay(consumer, files)
+    plan = ("--plan", ".specs/billing/cleanup-plan.md")
+
+    result = _audit(consumer, "refs", "--target", _BRIEF, *plan)
+
+    assert result.returncode == counted, _both(result)
+    row = reader if counted else f"expected {reader}"
+    assert _listed(result.stdout) == {row}, _both(result)
+
+
+def test_files_that_go_together_stop_each_other_and_the_page_says_what_to_write(
+    consumer: Consumer,
+) -> None:
+    """The files of one initiative name each other, and the page asked for exit 0 from every gate with no
+    word for such a row. A script cannot tell which of the two stays, so the gate goes on stopping."""
+    first, second = ".specs/billing/requirements.md", ".specs/billing/design.md"
+    plan = f"- {first}: delete; expected, goes too: {second}\n- {second}: delete\n"
+    held = {first: "see design.md", second: "see requirements.md", _PLAN: plan}
+    data = {
+        ".specs/billing/a.json": "{}",
+        ".specs/billing/run.sh": 'cat "$HERE/a.json"',
+    }
+    _lay(consumer, {**held, **data})
+
+    result = _audit(consumer, "refs", "--target", first, "--plan", _PLAN)
+    program = _audit(consumer, "fundep", "--target", ".specs/billing/a.json")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {second, f"expected {_PLAN}"}, _both(result)
+    assert program.returncode == 1, _both(program)
+    assert _listed(program.stdout) == {".specs/billing/run.sh"}, _both(program)
+    assert "`expected, goes too: <file>`" in _fold(_skill_section("### 5.5a"))
+
+
+def test_refs_does_not_judge_without_the_plan_it_was_told_to_read(
+    consumer: Consumer,
+) -> None:
+    _lay(consumer, {_BRIEF: "x"})
+
+    result = _audit(consumer, "refs", "--target", _BRIEF, "--plan", "no-plan.md")
+
+    assert result.returncode == 2 and "no-plan.md" in result.stdout, _both(result)
+
+
+@pytest.mark.parametrize("gate", [*_SWEEPS, "extraction"])
+def test_an_answer_names_the_checkouts_beside_the_project(
+    consumer: Consumer, tmp_path: Path, gate: str
+) -> None:
+    """Neither lies in a searched folder, and each may hold a file that reads the target."""
+    repo = _lay(consumer, {_BRIEF: "x"})
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(tmp_path / "far" / "tree"))
+    _repository(tmp_path / "clone")
+    _repository(tmp_path / "far" / "unrelated")
+
+    result = _audit(consumer, gate, "--target", _BRIEF)
+
+    top = tmp_path.resolve()
+    assert _passed_over(result.stdout) == {
+        (top / "far/tree").as_posix(): "another worktree of the repository",
+        (top / "clone").as_posix(): _BESIDE,
+    }, _both(result)
+
+
+@_modes_hold
+def test_a_worktree_in_a_folder_that_cannot_be_opened_is_named(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    repo = _lay(consumer, {_BRIEF: "x"})
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(tmp_path / "far" / "tree"))
+    _git(repo, "worktree", "add", "-q", "-b", "gone", str(tmp_path / "gone"))
+    (tmp_path / "gone").rename(tmp_path / "far" / "moved")
+    (tmp_path / "far").chmod(0)
+    try:
+        result = _audit(consumer, "refs", "--target", _BRIEF)
+    finally:
+        (tmp_path / "far").chmod(0o755)
+
+    assert _passed_over(result.stdout) == {
+        (
+            tmp_path.resolve() / "far/tree"
+        ).as_posix(): "another worktree of the repository"
+    }, _both(result)
+
+
+# Up to Python 3.13 `is_dir()` and its like of a Path raise an error for what lies in a folder that this user may
+# not enter; from 3.14 on they say False, as for a path that is not there. Each row: the call, the closed folder with
+# its mode, what the answer has to hold, and a link that leads into the folder beside the project.
+_DENIED = "[Errno 13] Permission denied"
+_UNSEEN = "could not measure RATES: 1 file(s) or folder(s) could not be opened"
+_ASIDE = "../aside"
+_CLOSED: dict[str, tuple[str, str, int, str, tuple[str, str] | None]] = {
+    "census, the root": (
+        "census --root .specs/billing",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "census, the root in a shut folder": (
+        "census --root .specs/billing",
+        ".specs",
+        0,
+        _DENIED,
+        None,
+    ),
+    "census, a repository below": (
+        "census --root .specs",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/mail/.git", "clone/.git"),
+    ),
+    "kinds, the root": ("kinds --root .specs/mail", ".specs", 0o444, _DENIED, None),
+    "kinds, a folder below": (
+        "kinds --root .specs",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "kinds, its own list": (
+        "kinds --root .specs/billing",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/billing/cleanup-kinds.txt", "kinds.txt"),
+    ),
+    "kinds, its own list beside a named one": (
+        "kinds --root .specs/billing --manifest kinds.txt",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/billing/cleanup-kinds.txt", "kinds.txt"),
+    ),
+    "coverage, the folders": (
+        "coverage --root .specs --plan plan.md",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "coverage, the root": (
+        "coverage --root .specs/billing --plan plan.md",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "coverage, the plan": (
+        "coverage --root .specs --plan way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+    "coverage by file, a folder below": (
+        "coverage --per-file --root .specs --plan plan.md",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "evidence, the specs": (
+        "evidence --symbol RATES",
+        ".specs",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, a spec": (
+        "evidence --symbol RATES",
+        ".specs/billing/briefs",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, a folder in a spec": (
+        "evidence --symbol RATES",
+        ".specs/mail/deep",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, the folder of the specs": (
+        "evidence --symbol RATES --spec-root way",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way", "specs"),
+    ),
+    "refs, a folder below": (
+        f"refs --target {_BRIEF}",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "refs, a target in a folder of it": (
+        "refs --target .specs/mail/deep/note.md",
+        ".specs/mail",
+        0,
+        f"Git gave no answer: {_DENIED}",
+        None,
+    ),
+    "refs, the plan": (
+        f"refs --target {_BRIEF} --plan way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+    "refs, the folder to search": (
+        f"refs --target {_BRIEF} --within .specs/mail/deep",
+        ".specs/mail",
+        0,
+        _DENIED,
+        None,
+    ),
+    "extraction, a folder below": (
+        f"extraction --target {_BRIEF}",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "extraction, the target": (
+        "extraction --target way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+}
+
+
+def _beside_a_closed_folder(consumer: Consumer) -> Path:
+    """A project whose gates pass or find something, and the folder beside it that links lead into."""
+    aside = consumer.repo / _ASIDE
+    _repository(aside / "clone")
+    for name in ("plan.md", "kinds.txt", "specs/mail/spec.md"):
+        _write(aside, name, "x\n")
+    return _lay(
+        consumer,
+        {
+            _BRIEF: "do it",
+            ".specs/billing/topology.md": "- briefs/run.md: D-3",
+            ".specs/mail/deep/note.md": "nothing",
+            "src/a.py": "RATES = {}",
+            "plan.md": ".specs/billing and .specs/mail go",
+            "kinds.txt": "result: *.odd",
+        },
+    )
+
+
+@_modes_hold
+@pytest.mark.parametrize(
+    ("call", "closed", "mode", "says", "link"),
+    list(_CLOSED.values()),
+    ids=list(_CLOSED),
+)
+def test_a_gate_says_what_it_may_not_look_at(
+    consumer: Consumer,
+    call: str,
+    closed: str,
+    mode: int,
+    says: str,
+    link: tuple[str, str] | None,
+) -> None:
+    """On Python 3.14 and later most of these passed, or said that a path that is there is not."""
+    repo = _beside_a_closed_folder(consumer)
+    if link is not None:
+        (repo / link[0]).symlink_to((repo / _ASIDE).resolve() / link[1])
+
+    free = _audit(consumer, *call.split())
+    (repo / closed).chmod(mode)
+    try:
+        result = _audit(consumer, *call.split())
+    finally:
+        (repo / closed).chmod(0o755)
+
+    assert result.returncode == 2 and says in result.stdout, _both(result)
+    assert not result.stderr and says not in _both(free), _both(result) + _both(free)
+
+
+@_modes_hold
+def test_a_repository_around_whose_git_folder_is_closed_is_searched(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    """Its record calls the brief open. On Python 3.14 and later that repository was none, and the
+    brief was SPENT."""
+    repo = _beside_a_closed_folder(consumer)
+    _write(tmp_path, "roadmap.md", f"{repo.name}/{_BRIEF} is still open\n")
+    (tmp_path / ".git").symlink_to(tmp_path / "aside/clone/.git")
+    (tmp_path / "aside").chmod(0)
+    try:
+        result = _audit(consumer, "extraction", "--target", _BRIEF)
+    finally:
+        (tmp_path / "aside").chmod(0o755)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+    assert "roadmap.md:1: " in result.stdout, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("way", ["the shell's folder", "the project's .specs"])
+def test_a_way_to_the_working_folder_that_may_not_be_looked_at_stops_the_gate(
+    consumer: Consumer, tmp_path: Path, way: str
+) -> None:
+    """Such a way may show the project around it. On Python 3.14 and later the gate passed without it."""
+    repo = _beside_a_closed_folder(consumer)
+    script, env = consumer.script, {"PWD": repo.as_posix()}
+    if way == "the shell's folder":
+        (tmp_path / "aside/way").symlink_to(repo)
+        env = {"PWD": (tmp_path / "aside/way").as_posix()}
+    else:
+        _write(repo, "tools/audit.py", _script_text(consumer))
+        shutil.rmtree(repo / ".specs")
+        (repo / ".specs").symlink_to(tmp_path / "aside/specs")
+        script = repo / "tools/audit.py"
+    (tmp_path / "aside").chmod(0)
+    try:
+        result = _audit(
+            Consumer(script, repo), "evidence", "--symbol", "RATES", env=env
+        )
+    finally:
+        (tmp_path / "aside").chmod(0o755)
+
+    assert result.returncode == 2 and _DENIED in result.stdout, _both(result)
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows says of such a name that it is none"
+)
+def test_a_list_whose_name_is_too_long_is_no_missing_list(consumer: Consumer) -> None:
+    """On Python 3.14 and later the gate passed by its own rules, as if no list had been named."""
+    _beside_a_closed_folder(consumer)
+    call = ("kinds", "--root", ".specs/billing", "--manifest", "n" * 300)
+
+    result = _audit(consumer, *call)
+
+    assert result.returncode == 2 and "could not measure" in result.stdout, _both(
+        result
+    )
+
+
+def test_an_answer_says_that_git_gave_no_list_of_worktrees(consumer: Consumer) -> None:
+    """Git may refuse a repository that belongs to another user, and the answer named no worktree at all."""
+    repo = _lay(consumer, {_BRIEF: "x"})
+    call = ("refs", "--target", _BRIEF)
+
+    listed = _audit(consumer, *call)
+    (repo / ".git/HEAD").write_text("damaged\n", encoding="utf-8")
+    silent = _audit(consumer, *call)
+
+    assert _passed_over(listed.stdout) == {}, _both(listed)
+    assert set(_passed_over(silent.stdout).values()) == {
+        "its other worktrees: git gave no list of them"
+    }, _both(silent)
+    assert listed.returncode == silent.returncode == 0, _both(silent)
+
+
+@pytest.mark.parametrize("gate", ["fundep", "extraction"])
+def test_an_answer_lists_what_it_opens_and_what_it_leaves_out(
+    consumer: Consumer, gate: str
+) -> None:
+    """A pass over types that nobody read looked like a pass over all of them."""
+    _lay(consumer, {_BRIEF: "x"})
+
+    out = _audit(consumer, gate, "--target", _BRIEF).stdout
+
+    read = " ".join(_rows_of(out, "programs read") + _rows_of(out, "records read"))
+    for name in (".ps1", "Makefile") if gate == "fundep" else ("roadmap.md",):
+        assert name in read, out
+    for name in (".ai/tmp", "backups", "node_modules", "__pycache__"):
+        assert name in out, out
+
+
+def test_a_run_in_a_folder_that_git_ignores_says_where_paths_are_read_from(
+    consumer: Consumer,
+) -> None:
+    """A copy in the project reads paths from its top, but not from a folder of which it holds nothing."""
+    repo = _lay(consumer, {"tools/audit.py": _script_text(consumer), "src/a.py": ""})
+    _write(repo, "scratch/.specs/billing/design.md", "x\n")
+    script = repo / "tools/audit.py"
+    call = ("kinds", "--root", ".specs/billing")
+
+    apart = _audit(Consumer(script, repo / "scratch"), *call)
+    _write(repo, ".specs/billing/design.md", "x\n")
+    known = _audit(Consumer(script, repo / "src"), *call)
+
+    assert (apart.returncode, known.returncode) == (0, 0), _both(apart) + _both(known)
+    assert "NOTE  git holds no file of" in apart.stdout, _both(apart)
+    assert "NOTE  git holds no file of" not in known.stdout, _both(known)
+
+
+_NAMES_A_REPOSITORY = {
+    "GIT_DIR": ".git",
+    "GIT_WORK_TREE": ".",
+    "GIT_COMMON_DIR": ".git",
+    "GIT_INDEX_FILE": ".git/index",
+}
+
+
+@pytest.mark.parametrize("name", _NAMES_A_REPOSITORY)
+def test_a_setting_that_names_another_repository_changes_no_answer(
+    consumer: Consumer, tmp_path: Path, name: str
+) -> None:
+    """A git hook hands such settings to what it starts. Code that only the hook's repository holds read
+    IMPLEMENTED, and for a file that git has removed no gate got an answer. The census stops, as before."""
+    other = _repository(tmp_path / "far" / "other")
+    _write(other, "src/routes.py", "class InvoiceRouter: ...\n")
+    _write(other, ".specs/late.md", "its index holds what this project removed\n")
+    _commit(other, "code of another project")
+    _project(consumer)
+    _write(consumer.repo, ".specs/late.md", "x\n")
+    _commit(consumer.repo, "a task")
+    _git(consumer.repo, "rm", "-q", "--", ".specs/late.md")
+    calls = [call for gate, call in _GATES.items() if gate != "census"]
+    calls.append(["evidence", "--symbol", "InvoiceRouter"])
+    calls.append(["refs", "--target", ".specs/late.md"])
+    env = {name: str(other / _NAMES_A_REPOSITORY[name])}
+
+    for call in calls:
+        alone, told = _audit(consumer, *call), _audit(consumer, *call, env=env)
+
+        said = told.stdout.replace("; GIT_DIR is set and is not used", "")
+        assert alone.returncode != 2, _both(alone)
+        assert (told.returncode, said) == (alone.returncode, alone.stdout), _both(told)
+        assert (said != told.stdout) is (name == "GIT_DIR"), _both(told)
 
 
 # --- coverage: which file a plan names ----------------------------------------------------
@@ -2779,7 +4408,7 @@ def test_census_says_that_an_ignored_file_has_no_history(consumer: Consumer) -> 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
 _CONTINUATION = re.compile(r"\\\r?\n[ \t]*")
 _EVIDENCE_COMMAND = re.compile(r"\bevidence\b\s+--symbol\b[^\n]*")
-_SWEEP = "grep -rIn --exclude-dir=.git '<basename>' ."
+_SWEEP = "command grep -rIn --exclude-dir=.git '<basename>' ."
 _UNTRACKED_SWEEP = (
     "git grep --untracked --no-exclude-standard -I -n '<basename>' -- ':!.ai/tmp'"
 )

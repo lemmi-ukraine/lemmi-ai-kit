@@ -41,6 +41,7 @@ from typing import Protocol, cast
 
 import pytest
 from test_shared_branch import not_reading, starts_recorded
+from test_team_project import git
 
 from lemmi_ai_kit import (
     accepted_findings,
@@ -5361,12 +5362,12 @@ def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
 
 # The ids a plan numbers its parts with: an acceptance criterion, a requirement, a
 # clarification, a test case, a decision, a use case or a change after approval
-# (`multi-service-specs#AC-21`), a design section, a question or a risk, and a stream's decision
-# (`S<n>-D<n>`, a stream id and a decision id joined by a hyphen). That plan is never committed
-# here, so an id of it in a shipped module points at a document no reader can open; a module says
-# the rule in plain words instead.
+# (`multi-service-specs#AC-21`), a gap (`G-<n>`), a condition to test (`C-<n>`), a design section, a
+# question or a risk, and a stream's decision (`S<n>-D<n>`, a stream id and a decision id joined by a
+# hyphen). That plan is never committed here, so an id of it in a shipped module points at a document
+# no reader can open; a module says the rule in plain words instead.
 SPEC_ID_RE = re.compile(
-    r"\b(?:AC|NFR|CL|TC|D|UC|CH)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b|\bS\d+-D\d+\b"
+    r"\b(?:AC|NFR|CL|TC|D|UC|CH|G|C)-\d+|\bdesign \d+(?:\.\d+)?\b|\b[QR]\d+\b|\bS\d+-D\d+\b"
 )
 # One of each form of id, built from parts so that this file holds none of them bare.
 PLANTED_IDS = tuple(
@@ -5379,6 +5380,8 @@ PLANTED_IDS = tuple(
         ("D", "-6"),
         ("UC", "-03"),
         ("CH", "-12"),
+        ("G", "-5"),
+        ("C", "-02"),
         ("design", " 5.2"),
         ("design", " 10.1"),
         ("design", " 13"),
@@ -5401,6 +5404,8 @@ NOT_IDS = (
     "the tag X" + "S" + "5-D43" + " in a hash",
     "the tag " + "S" + "5-D43" + "x in a hash",
     "the form `CH-<n>` and the prefix `UC-`",
+    "the forms `G-<n>` and `C-<n>`",
+    "the rows RC-2 and BC-2 of a report, and the encoding LATIN-1",
 )
 # The one id-shaped example the shipped sources carry on purpose: `checks.py` says a count is
 # never read out of an id, and shows one.
@@ -5821,6 +5826,19 @@ def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
     assert found == [], f"{len(found)} lines cite a plan's id:\n" + "\n".join(found)
 
 
+def test_the_id_scan_reads_programs_and_no_page() -> None:
+    """A page may number things of its own in the same shapes, as the template of the test cases
+    and the brief's page do: it is in neither scan surface."""
+    pages = {
+        "plugins/core/src/lemmi_ai_kit/assets/ai/templates/test-cases.md": "C",
+        "plugins/orchestration/skills/orchestrate/references/brief-template.md": "G",
+    }
+    for page, letter in pages.items():
+        lines = spec_id_lines((REPO_ROOT / page).read_text(encoding="utf-8"))
+        assert any(re.search(rf"\b{letter}-\d", text) for _, text in lines), page
+    assert {path.suffix for path in (*shipped_sources(), *skill_scripts())} == {".py"}
+
+
 def test_the_one_id_shaped_example_is_still_in_the_shipped_sources() -> None:
     """multi-service-specs#NFR-13: an exemption names text that exists, or it is removed."""
     for name, example in ID_EXAMPLES.items():
@@ -6180,9 +6198,11 @@ def test_a_run_that_names_a_spec_asks_for_no_verdict(
         block: workspace.MarkedBlock,
         services: Sequence[str],
         scan: workspace.WorkspaceScan | None = None,
+        *,
+        map_folder: Path | None = None,
     ) -> dict[str, provenance.Judged]:
         asked.append(services)
-        return real(workspace_folder, block, services, scan)
+        return real(workspace_folder, block, services, scan, map_folder=map_folder)
 
     # Replaces code, to prove a guard bites: a run that names a spec asks for no verdict; each
     # call goes through to the real function.
@@ -6192,6 +6212,27 @@ def test_a_run_that_names_a_spec_asks_for_no_verdict(
     asked.clear()
     run = run_b0(capsys, ws)
     assert (run.code, run.lines, len(asked)) == (0, [CLEAN_SCAN, PARTICIPANTS], 0)
+
+
+@pytest.mark.parametrize("plant", ["nothing", "billing not cloned"])
+def test_a_spec_in_an_extra_checkout_is_held_to_the_services_of_the_main_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """B0 with its team files committed and checked out once more, elsewhere: the spec is read there,
+    and the services where they are. The control is the run on the main checkout, line for line."""
+    ws = copy_three_service(tmp_path)
+    git(ws, "add", "--", MAP_FILE.as_posix(), "AGENTS.md", ".specs")
+    git(ws, "commit", "-q", "-m", "team files")
+    extra = tmp_path / "extra"
+    git(ws, "worktree", "add", "-q", "-b", "extra", str(extra))
+    if plant != "nothing":
+        (ws / "billing").rename(tmp_path / "billing")
+    control = run_b0(capsys, ws)
+    run = run_b0(capsys, extra)
+    (place,) = [line for line in run.lines if "main checkout" in line]
+    rest = [line for line in run.lines if line != place]
+    assert (run.code, rest) == (control.code, control.lines), run.out
+    assert control.code == (0 if plant == "nothing" else 1), control.out
 
 
 FRESHNESS_WORDS = ("freshness", "changed-since-read", "could not measure", SENTENCE)
@@ -7131,7 +7172,7 @@ def test_spec_check_names_a_merge_conflict_in_the_table_with_its_lines(
         f"lines {first} to {last}; "
     ), run.out
     assert (
-        "`git checkout origin/<default branch> -- .ai/team-map.md`" in run.lines[0]
+        '`git checkout "origin/<default branch>" -- .ai/team-map.md`' in run.lines[0]
     ), run.out
 
 

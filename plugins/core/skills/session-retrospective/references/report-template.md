@@ -197,7 +197,8 @@ candidates: do not compare the two.}
 window built by the v4 extractor says so, because that window's counts move against this one.
 Since v6 the kit gate's move text behind the hook-error prefix counts as `environment`, not
 `runtime-exit`, and sub-agent hook denials have a count of their own; a report that compares with a
-window built by v5 says so.}
+window built by v5 says so. Since v16 the gate's other refusals count there too, no longer as
+`test-failure` or `runtime-exit`; a report that compares with a window built by v15 says so.}
 
 {The Knowledge use row needs v7: a window built by v6 has no such counts, so write "not measured"
 there, never 0. A session whose home reads are not counted adds its reason to the cell and none of
@@ -207,7 +208,8 @@ extractor-output-schema.md). The rule counts need v9: a window built
 before version 9 has none, so write "not measured" for them there, never 0; a window whose rule
 actions are not configured or not counted writes that reason instead of the counts. Since v15 a session
 started above the project of the run counts only that project's READMEs, skill and rule files as inside:
-do not compare its home reads with those of a window built by an earlier version.}
+do not compare its home reads with those of a window built by an earlier version. The same holds
+between v15 and v16 for a run from a service of a specs layout or from a linked worktree.}
 
 ## Recommendations
 

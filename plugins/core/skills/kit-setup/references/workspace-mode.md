@@ -335,7 +335,16 @@ reads.
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
   the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
-  that `CLAUDE.md`: make each a file of its own to take the block.
+  that `CLAUDE.md`: make each a file of its own to take the block. A link that git wrote as a small text
+  file, as it can on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
+  also once somebody has saved the file or deleted it without a commit. Making it a plain file takes two
+  commits: note the path that the text holds, delete the file and commit that; then write what stands at
+  that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),
+  `git add` it and commit again, and push after the second commit. A link that is only taken out of the
+  index comes back with some git clients. Where git gives no answer, as when it is not on the path or
+  its index is damaged, no run can tell such a file, and a write goes into it. All this was tried in
+  clones made with `core.symlinks=false`, never on a real Windows. Only that can show what Git for
+  Windows sets there and how it treats a junction or a name in other letters.
 - **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead
   re-includes it with a line `!/CLAUDE.md` in `.gitignore`.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
@@ -344,15 +353,17 @@ reads.
   writes it with the `parent-claude` action of `team-project` when they join ([team-project.md](team-project.md),
   Join, step 7).
 
-A write composes the pointer block in `AGENTS.md`, the overview and the team block anew and does not
-stop at text in them, so a team keeps its own text outside these blocks.
+A write composes the overview and the team block anew and does not stop at text in them, so a team
+keeps its own text outside these blocks. Nor does it stop at a one-word name that somebody added to
+the pointer's `Services:` or `Team kit:` line, or at a value changed there: it composes these lines
+from the map and `.ai/team-kit.toml`, so such an edit is lost.
 
-The run refuses a block with broken markers in either file, a table it cannot read, text beside the
-table inside the team map's block (it names the line; move the text below the block, or a write would
-remove it), a provenance block it cannot parse, such as one holding a digest that is not `sha256:` and
-16 lower-case hex digits (it names the line, and deleting the whole block lets the next write start
-over), a tracked location whose repository ignores the map file's path, a row the team wrote for a
-service whose name holds a pipe (the pointer's line naming it would read as a table), and an
+The run refuses a block with broken markers in either file, a table it cannot read, the team's own
+text in the pointer or beside the table (it names the line; move the text below the block, or a write
+would remove it), a provenance block it cannot parse, such as one holding a digest that is not
+`sha256:` and 16 lower-case hex digits (it names the line and how to repair it by hand; deleting the
+whole block is the last way, with the cost named under `unknown` below), a tracked location whose
+repository ignores the map file's path, a row the team wrote for a service whose name holds a pipe (the pointer's line naming it would read as a table), and an
 `AGENTS.md` of 32,768 bytes or more, and then writes neither file. Its dry run stops the same way on each of these
 but the size check, which runs only with `--write`: the dry run prints the would-be size instead.
 The way back (below) writes no provenance block and no pointer: a provenance block whose markers are
@@ -510,11 +521,14 @@ line:
   whether the shared branch does. Read the named files in your clone before you rely on the row.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
-  cannot be read, at the line it names, and deleting the whole block lets the next write start over
-  (a well-formed `file` line that disagrees with the kit's source rule stops no write, and the next
-  write replaces it: a file whose content can change a value with no digest, a file counted by its
-  name with one, or a path that is no source file); no service repository directly inside the
-  workspace has the row's exact name, which the line says as
+  cannot be read, at the line it names: repair it there by hand, and only when that cannot be done
+  delete the whole block and write the map again, because each service not cloned on that machine
+  then loses its record for the whole team, and an old value counts as typed (a well-formed
+  `file` line that disagrees with the kit's source rule stops no write: a file whose content can
+  change a value with no digest, a file counted by its name with one, or a path that is no source
+  file. A write with `--accept <service>` replaces such a line where that service is cloned; a plain
+  write keeps it, and for a service that is not cloned there you repair it by hand); no service
+  repository directly inside the workspace has the row's exact name, which the line says as
   `no service repository directly inside the workspace is named <service>` (no such folder, a
   folder that is no git repository, the specs repository, a child link, or a folder the row names
   in another form, such as another case); the block has no entry for the service yet; the last
@@ -574,8 +588,8 @@ the service's folder, `git show 'origin/main:<file>'`, with the branch the line 
 without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
 update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no untracked or ignored source file. Where the printed name of a file holds a
-`?`, the line could not print a character of it, such as a letter outside ASCII: take the real name from
+date, no sparse checkout, no edit and no untracked or ignored source file. Where the printed name of
+a file holds a `?`, the line could not print a character of it, such as a letter outside ASCII: take the real name from
 `git -c core.quotePath=false ls-tree -r --name-only origin/main`, because `git show` prints nothing for the
 name with the `?`.
 
@@ -589,10 +603,10 @@ name with the `?`.
   ignores there, such as a generated document: the map was written from a clone that held it. Neither a
   pull nor `--accept` ends that line. Ask the person to move the file away, or write from a clone without
   it.
-- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
-  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
-  because that records your own files as the team's map: leave the write to a clone that stands on
-  the branch.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch and
+  is checked out whole. In a clone on another branch, in a sparse checkout, or with commits or edits
+  of its own, never write with `--accept`, because that records what your clone holds as the team's
+  map: leave the write to a clone that stands on the branch.
 
 **When the team works on another branch.** The line names the branch that the host calls the
 default. In a fork, or in a team that works on another branch than that one, a difference can stay
@@ -708,11 +722,13 @@ writer's. So a write never takes one member's clone state for the team's:
   `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
   that service and take the steps its line names: when it says that only your clone differs, and
   your whole team merges into the branch it names, accept nothing. In every other case accept only
-  if your clone stands on the branch your whole team merges into, pulled, with no commit of your own,
-  and `git status --ignored` there shows neither a file named above nor a folder that holds one; else
-  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  if your clone stands on the branch your whole team merges into, pulled, checked out whole, with no
+  commit of your own, and `git status --ignored` there shows neither a file named above nor a folder
+  that holds one; else accept nothing. In a monorepo the map goes to the team on your branch, with
+  the change: accept only when each file named above is as your branch brings it or as the branch your
+  whole team merges into has it, since accepting takes them all; else set the other edits aside first.
+  For a service with no git remote and no Clone URL in the map, accept nothing if your team shares it;
+  else accept only when the map is to say what each file named above holds.
   To accept, show the held lines, ask one yes per service that quotes every held value, and only
   then write with `--accept "<service>"`. The flag names a service, never a column; a name that is
   no service of the map is refused with exit 2.
@@ -734,7 +750,11 @@ writer's. So a write never takes one member's clone state for the team's:
   naming its lines and the recovery: keep the version the team pushed,
   `git checkout "origin/<default branch>" -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
   alike, then run the write again, read its dry run, redo any cell you had edited by hand,
-  `git add` it and finish the merge or rebase. A conflict over a kit block
+  `git add` it and finish the merge or rebase. A branch name with a `"`, a `$` or a backtick goes into
+  no command, because a shell reads those inside quotes too. For such a name run
+  `git remote set-head origin --auto` first, which asks the host for its default branch, and then, as
+  a command of its own, `git checkout "origin/HEAD" -- .ai/team-map.md`. The run prints both when your
+  clone knows the branch; when it does not, it prints only the line above. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
 
 ```bash
@@ -746,9 +766,10 @@ The rules members follow when they write the map:
 
 - pull the team project first;
 - a service you have not cloned is fine: its row is kept;
-- accept a service only when your clone of it is at the commit the map should describe, which you
-  check in that service by hand, with `git status --ignored` and `git log` (the write runs no git in
-  a service; of the map's commands only `team-map` and `spec-check` do, and they only read);
+- accept a service only when your clone of it is at the commit the map should describe and checked out
+  whole, which you check in that service by hand, with `git status --ignored` and `git log` (the write
+  runs no git in a service; of the map's commands only `team-map` and `spec-check` do, and they only
+  read);
 - a file in your clone that git ignores or does not track, such as a generated document, counts as a
   source file too: never accept a service for one, because every other member's clone would then
   differ;
@@ -785,11 +806,13 @@ service the map lists:
    file the kit reads, so compare those cells with what the task changed yourself.
 2. Nothing differs: say so in one line. Otherwise show each old and new value. Offer to update the
    map now only when your clone may accept, by the rule under "Held" in [Several
-   writers](#several-writers): it stands on the branch the whole team merges into, pulled, with no
-   commit, edit or untracked file of its own. On a feature branch, or in any other clone, write nothing
-   and go to step 4, because the map describes what the team shares. A monorepo is the exception: the
-   map travels on the same branch as the change, so offer it now. So is a service that the team
-   does not share, with no git remote and no Clone URL in the map.
+   writers](#several-writers): it stands on the branch the whole team merges into, pulled, checked out
+   whole, with no commit, edit or untracked file of its own. On a feature branch, or in any other clone,
+   write nothing and go to step 4, because the map describes what the team shares. A monorepo is the
+   exception: the map travels on the same branch as the change, so offer it now, but only when each file
+   the dry run names is as your branch brings it or as the branch your whole team merges into has it;
+   else have the other edits set aside first. So is a service that the team does not share, with no git
+   remote and no Clone URL in the map.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
    cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge
@@ -818,7 +841,9 @@ It visits every folder of each child, skipping dot-folders, `node_modules`, `ven
 as a source below, each through a check that refuses a path resolving outside the workspace. A child
 of the workspace that is itself a link is never entered, wherever it leads, and stops no run: it is
 listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
-row without a folder.
+row without a folder. A link that git holds as a small text file, as it can on Windows, is read as the file it
+leads to, within its own repository. A `.ai/team-map.md` of that kind is not: `team-map` then says that
+the file holds no `team-map` block.
 
 | Value | Declared source (the first hit wins, except for Language and Produces) |
 |---|---|

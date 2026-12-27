@@ -25,6 +25,8 @@ from lemmi_ai_kit.leak_check import HOLDS_A_URL, reasons
         pytest.param("ws://$HOST:5173/@vite/client", id="variable host"),
         pytest.param("ws://[::1]:5173/@x", id="IPv6 address"),
         pytest.param("ws://[::1]/@x", id="IPv6 address with no port"),
+        pytest.param("ws://[::]:5173/@x", id="IPv6 address of two colons"),
+        pytest.param("ws://[2001:db8:0:0:0:0:0:1]/@x", id="IPv6 address in full"),
         pytest.param("ws://[fe80::1]:$PORT/@x", id="IPv6 address, variable port"),
         pytest.param("ws://[::ffff:127.0.0.1]:${PORT}/@x", id="IPv4 in IPv6"),
         pytest.param('{"hmr": "ws:\\/\\/[::1]:5173\\/@x"}', id="escaped slashes"),
@@ -54,6 +56,9 @@ def test_a_development_address_is_no_url_with_a_password(text: str) -> None:
         pytest.param("ws://$USER:12ab/cd@db.example.test", id="digits, variable user"),
         pytest.param("ws://a$USER:$PORT/x@db.example.test", id="user with a $ in it"),
         pytest.param("ws://[user:ab]/cd@db.example.test", id="user in brackets"),
+        pytest.param("ws://[ab:cd]/ef@db.example.test", id="one colon in brackets"),
+        pytest.param("ws://[:cd]:5173/ef@db.example.test", id="one colon and a port"),
+        pytest.param("ws://[12.34:56]/ef@db.example.test", id="one colon and dots"),
         pytest.param("ws://[::1]:ab/cd@db.example.test", id="behind an IPv6 address"),
         pytest.param("ws://u:ab/cd@[::1]:5173/x", id="before an IPv6 address"),
         pytest.param(
