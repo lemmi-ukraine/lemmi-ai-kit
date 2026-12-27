@@ -4720,6 +4720,167 @@ def test_tc09_a_group_that_is_no_repository_cannot_be_measured(tmp_path: Path) -
     )
 
 
+_LINKS = pytest.mark.skipif(
+    sys.platform == "win32", reason="links need rights on Windows"
+)
+
+
+@_LINKS
+def test_a_new_link_counts_one_line_as_git_counts_it(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 10)
+    _commit_all(root)
+    (root / "src" / "folder").symlink_to(tmp_path, target_is_directory=True)
+    (root / "src" / "nowhere").symlink_to(tmp_path / "nothing-here")
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root, "--base", "origin/main")) == (
+        f"Size: 12 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+
+
+@_NOT_ROOT
+def test_a_new_file_that_cannot_be_read_cannot_be_measured(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/locked.py", 5)
+    locked = root / "src" / "locked.py"
+    locked.chmod(0)
+    try:
+        line = _size_line(_finished(root))
+    finally:
+        locked.chmod(0o600)
+    assert line == (
+        "Size: could not measure: src/locked.py cannot be read: Permission denied"
+    )
+
+
+def _cloned_inside(tmp_path: Path, folder: Path, lines: int) -> Path:
+    """A clone of a seeded origin made at `folder`, on the branch `work`, with `lines` lines committed
+    in `src/a.py`."""
+    _seeded_origin(tmp_path, "nest")
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    _git(tmp_path, "clone", "-q", str(tmp_path / "nest-origin.git"), str(folder))
+    _git(folder, "config", "user.name", "fixture")
+    _git(folder, "config", "user.email", "fixture@example.invalid")
+    _git(folder, "switch", "-q", "-c", "work")
+    _lines(folder, "src/a.py", lines)
+    _commit_all(folder)
+    return folder
+
+
+def test_a_repository_below_a_task_folder_is_measured_on_its_own(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 20)
+    _commit_all(root)
+    _cloned_inside(tmp_path, root / "src" / "nest", 300)
+    done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: 320 lines outside tests in 2 repositories, 300 of them in "
+        f"src/nest/src/a.py: {_SIZE_NOTE}"
+    )
+    # Its own lines alone, with no change of the top repository in the task path, are measured too.
+    _git(root, "reset", "-q", "--hard", "origin/main")
+    done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: 300 lines outside tests in 2 repositories, 300 of them in "
+        f"src/nest/src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_repository_below_a_group_is_measured_on_its_own(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 20)
+    _commit_all(root)
+    _cloned_inside(tmp_path, root / "src" / "nest", 300)
+    done = _run(
+        tmp_path, "--repo", "repo", "--paths", "src", "--no-fetch", "--finished"
+    )
+    assert _size_line(done) == (
+        "Size: 320 lines outside tests in 2 repositories, 300 of them in "
+        f"repo/src/nest/src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_the_lines_of_a_submodule_are_counted_not_its_pointer(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _seeded_origin(tmp_path, "nest")
+    _git(
+        root,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(tmp_path / "nest-origin.git"),
+        "svc",
+    )
+    _commit_all(root, "submodule")
+    svc = root / "svc"
+    _git(svc, "config", "user.name", "fixture")
+    _git(svc, "config", "user.email", "fixture@example.invalid")
+    _lines(svc, "src/a.py", 400)
+    _commit_all(svc)
+    base = _head(svc, "origin/main")
+    done = _run(root, "--paths", "svc", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: 400 lines outside tests since {base[:8]}, 400 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
+def test_a_repository_deeper_in_a_task_folder_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 20)
+    _commit_all(root)
+    deep = root / "src" / "deep" / "nest"
+    deep.mkdir(parents=True)
+    _git(deep, "init", "-q")
+    _lines(deep, "b.py", 400)
+    done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: src/deep/nest is another repository: give it its own --repo"
+    )
+
+
+def test_tc34_the_start_record_moves_the_base_back_to_work_already_on_main(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _git(root, "switch", "-q", "main")
+    started = _head(root)
+    _weight_start(root)
+    _lines(root, "src/a.py", 290)
+    _commit_all(root)
+    _git(root, "push", "-q", "origin", "main")
+    _git(root, "switch", "-q", "-c", "next")
+    _lines(root, "src/a.py", 15, start=290)
+    _commit_all(root)
+    assert _size_line(_finished(root)) == (
+        f"Size: 305 lines outside tests since {started[:8]}, 305 of them in src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
+def test_the_users_diff_colours_do_not_enter_the_count(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _git(root, "config", "color.ui", "always")
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _lines(root, "src/a.py", 5)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root, "--base", "origin/main")) == (
+        f"Size: 5 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+
+
 def _weight_start(root: Path) -> None:
     script = _SCRIPT.with_name("review_weight.py")
     done = subprocess.run(

@@ -226,8 +226,10 @@ THE SIZE AT A FINISHED TASK
 task paths (and in new files git does not ignore) outside tests, as `review_weight.py` counts them,
 since the commit where HEAD left the default branch that `refs/remotes/origin/HEAD` names, after the
 fetch. The commit of the task's start record is taken in its place when it is older on the same line,
-so work committed before the start counts. `--base <commit>` sets it by hand; after a `--repo` it
-belongs to that repository. One line stands above the last one: from 300 lines, "Size: <n> lines
+so the task's work already on the default branch counts, and so do others' changes in the same paths
+since the start. `--base <commit>` sets it by hand; after a `--repo` it belongs to that repository. A
+repository below a task folder that the close measures is measured on its own, from its own default
+branch; one deeper in a task folder makes the task "could not measure". One line stands above the last one: from 300 lines, "Size: <n> lines
 outside tests since <commit>, <n> of them in <file>: more than a small task"; with `--base`, "Size: <n>
 lines outside tests, measured from <commit>, given by hand"; with no change, no known default branch,
 an unknown base or a git failure, "Size: could not measure: <why>". Several repositories are added up,
@@ -2228,6 +2230,21 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
     return kit, note, None
 
 
+def group_nested(folder: str, paths: list[str]) -> dict[Path, list[str]]:
+    """For the size: the repositories below a group that `group_state` measures, with their task
+    paths; none where git cannot read the group, which `group_state` names."""
+    real = os.path.realpath(folder)
+    try:
+        held = held_paths(folder, os.path.dirname(real))
+        if held.returncode != 0:
+            return {}
+        task_paths, _ = spelled_task_paths(Path(real), paths, held.stdout)
+        nested, _ = nested_groups(Path(real), task_paths)
+    except (Unmeasured, subprocess.TimeoutExpired):
+        return {}
+    return {Path(folder) / each.relative_to(real): inside for each, inside in nested.items()}
+
+
 def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     """The line over several repositories: each group's reasons first, then the declared running
     work, the team usage check and the kit project, as `report` orders them; then each group's
@@ -2246,11 +2263,15 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     if unknown is not None:
         reasons.append(unknown)
     notes += [lessons, *map(scratch_note, scratch)]
-    places = [
-        (name, Path(folder), [literal(path) for path in paths], args.bases.get(number))
+    families = [
+        size_family(
+            (name, Path(folder), paths, args.bases.get(number)),
+            group_nested(folder, paths),
+            f"{name}/",
+        )
         for number, ((folder, paths), name) in enumerate(zip(groups, names, strict=True))
-    ]
-    for line in size_lines(args.finished, slug, places):
+    ] if args.finished else []
+    for line in size_lines(args.finished, slug, families):
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2315,6 +2336,7 @@ def main(argv: list[str] | None = None) -> int:
         action=InOrder,
         const="--base",
         dest="given",
+        metavar="COMMIT",
         help="the commit before the task's work, for the size; after a --repo, that repository's",
     )
     args = parser.parse_args(argv)
@@ -2394,7 +2416,7 @@ def report(args: argparse.Namespace) -> int:
     size = size_lines(
         args.finished,
         args.slug,
-        [(root.name, root, [literal(path) for path in asked], args.bases.get(-1))],
+        [size_family((root.name, root, asked, args.bases.get(-1)), nested)],
     )
     notes = [
         *nested_notes,
@@ -2446,14 +2468,39 @@ Place = tuple[str, Path, list[str], str | None]
 NOT_CHECKED = "Not checked: size. Add --finished when the task is finished"
 
 
-def size_lines(finished: bool, slug: str, places: list[Place]) -> list[str]:
+def size_family(
+    top: Place, nested: dict[Path, list[str]], prefix: str = ""
+) -> list[Place]:
+    """What the size measures for one top folder (a place whose pathspecs are its task paths as
+    given): the top with its task paths that no repository below it holds, those repositories left
+    out, then each repository below it that the close measures, named as the close names it, from
+    its own default branch. A `--base` is the top's."""
+    name, folder, paths, given = top
+    own = [literal(path) for path in paths if nested_repository(folder, path) is None]
+    apart = [f":(exclude,literal){each.relative_to(folder).as_posix()}" for each in nested]
+    return [
+        (name, folder, [*own, *apart] if own else [], given),
+        *[
+            (f"{prefix}{each.relative_to(folder).as_posix()}", each, [*map(literal, inside)], None)
+            for each, inside in nested.items()
+        ],
+    ]
+
+
+def size_lines(finished: bool, slug: str, families: list[list[Place]]) -> list[str]:
     """The lines above the last one: the size of a finished task, measured by the neighbour
     `review_weight.py` in each place (name, top folder, pathspecs, base by hand), or the note that it
-    was not checked. Loaded only here, because two test files load this script alone."""
+    was not checked. Each family is a top folder and the repositories below it (`size_family`); it
+    has no change only when none of them has one. Loaded only here, because two test files load
+    this script alone."""
     if not finished:
         return [NOT_CHECKED]
     import review_weight  # the neighbour in this folder, which Python searches first
 
+    tops = {family[0][0] for family in families}
+    # A top whose task paths all stand in repositories below it is not measured itself.
+    families = [[place for place in family if place[2]] or family[:1] for family in families]
+    places = [place for family in families for place in family]
     if any(
         (folder / ".specs" / slug / name).is_file()
         for _, folder, _, _ in places
@@ -2463,26 +2510,34 @@ def size_lines(finished: bool, slug: str, places: list[Place]) -> list[str]:
     lines = 0
     top, top_lines = "", 0
     bases: list[str] = []
-    for name, folder, pathspecs, given in places:
-        try:
-            if not pathspecs:
-                raise review_weight.Unmeasured("no task path to measure")
-            base, against = review_weight.size_base(folder, given, slug)
-            size = review_weight.measure(folder, base, pathspecs)
+    for family in families:
+        quiet: str | None = None
+        changed = False
+        for name, folder, pathspecs, given in family:
+            named = len(places) > 1 or name not in tops
+            try:
+                if not pathspecs:
+                    raise review_weight.Unmeasured("no task path to measure")
+                base, against = review_weight.size_base(folder, given, slug)
+                size = review_weight.measure(folder, base, pathspecs)
+            except review_weight.Unmeasured as exc:
+                return [f"Size: could not measure: {f'{name}: {exc}' if named else exc}"]
+            bases.append(base)
             if not size.changed:
-                raise review_weight.Unmeasured(
+                why = (
                     f"no change since {base[:8]}, given by hand"
                     if given is not None
                     else f"no change against {against}; give --base <commit before the work>"
                 )
-        except review_weight.Unmeasured as exc:
-            shown = f"{name}: {exc}" if len(places) > 1 else str(exc)
-            return [f"Size: could not measure: {shown}"]
-        bases.append(base)
-        lines += size.lines
-        shown_top = f"{name}/{size.top}" if len(places) > 1 else size.top
-        if size.top_lines > top_lines:
-            top, top_lines = shown_top, size.top_lines
+                quiet = quiet or (f"{name}: {why}" if named else why)
+                continue
+            changed = True
+            lines += size.lines
+            shown_top = f"{name}/{size.top}" if named else size.top
+            if size.top_lines > top_lines:
+                top, top_lines = shown_top, size.top_lines
+        if not changed:
+            return [f"Size: could not measure: {quiet}"]
     by_hand = any(given is not None for _, _, _, given in places)
     since = f"in {len(places)} repositories" if len(places) > 1 else f"since {bases[0][:8]}"
     hand = ", given by hand" if by_hand else ""

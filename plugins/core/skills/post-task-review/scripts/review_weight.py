@@ -851,7 +851,17 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
     if not SETTINGS_FILE.search(path):
         return False
     revisions = [base] if tip is None else [base, tip]
-    raw = git(folder, "diff", "-U0", *revisions, "--", f":(literal){path}")
+    raw = git(  # the user's colours, external diff and text filters would change the lines
+        folder,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        *revisions,
+        "--",
+        f":(literal){path}",
+    )
     body = [
         line
         for line in text(raw).splitlines()
@@ -865,9 +875,16 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
     )
 
 
-def new_file_lines(path: Path) -> int:
-    """The lines of a file git does not hold yet, as `git diff --numstat` would count it."""
-    data = path.read_bytes()
+def new_file_lines(folder: Path, name: str) -> int:
+    """The lines of a file git does not hold yet, as `git diff --numstat` would count it: a link is
+    its target, one line."""
+    path = folder / name
+    try:
+        if path.is_symlink():
+            return 1
+        data = path.read_bytes()
+    except OSError as exc:
+        raise Unmeasured(f"{name} cannot be read: {exc.strerror}") from exc
     if b"\0" in data[:BINARY_PROBE]:
         return 0
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
@@ -912,8 +929,15 @@ def measure(
             )
         )
         for path in new:
-            if counted(path):
-                found[path] = new_file_lines(folder / path)
+            if not counted(path):
+                continue
+            if path.endswith(
+                "/"
+            ):  # git lists a repository inside this one so, and not its files
+                raise Unmeasured(
+                    f"{path.rstrip('/')} is another repository: give it its own --repo"
+                )
+            found[path] = new_file_lines(folder, path)
     top = min(found, key=lambda path: (-found[path], path), default="")
     return Size(bool(rows or new), sum(found.values()), top, found.get(top, 0))
 
@@ -959,7 +983,8 @@ def started_at(folder: Path, slug: str) -> str | None:
 def size_base(folder: Path, given: str | None, slug: str) -> tuple[str, str]:
     """The commit the size is measured from, and the name of what it is compared with: `--base`;
     else where HEAD left the default branch, or the commit of the task's start record when that is
-    older on the same line (an ancestor), so that work committed before the start counts."""
+    older on the same line (an ancestor), so that the task's work already on the default branch
+    counts, and so do others' changes in the same paths since the start."""
     if given is not None:
         return commit_of(folder, given), "given by hand"
     branch = default_branch_ref(folder)
