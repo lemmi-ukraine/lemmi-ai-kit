@@ -339,11 +339,12 @@ reads.
   file, as on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
   also once somebody has saved the file or deleted it without a commit. Making it a plain file takes two
   commits: note the path that the text holds, delete the file and commit that; then write what stands at
-  that path as a file of its own, `git add` it and commit again, and push after the second commit. A link
-  that is only taken out of the index comes back with some git clients. Where git gives no answer, as
-  when it is not on the path or its index is damaged, no run can tell such a file, and a write goes into
-  it. All this was tried in clones made with `core.symlinks=false`, never on a real Windows. Only that
-  can show what Git for Windows sets there and how it treats a junction or a name in other letters.
+  that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),
+  `git add` it and commit again, and push after the second commit. A link that is only taken out of the
+  index comes back with some git clients. Where git gives no answer, as when it is not on the path or
+  its index is damaged, no run can tell such a file, and a write goes into it. All this was tried in
+  clones made with `core.symlinks=false`, never on a real Windows. Only that can show what Git for
+  Windows sets there and how it treats a junction or a name in other letters.
 - **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead
   re-includes it with a line `!/CLAUDE.md` in `.gitignore`.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
