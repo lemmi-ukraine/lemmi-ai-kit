@@ -82,7 +82,8 @@ lines whole. What to do at each:
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
   `service-index` stops on it too, repair it there by hand (deleting the block is the last way, and
-  costs each service not cloned here its record), and if not, the next write replaces it; no
+  costs each service not cloned here its record), and if not, a write with `--accept <service>`
+  replaces the line where that service is cloned, and else you repair it by hand; no
   service repository directly inside the workspace has the row's exact name (the line reads
   `no service repository directly inside the workspace is named <service>`: no such folder, a folder
   that is no git repository, the specs repository, a child link, or a name in another form such as

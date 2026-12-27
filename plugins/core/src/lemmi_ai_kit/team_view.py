@@ -102,9 +102,12 @@ COMMIT_IT = ": commit it, then look again"
 DISK_IS_NOT = "nor is the record in the file on your disk whole ({fault}): "
 # The way that loses nothing comes first: the record is put back from a copy that a reader can read.
 MEND_IT = f"repair it by hand, then look again ({{shown}}); {provenance.LAST_WAY}"
-IN_A_COMMIT = "`git show {commit}:{name}`, run in the team project, prints the copy in {where}, which is whole"
+IN_A_COMMIT = (
+    "`git show {commit}:{name}`, run in the team project, prints the copy in {where}, which is "
+    "whole: take only its provenance block, because its table can be older than yours"
+)
 IN_THE_HISTORY = (
-    "`git log -p -- {name}`, run in the folder of the team project that holds this file, shows what "
+    "`git log -p -- {name}`, run in the top folder of this checkout of the team project, shows what "
     "it held before"
 )
 PULL_IT = "{branch} (last fetched: {day}) holds a whole one: pull, or merge it into your branch"

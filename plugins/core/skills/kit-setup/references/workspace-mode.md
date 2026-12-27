@@ -515,9 +515,11 @@ line:
   cannot be read, at the line it names: repair it there by hand, and only when that cannot be done
   delete the whole block and write the map again, because each service not cloned on that machine
   then loses its record for the whole team, and an old value counts as typed (a well-formed
-  `file` line that disagrees with the kit's source rule stops no write, and the next write replaces it: a file whose content can change a value with no digest, a file counted by its
-  name with one, or a path that is no source file); no service repository directly inside the
-  workspace has the row's exact name, which the line says as
+  `file` line that disagrees with the kit's source rule stops no write: a file whose content can
+  change a value with no digest, a file counted by its name with one, or a path that is no source
+  file. A write with `--accept <service>` replaces such a line where that service is cloned; a plain
+  write keeps it, and for a service that is not cloned there you repair it by hand); no service
+  repository directly inside the workspace has the row's exact name, which the line says as
   `no service repository directly inside the workspace is named <service>` (no such folder, a
   folder that is no git repository, the specs repository, a child link, or a folder the row names
   in another form, such as another case); the block has no entry for the service yet; the last

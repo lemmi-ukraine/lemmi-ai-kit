@@ -908,7 +908,10 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     both.mine.commit("2026-11-14")
     (line,) = both.said
     assert "as origin/main (last fetched: 2026-12-01) holds it" in line
-    assert "(`git log -p -- .ai/team-map.md`, run in" in line
+    assert (
+        "(`git log -p -- .ai/team-map.md`, run in the top folder of this checkout"
+        in line
+    )
     git(both.mine.project, "remote", "remove", "origin")
     assert both.said == [] and both.read.endswith("holds it")
     (both.mine.project / ".git").rename(tmp_path / "history")
@@ -1381,10 +1384,14 @@ def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
     assert both.said == []
 
 
+RECORD_BEGINS = "<!-- lemmi-ai-kit:begin workspace-provenance"
+RECORD_ENDS = "<!-- lemmi-ai-kit:end workspace-provenance -->"
+
+
 def mended(both: SharedMap, line: str) -> str:
     """The member's map with its record put back by hand, as the first way in `line` shows it: the
-    command it prints is run in the team project, and only the lines of the record are taken from its
-    output, a file or the changes of one, the newest first."""
+    command it prints is run in the team project's top folder, and only the lines of the record are
+    taken from its output, a file or the changes of one, the newest first."""
     held = both.mine.map.read_text(encoding="utf-8")
     first, found, _ = line.partition("delete")
     assert found, line
@@ -1394,9 +1401,11 @@ def mended(both: SharedMap, line: str) -> str:
         change = shown[shown.index("diff --git") :].split("\ncommit ")[0]
         lines = change[change.index("\n@@") :].split("\n")[2:]
         shown = "\n".join(one[1:] for one in lines if not one.startswith("+"))
-    ends = "<!-- lemmi-ai-kit:end workspace-provenance -->"
-    assert ends in shown
-    return f"{held.rstrip()}\n{ends}\n"
+        assert RECORD_ENDS in shown
+        return f"{held.rstrip()}\n{RECORD_ENDS}\n"
+    assert "take only its provenance block" in first
+    record = shown[shown.index(RECORD_BEGINS) : shown.index(RECORD_ENDS)] + RECORD_ENDS
+    return f"{held[: held.index(RECORD_BEGINS)]}{record}\n"
 
 
 @pytest.mark.parametrize("damaged", ["my commit", "my file", "every copy"])
@@ -1463,7 +1472,7 @@ def test_the_first_way_out_of_a_damaged_record_loses_nothing(
     assert both.said == []
     git(theirs, "pull", "-q")
     assert {row.service: row[3:5] for row in both.theirs.view().rows} == before
-    kept = whole[: whole.index("<!-- lemmi-ai-kit:begin workspace-provenance")]
+    kept = whole[: whole.index(RECORD_BEGINS)]
     both.mine.map.write_text(kept, encoding="utf-8", newline="\n")
     assert main(["service-index", "--workspace", str(folder), "--write"]) == 0
     capsys.readouterr()
@@ -1473,6 +1482,46 @@ def test_the_first_way_out_of_a_damaged_record_loses_nothing(
     lost = {row.service: row[3:5] for row in both.theirs.view().rows}
     assert lost["catalog"] == ("0 read, 3 typed, 3 empty", "not measured")
     assert lost["orders"] == ("2 read, 1 typed, 3 empty", "unchanged")
+
+
+@pytest.mark.parametrize("damaged", ["my commit", "my file", "every copy"])
+def test_a_value_typed_since_the_last_commit_outlives_the_repair_of_the_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damaged: str
+) -> None:
+    """The record has lost its end marker as in the test above, and I typed an owner after my last
+    commit. The copy that the line's command prints has the older table, so the line asks for its
+    provenance block alone: the owner stays, the record is whole again, and the next look says so. The
+    command for the history takes the map's path from the top folder; in the map's own folder it prints
+    nothing."""
+    both = shared_map(tmp_path, capsys)
+    project, held = both.mine.project, both.mine.map
+    whole = held.read_text(encoding="utf-8")
+    if damaged != "my commit":
+        both.theirs.map.write_text(
+            without_the_end(whole), encoding="utf-8", newline="\n"
+        )
+        both.push("2026-11-12")
+        both.fetch()
+    if damaged == "every copy":
+        git(project, "merge", "-q", "--ff-only", "origin/main")
+    else:
+        held.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
+    if damaged == "my commit":
+        both.mine.commit("2026-11-13")
+    both.mine.fill("orders", Owner="Team Blue")
+    (line,) = both.said
+    if damaged == "every copy":
+        command = "log", "-p", "--", ".ai/team-map.md"
+        assert f"`git {' '.join(command)}`, run in the top folder" in line
+        assert git(held.parent, *command) == ""
+    else:
+        assert "because its table can be older than yours" in line
+    held.write_text(mended(both, line), encoding="utf-8", newline="\n")
+    now = held.read_text(encoding="utf-8")
+    assert "Team Blue" in now and "Team Blue" not in whole
+    assert now[now.index(RECORD_BEGINS) :] == whole[whole.index(RECORD_BEGINS) :]
+    (line,) = both.said
+    assert "the file on your disk is whole" in line
 
 
 def test_a_damaged_map_in_the_last_common_commit_is_no_ones_to_repair(
