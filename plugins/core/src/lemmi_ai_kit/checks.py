@@ -27,10 +27,12 @@ Windows, macOS and Linux where the originals only ever ran on one:
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import itertools
 import os
 import re
+import stat
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
@@ -91,14 +93,32 @@ def find_project_root(start: Path | None = None) -> Path | None:
     return None
 
 
+class NotARegularFile(OSError):
+    """A pipe, a socket or a device where a file is expected. A class of its own, because a run
+    names a file it could not read by its path and the class of the error."""
+
+
+def _refuse_a_pipe(path: Path) -> None:
+    """Raise `NotARegularFile` for a pipe, a socket or a device at `path`, or a link to one: a read
+    of one can wait for ever, and git carries a link to `/dev/stdin` into every clone. Two reads
+    end at once and are left alone: a folder's fails in the system's own words, and the null
+    device, which a link names to say "nothing here", is an empty file to every reader."""
+    mode = os.stat(path).st_mode
+    ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+    if not ends and not os.path.samefile(path, os.devnull):
+        raise NotARegularFile(errno.EINVAL, "not a regular file", str(path))
+
+
 def read_text(path: Path) -> str:
-    """Read a text file the way a lint must: never crash, never trip over a byte-order mark.
+    """Read a text file the way a lint must: never crash, never wait, never trip over a byte-order
+    mark. A pipe or a device is not opened (`_refuse_a_pipe`).
 
     `utf-8-sig` strips a BOM when one is present and is a no-op when it is not. A file
     written by a Windows editor can carry one, and a BOM left in place silently breaks the
     very first line's `## heading` or `---` match. `errors="replace"` keeps a mis-encoded
     file reportable rather than fatal.
     """
+    _refuse_a_pipe(path)
     return path.read_text(encoding="utf-8-sig", errors="replace")
 
 
@@ -3429,11 +3449,12 @@ def _folders_above(root: Path) -> tuple[tuple[Path, str], ...]:
 def _read_standing(path: Path) -> tuple[bool, bytes | None, str | None]:
     """Whether anything stands at `path`, its bytes, and why they cannot be read. A folder or a
     link that names nothing stands there (`_standing` finds it), and reading it then fails: it is
-    a file that cannot be read, never an absent one."""
+    a file that cannot be read, never an absent one. So is a pipe or a device, which is not opened."""
     there, blocked = _standing(path)
     if not there or blocked is not None:
         return there, None, blocked
     try:
+        _refuse_a_pipe(path)
         return True, path.read_bytes(), None
     except OSError as error:
         return True, None, type(error).__name__

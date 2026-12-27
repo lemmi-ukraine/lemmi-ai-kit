@@ -106,9 +106,9 @@ Exit codes, as in the lint:
     2  usage or error: no ref (and no --current-contents), a snapshot that is missing, unreadable
        or holds no entry, a snapshot of one file when the base ref (under --current-contents,
        the live folder) holds a store file, or a diff that could not be taken.
-       A part of a directory snapshot that cannot be read (a folder where a file
-       should be, a store folder that cannot be listed or a file where it should be) makes the
-       snapshot unreadable, never skipped. A run that could not measure never exits 0.
+       A part of a directory snapshot that cannot be read (a folder, a pipe or a device where a
+       file should be, a store folder that cannot be listed or a file where it should be) makes
+       the snapshot unreadable, never skipped. A run that could not measure never exits 0.
 
 For each entry in the snapshot it extracts the most distinctive backticked identifiers and greps
 every promotion target. A file that holds or quotes the entries themselves is never a landing
@@ -153,6 +153,7 @@ import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -558,8 +559,14 @@ def read_snapshot(
     fenced: list[FencedHeading] = []
     for path, source in sources:
         # Read as the lint reads a learnings file (`checks.read_text`): `utf-8-sig` drops a
-        # byte-order mark, which would otherwise hide a first line's `### [` heading.
+        # byte-order mark, which would otherwise hide a first line's `### [` heading. A pipe or a
+        # device is never opened, since a read of one can wait for ever. A folder fails the read, and
+        # the null device is an empty file.
         try:
+            mode = path.stat().st_mode
+            ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+            if not ends and not path.samefile(os.devnull):
+                raise OSError(errno.EINVAL, "not a regular file")
             text = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             raise SnapshotUnreadable(
