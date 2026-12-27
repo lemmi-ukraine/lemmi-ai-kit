@@ -3109,6 +3109,37 @@ def test_a_record_settles_the_brief_that_its_path_leads_to(
     assert ("NOT SPENT" in result.stdout) is not spent, _both(result)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd .. && cat ./run.md",
+        'cd "$WORK" && cat ./run.md',
+        "cd ${WORK}; cat ./run.md",
+        "cd && cat ./run.md",
+        "cd - && cat ./run.md",
+        "pushd ../../mail && cat ./run.md",
+        "CD ..\\mail & type ./run.md",
+        "Set-Location $work; cat ./run.md",
+        "git -C ../../mail show ./run.md",
+    ],
+)
+def test_a_record_settles_no_brief_by_a_path_from_another_folder(
+    consumer: Consumer, command: str
+) -> None:
+    """Where the line changes the folder first, `./run.md` is no path from the record's own folder."""
+    record = ".specs/billing/briefs/topology.md"
+    _lay(consumer, {_BRIEF: "do it", record: f"- `{command}`: D-3"})
+
+    result = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert result.returncode == 1 and "NOT SPENT" in result.stdout, _both(result)
+
+    _write(consumer.repo, record, "- `cat ./run.md`: D-3, after the CI/CD run\n")
+    control = _audit(consumer, "extraction", "--target", _BRIEF)
+
+    assert control.returncode == 0, _both(control)
+
+
 # --- what an answer counts, and what it says that it did not read ------------------------------
 
 

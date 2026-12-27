@@ -684,6 +684,9 @@ _PATH_TEXT = re.compile(rf"{_PATH_CHAR}+")
 # A change of folder before a command, also behind a variable or a call: `cd "$ROOT/<folder>" && bash x.sh`.
 _CD = re.compile(rf"\bcd\s+[\"'`]?(?:[$~][^/&;|]*/)?({_PATH_CHAR}+)")
 
+# A command that changes the folder, wherever it leads: `cd "$WORK"`, `cd -`, `pushd x`, `git -C x`.
+_MOVES = re.compile(r"(?<![\w/-])(?i:cd|chdir|pushd|popd|set-location)(?![\w-])|\s-C\b")
+
 # What a program writes between two parts of a path: `"billing", "x.json"` or `"billing" / "x.json"`.
 _PARTS = re.compile(r"""["']\s*[,/]\s*[bfru]*["']""")
 
@@ -1190,7 +1193,7 @@ class _Sweep:
                     line[:at], one, path
                 ):
                     return True
-        return not _CD.search(line) and any(
+        return not _MOVES.search(line) and any(
             rest is None
             and way.startswith(("./", "../"))
             and self._is_it(path.parent, way)
