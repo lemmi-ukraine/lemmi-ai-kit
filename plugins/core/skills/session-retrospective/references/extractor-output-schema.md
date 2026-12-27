@@ -908,6 +908,9 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   PuTTY key files, Google/AWS key prefixes, GitHub tokens
   (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
+- Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`. There a value
+  after KEY or TOKEN has to look like a key, and a placeholder such as `<password>` stays. Not masked: a
+  value in quotes on the line after its name, or with a type or a comma between (`token: str = "…"`).
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and

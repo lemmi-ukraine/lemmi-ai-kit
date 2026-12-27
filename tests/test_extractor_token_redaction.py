@@ -18,7 +18,8 @@ At the end: seven kinds of other providers, which both lists hold for the same r
 one of them, character by character, is tried in tests/test_secret_forms.py on the leak check's copy
 of the same patterns; here each kind is masked, seen, and told from a text that only begins like it.
 Then the same for a key whose underscores Markdown escaped, in one text and in the files of a run, and
-that no rule hides the name of a password from the rule for its value.
+that no rule hides the name of a password from the rule for its value. Then a value that stands in
+quotes behind its name.
 """
 
 import base64
@@ -575,7 +576,11 @@ def _generated(rng: random.Random) -> tuple[str, list[str]]:
         kind = rng.randrange(9)
         if kind < 3:
             values.append(value)
-            pieces += name, separator, value + rng.choice(("", "_b", "-c", "/d.e"))
+            quote = rng.choice(("", "", '"', "'", '\\"'))
+            if quote:  # only on one line
+                separator = separator.split("\n")[0].strip("\r")
+            pieces += name, separator, quote
+            pieces += value + rng.choice(("", "_b", "-c", "/d.e")), quote
         else:
             pieces += rng.choice(
                 (
@@ -661,6 +666,140 @@ def test_a_long_name_takes_no_more_than_seconds(backslashes: str, end: str) -> N
     assert time.monotonic() - start < 10
 
 
+# --- a value in quotes behind its name ----------------------------------------------------------------
+
+_SECOND = "Lemon42Violet"
+_IN_QUOTES = (
+    f'db_password="{_VALUE}" next',
+    f"db_password='{_VALUE}' next",
+    f'"db_password": "{_VALUE}"',
+    f"{{'db_password': '{_VALUE}', 'user': 'me'}}",
+    f'user: me\n  db_password: "{_VALUE}"\n  port: 1',
+    f'os.environ["DB_PASSWORD"] = b"{_VALUE}"',
+    f"'db_password' => '{_VALUE}'",
+    f'"stripe_key": "{_VALUE}{_SECOND}"',
+    # two side by side, one that an unquoted name before it takes for its own value, and one after a
+    # quote that ends a string
+    f'{{"db_password": "{_VALUE}","client_secret":"{_SECOND}", "port": 1}}',
+    f"DB_PASSWORD='{_VALUE}' API_KEY=\"{_SECOND}\" ./run",
+    f'my_secret="{_VALUE}",access_token="{_SECOND}"',
+    f'x_dirs:\n  db_password="{_VALUE}"',
+    f"'password=' + word + \"db_password='{_VALUE}'\"",
+)
+# What stands between the quotes, with a value at each end.
+_WHOLE_VALUES = (
+    '"{} and {}"',
+    '" {}, {}"',
+    '",{};{}"',
+    '"{}\\"{}"',
+    '"{}\\\\{}\\\\"',
+    "'{}\\'{}'",
+    "'{}''{}'",
+    "'{}'\\''{}'",
+    '"{}\'{}"',
+    '"""{} {}"""',
+    '"<{}> <{}>"',
+    '"${{{}}}{}"',
+)
+# Nothing here is a secret, and people need to read it.
+_NO_SECRET_IN_QUOTES = (
+    'password=""',
+    '"password": ""',
+    '"password": "<password>"',
+    'password="${DB_PASSWORD}"',
+    'password="$DB_PASSWORD"',
+    '"password": "{password}"',
+    '"password": "***"',
+    '"password": "********"',
+    'export DB_PASSWORD="$(read-it --from store)"',
+    "'{\"password\": \"' + word + '\"}'",
+    '\'{"password": "[REDACTED]"}\'',
+    '"max_tokens": "4096"',
+    '"max_output_tokens":"128000"',
+    'token: str = "a type hint, 1"',
+    '"key": "Enter"',
+    '"sort_key": "created_at"',
+    '"cache_key": "notes-of-2026-12-26"',
+    '"Key": "uploads/2026/12/Photo1.png"',
+    '"tokenizer": "words-100k-base"',
+    '"token": "color.primary"',
+    '"credit": "Photo by a friend"',
+    "Now type the password:",
+    'Now type the password:\n"Next" goes on.',
+    'url = "?password=" + word + "&next=" + more',
+    'grep "password:" notes.md "other notes.md"',
+)
+
+
+def _in_json(text: str, times: int) -> str:
+    """`text` as a string of JSON holds it, which stands in a string of JSON itself when `times` is 2."""
+    for _ in range(times):
+        text = json.dumps(text)[1:-1]
+    return text
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("text", _IN_QUOTES)
+def test_a_value_in_quotes_is_masked_and_its_name_and_quotes_stay(
+    text: str, backslashes: str, times: int
+) -> None:
+    text = _in_json(_escaped(text, backslashes), times)
+    out = _redact(text)
+    for value in (_VALUE + _SECOND, _VALUE, _SECOND):
+        text = text.replace(value, "[REDACTED]")
+    assert out == text
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("start", ("password=", '"password": ', "password: "))
+@pytest.mark.parametrize("value", _WHOLE_VALUES)
+def test_a_value_in_quotes_is_masked_to_its_end(
+    value: str, start: str, times: int
+) -> None:
+    text = f"{start}{value.format(_VALUE, _SECOND)}"
+    out = _redact(_in_json(f"{text}, more", times))
+    assert _VALUE not in out and _SECOND not in out, out
+    assert out.startswith(_in_json(start, times)) and out.endswith(", more"), out
+
+
+def test_an_odd_quote_before_a_name_in_quotes_does_not_hide_its_value() -> None:
+    text = f'5" wide, "password": ", {_VALUE}"'
+    assert _redact(text) == '5" wide, "password": "[REDACTED]"'
+
+
+@pytest.mark.parametrize("quote", ('"', "'"))
+def test_a_value_whose_quote_is_cut_off_is_masked_as_one_without_quotes(
+    quote: str,
+) -> None:
+    text = f"password={quote}{_VALUE} and more\nthe next line"
+    assert _redact(text) == text.replace(_VALUE, "[REDACTED]")
+
+
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("text", _NO_SECRET_IN_QUOTES)
+def test_what_is_no_secret_in_quotes_is_left_alone(text: str, backslashes: str) -> None:
+    text = _escaped(text, backslashes)
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        'password=", ' * 20_000,
+        'password="' + '\\"' * 50_000,
+        "password=" + "\\" * 50_000 + '"' + "\\" * 50_000 + "x",
+        "password-" * 40_000 + '="',
+    ),
+    ids=("quotes", "escaped quotes", "backslashes", "name"),
+)
+def test_a_long_line_of_names_and_quotes_takes_no_more_than_seconds(text: str) -> None:
+    start = time.monotonic()
+    _redact(text)
+    assert time.monotonic() - start < 10
+
+
 def _planted_session(folder: Path, key: str) -> str:
     """A session with `key` in what the person, the agent, its tools and a helper wrote."""
     session = "aaaaaaaa-1111-2222-3333-444444444444"
@@ -740,6 +879,41 @@ def test_no_file_of_a_run_holds_a_key_with_escaped_underscores(
         assert _MARK in text, path.name
         kept = text.count(_run(36))
         assert kept == 0, f"{path.name} holds the key {kept} time(s)"
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        f'password="{_VALUE}"',
+        f'"password": "{_VALUE}"',
+        f'\\"password\\": \\"{_VALUE}\\"',
+        f"db\\_password: '{_VALUE}'",
+    ),
+)
+def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
+    text: str, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    session = _planted_session(source, text)
+    done = subprocess.run(
+        [
+            *(sys.executable, "-B", "-E", str(_EXTRACTOR), str(source), "out"),
+            *("--session", session, "--digest", "--self-check"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    written = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    held = {path.name: path.read_text(encoding="utf-8") for path in written}
+    assert len(held) == 4
+    assert {name: text.count(_VALUE) for name, text in held.items()} == dict.fromkeys(
+        held, 0
+    )
+    assert all("[REDACTED]" in text for text in held.values())
 
 
 @pytest.mark.parametrize(

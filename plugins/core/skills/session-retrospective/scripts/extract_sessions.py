@@ -385,6 +385,44 @@ NAMED_VALUE_RE = re.compile(
     r"([A-Z0-9_]++)\s*[=:]\s*([^\s,;\"']{4,})"
 )
 _VALUE_MARK = "=[REDACTED]"
+# The same in quotes: `password="<value>"`, `"password": "<value>"`, and in JSON inside JSON
+# `\"password\": \"<value>\"`. The value ends on its line, at a quote like the one it began with and
+# with as many backslashes. A quote with more of them or a doubled one is a part of it, and so is a
+# shell's `'\''`. A run of backslashes is read once, never again from each: that would take minutes.
+QUOTED_VALUE_RE = re.compile(
+    r"(?i)(?<![A-Z0-9_\-])(?=[A-Z0-9_\-]++(?:\\*[\"'])?\]?[ \t]*+[=:])"
+    r"(?=[A-Z0-9_\-]*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED))"
+    r"(?P<name>[A-Z0-9_\-]++)(?P<name_end>\\*[\"'])?\]?[ \t]*+[=:]++>?[ \t]*+[BFRU@$]{0,2}"
+    r"(?P<slashes>\\*)(?P<quote>[\"'])"
+    r"(?P<value>(?:(?<!\\)(?P=slashes)\\++'|(?P=slashes)\\(?:(?P=slashes)[\\\"]|[^\r\n])"
+    r"|(?P=slashes)(?P=quote)(?:\\++')?(?P=slashes)(?P=quote)"
+    r"|(?!\\*+(?P=quote))(?:\\++|[^\\\r\n]))*+)(?P<end>(?P=slashes)(?P=quote))?"
+)
+_QUOTED_MARK = "[REDACTED]"
+# Which value is a secret, by its name. In quotes KEY and TOKEN stand before much that is none, such as
+# `"key": "Enter"`, an object's path or `"max_tokens": "4096"`, so there it has to look like one.
+_SECRETS_IN_QUOTES = (
+    (
+        re.compile(r"(?i)SECRET|PASSWORD|PWD|CRED(?!IT)"),
+        re.compile(r".{4,}"),
+    ),
+    (
+        re.compile(r"(?i)TOKEN(?!IZ)|(?:API|ACCESS|AUTH|PRIVATE)[_\-]?KEY"),
+        re.compile(r"(?=.*[0-9])(?=.*[A-Za-z])[\w\-+/=.:~%]{8,}(?:[\\\"'].*)?"),
+    ),
+    (
+        re.compile(""),
+        re.compile(r"(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])[\w\-+/=]{16,}(?:[\\\"'].*)?"),
+    ),
+)
+# What such quotes hold instead of a value, and people need to read: `<password>`, `${DB_PASSWORD}`,
+# `$DB_PASSWORD`, `$(a command)`, `{password}`, `***`, `...`, a piece of code (`' + password + '`), and
+# a mark of this script.
+_PLACEHOLDER_RE = re.compile(
+    r"<[^<>]*>|\$\{[\w.\\]+(?::?[-=?+])?\}|\$[A-Z_\\][A-Z0-9_\\]*|\$\(.*|`.*"
+    r"|\{\{?\s*[\w.\\]+\s*\}?\}|\*+|\.{3,}|\u2026"
+    r"|(?:\\*[\"']|\s)\s*\+.*\+\s*(?:\\*[\"']|\s)|\[REDACTED[A-Z_]*\]"
+)
 
 REDACTIONS = [
     # A private key from its first to its last line: PEM and PGP, whose lines end in "BLOCK-----", then
@@ -593,10 +631,44 @@ def _named_values(text):
     return places
 
 
+def _closes_a_string(text, match):
+    """Whether the quote after a name ends a string, as in `"password=" + word + "&"`: a value seldom
+    begins with what follows then, and an odd number of quotes stands before it on its line. On a line
+    so long that counting them would take long the answer is no."""
+    if match["name_end"] or not re.match(r"[\s),;\]}:+|&.>]", match["value"]):
+        return False
+    at = match.start("slashes")
+    line = re.split(r"[\r\n]", text[max(0, at - 2000) : at])[-1]
+    quote = re.escape(match["slashes"] + match["quote"])
+    return len(line) < 2000 and len(re.findall(rf"(?<!\\){quote}", line)) % 2 == 1
+
+
+def _quoted_values(text):
+    """The places of all secrets in quotes after a name (QUOTED_VALUE_RE, _SECRETS_IN_QUOTES). The
+    search goes on inside a value, which can hold the next name when its quote ended a string."""
+    places, at = [], 0
+    while match := QUOTED_VALUE_RE.search(text, at):
+        at = match.start("value")
+        value = match["value"]
+        if not match["end"]:  # not closed on its line: as far as a value without quotes goes
+            value = re.match(r"[^\s,;\"']*", value)[0]
+        secret = next(
+            secret for name, secret in _SECRETS_IN_QUOTES if name.search(match["name"])
+        )
+        if (
+            secret.fullmatch(value)
+            and not _PLACEHOLDER_RE.fullmatch(value)
+            and not _closes_a_string(text, match)
+        ):
+            places.append((at, at + len(value), _QUOTED_MARK))
+    return places
+
+
 def _secret_places(text, rules):
     """The places of `text` that `rules` mask, one rule after the other as `re.sub` would. Then the
     values after a name in the text as it came in, because a rule can take the name for a secret:
-    `bearer access_token=<value>`."""
+    `bearer access_token=<value>`. Those in quotes are looked for there alone, so they hide nothing
+    from a rule."""
     places, shown = [], text
     for pattern, mark in rules:
         found = [
@@ -608,8 +680,9 @@ def _secret_places(text, rules):
         if found:
             places = _then(places, found)
             shown = _shown(text, places)
-    # With no place at all the rule for such values found none either.
-    return _joined(places + _named_values(text)) if places else places
+    # With no place at all the rule for values without quotes found none either.
+    named = _named_values(text) if places else []
+    return _joined(places + named + _quoted_values(text))
 
 
 def redact(text):
