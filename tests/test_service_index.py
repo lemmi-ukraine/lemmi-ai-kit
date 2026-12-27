@@ -6488,8 +6488,10 @@ def test_a_line_the_team_wrote_in_the_pointer_stops_a_run_and_is_never_dropped(
         assert run.lines[-1] == service_index.STOPPED, run.out
         assert stop_line(run) == (
             f"could not measure: {path.relative_to(ws).as_posix()}:{first} holds text inside the "
-            "team-map block that is no part of the pointer, which a write would remove; move that "
-            "text below the block's end marker, then run again"
+            "team-map block that is no part of the pointer, which a write would remove. Where the "
+            "pointer holds two `Services:` or two `Team kit:` lines, look at both first: this one may "
+            "be the kit's, and the other one your team's. Move your team's text below the block's end "
+            "marker, delete an older line of the kit's, such as one that a merge kept, then run again"
         )
         assert snapshot(tmp_path) == held
     write(path, whole.replace(TEAM_MAP_END, f"{TEAM_MAP_END}\n\n{TEAM_NOTE}"))
@@ -6632,6 +6634,29 @@ def test_a_service_whose_name_holds_a_blank_is_no_text_of_the_teams(
         run = si(capsys, ws, *option)
         assert run.code == 0, run.out
     assert "old shop" not in written(ws / "AGENTS.md")
+
+
+@pytest.mark.parametrize("left", ["row", "folder"])
+def test_a_name_with_a_blank_is_known_by_its_row_or_its_folder_where_the_map_holds_no_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], left: str
+) -> None:
+    """A map of 1.1.0 or 1.2.0 holds no record of a write. The kit's line in the pointer then stops
+    no run while the service has its row, though nobody cloned it here, or its folder, though its
+    row was deleted."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    plant_repository(ws, "old shop", {"go.mod": "module example.test/shop\n"})
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    text = written(map_of(ws))
+    write(map_of(ws), text[: text.index(provenance.BEGIN)])
+    if left == "row":
+        _remove_tree(ws / "old shop")
+    else:
+        edit(map_of(ws), f"{table_row(map_of(ws), 'old shop')}\n", "")
+    assert "old shop" in services_named(pointer_lines(written(ws / "AGENTS.md")))
+    for option in ((), (IN_AGENTS_MD,)):
+        run = si(capsys, ws, *option)
+        assert run.code == 0, run.out
 
 
 @pytest.mark.parametrize("gap", ["a blank line", "no blank line"])

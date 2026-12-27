@@ -5339,14 +5339,23 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
             line, part = _text_beside_table(block, location), "its table"
         if line is None:
             continue
+        what = (
+            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
+            f"block that is no part of {part}, which a write would remove"
+        )
+        if block is found.pointer:
+            # A merge of `AGENTS.md` can keep two of the kit's own lines, and the one named here is
+            # the kit's when the team's looks more like what this run writes.
+            raise _Stop(
+                f"{what}. Where the pointer holds two `Services:` or two `Team kit:` lines, look "
+                "at both first: this one may be the kit's, and the other one your team's. Move "
+                "your team's text below the block's end marker, delete an older line of the "
+                "kit's, such as one that a merge kept, then run again"
+            )
         # The way back removes the map file, so below the block the text would go with it.
         goes = in_agents_md and block.in_map_file
         where = "out of the map file" if goes else "below the block's end marker"
-        raise _Stop(
-            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
-            f"block that is no part of {part}, which a write would remove; move that text "
-            f"{where}, then run again"
-        )
+        raise _Stop(f"{what}; move that text {where}, then run again")
     if not scan.repositories:
         raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(

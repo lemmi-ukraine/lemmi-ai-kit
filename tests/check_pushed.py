@@ -35,8 +35,12 @@ file kind their tests do not scan (`.sh`, `.html`, no suffix), and the other sha
 `_FORBIDDEN`, which those tests check in CI.
 
 **What a printed line can still show.** A path is printed with its credentials masked
-(`leak_check.masked_name`), but a quoted `private_key` field, or a key glued to other letters, in
-the name of a file can stay readable. A branch name is printed as it is, with any key in it.
+(`leak_check.masked_name`), but a quoted `private_key` field, a key glued to other letters, or a
+Google key with a `-` or a `_` right behind it, as in `<key>-prod.json` or `<key>_old.json`, in the
+name of a file can stay readable. A branch name is printed as it is, with any key in it.
+
+**What is slow.** A text that repeats the beginning of one key thousands of times, its `_` escaped
+or not: 400 KB of it can take a minute, and twice the length takes four times that.
 
 **The deny list** is `info/push-deny-list` in the clone's git folder, never in the tree: one
 UTF-8 entry per line, `#` starting a comment line. An absent list refuses; an empty one states

@@ -765,20 +765,27 @@ def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
     """The stop on a conflict in a map file, which only the kit writes: take the whole file as
     the team pushed it and write again. The version is named by its ref, since which side of a
     conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
-    a `git stash pop`. The reader fills in the branch, unless its name is one for no command."""
+    a `git stash pop`. The reader fills in the branch, unless its name is one for no command. There
+    `origin/HEAD` stands for it, and the host is asked first, because a clone does not note a rename
+    of that branch. The two commands stand apart: Windows PowerShell 5 knows no `&&`, and a `what`
+    with a line break is not printed."""
     name = f"{MAP_FOLDER}/{path.name}"
-    branch, why = "<default branch>", ""
+    first_run, branch, why = "", "<default branch>", ""
     if a_shell_reads_the_default_branch(path.parent.parent):
+        first_run = (
+            "first run `git remote set-head origin --auto`, which asks the host for its default "
+            "branch, and then, as a command of its own, "
+        )
         branch = "HEAD"
         why = (
-            " (HEAD stands for the default branch, whose name a shell can read as more)"
+            " (HEAD stands for that branch, because a shell can read its name as more)"
         )
     return CouldNotMeasure(
         path,
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
         "until it is resolved. Keep the version the team pushed: "
-        f'`git checkout "origin/{branch}" -- {name}`{why}; '
+        f'{first_run}`git checkout "origin/{branch}" -- {name}`{why}; '
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )

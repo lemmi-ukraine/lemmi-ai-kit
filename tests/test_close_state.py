@@ -4324,7 +4324,7 @@ def test_a_file_monitor_does_not_answer_for_git(tmp_path: Path, form: str) -> No
     status = ["git", "status", "--porcelain"]
     for _ in range(2):  # the second one finds each file marked as seen
         subprocess.run(status, cwd=root, capture_output=True, check=True)
-    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    (root / "task.py").write_text("x = 20\n", encoding="utf-8", newline="\n")
     silent = subprocess.run(status, cwd=root, capture_output=True, check=True)
     assert silent.stdout == b"", silent
     done = _close_of(root, form, "task.py")

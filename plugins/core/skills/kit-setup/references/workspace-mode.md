@@ -739,8 +739,10 @@ writer's. So a write never takes one member's clone state for the team's:
   `git checkout "origin/<default branch>" -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
   alike, then run the write again, read its dry run, redo any cell you had edited by hand,
   `git add` it and finish the merge or rebase. A branch name with a `"`, a `$` or a backtick goes into
-  no command, because a shell reads those inside quotes too: `origin/HEAD` stands for it, as the run
-  then prints. A conflict over a kit block
+  no command, because a shell reads those inside quotes too. For such a name run
+  `git remote set-head origin --auto` first, which asks the host for its default branch, and then, as
+  a command of its own, `git checkout "origin/HEAD" -- .ai/team-map.md`. The run prints both when your
+  clone knows the branch; when it does not, it prints only the line above. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
 
 ```bash
