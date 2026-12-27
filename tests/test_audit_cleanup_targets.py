@@ -3007,6 +3007,23 @@ def test_a_removed_folder_is_still_found_by_the_path_of_a_file_in_it(
     assert _listed(after.stdout) == ({reader} if exits else set()), _both(after)
 
 
+def test_a_removed_folder_counts_a_path_that_nothing_answers_any_more(
+    consumer: Consumer,
+) -> None:
+    """Git cannot say what a folder held that was never committed, so a word below it counts too."""
+    repo = _lay(
+        consumer,
+        {".specs/billing/a.md": "x", "docs/a.md": "the billing/search teams agree"},
+    )
+    _git(repo, "rm", "-q", "-r", "--", ".specs/billing")
+    _commit(repo, "the initiative goes")
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
 _SETTLED = {".specs/billing/topology.md": "- briefs/run.md: D-3"}
 
 
