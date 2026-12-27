@@ -1340,7 +1340,7 @@ starts a session without loading an update.
 `tests/test_plugin.py` holds every pack manifest against `pyproject.toml` on both
 hosts, so a half-finished bump fails the suite instead of shipping.
 
-Some [workflow cards](../README.md#choose-a-workflow) draw their skill's steps in a "See the flow"
+Some [workflow cards](workflows.md) draw their skill's steps in a "See the flow"
 fold, and no test sees such a flow drift from its skill. Releases are marked by git tags (see
 `CHANGELOG.md`), so before tagging one, list the commits that changed those skills since the last
 release tag, and re-read each changed skill's flow against its folder; when another card gains a
