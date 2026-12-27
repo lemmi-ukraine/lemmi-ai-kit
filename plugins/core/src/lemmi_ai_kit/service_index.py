@@ -16,7 +16,9 @@ names match a declared source below are looked at. A file is opened only through
 guard and only when it is a regular file: one that resolves outside the workspace is reported as
 `path-outside-workspace` and never opened, one that is no regular file (a named pipe, a device,
 a link to nothing) is reported as `it is not a regular file; not opened` and never opened, and
-nothing in a repository is ever run, imported or executed.
+nothing in a repository is ever run, imported or executed. A link that this checkout holds as a small
+text file, as git can write one on Windows, is read as the link it is for git, but only within its
+repository (`link_text`).
 
 **The values**, each from its declared sources only:
 
@@ -304,6 +306,7 @@ from xml.parsers import expat
 
 from lemmi_ai_kit import (
     checks,
+    link_text,
     provenance,
     scaffold,
     shared_branch,
@@ -835,7 +838,7 @@ def digest_file(workspace_folder: Path, root: Path, path: Path) -> str:
     when the system will not say what it is; could not measure when its bytes cannot be read. A
     content fault in a file digested by its parts is no failure: it gives the fixed marker's
     parts. No other exception leaves it."""
-    opened = workspace.guard(workspace_folder, path).path
+    opened = link_text.to_open(workspace_folder, path)
     if opened is None:
         raise CouldNotMeasure(path, None, OUTSIDE)
     if not workspace.is_file(opened, path):
@@ -1059,18 +1062,17 @@ class _Reader:
         if path in self.documents:
             return self.documents[path]
         document: Document | None = None
-        opened = workspace.guard(self.workspace, path).path
-        if opened is None:
-            self.unread.append(CouldNotMeasure(path, None, OUTSIDE))
-        else:
-            try:
-                if not workspace.is_file(opened, path):
-                    raise CouldNotMeasure(path, None, NOT_REGULAR)
-                self.opened += 1
-                markdown = path.name in MARKDOWN_SOURCES
-                document = read_document(path, opened, markdown=markdown)
-            except CouldNotMeasure as problem:
-                self.unread.append(problem)
+        try:
+            opened = link_text.to_open(self.workspace, path)
+            if opened is None:
+                raise CouldNotMeasure(path, None, OUTSIDE)
+            if not workspace.is_file(opened, path):
+                raise CouldNotMeasure(path, None, NOT_REGULAR)
+            self.opened += 1
+            markdown = path.name in MARKDOWN_SOURCES
+            document = read_document(path, opened, markdown=markdown)
+        except CouldNotMeasure as problem:
+            self.unread.append(problem)
         self.documents[path] = document
         return document
 
@@ -1214,11 +1216,12 @@ class _Reader:
 
     def _top_file(self, path: Path) -> bool:
         """Whether a lock file of the repository's top folder is there as a regular file, read
-        by its name alone and never opened: a link or a file outside the workspace does not
-        count, and one the system will not say anything of is could not read. It lies outside
-        the service's folder, so no stamp records it (`provenance.BLIND_SPOT`)."""
+        by its name alone: a link, one that git holds as text too (`link_text`), or a file outside
+        the workspace does not count, and one the system will not say anything of is could not
+        read. It lies outside the service's folder, so no stamp records it
+        (`provenance.BLIND_SPOT`)."""
         try:
-            if workspace.is_link(path) or not workspace.present(path):
+            if link_text.is_link(path) or not workspace.present(path):
                 return False
             opened = workspace.guard(self.workspace, path).path
             return opened is not None and workspace.is_file(opened, path)
@@ -1377,11 +1380,11 @@ class _Reader:
         written, so a problem an existing read would report is never hidden."""
         if path in self.documents:
             return self.documents[path]
-        opened = workspace.guard(self.workspace, path).path
-        if opened is None:
-            self._note(contract, path, None, OUTSIDE)
-            return None
         try:
+            opened = link_text.to_open(self.workspace, path)
+            if opened is None:
+                self._note(contract, path, None, OUTSIDE)
+                return None
             if not workspace.is_file(opened, path):
                 raise CouldNotMeasure(path, None, NOT_REGULAR)
             self.opened += 1
@@ -1645,7 +1648,7 @@ def _declaration(root: Path, name: str) -> Document | None:
     path = root / name
     if not workspace.present(path):
         return None
-    if workspace.is_link(path):
+    if link_text.is_link(path):
         raise CouldNotMeasure(path, None, "a link; it is never opened")
     opened = workspace.guard(root, path).path
     if opened is None:
@@ -1750,7 +1753,7 @@ def _lead_source(root: Path) -> _FolderSource | None:
     path = root / workspace.SERVICE_FOLDERS_FILE
     if not workspace.present(path):
         return None
-    if workspace.is_link(path) or workspace.is_link(path.parent):
+    if link_text.is_link(path) or workspace.is_link(path.parent):
         raise CouldNotMeasure(path, None, "a link; it is never opened")
     opened = workspace.guard(root, path).path
     if opened is None:
@@ -1827,7 +1830,7 @@ class _Discovery:
         path = folder / manifest
         return (
             f"{relative}/{manifest}" in self.tracked
-            and not workspace.is_link(path)
+            and not link_text.is_link(path)
             and workspace.is_file(path)
         )
 
@@ -2099,6 +2102,7 @@ BY_NAME_WITH_DIGEST = "a file counted by its name with a digest"
 NO_SOURCE_RECORD = "a file record whose path is no source file"
 
 
+@link_text.one_run()
 def verdicts(
     workspace_folder: Path,
     block: workspace.MarkedBlock,
@@ -4397,6 +4401,8 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     inside the one that quotes it."""
     if not workspace.present(path):
         return ()
+    if link_text.is_text(path):
+        raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     if workspace.is_link(path):
         raise CouldNotMeasure(
             path, None, "it is a link; replace it with a file of its own"
@@ -4515,10 +4521,11 @@ def _current(folder: Path, path: Path) -> bytes | None:
 
 def _linked_file(path: Path) -> bool:
     """Whether the file at `path` is a link, which the team block is never written through: a
-    symlink or a junction (`workspace.is_link`), or a hard link, a regular file with a second
-    name, which the scaffold counts as a link too: a write would land in the file it links to.
-    False when nothing is there; could not measure when the system refuses to say."""
-    if workspace.is_link(path):
+    symlink or a junction, one that git keeps as a link and holds as text here, whatever the file holds
+    by now (`link_text.takes_no_write`), or a hard link, a regular file with a second name, which the
+    scaffold counts as a link too: a write would land in the file it links to. False when nothing is
+    there; could not measure when the system refuses to say."""
+    if workspace.is_link(path) or link_text.takes_no_write(path):
         return True
     try:
         status = os.lstat(path)
@@ -4915,6 +4922,7 @@ def _says_something(block: workspace.MarkedBlock) -> bool:
     )
 
 
+@link_text.one_run()
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
@@ -4936,7 +4944,12 @@ def parent_claude(
     path = workspace_folder / CLAUDE_FILE
     link = _link_in_the_way(path, tracked)
     if link is not None:
-        return team_project.ParentClaude(link, False, b"", (), link=True)
+        refusal = team_project.LINKED_CLAUDE
+        if link_text.takes_no_write(link):
+            refusal = f"it {link_text.AS_TEXT}"
+        return team_project.ParentClaude(
+            link, False, b"", (), link=True, refusal=refusal
+        )
     before, alone = placed_team_block(
         workspace_folder, block.lines, tracked, add_import=False
     )
@@ -5311,6 +5324,8 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     agents = tracked / RULES_FILE
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
+        if link_text.takes_no_write(path):  # a link on this disk is written through
+            raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
         overviews = workspace.marked_blocks(folder, path, workspace.OVERVIEW)
         if len(overviews) > 1:
             raise CouldNotMeasure(
@@ -6114,6 +6129,7 @@ def _unchanged(prepared: _Prepared, composed: _Composed) -> list[str]:
     ]
 
 
+@link_text.one_run()
 def run(
     workspace_folder: Path,
     tracked_location: Path | None = None,
@@ -6411,6 +6427,11 @@ def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
     link = _link_in_the_way(root / CLAUDE_FILE, prepared.tracked)
     if composed.linked_block and link is not None:
         name = shown(link, root)
+        if link_text.takes_no_write(link):
+            return (
+                f"{said}; the one an earlier write left there stays, since {name} "
+                f"{link_text.AS_TEXT}, without that block"
+            )
         left = "left" if name == claude else f"so {claude} is left"
         return (
             f"{said}; {name} is a link, {left} as it is with the {scaffold.TEAM_BLOCK} block "
@@ -6473,9 +6494,12 @@ def _release_adds(
         )
     link = _link_in_the_way(claude, prepared.tracked)
     if composed.map_file is not None and link is not None:
+        why = "is a link; make it a file of its own to take the block"
+        if link_text.takes_no_write(link):
+            why = link_text.AS_TEXT
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "
-            f"{shown(link, root)} is a link; make it a file of its own to take the block"
+            f"{shown(link, root)} {why}"
         )
     pointer = prepared.found.pointer
     body = () if pointer is None else pointer.body
