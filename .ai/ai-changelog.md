@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-27
+
+### SKILL-MODIFIED: the run status of the team change page covers `gh pr create`, and the sync record holds two missing notes
+- **What:** `team-progress/references/sharing-a-change.md` and the "Not verified" line of `docs/adoption-guide.md` say that the `gh pr create` of step 7 ran on GitHub as printed, on 2026-12-26. The `parallel-deep-research` row of `docs/upstream-sync.toml` gains a note for each of two changes to its Phase 1 step 5.
+- **Why:** both pages said the command had run only in another form, and without the notes the next sync from upstream would have dropped the two changes: no gate reads the notes.
+- **Files:** `plugins/core/skills/team-progress/references/sharing-a-change.md`, `docs/adoption-guide.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, Core's two manifests
+- **Affected workflows:** `team-progress`, `team-docs`, and the next sync from upstream
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service
