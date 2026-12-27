@@ -174,8 +174,12 @@ These share nothing, and print nothing:
   indexed yet. Its sessions stay in its own ledger. Its lessons do not: in the parent layout, those
   of one with no `.ai/` folder at all go to the team project's `.ai/learnings/`, so give a
   personal repository its own `.ai/learnings/` folder to keep them out of the team's files. With
-  only working files in its `.ai/`, it keeps its lessons too, but a team map beside it that cannot
-  be read then stops `learnings-file`, as with no `.ai/`.
+  only working files in its `.ai/`, it keeps its lessons too, but meets the stops listed above as
+  one with no `.ai/` does: where the folder holding it shows a team, which an `.ai/` there does with
+  no team map at all, a folder beside it or a team map there that cannot be read stops
+  `learnings-file`, `lint learnings` and `session-retrospective`'s extractor with exit 2, turns its
+  close line to `Safe to close: no - kit project unknown`, and leaves the `usage` runs recording
+  nothing. Its own `.ai/learnings/` folder ends that as well.
 - Every folder but the team repository itself while the team map is still kept in `AGENTS.md` (the
   old layout), until `service-index --write` moves the map into `.ai/team-map.md`.
 
