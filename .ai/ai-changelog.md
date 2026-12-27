@@ -15,17 +15,17 @@
 ### INFRA-MODIFIED: `team-project preflight` finds a password, a token or a secret in the query of an address, and a key whose underscores JSON writes as `\\_`
 - **What:**
   - `preflight` refuses a value behind `?password=`, `?pwd=`, `?token=` or `?secret=`, or behind `&` and one of these names, in any letter case. It looks in a file, in a commit's message, in a text that goes out beside the push, and in the name of a file or a branch. It also reads an address inside another address, in XML and in JSON;
-  - where the program prints such a line, the name stands in brackets in the place of the value;
-  - a placeholder passes: nothing, `<your token>`, `${TOKEN}`, `$TOKEN`, `{token}`, `%s`, stars or dots only. So does a regular expression that reads or removes a token, with its flags: `/\?token=[^&]*/g`;
+  - where the program prints such a line, the name stands in brackets in the place of the value. In the name of a file it stands for everything up to the next `&`, since such a name can hold a space;
+  - a placeholder passes: nothing, `<your token>`, `${TOKEN}`, `$TOKEN`, `{token}`, `:token`, `@Model.Token`, `%s`, `%q`, stars or dots only. So does a regular expression that reads or removes a token, with its flags: `/\?token=[^&]*/g`;
   - a key whose underscores have two or more backslashes before them, as a notebook or another JSON file stores Markdown, is found, and is taken out of a printed file name. Only the spelling with one backslash was found before;
   - brackets with a single colon, as in `[ab:cd]`, are no IPv6 address any more, so a user and a password of that shape are refused again.
 - **Why:** an address with a token in its query passed, and so did a key in a cell of a notebook. The first push would have sent either.
 - **Limits:**
-  - only these four names are looked for, and a name behind a `;` or a `#` is not found;
-  - a password passes when it reads as a variable (`$NAME`) or begins like a regular expression (`.+`, `[a-z]*`);
+  - only these four names are looked for, so `?access_token=` passes. A name behind a `;` or a `#` is not found, nor is one in `\?token\=`, as zsh pastes an address, or in `&#38;token=`. When such a value stands in the name of a file, the list of files shows it;
+  - a password passes when it reads as a variable (`$NAME`, `:name`, `@Name`), begins like a regular expression (`.+`, `[a-z]*`), or begins with `,` `;` `)` `'` or `=`;
   - a made-up value stops the push too, since nobody can tell it from a real one, and so do a dotted variable such as `$user.token` (write `${user.token}`), a shortened token such as `eyJ...`, a badge link with a token in it, a group of `sed` in the place of the value, and a C++ reference named `token` with no space around its `&` and `=`;
-  - the field `private_key` in a cell of a notebook is still not found, because JSON writes its quotes as `\"`. Where the field has its plain name, two backslashes before a `_` in its value are read as those of a Windows path.
-- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `plugins/core/src/lemmi_ai_kit/secret_forms.py`, `plugins/core/skills/kit-setup/references/team-project.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py` (new), `tests/test_leak_check_dev_addresses.py`, `tests/test_secret_forms.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+  - the field `private_key` in a cell of a notebook is still not found, because JSON writes its quotes as `\"`. Where the field has its plain name, two backslashes before a `_` in its value are read as those of a Windows path, so a key there passes when no 20 of its characters stand in a row.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `plugins/core/src/lemmi_ai_kit/secret_forms.py`, `plugins/core/src/lemmi_ai_kit/team_project.py`, `plugins/core/skills/kit-setup/references/team-project.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py` (new), `tests/test_leak_check_dev_addresses.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `kit-setup` when it publishes and shares a team project; `team-project preflight`
 
 ### SKILL-MODIFIED: the session report files every refusal of the shell hook under `environment`, and counts a service's own reads as the project's
@@ -70,10 +70,13 @@
 ### SKILL-MODIFIED: Prior Art keeps a cut private key out of the copy, and its checkers read a run mark and a plan's lines more strictly
 - **What:**
   - `practice-inventory`'s copy step leaves out a text file that holds only the lower part of a private key: the END line of an SSH2 key, or the `Private-Lines`, `Private-MAC` or `Private-Hash` line of a PuTTY key with its number or code;
-  - `practice-fit`'s checker no longer takes `ran: <...>`, `ran: not run`, `ran: n/a`, `ran: none`, `ran: nothing` or `ran: nothing was run` for a run. `ran: none of the hooks fired, exit 0` is still one;
+  - `practice-fit`'s checker no longer takes `ran: <...>`, `ran: not run`, `ran: n/a`, `ran: none`, `ran: nothing` or `ran: nothing was run` for a run. `ran: none of the hooks fired, exit 0` is still one, and so is `ran: <tmp>/bin/tool --dry-run, exit 0`;
   - in a plan, a further line behind a citation in a form the checker does not read is a problem of its own: `scaffold.py:414, 425`, `scaffold.py:414-L425`. A range with either of two more hyphens (U+2010, U+2011) is read.
 - **Why:** a key that a page shows in two parts was copied for the agents. A row that nobody ran counted as run. A plan passed though only the first of its lines had been looked up.
-- **Limits:** a larger number in prose behind a citation, as in `scaffold.py:414, 500 ms`, reads as a further line. The message says what to do: put the citation alone in backticks. `a.py:3; 12` and `a.py:3 and 12` are still read as line 3 only.
+- **Limits:**
+  - a number in prose behind a citation can read as a further line, as in `scaffold.py:414, 500 ms` or ``scaffold.py:414, 3 `Edit` calls``. The message says what to do: put the citation alone in backticks;
+  - `` `a.py:3`, `12` ``, `a.py:3 , 12`, `a.py:3/12`, `a.py:3; 12` and `a.py:3 and 12` are still read as line 3 only, and nothing says so;
+  - `ran: n/a, <why>`, `ran: none, <why>`, `ran: nothing was run, <why>` and `ran: not run - <why>` still count as a run.
 - **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), `plugins/prior-art/skills/practice-fit/` (`scripts/check_catalogue.py`, `scripts/test_check_catalogue.py`, `references/catalogue-format.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `practice-inventory`, `practice-fit`, and `prior-art-review`, which runs them
 
