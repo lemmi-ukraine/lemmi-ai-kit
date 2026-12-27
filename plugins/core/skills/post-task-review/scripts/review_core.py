@@ -50,16 +50,22 @@ USAGE (from anywhere inside the repository)
                      right behind `do not touch` or `never edit`. Not so what stands behind `anything
                      but` or `outside`. Emphasis on a word (`Files **NOT** to modify`) and a sign
                      before the label change nothing; other wording (`Leave alone:`, `Out of scope:`)
-                     forbids nothing. One output line names each changed file that is forbidden, itself
-                     or by a folder above it, also when another line plans it. A plan that covers no
-                     other change exits 2.
+                     forbids nothing, and neither does `Do not touch` on a line of its own without
+                     its colon, unless it is a heading. One output line names each changed file that
+                     is forbidden, itself or by a folder above it, also when another line plans it.
+                     A plan that covers no other change exits 2.
                      Such a list ends at a blank line behind its first line, and at a label that says
                      what to change, with its colon (`Files to modify:`, `New files:`). One with bullets
-                     ends at any other label without a bullet too (`**Tests:**`). An item with a colon
+                     ends at any other label without a bullet too (`**Tests:**`). So write its items
+                     without blank lines between them: one behind a blank line or such a label counts as
+                     the plan's work, and no line names it as forbidden. An item with a colon
                      is no such label (`- Makefile: CI reads it`), and neither is a remark (`NOTE: ...`).
                      A label that is an item itself holds what is indented under it; the items beside
                      it only when nothing stands behind it or under it. `Files NOT to modify: none`
-                     opens a list as well: put a blank line before what the task does change.
+                     opens a list as well: put a blank line before what the task does change. With a
+                     dash or nothing in place of `none` the blank line does not help, and the planned
+                     files below the next label are called forbidden: write `none`, or give what
+                     follows a heading (`## Tests`).
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
