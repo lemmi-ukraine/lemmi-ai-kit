@@ -878,8 +878,8 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-services-view#TC-40: no default branch is known, then no commit is shared, which hides no
-    damage of the team's map; with no `origin`, and in a folder that is no repository, there is
-    nothing to be behind of."""
+    damage of the team's map, nor the way out where the member's copies are damaged too; with no
+    `origin`, and in a folder that is no repository, there is nothing to be behind of."""
     both = shared_map(tmp_path, capsys)
     git(both.mine.project, "remote", "set-head", "origin", "--delete")
     (line,) = both.said
@@ -903,6 +903,12 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     assert (
         "as origin/main (last fetched: 2026-12-01) holds it (.ai/team-map.md:" in line
     )
+    whole = both.mine.map.read_text(encoding="utf-8")
+    both.mine.map.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
+    both.mine.commit("2026-11-14")
+    (line,) = both.said
+    assert "as origin/main (last fetched: 2026-12-01) holds it" in line
+    assert "(`git log -p -- .ai/team-map.md`, run in" in line
     git(both.mine.project, "remote", "remove", "origin")
     assert both.said == [] and both.read.endswith("holds it")
     (both.mine.project / ".git").rename(tmp_path / "history")
