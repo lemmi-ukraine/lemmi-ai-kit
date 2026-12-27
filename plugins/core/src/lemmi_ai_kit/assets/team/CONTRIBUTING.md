@@ -5,6 +5,14 @@ This repository holds what the team shares: tasks, docs, decisions and rules. Ev
 small one, and another member reads and approves it before it is merged: the owner for somebody else's doc, the team lead for a rule,
 the team map or the kit's release, otherwise any other member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
 
+On the web page:
+
+1. Open the file. If a pull request for this change is open already, choose its branch first.
+2. Choose to edit the file, on GitHub with the pencil. Before you save, compare your change with the tables below: a new status can
+   need one more line.
+3. Save it as a commit on a new branch, `task/<short-name>` or `doc/<name>`, never on the default branch, and open the pull request that
+   the host offers next. In a pull request that is open already, save on its branch.
+
 With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
 
 ## A task

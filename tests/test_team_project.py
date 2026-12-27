@@ -785,6 +785,109 @@ def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
     assert snapshot(project / "billing") == before
 
 
+def shared(tmp_path: Path) -> Path:
+    """A repository whose second file has a filter that a clone can be told to fail at."""
+    source = repository(tmp_path / "source")
+    write(source / ".gitattributes", "z.txt filter=broken\n")
+    write(source / "a.txt", "first\n")
+    write(source / "z.txt", "last\n")
+    git(source, "add", ".")
+    git(source, "commit", "-q", "-m", "two files")
+    return source
+
+
+def half_clone(source: Path, folder: Path) -> None:
+    """A clone at which git ends with "Clone succeeded, but checkout failed": here at a filter, on
+    Windows at a file name that is too long."""
+    broken = ["-c", "filter.broken.required=true", "-c", "filter.broken.smudge=false"]
+    done = subprocess.run(
+        ["git", *broken, "clone", "-q", str(source), str(folder)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert "Clone succeeded, but checkout failed" in done.stderr, done.stderr
+    git(folder, "remote", "set-url", "origin", url("orders"))
+
+
+def test_a_clone_whose_checkout_failed_is_not_called_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git keeps such a folder, with its remote and without some or all of its files. The two
+    commands of the line write what is missing and keep what a member has changed meanwhile."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    half_clone(shared(tmp_path), orders)
+    write(orders / "a.txt", "changed by the member\n")
+    before = snapshot(orders)
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    line = next(line for line in run.lines if line.startswith("orders: "))
+    assert line.startswith("orders: present, without its files: "), run.out
+    assert (
+        run.lines[-1] == "status: 2 left"
+    )  # and the team block, which `team` leaves out
+    assert clone_commands(run) == []
+    assert snapshot(orders) == before
+    printed = re.findall(r"`git ([^`]+)`", line)
+    assert printed == [
+        "read-tree HEAD",
+        "checkout-index --all --quiet",
+        "config core.longpaths true",
+    ]
+    git(orders, *printed[0].split())
+    # It ends with 1 at a file that is there already, and leaves that file as it is.
+    subprocess.run(["git", *printed[1].split()], cwd=orders, check=False)
+    assert (orders / "a.txt").read_text(encoding="utf-8") == "changed by the member\n"
+    assert (orders / "z.txt").read_text(encoding="utf-8") == "last\n"
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert run.lines[-1] == "status: 1 left"
+
+
+@pytest.mark.parametrize("head", ["branch", "packed branch", "commit"])
+def test_a_clone_without_a_checkout_is_named_wherever_its_commit_is_noted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], head: str
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", "--no-checkout", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    if head == "packed branch":
+        git(orders, "pack-refs", "--all")
+    if head == "commit":
+        git(orders, "update-ref", "--no-deref", "HEAD", "HEAD")
+    run = cli(capsys, "status", project)
+    assert any(
+        line.startswith("orders: present, without its files: ") for line in run.lines
+    ), run.out
+    assert run.code == 1
+
+
+def test_a_clone_of_a_repository_with_no_commit_lacks_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    git(tmp_path, "init", "-q", "--bare", "empty.git")
+    git(tmp_path, "clone", "-q", "empty.git", str(project / "orders"))
+    git(project / "orders", "remote", "set-url", "origin", url("orders"))
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+
+
+def test_a_half_clone_under_another_name_is_not_cloned_a_second_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    half_clone(shared(tmp_path), project / "orders-old")
+    run = cli(capsys, "status", project)
+    assert any(
+        line.startswith("orders: present, other folder: orders-old: ")
+        for line in run.lines
+    ), run.out
+    assert clone_commands(run) == []
+
+
 def test_a_row_with_no_clone_url_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

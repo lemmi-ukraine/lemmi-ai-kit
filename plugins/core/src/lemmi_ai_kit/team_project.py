@@ -7,6 +7,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
 - `status` compares the installed kit's release with the team's (`release_check`), then lists
   each service of the team map with one state: `present`, `present, other folder` (its clone is
   there under a name no row holds), `present, other remote` (or `present, no remote`),
+  `present, without its files` (a clone at which git stopped before it wrote them: `_unwritten`),
   `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
@@ -368,6 +369,8 @@ class ServiceState(Enum):
     OTHER_REMOTE = "present, other remote"
     # The same state as another remote, for a repository that names none: left, never touched.
     NO_REMOTE = "present, no remote"
+    # A clone that no checkout was finished in. Its folder is there, so nothing else would tell.
+    NO_FILES = "present, without its files"
     NOT_A_REPOSITORY = "present, not a repository"
     MISSING = "missing"
     REFUSED = "refused"
@@ -378,7 +381,7 @@ class ServiceState(Enum):
 @dataclass(frozen=True)
 class Service:
     """One service of the team map as `status` judges it. `detail` is the reason of a refusal
-    or of a state that could not be measured; `command` is the clone command of a missing
+    or of a state that could not be measured, or the way out of a state; `command` is the clone command of a missing
     service, empty otherwise."""
 
     name: str
@@ -1105,8 +1108,27 @@ def compared_remote(checkout: Path, url: str) -> ServiceState:
     return _compared_remote(_remotes_in(store / "config"), url)
 
 
+def _unwritten(store: Path) -> bool:
+    """Whether the clone whose git folder is `store` has a commit and no finished checkout. git
+    writes `index` at the end of a checkout, so a clone that ended with "Clone succeeded, but
+    checkout failed" has none, and neither has one made with `--no-checkout`. A clone of a repository
+    with no commit has none either and lacks no file: there `HEAD` names a branch that is not
+    there. Not seen: a clone with `reftable`, whose branches are in no file of their own, and a file
+    that was lost after the checkout."""
+    if workspace.present(store / "index"):
+        return False
+    head = (_read(store / "HEAD") or b"").strip()
+    if not head.startswith(b"ref: "):
+        return bool(head)
+    branch = head.removeprefix(b"ref: ").strip()
+    return workspace.is_file(store / os.fsdecode(branch)) or any(
+        line.endswith(b" " + branch)
+        for line in (_read(store / "packed-refs") or b"").splitlines()
+    )
+
+
 def _present(path: Path, url: str | None) -> ServiceState:
-    """The state of a folder that is there; it reads the folder's `.git/config` and nothing
+    """The state of a folder that is there; it reads files of the folder's `.git` and nothing
     else, and runs no git in it."""
     if not workspace.is_folder(path):
         return ServiceState.NOT_A_REPOSITORY
@@ -1120,9 +1142,14 @@ def _present(path: Path, url: str | None) -> ServiceState:
             "it is a file, as a worktree's or a submodule's is, and the remote is read from a "
             ".git folder only",
         )
-    if url is None:
-        return ServiceState.PRESENT
-    return _compared_remote(repository_remotes(path), url)
+    state = (
+        ServiceState.PRESENT
+        if url is None
+        else _compared_remote(repository_remotes(path), url)
+    )
+    if state is ServiceState.PRESENT and _unwritten(marker):
+        return ServiceState.NO_FILES
+    return state
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:
@@ -1136,6 +1163,14 @@ def _where(problem: CouldNotMeasure, root: Path) -> str:
         else problem.what
     )
     return f"{where}: {what}"
+
+
+# Both commands keep a file that is there, so nothing a member changed meanwhile is lost.
+_NO_FILES_REPAIR = (
+    "git stopped before all of them were written; in that folder run `git read-tree HEAD`, then "
+    "`git checkout-index --all --quiet`; where git had said `Filename too long`, on Windows, run "
+    "`git config core.longpaths true` before them"
+)
 
 
 def judge_service(
@@ -1154,7 +1189,9 @@ def judge_service(
     path = folder / name
     try:
         if workspace.present(path):
-            return Service(name, _present(path, url))
+            state = _present(path, url)
+            detail = _NO_FILES_REPAIR if state is ServiceState.NO_FILES else ""
+            return Service(name, state, detail)
     except CouldNotMeasure as problem:
         return Service(name, ServiceState.NOT_MEASURED, _where(problem, folder))
     if url is None:
@@ -1182,9 +1219,9 @@ def _held_elsewhere(
         if entry.startswith(".") or entry.casefold() in named:
             continue
         try:
-            if (
-                not workspace.is_link(path)
-                and _present(path, url) is ServiceState.PRESENT
+            if not workspace.is_link(path) and _present(path, url) in (
+                ServiceState.PRESENT,
+                ServiceState.NO_FILES,
             ):
                 found.append(entry)
         except CouldNotMeasure:
