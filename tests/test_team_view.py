@@ -1293,6 +1293,40 @@ def test_new_damage_after_a_repair_that_both_sides_hold_is_to_be_waited_for(
     both.mine.printed("--view", code=2)
 
 
+def test_damage_that_was_merged_as_one_new_commit_is_repaired_by_no_commit_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The member's own branch damaged the map and reached the shared branch as one new commit, so the
+    last commit in both histories is whole, and a merge brings the damage back over a repair that is
+    only committed. Each line is followed, and the last one leaves the team a whole map."""
+    both = shared_map(tmp_path, capsys)
+    whole = both.mine.map.read_text(encoding="utf-8")
+    damaged = without_the_end(whole)
+    both.mine.map.write_text(damaged, encoding="utf-8", newline="\n")
+    both.mine.commit("2026-11-12")
+    both.theirs.map.write_text(damaged, encoding="utf-8", newline="\n")
+    both.push("2026-11-13")
+    both.fetch()
+    both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
+    (line,) = both.said
+    assert "the file on your disk is whole: commit it, then look again" in line
+    assert "share" not in line
+    both.mine.commit("2026-11-14")
+    (line,) = both.said
+    assert "a pull would put that copy over it: wait until" in line
+    assert "or merge it, repair the file by hand and share that" in line
+    git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
+    (line,) = both.said
+    assert "nor is the record in the file on your disk whole" in line
+    both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
+    (line,) = both.said
+    assert "the file on your disk is whole: commit it and share it" in line
+    both.mine.commit("2026-11-15")
+    git(both.mine.project, "push", "-q", "origin", "HEAD:main")
+    both.fetch()
+    assert both.said == []
+
+
 def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

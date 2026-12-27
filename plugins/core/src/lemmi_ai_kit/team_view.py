@@ -90,7 +90,10 @@ MAP_NOT_READ = "the map cannot be read as {where} ({fault}); {repair}"
 LAST_COMMIT = "your last commit"
 COMMON_COMMIT = "the last commit you both hold"
 DISK_IS_WHOLE = "the file on your disk is whole"
-WAIT = ", and a pull would put that copy over it: wait until a later fetch shows it repaired"
+WAIT = (
+    ", and a pull would put that copy over it: wait until a later fetch shows it repaired, or merge "
+    "it, repair the file by hand and share that"
+)
 SHARE_IT = ": commit it and share it, which repairs that copy too"
 SHARE_COMMIT = (
     ", and so is your last commit: share that commit, which repairs that copy too"
@@ -388,14 +391,15 @@ def _with_the_shared(
     if fault := there.fault():
         if disk:
             repair = DISK_IS_NOT.format(fault=disk) + WRITE_AGAIN
-        elif last.fault():
-            repair = DISK_IS_WHOLE + SHARE_IT
         else:
             try:
                 mended = _damage(common().fault()) == _damage(fault)
             except (_GitFailed, shared_branch.NotWhole):
                 mended = False
-            repair = DISK_IS_WHOLE + (SHARE_COMMIT if mended else WAIT)
+            if last.fault():
+                repair = DISK_IS_WHOLE + (SHARE_IT if mended else COMMIT_IT)
+            else:
+                repair = DISK_IS_WHOLE + (SHARE_COMMIT if mended else WAIT)
         return not_read(f"{shared.name} holds it", fault, repair), True
     theirs, _ = there.lines()
     mine, fault = last.lines()
@@ -422,7 +426,7 @@ def _with_the_shared(
 
 def _damage(fault: str) -> str:
     """The `fault` of a copy without its numbers: the same damage stands at another line once a row
-    is added above it."""
+    is added above it. Two of one kind at two services read as the same one."""
     return re.sub(r"[0-9]+", "", fault)
 
 
