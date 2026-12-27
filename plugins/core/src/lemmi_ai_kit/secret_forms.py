@@ -11,8 +11,8 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    tests/test_secret_forms.py compares them. Not taken over is what the script masks by the words
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
-   hexadecimal texts, which are masked too. Both read a `\\_` as `_` as well, and only the script does so
-   when more than one backslash stands there, as JSON writes such a text.
+   hexadecimal texts, which are masked too. Both read a `_` with backslashes before it as a plain one as
+   well, see `second_reading`.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -249,6 +249,13 @@ FORMS: tuple[SecretForm, ...] = (
     ),
 )
 
+# A `_` with every backslash before it. A match begins only at the first of them: tried from each, a
+# long run would take minutes. The pattern looks behind that one only after it, which is several times
+# as fast.
+ESCAPED_UNDERSCORE_RE = re.compile(r"\\(?<!\\\\)\\*_")
+# The name of the field `private_key`, written plain, before a value with a `\\_`.
+_PLAIN_FIELD_RE = re.compile(r'"private_key"(?=\s*:\s*"[^"]*\\\\_)')
+
 # A file whose name ends in one of these after a dot, such as `.env.example`, is an example without
 # secrets.
 EXAMPLE_ENDINGS = ("example", "sample", "template", "dist")
@@ -321,7 +328,7 @@ def secrets_in(content: bytes) -> tuple[Finding, ...]:
     a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
 
     Markdown can write a `_` as `\\_`, and its page shows the key all the same. So each reading that
-    holds a `\\_` is searched a second time with `_` in its place.
+    holds a `\\_` is searched a second time, see `second_reading`.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
@@ -343,12 +350,19 @@ def _wide_readings(content: bytes) -> Iterator[str]:
             yield content[start:].decode(encoding, errors="replace")
 
 
+def second_reading(text: str) -> str:
+    """`text` with `_` for each `\\_` of Markdown, however many backslashes stand there: JSON doubles
+    them, as in a notebook. Where the field `private_key` has its plain name, no Markdown wrote it, and
+    two backslashes before a `_` in its value are those of a Windows path. So that name is changed, to
+    one of the same length, and its form passes over the field."""
+    return ESCAPED_UNDERSCORE_RE.sub("_", _PLAIN_FIELD_RE.sub('"private-key"', text))
+
+
 def _findings(text: str) -> list[Finding]:
-    """The values of `text`, then its values with each `\\_` read as `_`. One that both hold is given
-    twice."""
+    """The values of `text`, then those of its second reading. One that both hold is given twice."""
     found = _values(text)
     if "\\_" in text:
-        found += _values(text.replace("\\_", "_"))
+        found += _values(second_reading(text))
     return found
 
 

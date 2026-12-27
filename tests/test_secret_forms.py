@@ -18,6 +18,7 @@ import base64
 import codecs
 import importlib.util
 import io
+import json
 import random
 import re
 import sys
@@ -573,14 +574,21 @@ def test_a_key_after_a_sign_that_an_address_writes_with_a_percent_sign_is_found(
         assert found == (() if form in _GUARDED else (Finding(form, 1),)), before
 
 
+# How Markdown writes a `_`, how JSON writes that, as in a notebook, and JSON inside JSON.
+_ESCAPED = pytest.mark.parametrize(
+    "escaped", ["\\_", "\\\\_", "\\" * 4 + "_"], ids=["Markdown", "JSON", "JSON twice"]
+)
+
+
+@_ESCAPED
 @pytest.mark.parametrize(
     ("form", "kind"), [each for each in _EVERY_KIND if "_" in _KINDS[each[0]][each[1]]]
 )
 def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
-    form: str, kind: str
+    form: str, kind: str, escaped: str
 ) -> None:
     """The page shows the key as it is. No line that is printed shows it, a file's name with it too."""
-    value = _KINDS[form][kind].replace("_", "\\_")
+    value = _KINDS[form][kind].replace("_", escaped)
     for encoding in ("utf-8", "utf-16"):
         found = secrets_in(_page(f"the value is {value}, keep it").encode(encoding))
         assert Finding(form, 7) in found and not _shows(found, value)
@@ -590,6 +598,15 @@ def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
     assert not _shows(shown, value)
 
 
+def test_a_key_in_the_markdown_of_a_notebook_is_found_on_its_line() -> None:
+    value = "gh" + "p\\_" + _run(36)
+    cell = {"cell_type": "markdown", "source": ["# Settings\n", f"It is {value}.\n"]}
+    notebook = json.dumps({"cells": [cell], "nbformat": 4}, indent=1)
+    (line,) = (at for at, text in enumerate(notebook.split("\n"), 1) if "It is" in text)
+    assert secrets_in(notebook.encode()) == (Finding("GitHub token", line),)
+
+
+@_ESCAPED
 @pytest.mark.parametrize(
     "form",
     (
@@ -600,13 +617,14 @@ def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
     ),
 )
 def test_no_tail_of_a_key_is_printed_that_is_long_enough_before_its_first_underscore(
-    form: str,
+    form: str, escaped: str
 ) -> None:
     """Read as it stands, such a key ends there."""
     start, tail = _ONE_EACH[form], _run(12, "Rk4t")
     google = _ONE_EACH["Google API key"]  # it shows only in the line as it stands
-    shown = masked(f"docs/a\\_b/{start}\\_{tail}\\_{tail}.md, {google}\\_c, {start}")
-    assert shown == f"docs/a\\_b/[{form}].md, [Google API key]\\_c, [{form}]"
+    before, value = f"docs/a{escaped}b/", escaped.join((start, tail, tail))
+    shown = masked(f"{before}{value}.md, {google}{escaped}c, {start}")
+    assert shown == f"{before}[{form}].md, [Google API key]{escaped}c, [{form}]"
 
 
 def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
@@ -616,12 +634,42 @@ def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
         "gh" + "p\\_" + "x" * 36,
         "npm\\_config\\_registry",
         "\\_" * 40,
+        "C:\\_build\\sk" + "-learn\\_2\\_migration",
+        "gh[pousr]\\_[A-Za-z0-9]{36,}",
+        "$x\\_1 = \\text{hf\\_total}\\_{i}$",
+        'He said \\"npm\\_token\\"',
     ):
-        assert secrets_in(_page(text).encode()) == (), text
-        assert masked(text) == text
+        for written in (text, json.dumps(text), json.dumps(json.dumps(text))):
+            assert secrets_in(_page(written).encode()) == (), written
+            assert masked(written) == written
     # A key that ends before such an underscore is found in the text as it stands.
     google = _ONE_EACH["Google API key"]
     assert secrets_in(f"{google}\\_a".encode()) == (Finding("Google API key", 1),)
+
+
+def test_a_windows_path_in_the_field_is_no_key_as_json_writes_it() -> None:
+    """There a folder's name can begin with a `_`, and no Markdown has written the field's name."""
+    key = _run(12) + "{}" + _run(12)
+    for path in (
+        "C:\\certs\\_production-eu12026\\site.pem",
+        "..\\agent7f3b2c1d9e\\_work\\1\\s\\site.pem",
+        "certs\\_0f1e2d3c4b5a6978.key",
+    ):
+        text = json.dumps({"private" + "_key": path})
+        assert secrets_in(text.encode()) == (), text
+        assert masked(text) == text
+        # The controls: a key under that name behind it, as it is and with a `\_`, and one whose field
+        # Markdown has written.
+        for field, sign in (
+            (_FIELD, "_"),
+            (_FIELD, "\\_"),
+            (_FIELD.replace("_", "\\\\_"), "\\\\_"),
+        ):
+            after = f'{text}, {field}: "{key.format(sign)}"'
+            assert {each.form for each in secrets_in(after.encode())} == {
+                FORMS[-1].name
+            }
+            assert masked(after) == f"{text}, [{FORMS[-1].name}]"
 
 
 # --- where a name ends and a key begins -------------------------------------------------------------
@@ -896,6 +944,8 @@ def test_a_line_of_a_million_characters_takes_no_more_than_seconds(name: str) ->
         ("", "PuTTY-User-Key-File-"),
         ("PuTTY-User-Key-File-", "7"),
         ("", "gh" + "p\\_"),
+        ("", "gh" + "p\\\\_"),
+        ("\\_", "\\"),
         ("", "%3Dsk-"),
     ],
 )
