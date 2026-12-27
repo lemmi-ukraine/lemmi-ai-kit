@@ -710,6 +710,14 @@ def test_a_text_that_mixes_the_spellings_is_refused_for_all_that_one_backslash_s
     assert only_there > 20
 
 
+def test_a_key_that_only_one_backslash_less_shows_is_masked_from_its_first_to_its_last_sign() -> (
+    None
+):
+    before, value = "docs/a\\\\_b/", _GOOGLE_WITH_ONE.replace("_", "\\_")
+    shown = masked(f"{before}{value}\\\\_c.md")
+    assert shown == f"{before}[Google API key]\\\\_c.md"
+
+
 # --- where a name ends and a key begins -------------------------------------------------------------
 
 
@@ -832,14 +840,15 @@ _MISSED: tuple[tuple[bytes, ...], ...] = (
             *(_BYTES.hex(sign) for sign in ":- "),
             *(_BYTES.hex(sign, 2) for sign in ":- "),
             _in_groups(base64.b32encode(_BYTES).decode().rstrip("=")),
+            # As JSON writes a path of Windows.
+            *(sign.join((_run(14), _run(15), _run(13))) for sign in ("\\\\_", "\\\\")),
         )
     ),
-    (f'{_FIELD}: "{_run(15)}\\\\_{_run(15)}\\\\_{_run(15)}"'.encode(),),
 )
 
 
 def test_each_limit_that_is_printed_is_true() -> None:
-    assert len(LIMITS) == len(_MISSED) == 9
+    assert len(LIMITS) == len(_MISSED) == 8
     for limit, contents in zip(LIMITS, _MISSED, strict=True):
         for content in contents:
             assert secrets_in(content) == (), limit

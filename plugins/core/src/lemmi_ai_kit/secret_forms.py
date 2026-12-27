@@ -67,9 +67,7 @@ LIMITS: tuple[str, ...] = (
     "These pass on purpose: words or numbers after sk-, small words after glpat- or GOCSPX-, and a"
     " value that ends in 12 equal characters.",
     "In a private_key field these pass too: a value in <...> or ${...}, most paths, a short value, and"
-    " a key in short groups with a colon, a hyphen or a space between them, as hex can be written.",
-    "In a private_key field a value with \\\\_ in it is read as a path of Windows, so a key there passes"
-    " when no 20 of its characters stand in a row.",
+    " a key in short groups with a colon, a hyphen, a space or backslashes between them, as in hex.",
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
