@@ -758,7 +758,10 @@ the first a letter, a digit or one of `_[.:-`), with no blank and, outside a scr
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
 any kind and counts under `_other`. So does any name but a skill's or a subcommand's that has KEY,
 TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that: a password can
-stand in the first word of a command, as in `args=(--api-key="…")`. A program's word is looked at
+stand in the first word of a command, as in `args=(--api-key="…")`. A password that stands there without
+such a name and sign in the same word looks like a program, and is a key as it stands: one alone on a line
+of a list (`args=(`, `--password`, `"…"`, `)`), one behind another name (`--pass="…"`), or one after a blank
+(`PASSWORD= …`). `--self-check` does not report it. A program's word is looked at
 whole, before its path is left out. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
 item outside the ledger's version shape is left out and counted (above). The workflow kinds and the
@@ -924,17 +927,23 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   `fetch` takes there.
 - Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
   something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
-  `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`); a number or a list in JSON; a
-  value after another name, such as `pass` or `passwd`; one after KEY or TOKEN that is shorter or has no
-  digit; one whose quotes are doubled, as CSV writes them (`password=""…""`). Of a value over several
-  lines, or whose closing quote is cut off or doubled, what follows the first blank after its fourth
-  character stays; of one over several lines all stays when the first line has fewer than 4 characters.
-  What a shell joins to a value behind its closing quote stays too (`password='…'"'"'…'`). Without
-  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays;
-  all of it stays behind a name that goes on after a hyphen (`--api-key-prod=…`).
+  `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`, and `password=\$'…'` in a command in
+  double quotes); a number or a list in JSON; a value after another name, such as `pass` or `passwd`; one
+  after KEY or TOKEN that is shorter or has no digit; one whose quotes are doubled, as CSV writes them
+  (`password=""…""`), or put together from others in another way than above (`password='"'…'"'`,
+  `password="\""…"\""`). Of a value over several lines, or whose closing quote is cut off or doubled, what
+  follows the first blank after its fourth character stays; of one over several lines all stays when the
+  first line has fewer than 4 characters. What a shell joins to a value behind its closing quote stays too
+  (`password='…'"'"'…'`), and that is all of a value that begins with a single quote written so. Without
+  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays; all
+  of it stays behind a name that goes on after a hyphen (`--api-key-prod=…`).
 - Masked though it is no secret: other text of that length after such a name, such as a sentence in
-  quotes after `password:`, a word that holds one of the names (`secretary: "…"`), or the code between
-  two strings when the first ends in such a name (`"?password=" + word + "&next="`).
+  quotes after `password:`, a word that holds one of the names (`secretary: "…"`), the code between two
+  strings when the first ends in such a name (`"?password=" + word + "&next="`), and what follows such a
+  string up to a blank (the `&& run` of `echo "Enter password:" && run it`). A single quote behind a
+  backslash, or behind two, ends no value while another single quote follows on the line: from `'…\'` or
+  `'…\\'` the mask goes on to that one. With more than 31 backslashes before the quote that opens a value,
+  all the rest of the line is masked.
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and
