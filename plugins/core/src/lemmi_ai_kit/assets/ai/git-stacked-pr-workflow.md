@@ -13,10 +13,14 @@ The later sections hold recipes for delivering a branch from a shared checkout w
 **`<trunk>` is that of the repository the pull requests go to.** In a fork's clone that can be another
 one than `origin`, the fork, whose copy is often old, so a layer that is behind reads as up to date:
 then, in this file, fetch and read `<trunk>` from that repository's remote (`git remote -v`). With no
-such remote, fetch with `git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<trunk>` every
-time, read `refs/link/<trunk>`, and remove it at the end with `git update-ref -d refs/link/<trunk>`. Read a layer
-from the remote that holds its head branch. `gh repo view <origin url> --json parent` prints `null`
-when `origin` is no fork; when it is one and nothing says where the pull requests go, ask.
+such remote, fetch with `git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<run>/<trunk>`
+every time, read `refs/link/<run>/<trunk>`, and remove it at the end with
+`git update-ref -d refs/link/<run>/<trunk>`. `<run>` is one word of this run's own, the same each
+time, such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees
+of a clone share these refs, and under one name the run that ends first removes the ref another still
+reads. Read a layer from the remote that holds its head branch. `gh repo view <origin url> --json
+parent` prints `null` when `origin` is no fork; when it is one, or `gh` gives no answer, and nothing
+says where the pull requests go, ask.
 
 ## Native stacks first (`gh stack`, public preview 2026-07-30)
 

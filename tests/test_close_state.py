@@ -1672,17 +1672,30 @@ def _in_process(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("command", ["status", "ls-files"])
+@pytest.mark.parametrize(
+    ("command", "slow", "quick"),
+    [
+        ("status", "status", "none"),
+        ("ls-files", "ls-files", "none"),
+        ("ls-files", "ls-files", "--with-tree=HEAD"),
+        ("ls-files", "-m", "none"),
+    ],
+    ids=["status", "both-listings", "index-listing", "marked-file"],
+)
 def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     command: str,
+    slow: str,
+    quick: str,
 ) -> None:
     """team-project-collaboration#TC-59, a repository too slow to answer: the `git` found first on
-    PATH sleeps past the limit on `status`, or on the `ls-files` before it, and is the real one for
-    the rest. Control: with the real `git` first, the same group says `yes`."""
+    PATH sleeps past the limit on `status`, on the two `ls-files` before it, on the second of them
+    alone, or on the one that compares a marked file, and is the real one for the rest. The line
+    names the command that was slow. Control: with the real `git` first, the same group says `yes`."""
     team = _three_repositories(tmp_path)
+    _git(team / "billing", "update-index", "--assume-unchanged", "y.py")
     billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
     module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
     monkeypatch.chdir(team)  # process state the script reads: the session's folder
@@ -1690,16 +1703,16 @@ def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
 
     real = shutil.which("git")
     assert real is not None
-    slow = tmp_path / "slow"
-    slow.mkdir()
-    (slow / "git").write_text(
-        f'#!/bin/sh\ncase " $* " in *" {command} "*) exec sleep 60 ;; esac\n'
-        f'exec "{real}" "$@"\n',
+    stand_in = tmp_path / "slow" / "git"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f'#!/bin/sh\ncase " $* " in *" {quick} "*) ;; '
+        f'*" {slow} "*) exec sleep 60 ;; esac\nexec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",
     )
-    (slow / "git").chmod(0o755)
-    monkeypatch.setenv("PATH", f"{slow}{os.pathsep}{os.environ['PATH']}")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
     # Lowered to prove the guard bites: the shipped limit is 60 s, and no fixture git is slower.
     monkeypatch.setitem(module.git.__kwdefaults__, "timeout", 1)
 
@@ -2254,6 +2267,8 @@ def test_a_folder_that_is_not_on_disk_is_measured_in_each_spelling_git_holds(
     `SRC/b.py`. Neither spelling is on disk to compare, so the disk's own rule for letter case
     decides whether the two are one folder. Control: with that file left out too, no line names it."""
     root = _repo(tmp_path)
+    _git(root, "config", "core.sparseCheckout", "true")
+    (root / ".git" / "info" / "sparse-checkout").write_text("/.ai/\n", encoding="utf-8")
     _track(root, "src/a.py", "1\n")
     _track(root, "SRC/b.py", "1\n")
     _git(root, "update-index", "--skip-worktree", "src/a.py")
@@ -2592,6 +2607,25 @@ def test_a_path_that_the_disk_and_git_read_differently_is_refused(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+def test_an_absolute_path_that_is_a_link_to_the_root_is_the_root(
+    tmp_path: Path, form: str
+) -> None:
+    """The link itself is another entry of the disk than the folder it names, so the path was refused,
+    with a reason about a `..` that it does not hold. Control: with all committed, `yes`."""
+    root = _spelled_repo(tmp_path)
+    _link(tmp_path / "link", root)
+    link = str(tmp_path / "link")
+    done, plain = _close_of(root, form, link), _close_of(root, form, ".")
+    assert "4 uncommitted task path(s): " in done.stdout, done
+    assert done.stdout == plain.stdout, (done, plain)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    done = _close_of(root, form, link)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 @pytest.mark.parametrize("composed", ["true", "false"])
 def test_a_task_path_with_its_accent_written_another_way_is_measured(
     tmp_path: Path, form: str, composed: str
@@ -2631,18 +2665,55 @@ def test_a_file_renamed_only_in_letter_case_is_measured_under_both_names(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize(
+    ("old", "ignorecase"),
+    [(_NOT_ASCII, "true"), (_NOT_ASCII, "false"), ("src/b.py", "false")],
+    ids=["not-ascii", "not-ascii-strict", "ascii-strict"],
+)
+def test_the_old_name_of_a_file_renamed_in_letter_case_is_no_yes(
+    tmp_path: Path, form: str, old: str, ignorecase: str
+) -> None:
+    """The index holds the old name as typed, and where the disk ignores letter case it still opens the
+    file, so git lists the new name alone, as a new file, and nothing for the old one: a `yes`.
+    Control: with the new name committed, the old one is `yes`, or matches nothing."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    ignores = _ignores_case(root)
+    if ignores:  # elsewhere git reads the setting as the disk's, which it is not
+        _git(root, "config", "core.ignorecase", ignorecase)
+    new = Path(old).with_name(Path(old).name.capitalize()).as_posix()
+    (root / old).rename(root / new)
+    done = _close_of(root, form, old)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {new if ignores else old}; " in done.stdout, (
+        done
+    )
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "renamed")
+    done = _close_of(root, form, old)
+    if ignores:
+        assert done.stdout.startswith("Safe to close: yes - "), done
+    else:
+        _assert_refused(done, form, f"task path matches nothing: {old}")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 def test_a_task_path_the_index_holds_as_typed_is_not_read_as_its_twin(
     tmp_path: Path, form: str
 ) -> None:
     """Two tracked names that differ only in letter case share one file on a disk that ignores it,
     so git always lists one of them as changed. The one it calls clean, typed as git holds it, is
-    `yes`; the other is `no`."""
+    `yes`; the other is `no`. That holds too where the folder lists the file by the other name."""
     root = _spelled_repo(tmp_path)
     _track(root, "src/B.py", "another text\n")
-    done = _close_of(root, form, "src/b.py")
-    assert done.stdout.startswith("Safe to close: yes - "), done
-    done = _close_of(root, form, "src/B.py")
-    assert "1 uncommitted task path(s): src/B.py; " in done.stdout, done
+    for on_disk in ("b.py", "B.py") if _ignores_case(root) else ("b.py",):
+        (root / "src" / "b.py").rename(root / "src" / on_disk)
+        done = _close_of(root, form, "src/b.py")
+        assert done.stdout.startswith("Safe to close: yes - "), (on_disk, done)
+        done = _close_of(root, form, "src/B.py")
+        assert "1 uncommitted task path(s): src/B.py; " in done.stdout, (on_disk, done)
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -2686,7 +2757,7 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
     """Without `--repo` a removal that was staged matched nothing, so a person who then left the name
     out got a `yes` over it. A name that the last commit alone holds is measured in both forms, also
     beside a clean path. Control: with the removal committed the name matches nothing, and the message
-    says what to do."""
+    says what to do: a folder above it is measured."""
     root = _spelled_repo(tmp_path)
     _git(root, *removal)
     for beside in ([], ["old/kept.py"]):
@@ -2697,8 +2768,15 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
         assert "matches nothing" not in done.stdout, done
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
-    hint = "check the name, and leave a deleted file out once its removal is committed"
+    hint = (
+        "check the name, and leave a deleted file out once its removal is committed, or give a "
+        "folder above it"
+    )
     _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "the rest")
+    done = _close_of(root, form, ".")
+    assert done.stdout.startswith("Safe to close: yes - "), done
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -2746,6 +2824,226 @@ def test_staged_work_outside_a_sparse_checkout_is_a_no(
     if form == "alone":
         gone = typed == named and work.startswith("removed")
         assert done.returncode == (2 if gone else 0), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("cone", ["--cone", "--no-cone"])
+def test_what_a_sparse_checkout_leaves_out_is_no_change(
+    tmp_path: Path, form: str, cone: str
+) -> None:
+    """A committed file that the checkout leaves out is not on disk, and with `--repo` it matched
+    nothing: a `no` over clean work. Git marks it as it marks a file that a person told it to skip.
+    Control: one that a person marked and deleted, inside the checkout, is a `no`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "sparse-checkout", "set", cone, "old")
+    assert not (root / "src").exists()
+    for typed in ("src/a.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: yes - "), (typed, done)
+    _git(root, "update-index", "--skip-worktree", "old/kept.py")
+    (root / "old" / "kept.py").unlink()
+    if not _knows_sparse_rules(root):
+        pytest.skip("this git cannot say what a sparse checkout leaves out")
+    done = _close_of(root, form, "old")
+    named = "1 uncommitted task path(s): old/kept.py (git is told to skip it); "
+    assert named in done.stdout, done
+
+
+def _knows_sparse_rules(root: Path) -> bool:
+    """Whether this git has `sparse-checkout check-rules`, which came with 2.41."""
+    command = ["git", "sparse-checkout", "check-rules"]
+    done = subprocess.run(
+        command, cwd=root, capture_output=True, input=b"", check=False
+    )
+    return done.returncode == 0
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mark", ["--skip-worktree", "--assume-unchanged"])
+@pytest.mark.parametrize("typed", ["src/b.py", "src", "."])
+def test_a_file_that_git_was_told_not_to_look_at_is_compared(
+    tmp_path: Path, form: str, mark: str, typed: str
+) -> None:
+    """Git status lists nothing for a marked file, so one that was edited or deleted was a `yes`. The
+    comparison starts no hook and leaves the repository as it was. Control: a marked file that is as
+    the index has it is a `yes`, also when only its time differs."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    hook, ran = tmp_path / "hooks" / "post-index-change", tmp_path / "ran"
+    hook.parent.mkdir()
+    hook.write_text(f"#!/bin/sh\n: > '{ran}'\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    _git(root, "update-index", mark, "src/b.py")
+    _git(root, "config", "core.splitIndex", "true")
+    _git(root, "config", "core.hooksPath", str(hook.parent))
+    held = root / "src" / "b.py"
+    os.utime(held, (1_600_000_000, 1_600_000_000))
+    before = _files(root / ".git")
+
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    held.write_text("2\n", encoding="utf-8", newline="\n")
+    edited = _close_of(root, form, typed)
+    held.unlink()
+    deleted = _close_of(root, form, typed)
+    for done in (edited, deleted):
+        assert done.stdout.startswith("Safe to close: no - "), done
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, done
+        assert "matches nothing" not in done.stdout, done
+    assert (_files(root / ".git"), ran.exists()) == (before, False)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mark", ["--skip-worktree", "--assume-unchanged"])
+def test_a_marked_file_is_compared_where_git_marks_every_file_it_writes(
+    tmp_path: Path, form: str, mark: str
+) -> None:
+    """`core.ignoreStat` marked the entries of the comparison's own index too, so an edited file was
+    a `yes`. Control: a marked file that is as the index has it is a `yes`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "update-index", mark, "src/b.py")
+    _git(root, "config", "core.ignoreStat", "true")
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (root / "src" / "b.py").write_text("2\n", encoding="utf-8", newline="\n")
+    for typed in ("src/b.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_the_line_says_what_to_do_about_a_file_that_git_is_told_to_skip(
+    tmp_path: Path, form: str
+) -> None:
+    """A person keeps local settings in a tracked file and marks it. Given the folder above it, the
+    line called it uncommitted and said no more, and to commit it would publish those settings. The
+    way out that the line names, the task's own file, is a `yes`. Control: a changed file with no mark
+    gets no such advice, and two marked files get it once."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "update-index", "--skip-worktree", "src/b.py", "old/kept.py")
+    advice = (
+        "(git is told to skip it); never commit or unmark a file that git is told to skip just to "
+        "make this line yes: if its change is to stay on this machine, name the task's own files in "
+        "place of the folder; "
+    )
+    (root / "src" / "b.py").write_text("mine\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "src")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert advice in done.stdout, done
+    done = _close_of(root, form, "src/a.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+    (root / "old" / "kept.py").write_text("mine\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, ".")
+    assert "2 uncommitted task path(s): " in done.stdout, done
+    assert done.stdout.count("never commit or unmark") == 1, done
+    (root / "src" / "a.py").write_text("3\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "src/a.py")
+    assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+    assert "never commit or unmark" not in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    "rules", ["missing", pytest.param("unreadable", marks=_NOT_ROOT)]
+)
+def test_a_marked_and_deleted_file_is_a_no_when_the_sparse_rules_cannot_be_read(
+    tmp_path: Path, form: str, rules: str
+) -> None:
+    """Git fails when it cannot read what a sparse checkout leaves out, and that failure was read as
+    "left out": a `yes`. Control: with the marked file in its place, `yes`."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "sparse-checkout", "set", "--no-cone", "/*")
+    if not _knows_sparse_rules(root):
+        pytest.skip("this git cannot say what a sparse checkout leaves out")
+    _git(root, "update-index", "--skip-worktree", "src/b.py")
+    patterns = root / ".git" / "info" / "sparse-checkout"
+    if rules == "missing":
+        patterns.unlink()
+    else:
+        patterns.chmod(0)
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (root / "src" / "b.py").unlink()
+    for typed in ("src/b.py", "src", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        named = "1 uncommitted task path(s): src/b.py (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    """Every file below a folder, with its bytes."""
+    found = (path for path in folder.rglob("*") if path.is_file())
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in found}
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("setting", ["diff.ignoreSubmodules", "submodule.sub.ignore"])
+def test_a_deleted_submodule_is_a_no_whatever_hides_it(
+    tmp_path: Path, form: str, setting: str
+) -> None:
+    """Git status lists nothing for a submodule that it is told to ignore, so one whose folder is gone
+    was a `yes`. Control: with its folder there, `yes`."""
+    root = _spelled_repo(tmp_path)
+    other = _team_repo(tmp_path / "other")
+    allowed = ("-c", "protocol.file.allow=always")
+    _git(root, *allowed, "submodule", "--quiet", "add", str(other), "sub")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "all")
+    _git(root, "config", setting, "all")
+    for typed in ("sub", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: yes - "), (typed, done)
+    shutil.rmtree(root / "sub")
+    for typed in ("sub", "."):
+        done = _close_of(root, form, typed)
+        assert done.stdout.startswith("Safe to close: no - "), (typed, done)
+        named = "1 uncommitted task path(s): sub (git is told to skip it); "
+        assert named in done.stdout, (typed, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_link_that_names_nothing_is_a_task_path_of_its_own(
+    tmp_path: Path, form: str
+) -> None:
+    """Without `--repo` such a link matched nothing: exit 2, for one that git ignores and for a new one
+    alike. The first is named in the note, the second is uncommitted, and once committed it is clean."""
+    root = _spelled_repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("kept\n", encoding="utf-8")
+    for name in ("kept", "new"):
+        _link(root / name, root / "nowhere")
+    done = _close_of(root, form, "kept")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    assert (
+        "1 task path(s) git-ignored (kept on disk, never committed): kept; "
+        in done.stdout
+    ), done
+    done = _close_of(root, form, "new")
+    assert "1 uncommitted task path(s): new; " in done.stdout, done
+    _git(root, "add", "new")
+    _git(root, "commit", "-q", "-m", "link")
+    done = _close_of(root, form, "new")
+    assert done.stdout.startswith("Safe to close: yes - "), done
 
 
 def _folds(root: Path, kept: str, folded: str) -> bool:
@@ -2830,9 +3128,13 @@ def test_a_folder_that_held_lessons_alone_is_no_yes_once_they_are_removed(
     tmp_path: Path, form: str
 ) -> None:
     """The last commit holds `.ai` and git status leaves the lessons in it out, so nothing is listed
-    for the name: it matches nothing, as before. Control: with a second file in it, that file is the
-    `no`."""
+    for the name. While the index holds it too, the folder is uncommitted; with the removal staged
+    it matches nothing, as before. Control: with a second file in it, that file is the `no`."""
     root = _repo(tmp_path)
+    shutil.rmtree(root / ".ai")
+    done = _close_of(root, form, ".ai")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert "1 uncommitted task path(s): .ai; " in done.stdout, done
     _git(root, "rm", "-q", "--", ".ai/learnings.md")
     _assert_refused(_close_of(root, form, ".ai"), form, "matches nothing: .ai")
     _git(root, "reset", "-q", "--hard")
@@ -2864,12 +3166,24 @@ def test_two_folders_that_differ_in_letter_case_are_two_task_paths(
 @pytest.mark.skipif(sys.platform == "win32", reason="the failing git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize(
+    ("fails", "works"),
+    [
+        ("ls-files", "none"),
+        ("ls-files", "--with-tree=HEAD"),
+        ("update-index", "none"),
+        ("-m", "none"),
+    ],
+    ids=["both-listings", "index-listing", "marked-file-write", "marked-file-read"],
+)
 def test_an_index_git_cannot_list_is_never_a_yes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str, fails: str, works: str
 ) -> None:
-    """With no tracked names there is no spelling to go by: the `git` found first on PATH fails on
-    `ls-files` alone and is the real one for the rest. Control: with the real `git`, `yes`."""
+    """With no tracked names there is no spelling to go by, without the index's own listing a removal
+    reads as none, and a marked file that is not compared reads as clean: the `git` found first on
+    PATH fails on one of these and is the real one for the rest. Control: with the real `git`, `yes`."""
     root = _spelled_repo(tmp_path)
+    _git(root, "update-index", "--assume-unchanged", "src/b.py")
     done = _close_of(root, form, "src/b.py")
     assert done.stdout.startswith("Safe to close: yes - "), done
 
@@ -2878,8 +3192,8 @@ def test_an_index_git_cannot_list_is_never_a_yes(
     broken = tmp_path / "broken"
     broken.mkdir()
     (broken / "git").write_text(
-        '#!/bin/sh\ncase " $* " in\n'
-        '*" ls-files "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
+        f'#!/bin/sh\ncase " $* " in\n*" {works} "*) ;;\n'
+        f'*" {fails} "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",
@@ -3392,7 +3706,7 @@ def test_a_status_cut_short_leaves_no_lock(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"])
 def test_a_fetch_cut_short_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
 ) -> None:
@@ -3542,7 +3856,7 @@ def test_a_signal_in_the_wait_after_the_limit_ends_the_run(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"])
 def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
     """A fetch locks every ref that it writes, and git asks a hook before it writes them: a hook
     that waits holds the fetch there. git ended by SIGKILL left the locks behind, and no later fetch
@@ -3581,16 +3895,96 @@ def test_a_fetch_cut_short_leaves_no_lock(tmp_path: Path, end: str) -> None:
     _git(root, "fetch", "-q")
 
 
+# Starts git again and again, and sends one signal at the first line that Python runs of the start,
+# then at the second, and so on, up to the wait for git's output. It prints each way a start ended.
+_AT_EACH_LINE = """
+import os, runpy, signal, sys, time
+module = runpy.run_path(sys.argv[1])
+number = getattr(signal, sys.argv[2])
+waited, ends = False, []
+def trace(frame, event, arg):
+    global left, waited
+    code = frame.f_code
+    if code.co_name != "git" and os.path.basename(code.co_filename) != "subprocess.py":
+        return None
+    if event == "line":
+        left -= 1
+        waited = code.co_name == "communicate"
+        if waited or not left:
+            sys.settrace(None)
+            while waited and not os.path.getsize(sys.argv[4]):
+                time.sleep(0.01)
+            signal.raise_signal(number)
+    return trace
+for moment in range(1, 1000):
+    left = moment
+    signal.signal(number, module["stop_run"])
+    try:
+        sys.settrace(trace)
+        module["git"](sys.argv[3], "fetch")
+    except BaseException as end:
+        ends.append(repr(end))
+    sys.settrace(None)
+    if waited:
+        break
+print(waited, moment, len(ends), *sorted(set(ends)))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a shell script")
+@pytest.mark.parametrize(
+    ("end", "raised"),
+    [("SIGINT", "KeyboardInterrupt()"), ("SIGTERM", "SystemExit(143)")],
+)
+def test_a_signal_while_git_starts_leaves_nothing_running(
+    tmp_path: Path, end: str, raised: str
+) -> None:
+    """Between the moment in which git runs and the one in which the script holds its process, a signal
+    ended the script alone, and a fetch ran on. The `git` found first on PATH writes its number and
+    waits. The first moments are before git runs, and at the last, once that number is there, the
+    script waits for its output."""
+    stand_in, started = tmp_path / "first" / "git", tmp_path / "started"
+    started.touch()
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f"#!/bin/sh\necho $$ >> '{started}'\nexec sleep 100\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    stand_in.chmod(0o755)
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", _AT_EACH_LINE, str(_SCRIPT), end]
+        + [str(tmp_path), str(started)],
+        env={"PATH": f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=100,
+    )
+    time.sleep(1)  # one that was left behind has written its number by then
+    waiting = [int(pid) for pid in started.read_text("utf-8").split()]
+    left = _alive(waiting)
+    for pid in left:
+        with suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    assert done.returncode == 0, done
+    waited, moments, ended, *how = done.stdout.split()
+    assert (left, waited, ended, how) == ([], "True", moments, [raised]), done
+    assert int(moments) > 50, done  # else the start was not seen line by line
+
+
 def _closing(root: Path, limit: int | None, wait: int = 1) -> subprocess.Popen[str]:
     """The close of `task.py` in `root` with its fetch, started and not waited for; `limit` stands
     in for the fetch's 30 seconds, and then `wait` for the 5 seconds after the first signal.
 
-    A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
-    test run there passes that on: the runner sets each back to what a plain start has."""
+    A shell starts a background job with SIGINT and SIGQUIT ignored, and `nohup` does so with SIGHUP.
+    A test run there passes that on: the runner sets each back to what a plain start has."""
     runner = (
         "import runpy, signal, sys; "
         "signal.signal(signal.SIGINT, signal.default_int_handler); "
         "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
+        "signal.signal(signal.SIGQUIT, signal.SIG_DFL); "
     )
     if limit is None:
         runner += "runpy.run_path(sys.argv.pop(1), run_name='__main__')"
@@ -3637,18 +4031,24 @@ def _state(pid: int) -> str:
     ).stdout.strip()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the helper is a shell script")
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-def test_what_git_starts_reads_nothing_of_the_callers_input(tmp_path: Path) -> None:
-    """git hands its own standard input to a file-watching helper: one that read it took what the
-    caller had piped to the script, or waited for a line that nobody was to type."""
+def test_what_git_starts_reads_nothing_of_the_callers_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git hands its own standard input to a helper that it starts: one that read it took what the
+    caller had piped to the script, or waited for a line that nobody was to type. Here the `git`
+    found first on PATH reads its input before it starts the real one."""
     root = _repo(tmp_path)
-    helper, read = tmp_path / "helper", tmp_path / "read"
-    helper.write_text(
-        f"#!/bin/sh\ncat >> '{read}'\nexit 1\n", encoding="utf-8", newline="\n"
+    stand_in, read = tmp_path / "first" / "git", tmp_path / "read"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f"#!/bin/sh\ncat >> '{read}'\nexec '{shutil.which('git')}' \"$@\"\n",
+        encoding="utf-8",
+        newline="\n",
     )
-    helper.chmod(0o755)
-    _git(root, "config", "core.fsmonitor", str(helper))
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
     done = subprocess.run(
         [sys.executable, "-B", str(_SCRIPT), "--slug", _SLUG]
         + ["--paths", "task.py", "--no-fetch"],
@@ -3661,26 +4061,56 @@ def test_what_git_starts_reads_nothing_of_the_callers_input(tmp_path: Path) -> N
         timeout=60,
     )
     assert done.stdout.startswith("Safe to close: yes - "), done
-    assert read.read_text(encoding="utf-8") == "", "the helper read the caller's input"
+    assert read.read_text(encoding="utf-8") == "", "git read the caller's input"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_file_monitor_does_not_answer_for_git(tmp_path: Path, form: str) -> None:
+    """Git asks a file monitor which files changed and looks at no other: one that names none made an
+    edited file a `yes`, and git's own can hang at its start. Control: git itself, asked in the same
+    way, lists nothing, so the monitor is what kept it silent."""
+    root = _repo(tmp_path)
+    hook = tmp_path / "monitor"
+    hook.write_text("#!/bin/sh\nprintf 'token\\0'\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    _git(root, "config", "core.fsmonitor", str(hook))
+    status = ["git", "status", "--porcelain"]
+    for _ in range(2):  # the second one finds each file marked as seen
+        subprocess.run(status, cwd=root, capture_output=True, check=True)
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    silent = subprocess.run(status, cwd=root, capture_output=True, check=True)
+    assert silent.stdout == b"", silent
+    done = _close_of(root, form, "task.py")
+    assert "1 uncommitted task path(s): task.py; " in done.stdout, done
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows sends no such signal")
 def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
     """GNU `timeout` sends its signal to the script and then to its whole group: a second one that
     raised between the first and the end of git's group left the ssh running, or the script waiting
-    for it. A SIGHUP that the caller has ignored, as `nohup` does, stays ignored."""
+    for it. A SIGHUP that the caller has ignored, as `nohup` does, stays ignored, and so does a SIGQUIT,
+    as in a background job of a shell. A SIGINT that is not ignored is the script's to answer."""
     runner = (
         "import runpy, signal, sys\n"
         "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
-        "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
+        "ignored = signal.SIGHUP, signal.SIGQUIT\n"
+        "for each in ignored:\n"
+        "    signal.signal(each, signal.SIG_IGN)\n"
         "try:\n"
         "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
         "except SystemExit:\n"
-        "    print('SIGHUP', signal.getsignal(signal.SIGHUP).name)\n"
+        "    print(signal.getsignal(signal.SIGINT).__name__)\n"
+        "    print(*{signal.getsignal(each).name for each in ignored})\n"
+        "for each in ignored:\n"
+        "    signal.signal(each, signal.getsignal(signal.SIGTERM))\n"
         "try:\n"
         "    signal.raise_signal(signal.SIGTERM)\n"
         "except SystemExit as first:\n"
-        "    signal.raise_signal(signal.SIGTERM)\n"
+        "    for each in (signal.SIGTERM, *ignored):\n"
+        "        signal.raise_signal(each)\n"
         "    print('ended once', first.code)\n"
     )
     done = subprocess.run(
@@ -3691,7 +4121,34 @@ def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
         check=False,
         timeout=60,
     )
-    assert done.stdout.endswith("\nSIGHUP SIG_IGN\nended once 143\n"), done
+    assert done.stdout.endswith("\nstop_run\nSIG_IGN\nended once 143\n"), done
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows sends no such signal")
+def test_a_signal_after_git_could_not_start_ends_the_run(tmp_path: Path) -> None:
+    """A signal is kept while git starts. Where no git is found, that start is over too, and a signal
+    after it must not be kept for a process that never comes."""
+    runner = (
+        "import runpy, signal, sys\n"
+        "module = runpy.run_path(sys.argv[1])\n"
+        "signal.signal(signal.SIGTERM, module['stop_run'])\n"
+        "try:\n"
+        "    module['git'](sys.argv[2], 'status')\n"
+        "except module['Unmeasured'] as none:\n"
+        "    print(none, flush=True)\n"
+        "signal.raise_signal(signal.SIGTERM)\n"
+        "print('kept')\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", runner, str(_SCRIPT), str(tmp_path)],
+        env={**os.environ, "PATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert (done.returncode, done.stdout) == (143, "git is not installed\n"), done
 
 
 def _alive(pids: list[int]) -> list[int]:

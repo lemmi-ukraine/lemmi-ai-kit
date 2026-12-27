@@ -97,7 +97,7 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
     """Red before the fix: the page read `FETCH_HEAD`, which its next `git fetch --prune origin`
     overwrites with the fork's branches. A name under `refs/remotes/` fails here too, once a
     remote of that name is fetched, as the page asks for the remote that holds a layer."""
-    text = _PAGE.read_text(encoding="utf-8")
+    text = _PAGE.read_text(encoding="utf-8").replace("<run>", "one")
     by_url = _BY_URL.search(text)
     assert by_url, "the page prints no fetch by url, followed by the name it reads"
     options, refspec, name = by_url.groups()
@@ -131,7 +131,8 @@ def test_the_closing_command_leaves_no_ref_of_the_page_s_own(
     """Red before the fixes: the page printed no such command. The ref left behind held a commit
     that the base branch had dropped, and `cite-check` passed a citation of it. Then the fetch also
     brought the tags of the link's repository, which the command does not remove."""
-    text = page.read_text(encoding="utf-8").replace("<trunk>", "dev")
+    text = page.read_text(encoding="utf-8")
+    text = text.replace("<trunk>", "dev").replace("<run>", "one")
     fetches = _BY_URL.findall(text)
     closing = re.findall(r"`git (update-ref -d \S+)`", text)
     assert fetches, "the page prints no fetch by url, followed by the name it reads"
