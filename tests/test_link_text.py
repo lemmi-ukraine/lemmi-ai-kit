@@ -373,6 +373,49 @@ def test_no_write_of_the_map_changes_the_text_of_a_link(
         assert git(texts / "mono", "status", "--porcelain").strip() == ""
 
 
+def test_the_rules_of_a_team_held_as_the_text_of_a_link_are_refused_as_the_link_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    name = ".ai/team-rules.md"
+    files: Files = {**MONO, name: Link("../docs/r.md"), "docs/r.md": "Be kind.\n"}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+
+    expected = read(capsys, links / "mono")
+
+    assert expected[0] == 2 and f"{name}: {REPLACE_IT}" in expected[1], expected[1]
+    assert read(capsys, texts / "mono") == expected
+
+
+@pytest.mark.parametrize(
+    ("files", "row"),
+    [
+        ({"yarn.lock": Link("kept/lock"), "kept/lock": "\n"}, "| apps/web |"),
+        (
+            {
+                "apps/api/package.json": Link("../../kept/api.json"),
+                "kept/api.json": MANIFEST,
+            },
+            "| apps/api |",
+        ),
+    ],
+    ids=["a lock file", "the manifest of a member"],
+)
+def test_a_link_that_does_not_count_does_not_count_as_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], files: Files, row: str
+) -> None:
+    """The lock file names no package manager, and the member gets no row."""
+    files = {**MONO, **files}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+
+    assert (read(capsys, links / "mono")[0], read(capsys, texts / "mono")[0]) == (0, 0)
+
+    expected = (links / "mono" / MAP_FILE).read_text(encoding="utf-8")
+    assert "yarn test" not in expected and (row in expected) == ("web" in row), expected
+    assert (texts / "mono" / MAP_FILE).read_text(encoding="utf-8") == expected
+
+
 @pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md"])
 def test_the_set_up_does_not_write_into_the_text_of_a_link(
     tmp_path: Path, name: str

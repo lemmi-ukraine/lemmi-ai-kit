@@ -1217,11 +1217,12 @@ class _Reader:
 
     def _top_file(self, path: Path) -> bool:
         """Whether a lock file of the repository's top folder is there as a regular file, read
-        by its name alone and never opened: a link or a file outside the workspace does not
-        count, and one the system will not say anything of is could not read. It lies outside
-        the service's folder, so no stamp records it (`provenance.BLIND_SPOT`)."""
+        by its name alone: a link, one that git holds as text too (`link_text`), or a file outside
+        the workspace does not count, and one the system will not say anything of is could not
+        read. It lies outside the service's folder, so no stamp records it
+        (`provenance.BLIND_SPOT`)."""
         try:
-            if workspace.is_link(path) or not workspace.present(path):
+            if link_text.is_link(path) or not workspace.present(path):
                 return False
             opened = workspace.guard(self.workspace, path).path
             return opened is not None and workspace.is_file(opened, path)
@@ -1830,7 +1831,7 @@ class _Discovery:
         path = folder / manifest
         return (
             f"{relative}/{manifest}" in self.tracked
-            and not workspace.is_link(path)
+            and not link_text.is_link(path)
             and workspace.is_file(path)
         )
 
@@ -4400,7 +4401,7 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     inside the one that quotes it."""
     if not workspace.present(path):
         return ()
-    if workspace.is_link(path):
+    if link_text.is_link(path):
         raise CouldNotMeasure(path, None, REPLACE_LINK)
     opened = workspace.guard(folder, path).path
     if opened is None:
