@@ -2008,6 +2008,44 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         # A label inside the list or the section ends neither.
         ["- Do not edit:", "  - Do **not** touch: `src/user.py`", "  - src/app.py"],
         ["## Do not touch", "### Files **not** to edit", "### Rest", "- src/app.py"],
+        # On a line that holds no more the words need no colon, as in a heading.
+        ["**Do not touch**", "- src/app.py: CI reads it"],
+        ["Do not touch", "", "- src/app.py: CI reads it"],
+        ["Do not modify these files", "- [ ] src/app.py"],
+        ["- **Do not touch**", "  - src/app.py: CI reads it"],
+        ["Do not touch \u2014", "", "- src/app.py: CI reads it"],
+        ["Files NOT to modify \u2014", "", "- src/app.py: CI reads it"],
+        ["Do not touch", "------------", "", "- src/app.py: CI reads it"],
+        ["## Do not touch ##", "- src/app.py: CI reads it"],
+        ["## Files NOT to modify", "New files: none", "", "- src/app.py: CI reads it"],
+        ["## Files NOT to modify", "**Tests:**", "- src/app.py: CI reads it"],
+        ["Files that must NOT be modified:", "- src/app.py: CI reads it"],
+        ["Files NOT to be modified:", "- src/app.py: CI reads it"],
+        ["Files we do not touch:", "- src/app.py: CI reads it"],
+        ["Files that we won't change:", "- src/app.py: CI reads it"],
+        ["Please do not touch:", "- src/app.py: CI reads it"],
+        ["Do not touch any of these files:", "- src/app.py: CI reads it"],
+        ["Do not modify or delete:", "- src/app.py: CI reads it"],
+        ["Shared files NOT to modify:", "- src/app.py: CI reads it"],
+        ["Must not change:", "- src/app.py: CI reads it"],
+        ['"Files NOT to modify":', "- src/app.py: CI reads it"],
+        # A comment, a remark and a field that says `none` end no list.
+        ["Files NOT to modify:", "- src/user.py", "# readers", "- src/app.py: no"],
+        ["Files NOT to modify:", "- New files: none", "- src/app.py: no"],
+        ["Files NOT to modify:", "- New files of the build stay", "- src/app.py: no"],
+        ["Files NOT to modify:", "- src/user.py", "Important: CI", "- src/app.py"],
+        ["Files NOT to modify:", "", "Makefile: CI reads it", "src/app.py: it stays"],
+        ["- Do **not** touch: the public API, and never edit src/app.py"],
+        # What is indented under an item belongs to it, also behind a blank line.
+        [
+            "Files NOT to modify:",
+            "- src/user.py: CI",
+            "",
+            "  It reads the name.",
+            "",
+            "- src/app.py: CI",
+        ],
+        ["- Do not touch:", "", "  - src/user.py", "", "  - src/app.py: CI"],
     ],
 )
 def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
@@ -2075,6 +2113,49 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
             "\u2705 Files to modify:",
             "src/app.py",
         ],
+        # A field that names no file: the planned files below the next one were called forbidden.
+        ["**Files NOT to modify:** \u2014", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify:** -", "", "**Files:**", "- src/app.py"],
+        ["**Files NOT to modify:**", "", "**Tests:**", "- src/app.py"],
+        ["Do not touch: \u2013", "", "Steps:", "1. `src/app.py`: a name"],
+        ["Files NOT to modify: \u2014", "", "- src/app.py"],
+        ["**Files NOT to modify** none", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify** (none)", "", "- src/app.py"],
+        ["**Files NOT to modify** \u2014 none", "", "**Tests:**", "- src/app.py"],
+        ["**Files NOT to modify** src/user.py", "", "**Tests:**", "- src/app.py"],
+        ["Files NOT to modify: none", "- src/app.py"],
+        ["Files NOT to modify:", "- none", "", "- src/app.py"],
+        ["- **Files NOT to modify:**", "  - None.", "  - src/app.py"],
+        ["Files NOT to modify:", "", "n/a", "src/app.py"],
+        ["- **Files NOT to modify:**", "- **Tests:** `src/app.py`"],
+        # So does the section of a heading at what says which files change.
+        [
+            "## Do not touch",
+            "- src/user.py",
+            "",
+            "**Files to modify:**",
+            "- src/app.py",
+        ],
+        ["## Files NOT to modify", "- src/user.py", "### New files", "- src/app.py"],
+        ["## Files NOT to modify", "none", "- Files to modify:", "  - src/app.py"],
+        ["## Files NOT to modify", "- src/user.py", "Files changed: `src/app.py`"],
+        [
+            "## Files NOT to modify",
+            "- src/user.py",
+            "**Files to modify**",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "**Files to modify**", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "Files to modify", "src/app.py"],
+        # A list without bullets ends at the plan's next field too, and a label can hold any sign.
+        ["Files NOT to modify:", "src/user.py", "**Tests:**", "src/app.py"],
+        ["Files NOT to modify:", "src/user.py", "Modified files:", "src/app.py"],
+        ["Do not touch:", "```", "src/user.py", "```", "Changes:", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "Files to create/modify:", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "**Tests (unit):**", "- src/app.py"],
+        ["Do not touch:", "src/user.py", "files to modify:", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "", "- **Files:** `src/app.py`"],
+        ["Do not touch:", "- src/user.py", "# Files to modify", "- src/app.py"],
     ],
 )
 def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
@@ -2104,6 +2185,9 @@ def test_a_changed_file_that_the_plan_does_not_clearly_forbid_is_the_plans_work(
         ["Do not edit.", "- src/app.py"],
         ["- src/user.py (do not change its API), src/app.py"],
         ["- The new walk must not change `src/app.py` for its callers"],
+        ["1. Read the page", "2. Do not touch", "3. src/app.py"],
+        ["Must not change the output of the reader", "- src/app.py"],
+        ["Files that do not change their API:", "- src/app.py"],
     ],
 )
 def test_words_about_change_that_name_no_path_forbid_nothing(
@@ -2176,6 +2260,91 @@ def test_a_forbidden_file_in_a_planned_folder_is_named(tmp_path: Path) -> None:
     assert run.result.returncode == 0, run.lines
     assert _listed(run) == set(_BOTH), run.lines
     assert _FORBIDDEN + "src/app.py" in run.lines, run.lines
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        *("- {0}", "- `{0}`", "* {0}", "- **{0}**", "- {0} (shared)", "- {0} - shared"),
+        *("- {0}: shared", "- {0}, shared", "- {0}; shared", "- {0}.", "- {0}:12-40"),
+        *("1. {0}", "1. {0}: shared", "2) {0}", "- [ ] {0}", "- [x] {0}: shared"),
+        *(
+            "- Reader: `{0}`",
+            "- **Reader:** `{0}`",
+            "- the reader `{0}`",
+            "{0}: shared",
+        ),
+    ],
+)
+@pytest.mark.parametrize("label", ["Files NOT to modify:", "- **Do not touch:**"])
+def test_a_blank_line_between_two_items_ends_no_list_of_files_not_to_modify(
+    tmp_path: Path, label: str, item: str
+) -> None:
+    """Markdown shows such items as one list. The file behind the blank line counted as the plan's work,
+    and no line named it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = [item.format("src/user.py"), "", item.format("src/app.py")]
+    plan = _plan_file(tmp_path, "- src/user.py", "", label, *lines)
+    run = _run(repo, "--plan", str(plan))
+    assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
+    assert _FORBIDDEN + "src/app.py" in _section(run, 2), run.lines
+
+
+_UNCLEAR = "NOTE: plan: it does not say whether these may change: "
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["Files NOT to modify:", "- src/user.py", "", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "1. src/app.py: a name"],
+        ["Files NOT to modify:", "- src/user.py", "", "- [ ] src/app.py: a name"],
+        ["Files NOT to modify:", "src/user.py", "", "src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "", "Two steps.", "", "- src/app.py"],
+        ["Files NOT to modify:", "- src/user.py", "**Readers:**", "- src/app.py: no"],
+        ["Files NOT to modify:", "", "Shared with CI:", "- src/app.py: no"],
+    ],
+)
+def test_a_changed_file_behind_a_list_that_ends_without_a_heading_or_label_is_told(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    """It is the plan's work or a forbidden file, and only a person can tell."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert run.result.returncode == 0, run.lines
+    assert [x for x in run.lines if x.startswith(_UNCLEAR + "src/app.py; ")], run.lines
+    assert not [line for line in run.lines if line.startswith(_FORBIDDEN)], run.lines
+    # What says it: a line that plans the file, a heading, a label behind a blank line.
+    for clear in (
+        ["- src/app.py", "", *lines],
+        [*lines[:-1], "## Work", lines[-1]],
+        [*lines[:-1], "", "**Approach:**", lines[-1]],
+    ):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, *clear)))
+        assert run.result.returncode == 0, run.lines
+        assert not [x for x in run.lines if x.startswith(_UNCLEAR)], run.lines
+
+
+def test_a_file_in_a_remark_on_a_list_of_files_not_to_modify_is_neither(
+    tmp_path: Path,
+) -> None:
+    """It was called forbidden, though the remark only says who reads the list."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = ["Files NOT to modify:", "- src/user.py", "**Why:** `src/app.py` reads it"]
+    alone = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert (alone.result.returncode, _covers_none(alone)) == (2, True), alone.lines
+    assert [x for x in alone.lines if x.startswith(_UNCLEAR + "src/app.py; ")]
+    planned = _run(
+        repo, "--plan", str(_plan_file(tmp_path, "- src/app.py", "", *lines))
+    )
+    assert planned.result.returncode == 0, planned.lines
+    for run in (alone, planned):
+        assert "src/app.py" in _listed(run), run.lines
+        assert not [x for x in run.lines if x.startswith(_FORBIDDEN)], run.lines
+    assert not [x for x in planned.lines if x.startswith(_UNCLEAR)], planned.lines
 
 
 def test_a_run_of_wide_spaces_behind_a_sign_is_read_at_once(tmp_path: Path) -> None:

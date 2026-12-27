@@ -49,23 +49,25 @@ USAGE (from anywhere inside the repository)
                      with the word `files`); in the column of such a cell in a table's first row;
                      right behind `do not touch` or `never edit`. Not so what stands behind `anything
                      but` or `outside`. Emphasis on a word (`Files **NOT** to modify`) and a sign
-                     before the label change nothing; other wording (`Leave alone:`, `Out of scope:`)
-                     forbids nothing, and neither does `Do not touch` on a line of its own without
-                     its colon, unless it is a heading. One output line names each changed file that
-                     is forbidden, itself or by a folder above it, also when another line plans it.
-                     A plan that covers no other change exits 2.
-                     Such a list ends at a blank line behind its first line, and at a label that says
-                     what to change, with its colon (`Files to modify:`, `New files:`). One with bullets
-                     ends at any other label without a bullet too (`**Tests:**`). So write its items
-                     without blank lines between them: one behind a blank line or such a label counts as
-                     the plan's work, and no line names it as forbidden. An item with a colon
-                     is no such label (`- Makefile: CI reads it`), and neither is a remark (`NOTE: ...`).
-                     A label that is an item itself holds what is indented under it; the items beside
-                     it only when nothing stands behind it or under it. `Files NOT to modify: none`
-                     opens a list as well: put a blank line before what the task does change. With a
-                     dash or nothing in place of `none` the blank line does not help, and the planned
-                     files below the next label are called forbidden: write `none`, or give what
-                     follows a heading (`## Tests`).
+                     before the label change nothing, and `Do not touch` needs no colon on a line that
+                     holds no more. Other wording (`Leave alone:`, `Out of scope:`) forbids nothing.
+                     One output line names each changed file that is forbidden, itself or by a folder
+                     above it, also when another line plans it. A plan that covers no other change
+                     exits 2.
+                     Such a list goes on behind a blank line with an item of its kind (`-`, `1.`, `- [ ]`)
+                     and with what is indented under an item, as in Markdown. It ends at a heading,
+                     at any other line behind a blank one, and at a label that says what to change
+                     (`Files to modify:`), as the section of such a heading does, or that begins the
+                     plan's next field, with its colon and no bullet (`Tests:`). One with bullets ends
+                     at any other label without a bullet too (`**Readers:**`). What stands behind it
+                     counts as the plan's work, so give that a heading or a label: where there is
+                     none, a NOTE names each changed file that may be forbidden.
+                     An item with a colon is no such label (`- Makefile: CI reads it`), and neither is
+                     a remark (`NOTE: ...`, `**Why:** ...`), whose own paths are neither planned nor
+                     forbidden. A label that is an item itself holds what is indented under it; the
+                     items beside it only when nothing stands behind it or under it. `none` behind the
+                     label opens no list. With nothing behind it the list can begin behind a blank
+                     line, unless a label stands there (`**Tests:**`).
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
@@ -308,14 +310,24 @@ _OTHER_WIDTH = 60
 _GAP = r"[*_]*\s+[*_]*"
 _SIGN = r"[^\w\s\x00-\x7f]"  # no space: two ways to read a run of them would double with each one
 _VERB = r"(?:modify|change|touch|edit)(?![^\W_])"
+_DONE = r"(?:modified|changed|touched|edited)(?![^\W_])"
 _NOT_THESE = re.compile(
-    rf"(?:[#|>*_+\s\d.)-]|\[[ xX]\]|{_SIGN})*"
-    rf"(?:(?P<files>files{_GAP}(?:not{_GAP}to|to{_GAP}not){_GAP}{_VERB})[^`:|]*"
-    rf"|(?:not{_GAP}to|do{_GAP}not|don['’]t|never){_GAP}{_VERB}"
-    rf"(?:{_GAP}(?:these|the(?:{_GAP}following)?))?(?:{_GAP}(?:files|paths))?[*_\s]*(?:\([^()]*\)[*_\s]*|,[^`:|.()]*)?)"
+    rf"(?:[#|>*_+\s\d.)\"'-]|\[[ xX]\]|{_SIGN})*"
+    rf"(?:(?P<files>(?:shared{_GAP})?files{_GAP}(?:(?:not{_GAP}to|to{_GAP}not){_GAP}(?:{_VERB}|be{_GAP}{_DONE})"
+    rf"|(?:that|which){_GAP}(?:must|should|may){_GAP}not{_GAP}(?:{_VERB}|be{_GAP}{_DONE})"
+    rf"|(?:(?:that|which){_GAP})?we{_GAP}(?:(?:do|will|must|should|may){_GAP}not|(?:do|wo)n['’]t){_GAP}{_VERB}))"
+    r"[^`:|]*"
+    rf"|(?:(?:please{_GAP})?(?:not{_GAP}to|do{_GAP}not|don['’]t|never|must{_GAP}not){_GAP}{_VERB}"
+    rf"|must{_GAP}not{_GAP}be{_GAP}{_DONE})(?:{_GAP}or{_GAP}[^\W\d_]+)?(?:{_GAP}any{_GAP}of)?"
+    rf"(?:{_GAP}(?:these|the(?:{_GAP}following)?))?(?:{_GAP}(?:files|paths)(?:{_GAP}below)?)?"
+    r"[*_\s\"']*(?:\([^()]*\)[*_\s]*|,[^`:|.()]*)?)"
     r"(?P<colon>:(?:[*_]*(?=\s|$))?\s*)?",
     re.IGNORECASE,
 )
+# What stands behind such a label when no file is meant, and, where the label has no colon, a path.
+_NO_FILES = re.compile(r"\W*(?:none|nothing|n/?a)\W*$", re.IGNORECASE)
+_NO_CHANGE = re.compile(r"[^:]*:\W*(?:no|none|never|nothing|n/?a)\W*$", re.IGNORECASE)
+_A_PATH = re.compile(r"[\w-]/|\w\.[^\W\d]")
 _NEVER = re.compile(
     rf"(?<![^\W_])(?:do{_GAP}not|don['’]t|never){_GAP}{_VERB}[*_]*\s+",
     re.IGNORECASE,
@@ -324,15 +336,27 @@ _BUT = re.compile(r"\b(?:but|except|outside|other\s+than)\b", re.IGNORECASE)
 # The next label ends a list (`**Tests:** ...`); `src/a.py: ...` is a path with a note.
 _LABELLED = re.compile(rf"(?:{_SIGN}\s*)*(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
 # A remark on the list ends nothing, wherever it stands: `NOTE: CI reads them`, `**Why:** ...`.
-_REMARK = re.compile(rf"(?:{_SIGN}\s*)*[*_]*(?:notes?|why|reasons?)[*_]*:", re.IGNORECASE)
+_REMARK = re.compile(
+    rf"(?:{_SIGN}\s*)*[*_]*(?:notes?|why|reasons?|important|warning|caution)[*_]*:",
+    re.IGNORECASE,
+)
 # A word and a colon begin a line of the list too, as in `- Makefile: CI reads it` or `- NOTE: shared
 # files`. So an item, or a line of a list without bullets, ends it only when it says what to change.
 _TO_CHANGE = re.compile(
-    rf"(?:[*_\s]|{_SIGN})*(?:(?:new|changed)\s+files?\b"
-    r"|files?\s+to\s+(?:be\s+)?(?:modif|chang|edit|creat|add|updat|writ|delet|remov|mov|renam)"
+    rf"(?:[*_\s]|{_SIGN})*(?:(?:new|changed|modified)\s+files?\b"
+    r"|files?\s+(?:changed|modified)(?=[*_]*:)|files?\s+to\s+(?:be\s+)?(?:modif|chang|edit|creat|add|updat|writ|delet|remov|mov|renam|touch)"
     r"|(?:to\s+)?(?:modify|change|edit|create|add|update)[*_]*:\W*$)",
     re.IGNORECASE,
 )
+_NO_MORE = re.compile(r"\w*[*_\s]*$")  # `**Files to modify**` alone on its line
+# A label of its own line that begins another field of the plan, whatever the list above it looks like.
+_FIELD = re.compile(
+    rf"(?:[*_\s]|{_SIGN})*(?:(?:modified\s+)?files?(?:\s+(?:modified|changed))?|(?:will\s+)?modify"
+    r"|tests?|changes|steps|tasks|in\s+scope)(?:\s*\([^()]*\))?[*_]*:(?:\W|$)",
+    re.IGNORECASE,
+)
+# The line under a heading's words, which makes them a heading.
+_UNDERLINE = re.compile(r"(?:-{3,}|={3,})$")
 # Git's own words in the C locale. The name can hold an apostrophe or a line break.
 _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
@@ -567,12 +591,14 @@ def _looks_like_a_path(text: str) -> bool:
 
 class _Plan(NamedTuple):
     """A plan's entries in the form git prints paths in; those that a line is about, those it says not to
-    modify, and both of them, so without what a line only mentions; those of the first from the lines
-    that name relative paths alone; and the number and text of each line that names no path."""
+    modify, those of which it says neither clearly, and the first two, so without what a line only
+    mentions; those of the first from the lines that name relative paths alone; and the number and text
+    of each line that names no path."""
 
     entries: list[str]
     planned: list[str]
     forbidden: list[str]
+    unclear: list[str]
     about: list[str]
     relative: set[str]
     other: list[tuple[int, str]]
@@ -719,83 +745,232 @@ class _PlanReader:
 
 def _label_end(text: str, alone: bool) -> int | None:
     """Where what `Files NOT to modify` or `Do not touch:` names begins, or None if `text` does not start
-    so. In a heading or a cell the words stand `alone`, elsewhere `do not touch` needs its colon."""
+    so. In a heading or a cell the words can stand `alone`; so they can on a line that holds no more."""
     label = _NOT_THESE.match(text)
     if label is None:
         return None
-    alone = alone and text[label.end() :][:1] in ("", "|")
-    return label.end() if label["files"] or label["colon"] or alone else None
+    rest = text[label.end() :]
+    only = not rest.strip(" #\u2013\u2014-") or (alone and rest.startswith("|"))
+    return label.end() if label["files"] or label["colon"] or only else None
 
 
-def _forbidding(lines: list[str]) -> list[tuple[bool, set[int], int | None]]:
-    """For each line: whether it stands below a label such as `Files NOT to modify`, in its list or its
-    section, the cells of a table's row that do, and where in the line such a label of its own ends. It
-    is no more than a mark, so an end told wrong hides no file."""
-    found: list[tuple[bool, set[int], int | None]] = []
-    section = depth = 0
-    under = item = lone = bulleted = False
+def _names_files(text: str, ends: int) -> bool | None:
+    """Whether something stands behind a label that ends at `ends`: a file, a dash or a word; None if it
+    says that there is no such file."""
+    label = _NOT_THESE.match(text)
+    said = text[ends:]
+    if label and not label["colon"]:
+        # The label took it for its own words, and a dash alone (`Do not touch \u2014`) goes with them.
+        said = text[label.end("files") :] if label["files"] else ""
+        if not (_NO_FILES.match(said) or _A_PATH.search(said)):
+            said = ""
+    if _NO_FILES.match(said):
+        return None
+    return re.search(r"[\w`\u2013\u2014-]", said) is not None
+
+
+def _kind(text: str, begins: re.Match[str] | None) -> str:
+    """What makes a line one of a list: its bullet, or the sign behind its number, with its checkbox if
+    it has one; `:` for a name with a remark behind it and no bullet. Another kind begins another list, as
+    in Markdown; `- [ ]` behind plain bullets does so too, because it is a step to do."""
+    if begins:
+        sign = begins[0].lstrip("0123456789")[0]
+        return sign + "[" if "[" in begins[0] else sign
+    remark = re.match(r"[^\s:]+:\s", text) and not _LABELLED.match(text)
+    return ":" if remark else ""
+
+
+class _Mark(NamedTuple):
+    """What the lines above say of a plan's line: whether it stands below a label such as `Files NOT to
+    modify`, in its list or its section; whether it is a remark there, which names no file of the list;
+    whether the list ended just above it with no heading and no label; the cells of a table's row that
+    stand below such a label; and where in the line such a label of its own ends."""
+
+    below: bool
+    remark: bool
+    unclear: bool
+    columns: set[int]
+    ends: int | None
+
+
+class _Line:
+    """A plan's line as the reader of lists needs it."""
+
+    def __init__(self, line: str) -> None:
+        self.text = line.strip()
+        self.indent = len(line) - len(line.lstrip())
+        self.row = self.text.startswith("|")
+        self.heading = len(self.text) - len(self.text.lstrip("#"))
+        self.ends = _label_end(self.text, self.row or self.heading > 0)
+        self.begins = _LINE_START.match(self.text)
+        self.bare = self.text[self.begins.end() :] if self.begins else self.text
+        self.bold = self.bare.startswith(("**", "__"))
+        work = _TO_CHANGE.match(self.bare.lstrip("# "))
+        self.labelled = _LABELLED.match(self.bare) is not None
+        # `Files to modify:` and `### Files to modify`; on a line that holds no more it needs no colon.
+        self.to_change = work is not None and bool(
+            self.labelled or self.heading or _NO_MORE.match(self.bare, work.end())
+        )
+        # Another field of the plan: `Tests:`, `Files to create/modify:`.
+        self.field = bool(_FIELD.match(self.bare) or (work and ":" in self.bare))
+        self.label = (
+            self.begins is None and self.ends is None and (self.field or self.labelled)
+        )
+        self.kind = _kind(self.text, self.begins)
+
+
+class _OpenList:
+    """The list below a label such as `Files NOT to modify:`, line by line. `under` says whether it is
+    open, and `unclear` whether it ended with neither a heading nor a label, so that nothing says what
+    the lines behind it are."""
+
+    def __init__(self) -> None:
+        self.under = self.unclear = False
+        self.gap = False  # a blank line above
+        self.empty = False  # nothing stands behind the label, and no line below it yet
+        self.nested = (
+            False  # the label is an item: only what is indented under it belongs to it
+        )
+        self.fields = False  # a label without a bullet ends the list
+        self.bold = False
+        self.depth = 0  # the label's indent
+        self.kind: str | None = (
+            None  # of the list's last line, None before the first one
+        )
+        self.indent = 0
+
+    def close(self, unclear: bool = False) -> None:
+        self.under, self.unclear, self.gap = False, unclear, False
+
+    def open(self, line: _Line, ends: int) -> None:
+        names = _names_files(line.text, ends)
+        self.close()
+        self.under = names is not None  # `none` opens no list
+        label = line.text[:ends]
+        # A step such as `- Do not touch` is not followed by its files, unless they stand under it.
+        full = "files" in label.lower() or label.rstrip().rstrip("*_").endswith(":")
+        self.empty = names is False and (line.begins is None or full)
+        self.nested, self.fields = line.begins is not None, not self.empty
+        self.bold, self.depth = line.bold, line.indent
+        self.kind, self.indent = None, line.indent
+
+    def after_blank(self, line: _Line) -> None:
+        """Whether the list goes on behind a blank line: as in Markdown, with an item of the same kind,
+        or with what is indented under an item."""
+        if (
+            self.empty
+        ):  # the list itself, or none: `Files NOT to modify:`, a blank line, `Tests:`
+            # A plain `Makefile: CI reads it` is a line of the list.
+            if line.label and (line.field or line.bold or line.text.endswith(":")):
+                self.close(unclear=not line.field)
+        elif self.nested:
+            if line.indent <= self.depth:
+                self.close()
+        elif not (
+            (line.kind and line.kind == self.kind and line.indent >= self.indent)
+            or (self.kind not in (None, "", ":") and line.indent > self.indent)
+        ) or (line.field and line.indent <= self.indent):
+            self.close(unclear=self.kind is not None and not line.label)
+
+    def takes(self, line: _Line) -> bool:
+        """Whether a line that is no label of forbidden files stands in the list; it ends it if not."""
+        if not self.under or line.indent > self.depth:
+            return self.under
+        by_field = line.label and line.field
+        by_label = line.to_change or (
+            self.fields and line.begins is None and line.labelled
+        )
+        if self.nested or by_field or by_label:
+            self.close(unclear=not (self.nested or line.field or line.to_change))
+        return self.under
+
+    def read(self, line: _Line) -> bool:
+        """Whether a line with text, but no heading and no remark, stands in the list."""
+        if self.empty and line.indent <= self.depth:
+            # Items beside the label are its list, but not `- **Tests:**` beside `- **Do not touch:**`.
+            self.nested = self.nested and self.bold and line.bold and line.field
+        if self.gap and self.under:
+            self.after_blank(line)
+        elif self.unclear and (line.field or (line.label and self.gap)):
+            self.unclear = False
+        self.gap = False
+        if line.ends is not None and not line.row:
+            if not self.under or (self.nested and line.indent <= self.depth):
+                self.open(line, line.ends)
+                return False
+        elif not self.takes(line):
+            return False
+        elif self.kind is None and _NO_FILES.match(line.bare):  # `- none`
+            self.close()
+            return False
+        if self.kind is None or line.indent <= self.indent:
+            self.kind, self.indent = line.kind, line.indent
+        self.empty, self.fields = False, self.fields or line.begins is not None
+        return True
+
+
+def _forbidding(lines: list[str]) -> list[_Mark]:
+    """One mark for each line. It is no more than a mark, so an end told wrong hides no file."""
+    found: list[_Mark] = []
+    section = 0
+    files = _OpenList()
     columns: set[int] | None = None
-    for line in lines:
-        text = line.strip()
-        row = text.startswith("|")
-        ends = _label_end(text, row or text.startswith("#"))
-        begins = _LINE_START.match(text)
-        indent = len(line) - len(line.lstrip())
-        if not row:
+    for line in map(_Line, lines):
+        if not line.row:
             columns = None
         elif columns is None:  # the first row of a table
-            cells = enumerate(text.split("|"))
+            cells = enumerate(line.text.split("|"))
             columns = {at for at, cell in cells if _label_end(cell, True) is not None}
-        below = False
-        if lone and text and indent <= depth:  # a list at the label's own indent
-            item = False
-        if text.startswith("#"):
-            level = len(text) - len(text.lstrip("#"))
-            # One `#` can start a comment, as in `# DO NOT EDIT`.
-            if ends is not None and (level > 1 or "files" in text.lower()):
-                section = min(section or level, level)
-            elif level <= section:
+        below = remark = False
+        # One `#` can start a comment, as in `# DO NOT EDIT`.
+        comment = line.heading == 1 and "files" not in line.text.lower()
+        if line.to_change and not _NO_CHANGE.match(line.text):
+            section = 0
+        if line.heading:
+            if line.ends is not None and not comment:
+                section = min(section or line.heading, line.heading)
+            elif line.heading <= section:
                 section = 0
-            under = False
-        elif ends is not None and not row:
-            # A dash in the field of an item says that there is no such file.
-            says = r"[\w`\u2013\u2014-]" if begins else r"[\w`]"
-            lone = re.search(says, text[ends:]) is None
-            if not under or (item and indent <= depth):  # else a line of an open list
-                item, depth, bulleted = begins is not None, indent, not lone
-            elif begins:
-                bulleted = True
-            under = True
-        elif not text:
-            under = under and lone  # a blank line right below the label
-        elif _REMARK.match(text):
-            below = under
-        else:
-            bare = text[begins.end() :] if begins else text
-            other = _TO_CHANGE.match(bare) or (bulleted and begins is None)
-            ended = item or (other and _LABELLED.match(bare))
-            under = below = under and (indent > depth or not ended)
-            lone, bulleted = False, bulleted or begins is not None
-        found.append((bool(section) or below, columns or set(), ends))
+            if not comment or files.gap or line.to_change:
+                files.close()
+        elif not line.text:
+            files.gap = files.gap or files.under or files.unclear
+        elif _REMARK.match(line.text) or (
+            files.under and line.field and _NO_CHANGE.match(line.text)
+        ):
+            remark = files.under
+        elif not (files.empty and not files.gap and _UNDERLINE.match(line.text)):
+            below = files.read(line)
+        found.append(
+            _Mark(
+                bool(section) or below,
+                remark,
+                files.unclear,
+                columns or set(),
+                line.ends,
+            )
+        )
     return found
 
 
 def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
     reader = _PlanReader(root, held)
-    plan = _Plan([], [], [], [], set(), [])
+    plan = _Plan([], [], [], [], [], set(), [])
+    clear: set[str] = set()
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
     lines = path.read_text(encoding="utf-8-sig").splitlines()
-    for number, (raw, (below, columns, ends)) in enumerate(
+    for number, (raw, mark) in enumerate(
         zip(lines, _forbidding(lines), strict=True), start=1
     ):
+        below, remark, unclear, columns, ends = mark
         line = raw.strip()
         if line.startswith("#"):
             continue
         named = reader.line(line)
         never = {words.end() for words in _NEVER.finditer(line)}
         if "`" not in line and not line.startswith("|"):
-            for at in never if ends is None else {ends}:
+            for at in sorted(never if ends is None else {*never, ends}):
                 named += reader.list_at(line, at, loose=ends is not None)
         barred = {
             it
@@ -818,7 +993,13 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
         own = free[0].head if own is None and free else own
         ticked = next((it.head for it in named if line[it.start] == "`"), None)
         about = [it for it in named if it in barred or it.head in (own, ticked)]
+        if remark:  # `NOTE: src/a.py reads them`, in the list
+            about = [it for it in about if it in barred]
         planned = [it.entry for it in about if it.head == own and it not in barred]
+        if remark or unclear:
+            plan.unclear.extend(it.entry for it in named if it not in barred)
+        else:
+            clear.update(planned)
         plan.entries.extend(it.entry for it in named)
         plan.planned.extend(planned)
         plan.forbidden.extend(it.entry for it in named if it in barred)
@@ -828,7 +1009,10 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
         plan.relative.update(planned if all(it.relative for it in about) else [])
         if not named and re.search(r"\w", line):
             plan.other.append((number, line))
-    return plan._replace(entries=list(dict.fromkeys(plan.entries)))
+    return plan._replace(
+        entries=list(dict.fromkeys(plan.entries)),
+        unclear=[entry for entry in plan.unclear if entry not in clear],
+    )
 
 
 def _git_calls(entries: list[str]) -> list[list[str]]:
@@ -1774,6 +1958,7 @@ def main(argv: list[str] | None = None) -> int:
     entries: list[str] | None = None
     planned: list[str] = []
     forbidden: list[str] = []
+    unclear: list[str] = []
     about: list[str] = []
     relative: set[str] = set()
     other: list[tuple[int, str]] = []
@@ -1785,9 +1970,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             known = {path for _, path in tracked} | set(untracked)
             known |= {entry.partition("\t")[2] for entry in index}
-            entries, planned, forbidden, about, relative, other = _read_plan(
-                Path(args.plan), root, known
-            )
+            plan = _read_plan(Path(args.plan), root, known)
+            entries, planned, forbidden, unclear, about, relative, other = plan
         except OSError as exc:
             unreadable = exc
         except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
@@ -2021,6 +2205,17 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if against:
             print(f"changed, though the plan says not to modify: {', '.join(against)}")
+        doubt = [
+            path
+            for path in sorted(diffable | whole)
+            if _in_plan(unclear, path) and path not in against
+        ]
+        if doubt:
+            print(
+                f"NOTE: plan: it does not say whether these may change: {', '.join(doubt)}; they stand "
+                "behind a list of files not to modify, with no heading and no label such as `Files to "
+                "modify:` between them, or in a remark on that list"
+            )
         told = [_right_spelling(entry, name) for entry, name in sorted(missed.items())]
         if told:
             report.fail(
