@@ -16,7 +16,9 @@ service or the checkout it was started in, where v15 took the specs repository b
 or a worktree inside the checkout, and counted the project's own reads as `outsideRoot` (§
 `sessions[].knowledgeUse`, below). **A report that compares a window with one built by v15 must say
 so:** those two classes read higher there, and the home reads of a run from such a service or
-worktree are not comparable.
+worktree are not comparable. A fix lowered `kitUsage.programs`, `scripts` and `commands`
+without a new version: a value in an array, a glob, a `case` pattern or `[[ … ]]` is no longer counted as
+a command.
 
 v15 renames and removes no key. It adds `skillFiles` to
 `sessions[].knowledgeUse.homeReads`, main thread and sub-agents apart: the reads of each skill's
@@ -728,8 +730,10 @@ call's text is split into its simple commands as a shell reads them: the text of
 heredoc body is no command, so `bash -c "…"`, `echo "…"`, `eval`, `xargs` and `sudo` count as
 themselves and nothing inside their quoted text counts. Bash's reserved words (`if`, `for`, `do`,
 `done`, …), the patterns of a `case` branch, a function definition `name()` and an empty program
-word (a lone backslash, `""`) are no command; the first command of a function's body, when it
-stands on the definition's line, is not read either, as with `function name {`. An unquoted
+word (a lone backslash, `""`) are no command, and neither is a value in an array (`M=(a b)`), in a glob
+(`*.(a|b)`) or in `[[ … ]]`; the first command of a function's body, when it
+stands on the definition's line, is not read either, as with `function name {`. A command kept in an
+array and run from it (`"${M[@]}"`) is not counted. An unquoted
 Windows absolute path (a drive-letter path or a `\\host\share\…` path) is read with its separators, which
 Bash's escape would otherwise remove: a drive-letter path ending in `python.exe` is a Python interpreter and
 `C:\…\mytool.exe` the program `mytool.exe`. A wrapper is stripped to the program
@@ -756,7 +760,7 @@ can be or merge with `_other`. A program, a `lint` target, a tool (`tools`), a r
 (`notCounted.unknownTypes`), a script and, since v11, a model key (`tokens`) and a plugin or a
 version (`loadVersions`) fit the usage ledger's key pattern (1 to 80 characters,
 the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
-`/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
+`/` and no `=`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
 any kind and counts under `_other`. So does any name but a skill's or a subcommand's that has KEY,
 TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that: a password can

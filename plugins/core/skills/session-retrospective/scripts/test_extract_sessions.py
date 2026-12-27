@@ -10536,6 +10536,49 @@ def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expect
     assert _uses(command) == expected
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "M=( [a]=hunter2 hunter3 ) && git push",
+        "M=(\n  hunter2\n  hunter3 # a note\n)\ngit push",
+        "M+=(if (hunter2|hunter3) x); git push",
+        'if [[ $P == a && hunter2 == "$P" || $P =~ ^(hunter2|b)$ ]]; then git push; fi',
+        "case $P in (hunter2) ;; hunter3|b) git push;; esac",
+        "$(case $P in\n hunter2) ;;\n hunter3|b) git push ;; esac)",
+        "git push *.(hunter2|hunter3)(N)",
+        "git push (hunter2|hunter3)*",
+        "MY-KEY=hunter2 git push",
+        "env MY-KEY=hunter2 git push",
+    ],
+)
+def test_a_value_is_never_the_name_of_a_program(command):
+    """What stands in an array, a glob, a `case` pattern or `[[ ... ]]` is no command; the word that
+    Bash takes for the program in the last two rows counts, without its name."""
+    names = [ex._kit_key(name, kind) for kind, name, _ in _uses(command)]
+    assert names == (["_other"] if "MY-KEY" in command else ["git"])
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "f() (git push)",
+        "f() { (git push) }",
+        "function f { (git push) }",
+        "f(){ (git push) }",
+        "M=($(git push))",
+        "[[ -n $(git push) ]]",
+        "[[ -f a ]]; git push",
+        "[[ -f a ]]\ngit push",
+        "echo <(git push)",
+        "case $P in a) git push;; esac",
+        "case $P in a) case $Q in b) ;; esac;; (c) git push; esac",
+    ],
+)
+def test_a_command_beside_values_still_counts(command):
+    """The control of the test above."""
+    assert (_KIT_PROGRAM, "git", None) in _uses(command)
+
+
 _TC23_MORE_SHAPES = [
     pytest.param(
         "uv run --with x -m lemmi_ai_kit lint learnings",

@@ -5,8 +5,12 @@ What the retrospective does with the kit's usage ledger, and how to read what it
 
 ## When it runs
 
-About every two weeks, with the retrospective itself. `task-learnings` records a task's counts at its
-hand-offs and its close; the sweep below picks up the sessions no hand-off or close covered. Claude Code
+About every two weeks, with the retrospective itself. **Collecting is not its work.** In Claude Code, Core
+counts each session by itself: when a session opens, a hook records the earlier ones in the background
+(the session counter in Core's README). `task-learnings` adds the task's name at a hand-off and at a close.
+The sweep below double-checks: it records a session the hook missed, or one older than the hook, and it
+puts a session under its task when a hand-off has named it since. A sweep that finds many sessions with no
+record at every run says that the hook does not work there: look at `uv` and at `disableAllHooks`. Claude Code
 deletes a transcript once it is older than its `cleanupPeriodDays` setting (30 days when no settings file
 sets it), and a sweep can only count a transcript that is still there. At the two-weekly cadence every
 session is swept well inside that limit; a window that starts further back reads "not measured" for the days
@@ -25,7 +29,8 @@ sessions without their task. Run each as its own command, so that a failure of o
 **Run the sweep ONCE per window, then the table.** The sweep runs the session extractor on each folder's own
 session store for the window (its output goes under `.ai/tmp/usage-sweep/` of that folder's kit project) and
 appends a record for each session the ledger holds no measured record of: under the `Task:` slug of each
-hand-off whose `Sessions:` line names it, else under `unattributed`. A folder with no session store is named
+hand-off whose `Sessions:` line names it, else under `unattributed`. A session recorded under no task gets a
+record under its task once a hand-off names it. A folder with no session store is named
 and skipped, and a failed extractor run is named with its reason and appends nothing. A second run of the
 sweep repeats the extractor runs and has nothing new to record for the sessions already measured. The table
 reads the last sweep's output to name the days with no transcript left, so it runs after the sweep and with
@@ -144,8 +149,8 @@ that holds the date of its newest record. A record whose `date` names no real da
 under "of an unknown shape", and its session is placed by its other records. A session still running past a sweep's
 `--until` waits: that sweep
 records nothing for it and prints how many such sessions have no measured record yet. A session with no measured
-record yet is recorded by the next window's sweep or by the task's close; one a hand-off measured keeps that record
-until the close updates it. The record's `at` is the time of the run that wrote it, and a task counts as closed in
+record yet is recorded by the next window's sweep or by the task's close; one that went on after its record is
+counted again by Core's hook or by the close. The record's `at` is the time of the run that wrote it, and a task counts as closed in
 the window of the run that wrote its close record.
 
 ## The ledger, in words
@@ -154,7 +159,7 @@ Each folder keeps `.ai/usage/ledger.jsonl`: one JSON object per line, appended a
 ignored by git. Two kinds of record go in. In a team that shares, the runs also copy its records to the team
 repository's `.ai/team-usage/` (Sharing with the team, above); the ledger itself stays as it is.
 
-- **Session records**, one per session and task slug: the event that wrote it (a hand-off, a close or a sweep),
+- **Session records**, one per session and task slug: the event that wrote it (a hand-off, a close, or a sweep, which Core's own count is written as),
   its date, whether the session was measured, the kit version that counted, the Claude Code versions seen, the
   counts (kit skills and commands by registry id; tools, programs and Workflow kinds by name) and the figures
   that could not be counted. Since the session extractor's schema 11 the counts also hold the session's tokens

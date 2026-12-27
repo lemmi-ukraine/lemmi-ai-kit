@@ -289,10 +289,11 @@ def os_reason(error: OSError) -> str:
 
 
 def run_extractor(
-    folder: Path, place: SweepPlace, since: datetime.date, until: datetime.date
+    folder: Path, place: SweepPlace, scope: Sequence[str], store: Path | None = None
 ) -> ExtractorRun:
-    """Run the extractor over the window on `folder`'s own store, its output in `place.output`,
-    passed relative to the kit project, under which the extractor resolves it.
+    """Run the extractor over `scope` (a window, or one session) on `store`, `folder`'s own when
+    none is given, its output in `place.output`, passed relative to the kit project, under which
+    the extractor resolves it.
 
     A stale aggregate is removed first, so an older run's is never read as this one's, and so is
     a stale status, so that one this run cannot write is missing rather than an older run's. The
@@ -307,11 +308,9 @@ def run_extractor(
                 sys.executable,
                 "-B",
                 str(EXTRACTOR),
+                *([] if store is None else [str(store)]),
                 f"{output.relative_to(place.kit).as_posix()}/",
-                "--since",
-                since.isoformat(),
-                "--until",
-                until.isoformat(),
+                *scope,
             ],
             cwd=folder,
             stdin=subprocess.DEVNULL,
@@ -532,10 +531,20 @@ def _decide(
     """Under the lock: what the ledger read now still lacks.
 
     A session with a measured record under any slug is already covered: a close that landed
-    while the extractor ran keeps the session out. A session with only `measured: false` records
-    is still swept. A session the run could not measure gets its `measured: false` record once.
+    while the extractor ran keeps the session out. One recorded under no task only
+    (`usage_recorder` counts a session before a later hand-off can name it) is covered until a
+    hand-off names it: then it gets its record under that task. A session with only
+    `measured: false` records is still swept. A session the run could not measure gets its
+    `measured: false` record once.
     """
-    covered = sessions_with_measured_record(read.records)
+    with_task = sessions_with_measured_record(
+        record for record in read.records if record.get("slug") != UNATTRIBUTED
+    )
+    covered = sessions_with_measured_record(read.records) - {
+        offer.session
+        for offer in offers
+        if offer.attributed and offer.session not in with_task
+    }
     unmeasured = _unmeasured_held(read)
     records: list[LedgerRecord] = []
     for offer in offers:
@@ -688,7 +697,8 @@ def _sweep_folder(
     attribution: Attribution,
     window: _Window,
 ) -> _Outcome:
-    run = run_extractor(folder, place, window.since, window.until)
+    scope = ("--since", window.since.isoformat(), "--until", window.until.isoformat())
+    run = run_extractor(folder, place, scope)
     if run.state is RunState.NO_STORE:
         return _Outcome(
             RunState.NO_STORE,

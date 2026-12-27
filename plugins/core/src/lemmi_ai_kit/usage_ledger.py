@@ -54,7 +54,14 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -135,11 +142,15 @@ def _git_marker_above(folder: Path) -> Path | None:
 
 
 def _run_git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """`git <args>` run in `folder`, its output captured; raises what `subprocess.run` raises."""
+    """`git <args>` run in `folder`, its output captured; raises what `subprocess.run` raises.
+
+    A hook runs this at each start of a session, so the project's own git settings must start no
+    program: the empty `core.fsmonitor` stops the file monitor, and the two variables stop the
+    fetch of an object that a partial clone lacks (the second for a git older than 2.45)."""
     return subprocess.run(
-        [find_program("git"), *args],
+        [find_program("git"), "-c", "core.fsmonitor=", *args],
         cwd=folder,
-        env=git_environment(),
+        env={**git_environment(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -939,6 +950,24 @@ def _lock_within(fd: int, seconds: float) -> bool:
             return False
         time.sleep(LOCK_RETRY_SECONDS)
     return True
+
+
+# --- one recorder at a time ---------------------------------------------------------------------
+
+RECORDER_LOCK = "recorder.lock"
+
+
+@contextlib.contextmanager
+def only_recorder(folder: Path) -> Generator[bool]:
+    """True for the one recorder of `folder`, False at once for a second one. Not the ledger's own
+    lock: a recorder can work for minutes, and a close waits `LOCK_TIMEOUT_SECONDS` at most."""
+    path = ledger_path(folder).with_name(RECORDER_LOCK)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = _open_lock(path)
+    try:
+        yield _try_lock(fd)
+    finally:
+        os.close(fd)
 
 
 # --- appending ----------------------------------------------------------------------------------
