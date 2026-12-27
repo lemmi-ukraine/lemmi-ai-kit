@@ -78,7 +78,8 @@ while a dated event stays true.
   `| <text> |`,** then run the check below, as after any other change to a row. Text typed after the
   empty cell doubles the pipe, and a pipe inside code splits its cell unless it is written `\|`: a
   page drops every cell past the last column. A blank line above a row takes it out of its table.
-  Correct each row that the check names, until it prints `OVERVIEW OK`.
+  Correct each row that the check names, until it prints `OVERVIEW OK`. It does not see a row that
+  stands in a quote, or in a list from four columns on.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint overview "<absolute path of overview.md>" --project "<absolute project root>"
