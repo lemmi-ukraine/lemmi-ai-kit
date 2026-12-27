@@ -8,6 +8,7 @@ beside the values closest to it. The values are made up and joined from parts at
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 
@@ -84,6 +85,19 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/?password=%40{VALUE}", id="an encoded @"),
         pytest.param(f"{HOST}/?password=%3a{VALUE}", id="an encoded colon"),
         pytest.param(f"{HOST}/?password=@{REST}!{VALUE}", id="an @, goes on"),
+        pytest.param(f"{HOST}/?password=@{VALUE}!24", id="an @, ends in ! and digits"),
+        pytest.param(
+            f"{HOST}/?password=:{VALUE}~7", id="a colon, ends in ~ and a digit"
+        ),
+        pytest.param(f"{HOST}/?password=!@{VALUE}", id="a sign before an @"),
+        pytest.param(f"{HOST}/?password=@@{VALUE}!1", id="two @"),
+        pytest.param(f"{HOST}/?password=@{{{VALUE}}}24", id="a placeholder inside"),
+        pytest.param(
+            f"{HOST}/?password=:{VALUE}/12", id="a colon, ends in / and digits"
+        ),
+        pytest.param(
+            f"{HOST}/?token={{id}}:{VALUE}", id="a colon behind a placeholder"
+        ),
         pytest.param(f"{HOST}/?password={VALUE}:{REST}", id="a colon inside"),
         pytest.param(f"{HOST}/?password=:3{VALUE}", id="a colon and a digit"),
         pytest.param(f"{HOST}/?password=%[1]s{VALUE}", id="behind Go's numbered %s"),
@@ -138,6 +152,7 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         f"[![badge]({HOST}/b.svg?token=<token>)](https://h.example.test/page)",
         "GET /verify-email?token=:token /reset?token=:reset_token&password=:new",
         '<a href="/Reset?token=@Model.Token"> <a href="?pwd=@Model.User.Pwd&token=@t">',
+        "sed 's/?token=.*/?token=:token/g' sed 's/?pwd=.*/?pwd=@Model.User.Pwd/gI'",
         'fmt.Sprintf("/?token=%q&password=%v", t, p) "/?token=%[1]s&secret=%[2]q"',
         # Regular expressions.
         "/[?&]token=([^&#]*)/ (?:\\?|&)password=(.*)",
@@ -234,14 +249,22 @@ def test_the_limit_on_values_in_a_query_is_true() -> None:
     (said,) = (x for x in looked_for(()) if x.startswith("- In a query "))
     for shown, value in (
         ("$NAME", f"?password=${VALUE}"),
+        ("$NAME!24", f"?password=${VALUE}!24"),
         (":name", f"?password=:{VALUE}"),
         ("@Name", f"?password=@{VALUE}"),
         ("regular expression", f"?password=.+{VALUE}"),
-        *((sign, f"?password={sign}{VALUE}") for sign in ",;)'="),
         ("\\?token\\=", f"\\?token\\={VALUE}"),
         ("&#38;token=", f"?a=b&#38;token={VALUE}"),
     ):
         assert shown in said and reasons(f"{HOST}/{value}".encode()) == {}, shown
+    # Each sign that ends a value, and no other. The digit makes no name of what follows.
+    passes = {
+        sign
+        for sign in map(chr, range(33, 127))
+        if not reasons(f"{HOST}/?password={sign}3{VALUE}".encode())
+    }
+    (named,) = re.findall(r"with one of (\S(?: \S)*), or stands", said)
+    assert passes == {*named.split()}
     assert masked(said) == said and len(said) < 202
 
 
