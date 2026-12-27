@@ -11,6 +11,13 @@ same edit. Cite in an evidence cell only files that already have a Coverage row,
 validator that prints zero findings may be blind to the region it was asked about: before quoting
 its zero, run it on a deliberately broken copy of the document and see it report the break.
 
+**Replacing a dead name with the live one can invent a call edge.** Before you swap a symbol in an
+edge or a path, run `git log -S"<symbol>"` on both ends, also when a plan names the replacement (for
+an end it does not find, again with `--all -m`: the plain form skips merge commits). Keep
+the row only if some revision held both; otherwise drop the link and mark the row stale. One edit
+joined a removed provider to a resolver that had arrived in the commit that removed it: the edge never
+existed, and the validator accepted it.
+
 **A cell that is itself one backtick span cannot take backticked names.** An evidence cell built
 from a `code:` span and a `test:` span ends its span at the first inner backtick and leaves the rest
 as plain text between two broken spans. Read a cell's quoting grammar in the live document before
@@ -30,6 +37,23 @@ argument reads clean before and after one more is added. When a change adds, rem
 method on a class a flow document describes, grep the document for the class name and for a number
 or number word near it, re-run each derivation the claim quotes (the same walk or count that
 produced it), and correct the claim in the same change.
+
+**A verdict change leaves false sentences that no table holds.** After one, grep the whole document
+for the old verdict word, `only`, `used once` and the old distribution, and re-read every step text
+that a "re-verified" note claims. In one edit the findings on a dead name fell from 20 to 0 while a
+provenance sentence ("the document's only UNKNOWN"), a count ("is used once") and a step text that had
+been wrong before the edit still stood.
+
+**Two branches' edits to one long paragraph or table row conflict, because git merges by lines.**
+Merge only that line, word by word: write its base, ours and theirs versions one word per line
+(`tr ' ' '\n'`), run `git merge-file -p <ours> <base> <theirs>`, join the words again
+(`paste -sd ' '`), and resolve a true overlap by hand. That left 0 conflicts in a paragraph of 5,700
+characters and in six table rows; the same merge over the whole file made 47 meaningless ones in rows
+git had already merged. After a bad attempt, `git checkout --merge -- <file>` brings the line-level
+conflict back. Then recount what the merge changes (the verdict distribution, the flow index's cells
+and total), regenerate the generated indexes at the merge commit's own pin in a separate commit, run
+the documentation validators on the merged tree, and count only the findings that neither parent
+shows. Other ways to try a merge: `.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it*.
 
 **A register pass on a bullet that cites several scenarios proves one of them.** The `observed`
 check passes an Observed bullet when at least one scenario id it names resolves in the entry's flow

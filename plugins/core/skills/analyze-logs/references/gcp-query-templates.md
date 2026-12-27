@@ -36,6 +36,26 @@ resource.labels.configuration_name="{SERVICE_NAME}"
 resource.labels.project_id="{PROJECT_ID}"
 ```
 
+## Rows That Can Hold a Secret
+
+A request URL or a service's settings can hold a token, and what a query prints stays in the
+session's transcript. When the question is a count or a list of routes, never print the raw field:
+let the query's own output format keep only the safe part, try that format on a row with a harmless
+query string (`?status=all`) before the real rows, and put a second redaction behind it:
+
+```bash
+gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpRequest.requestUrl=~"[?&]token="' \
+  --project {PROJECT_ID} \
+  --format="value(httpRequest.requestMethod,httpRequest.status,httpRequest.requestUrl.split('?').slice(0:1))" \
+  | sed -E 's/(token=)[^&[:space:]]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'
+```
+
+To list which parameters the routes carry, replace every value with a placeholder. A script that
+lists settings prints a value only where it is a plain number, a boolean or a single-case word
+without a digit (a key such as `pk_test_...` reads as an identifier). Run any script that filters or
+replaces values, in log rows or in settings, first on a fake source filled with fake keys, URLs and
+tokens: it must print 0 of them before it reads the live one.
+
 ## Common Queries
 
 ### Background Pipeline Traces for a Session
@@ -168,6 +188,29 @@ resource.labels.project_id="{PROJECT_ID}"
 timestamp>="{START_TIME}"
 ```
 
+### Instance Churn: the Application or the Platform
+
+An export with the application's log names only (`stderr`, `requests`) cannot show why an instance
+stopped. Read the platform's own log for the same window:
+
+```
+resource.type="cloud_run_revision"
+resource.labels.service_name="{SERVICE_NAME}"
+resource.labels.project_id="{PROJECT_ID}"
+logName="projects/{PROJECT_ID}/logs/run.googleapis.com%2Fvarlog%2Fsystem"
+timestamp>="{START_TIME}"
+timestamp<="{END_TIME}"
+```
+
+It holds one `Starting new instance. Reason: ...` entry and one startup-probe result per instance,
+and no stop entry. Read the start reasons (`AUTOSCALING` is a scale-out,
+`MANUAL_OR_CUSTOMER_MIN_INSTANCE` a refill of the configured minimum or somebody's manual scaling),
+the probe failures and the memory or crash messages. When every start is such a refill and there is no
+failure or message, the platform replaced the instances: file nothing against the application, write
+that the reason of the stop is UNKNOWN, and ask what a session on a replaced instance would have seen.
+Measured once: 4 of the 11 instances started in a week lived 3 to 4 seconds, the next start came 119
+to 120 seconds after theirs, and all 11 starts were refills.
+
 ### Enum/Parsing Errors
 
 Useful when AI-parsed output bypasses enum coercion (the AI returns a Python repr like `"SomeEnum.MEMBER"` instead of the value):
@@ -219,7 +262,7 @@ The GCP column of SKILL.md Step 1a's role table, expanded.
 | `jsonPayload.event_type` | Realtime events | Event name (speech_started, etc.) |
 | `textPayload` | Unstructured logs | Raw text (startup, crashes) |
 | `httpRequest.requestMethod` | HTTP access logs | GET, POST, etc. |
-| `httpRequest.requestUrl` | HTTP access logs | Request path |
+| `httpRequest.requestUrl` | HTTP access logs | Full request URL, query string included: it can hold a token |
 | `httpRequest.status` | HTTP access logs | HTTP status code |
 | `httpRequest.latency` | HTTP access logs | Request duration (e.g., "0.234s") |
 | `severity` | All logs | DEFAULT, INFO, WARNING, ERROR, CRITICAL |

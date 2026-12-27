@@ -903,6 +903,19 @@ cites against the CURRENT branch** — entries written on another branch carry t
 One drain shipped a symbol name into a README that the target branch had already renamed;
 only a post-promotion symbol sweep caught it.
 
+**A refusal by the client is a claim about tool behavior too, and it goes with the client's version.**
+Never promote "the harness refuses X" into a rule, and before any text says so, run the call on the
+current build: one window's 41 long sleeps all ran after 15 had been refused earlier in the same month,
+and a file name that one build refused 3 of 3 times was accepted by a later one.
+
+**An empty search proves an absence only for the files it read.** The Grep tool (ripgrep) leaves out
+what `.gitignore` and `.ignore` files list, and an explicit `glob` overrides them only for the paths it
+matches, so `*.md` still skips an ignored folder. When a search has to prove that nothing holds a term,
+start it in the ignored folder itself with `glob: "*"`, and only where no settings file, key or person's
+address lies, because that glob opens those too. Pass no glob at all when you test that an ignore file
+keeps something out: one search listed all 13 copies an ignore file excludes with a glob and none
+without.
+
 ## Generated Triage Table (Phase 3)
 
 The triage table holds one row per intake entry and the decision on it. Its columns that copy the

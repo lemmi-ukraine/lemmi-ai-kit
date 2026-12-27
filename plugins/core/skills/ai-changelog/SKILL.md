@@ -54,7 +54,7 @@ Each entry follows this structure. Append under the current date heading in
 | `WORKFLOW-MODIFIED` | Pipeline phase added, removed, or reordered in a workflow skill |
 | `INFRA-ADDED` | New AI infrastructure file (changelog, templates, learnings structure) |
 | `INFRA-MODIFIED` | Changes to AI infrastructure files or CLAUDE.md listings |
-| `CONSOLIDATION` | Learnings promoted to rules/skills during consolidation. Carries `- **Drained:** N entries`, N being the entries the run removed from the learnings store (0 allowed); a reader dates the last drain by the newest entry whose N is above 0, and an entry without the line counts as drained |
+| `CONSOLIDATION` | Learnings promoted to rules/skills during consolidation, or the operator's answer to an offered drain (`task-learnings`, Step 5). Carries `- **Drained:** N entries`, N being the entries the run removed from the learnings store (0 allowed, and always 0 for an answer); a reader dates the last drain by the newest entry whose N is above 0, and an entry without the line counts as drained |
 | `EXPERIMENT-REGISTERED` | A measurement experiment is registered: instrument/baseline built and a prediction staked. MUST pair with a dated, falsifiable `.ai/improvement-hypotheses.md` entry that includes a re-eval date |
 
 ## How to Append an Entry

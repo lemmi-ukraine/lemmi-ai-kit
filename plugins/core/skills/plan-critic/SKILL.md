@@ -59,28 +59,47 @@ and last run, because further runs mostly add churn: a later run edits only for 
 a contradiction, a missing item or an unsafe statement — not for wording, order or taste. The
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
-fresh reader. For a Large spec's requirements, for any plan that carries approved wording into a
-shipped file, and for a plan or a suggestion list that puts even one decision to a person
-(a choice between options, rows to accept one by one, an open question; not the decision rows that
-the one yes to the document approves), make the second run a fresh reader given a claims list with
-one claim false on purpose (the post-task-review skill's `references/fix-rounds.md`, § 2), not a self
-re-read: three such readers, over a plan, a Medium spec and a Large spec's requirements, each refuted
-its planted claim and together found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors in documents that
-had passed the author's own run of this skill. A later one found 9 Majors in a plan right after its
-author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
-top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
-not test the change a row proposes, so this reader tries the changes. It costs one agent, about
-0.37M tokens, in place of the self re-read. A plan in none of these three cases, such as one that asks
-only for one yes to the whole, keeps the self re-read. So does one of the three whose reader the person
-refuses, or a run's agent cap leaves out with nobody to ask: the saved review then says that run 2 was
-a self re-read. The fresh reader's brief
-also asks the questions of "What run 2's fresh reader is asked" in
-[references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
-wording of a rule, the reader also takes that wording through the post-task-review skill's
-`references/rule-text-review.md` ("How to read rule text before it ships"). This skill's pass runs
-in full as run 1, whatever review ran before it, and a custom or independent review lane counts
-toward run 2 only when it runs after run 1. The re-run is part of the gate, never an option to
-offer.
+fresh reader. This skill's pass runs in full as run 1, whatever review ran before it, and a
+custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
+is part of the gate, never an option to offer.
+
+**Run 2's reader.** At every gate of a Large spec (one reader for the tasks and the verification
+documents when they go to the person together), for any plan that carries approved wording into a
+shipped file, and for a plan or a suggestion list that puts even one decision to a person (a choice
+between options, rows to accept one by one, an open question; not the decision rows that the one
+yes to the document approves), run 2 is not a self re-read but one fresh, read-only reader over the
+gate's documents, asked for the four classes of finding named above and the questions of
+"What run 2's fresh reader is asked" in [references/review-dimensions.md](references/review-dimensions.md),
+and given a claims list with one claim false on purpose (the post-task-review skill's
+`references/fix-rounds.md`, § 2). Where the plan carries the wording of a rule, the reader also
+takes that wording through the post-task-review skill's
+`references/rule-text-review.md` ("How to read rule text before it ships"). It sees what the
+author's pass does not: three such readers, over a plan, a Medium spec and a Large spec's
+requirements, each refuted its planted claim and together found 1 Blocker (an approved sentence that
+turns a CI test red), 16 Majors and 19 Minors in documents that had passed run 1, and in one Large
+spec the readers of its three gates found 20, 25 and 18 issues, contradictions with approved
+requirements among them, where run 1 had found 12, 5 and 7. Re-derive each finding before you fix it
+(1 of those 63 was wrong). A later reader found 9 Majors in a plan right after its author's full
+run, 3 of them on the page the approver decides from, and another found 7, all in the top ten of a
+suggestion list whose every verdict had been re-checked: a citation that resolves does not test the
+change a row proposes, so this reader tries the changes. It costs one agent in place of the self
+re-read, about 0.37M tokens; one at that Large spec's gates cost about 250 thousand tokens and 12
+minutes. A plan in none of these three cases, such as one that asks only for one yes to the whole,
+keeps the self re-read. So does one of the three whose reader the person refuses, or a run's agent
+cap leaves out with nobody to ask: the saved review then says that run 2 was a self re-read. In two
+more cases run 2 is that reader and a second one beside it, in the same run (with Core alone, the
+one reader does both jobs), an exception to the one reader that the post-task-review skill gives an
+author's own fix round:
+
+- **Run 1's fixes rewrote whole sections:** a diff auditor maps every hunk between the pre-fix copy
+  (Step 4) and the revised document to a finding, and reports each hunk that maps to none. In one
+  plan, 5 of the 44 defects of run 2 were changes no finding had asked for, two deletions and a
+  dropped test step among them, and several more were times and labels the fixes had made stale.
+- **A decision record:** a reader argues against the recommendation, checks every cell of the
+  comparison against the option files and names each premise nobody tested, because confirmed facts do
+  not test the reasoning that joins them. In one record the facts held (14 of 15 claims), and this
+  reader still found about twenty false or unsupported statements and an option at least as strong
+  as the recommended one on the record's own criteria.
 
 ---
 
@@ -219,18 +238,31 @@ The check never replaces a file or makes a folder. Record each finding as a Majo
 gate without stopping approval until the kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its
 first line, never clean. When that line names the `--tasks` file, the findings below it stand: record them, and run
 again with a new name for the reading tasks. Answer its reading tasks from the quoted lines, or hand them to a fresh reader: it proves a
-citation resolves, never that it supports the claim. A document that cites two trees, each with a root of its own
-(a plan comparing a source with this project): run the check once per tree's root, the document and the `--tasks`
-file given by absolute path (a relative one is read from `--project`), each run with its own `--at`, if any, and its
-own `--tasks` file (the tree's name in it) when it writes one. Judge each citation, its reading task included, only
-in the run of the tree it means: an error there is a finding, even when the other run resolves it, as it may where
-both trees hold its path, and `not checked` there is `[UNRESOLVED]`, whatever the exit code. What the other run says
-of it is neither, an exit 2 that only such citations cause included. A citation of a path both trees hold, whose tree
-the document does not say, is a finding too.
+citation resolves, never that it supports the claim.
+
+A `- Flag:` on a task says that the sentence or table row names, in backticks, something its cited lines do not hold,
+so that task is read first. It is no finding, and a name the plan proposes or a tool's name draws one as a matter of
+course. Give a citation its own sentence that names only what its lines show, describe proposed code in a sentence
+without a citation, and never drop a citation or trade a precise name for a vaguer one to clear a flag (one plan lost
+a rule's citation and a tool's name that way).
 
 A path in a table cell with "(line N)" in the prose is a form the check does not read. A document with only that
 form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
 check does read, the form is counted nowhere and the run can pass, exit 0. Resolve such a citation by hand.
+
+**A document that cites several trees, each with a root of its own** (the repositories of a multi-service spec, a
+plan comparing a source with this project). When every service's folder stands at the commit the document means, one
+run from the workspace root reads `<service>/<path>:<line>`. Otherwise write each path from its own tree's root and run
+the check once per tree's root, with `--project <its root>`, the document and the `--tasks` file given by absolute
+path (a relative one is read from `--project`: three runs of one review stopped with exit 2), each run with its own
+`--at`, if any, and its own `--tasks` file (the tree's name in it) when it writes one. Judge each citation, its reading
+task included, only in the run of the tree it means: an error there is a finding, even when another run resolves it,
+as it may where another tree holds its path (`AGENTS.md:283` passes in every repository whose `AGENTS.md` is that
+long), and `not checked` there is `[UNRESOLVED]`, whatever the exit code. What another run says of it is neither, an
+exit 2 that only such citations cause included. A citation of a path that two trees hold, whose tree the document does
+not say, is a finding too. The citations the runs resolve must add up to the document's number (more means that one
+passes twice), and the runs' reading tasks are joined per claim before anybody judges them: in one review 4 of 12
+flagged tasks only lacked the lines of another run.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".specs/<task-name>/reviews/cite-tasks-<document>-<YYYY-MM-DD>-<run>.md"
@@ -254,7 +286,8 @@ Each question must produce either a confident answer or a finding:
    If the answer is "unknown" or "system goes down," that is a Blocker unless failure handling is already covered.
 
 3. **Rollback**: What is the rollback plan if this deploys with a bug?
-   If none is stated and this touches DB schema, API contracts, or message and event formats, flag as Major Impact.
+   If the document is silent and this touches DB schema, API contracts, or message and event formats, flag as Major
+   Impact; a stated `none, fix forward` for a schema or data change the user is sure of is an answer, not a gap.
    For any other change a revert or an on/off setting is a sufficient answer. Asking for automatic switch-off
    triggers, thresholds or levels is itself a Dimension 2 finding unless a measured failure rate supports it.
 
@@ -281,15 +314,24 @@ Each question must produce either a confident answer or a finding:
      claim is not wrong; it is untested, and it is doing structural work either way.
    - Ask separately: **what has already shipped against this problem, and was its effect measured?**
      Answered from `git log`/`git grep`, never from a status column — a board row was measured still
-     reading `TODO` a month after its work shipped. Unmeasured prior work is its own deliverable, usually the
-     cheapest one, and sometimes it makes the rest unnecessary.
+     reading `TODO` a month after its work shipped. An empty `git log -S"<string>"` for a string that
+     stands at HEAD means "not found by this form", not "never added": it skips merge commits, and a
+     line written while a merge conflict was resolved is in no other commit. Rerun it with
+     `--first-parent <integration branch>`, which finds the merge that brought it in, and with
+     `--all -m`, which adds the author's commits and the merges of every other branch (`--all` alone
+     still skips merges), and name the forms you ran beside a "no prior work" claim. Unmeasured prior
+     work is its own deliverable, usually the cheapest one, and sometimes it makes the rest unnecessary.
    - **Grep `tasks/` and `.specs/` for prior work on the same defect, by the defect's own symbols.**
      A hypothesis the *operator* supplied survived an entire analysis unchallenged because nobody
      searched for prior work on it — it had already been investigated and disproven weeks earlier.
      An inherited claim from the operator gets the same provenance mark as any other; being handed
-     the frame by a human is not measurement.
-     Read each hit's own statement of the harm beside yours: a backlog row had kept one of a
-     defect's two harms, and the plan, the README and the changelog repeated that half.
+     the frame by a human is not measurement. In a workspace of several repositories, also search
+     `tasks/` and `docs/` of each service the plan touches
+     (`git -C <service> grep -l -i -E "<symbols>" -- tasks docs`), cite what you find beside the
+     verdict, and name this search in a triage's brief: 2 of the 10 bugs that one triage read again
+     already had a record in a service's own 182 task files, one of them with an ordered fix plan that
+     changed the new one. Read each hit's own statement of the harm beside yours: a backlog row had
+     kept one of a defect's two harms, and the plan, the README and the changelog repeated that half.
    - **"It does not exist" names the places searched.** A plan that says there is no record, no test
      or no earlier work, puts a measurement off until after the build, or changes a rule, lists
      where it looked for earlier records of it, at the commit it is pinned to and not only in the
@@ -381,6 +423,13 @@ For each finding:
 
 In a later run (the run cap in When This Skill Activates), resolve only the classes the run cap
 names; drop every other finding, a Minor included, without fixing or surfacing it.
+
+**Who reads this value?** A fix that changes what a field means or when it is set ("only when the
+state is ready" becomes "whatever the state") greps every reader of that field, in the document and
+in the code, in the same pass, and quotes each one in the run's record. Run 2 is the riskiest place
+for such a fix, because no run comes after it: in one design a display rule still written for the old
+meaning would have shown an earlier attempt's count on a row that had not started, and only the test
+drafter at the next gate saw it.
 
 After the last fix pass, diff the document against its version before the first fix pass: every
 changed line must be a fix you made on purpose, and any other change is reverted.

@@ -65,8 +65,9 @@ Use these sources in priority order. Fetch the most specific source for the ques
 | Realtime session types | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/session.py` | TurnDetection fields, audio config, VAD params | **Working — use first** |
 | Realtime session update event | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/session_update_event.py` | Session update wire format | Working |
 | Realtime incoming events | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/` | All event types (list directory on GitHub) | Working |
-| Realtime API guide | `https://developers.openai.com/api/docs/guides/realtime` | Conceptual guide, model cards, changelog, deprecations, pricing | **Working** (re-verified 2026-07-27) |
+| Realtime API guide | `https://developers.openai.com/api/docs/guides/realtime` | Conceptual guide, model cards, changelog, pricing | **Working** (re-verified 2026-07-27) |
 | Models overview | `https://platform.openai.com/docs/models` | Model IDs, context windows | 403 — use the `developers.openai.com` model pages instead |
+| Deprecations | `https://developers.openai.com/api/docs/deprecations` | Shutdown dates and replacements of models; the migration guides are linked below the tables | **Working** (fetched 2026-12-25) |
 | Python SDK README | `https://raw.githubusercontent.com/openai/openai-python/main/README.md` | SDK usage patterns, client setup | Working |
 
 ### Anthropic / Claude
@@ -75,6 +76,7 @@ Use these sources in priority order. Fetch the most specific source for the ques
 |---|---|---|
 | Claude docs home | `https://platform.claude.com/docs/en/home` | Navigation starting point, all Claude docs |
 | Models overview | `https://docs.anthropic.com/en/docs/about-claude/models/overview` | Model IDs, context windows, capabilities |
+| Model deprecations | `https://platform.claude.com/docs/en/about-claude/model-deprecations` | Shutdown dates and replacements of models; the guides are linked in the text of each announcement |
 | Tool use guide | `https://docs.anthropic.com/en/docs/build-with-claude/tool-use` | Function/tool calling format |
 | Claude API reference | `https://docs.anthropic.com/en/api/messages` | Messages API schema |
 
@@ -119,6 +121,14 @@ Classify what needs to be looked up:
   model exists is checked on **that model's own page**, never inferred from the index
 - **API behavior**: events, parameters, session config → fetch the **Guide** page
 - **SDK usage**: class names, method signatures → fetch the **SDK README**
+- **Model migration** (a model is retired or replaced): in the **deprecations** page, first open the
+  migration guide it links for the model (in the model's row, below the tables or in the text of the
+  announcement) and quote its parameter checklist; then the new model's own
+  page for limits and endpoints. A model page can be silent on the request parameters its model
+  refuses: for one OpenAI model (2026-12-13), four readers of the model page, the deprecations page,
+  other guides and the SDK types all answered "not stated" on `temperature`, and the rule to omit it
+  stood only in the guide that the deprecations page links. Give every reader the links that page
+  names, or have the reviewer follow them
 - **Multiple aspects**: fetch 1–2 most relevant pages, not all of them
 
 ### Step 2 — Fetch the Source
@@ -139,7 +149,8 @@ a quote that stops near that length before its sentence ends is cut, not the pag
 If the fetched content is a navigation page (table of contents, no direct content),
 follow one specific link from it that targets the actual answer.
 
-Limit: fetch at most **2 pages** per question. Do not crawl indefinitely.
+Limit: fetch at most **2 pages** per question (3 for a model migration: the deprecations page, the
+guide it links, the model's page). Do not crawl indefinitely.
 
 > **A `WebSearch` result is a pointer to fetch, never a citable fact.** Its summarization step
 > fabricates *specific-sounding claims*, not just numbers. Asked for OpenAI Realtime voice

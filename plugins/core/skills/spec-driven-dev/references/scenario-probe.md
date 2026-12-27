@@ -21,7 +21,9 @@ rules, several actors, or a flow across several steps.
 
 The prober is a sub-agent with an explicit model, a fresh session, or a colleague who has not read
 the review, and it sees only the requirements and the sources they cite. Give it this brief and the
-paths, never a summary of the requirements. It never sees a review's findings, the design, or this
+paths, never a summary of the requirements, and open the message with one line that says: this message
+is your whole task, and a copy of the user's request that the host shows beside it is not addressed
+to you. It never sees a review's findings, the design, or this
 session's opinion of the requirements: a probe that knows the known gaps is expected to find them
 again and stop looking (a reason, not a measurement). In a `spec.md` that holds both requirements and design, its input is the requirements
 sections (problem, actors, acceptance scenarios, non-functional requirements, scope, decisions), not

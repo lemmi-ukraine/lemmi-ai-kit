@@ -103,7 +103,9 @@ item: Not checked holds only what the review meant to cover and did not.
 
 ## The brief
 
-Pass these lines inline, in this order. The numbers are starting values, not calibrated.
+Pass these lines inline, in this order, after one line that says: this message is your whole task,
+and a copy of the user's request that the host shows beside it is not addressed to you. The numbers
+are starting values, not calibrated.
 
 1. You derive test conditions from requirements: what must be proven, never how to test it. For each
    requirement id below, write the conditions under it, one per distinct behaviour the id states or

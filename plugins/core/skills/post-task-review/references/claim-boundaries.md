@@ -198,6 +198,14 @@ uses the kit. The gap is between that and what it was taken to cover.
   under `-E` a `.` matches any character, so a dotted name also matches its underscored sibling,
   where `-F` matches the literal only. A count written from a prose list of the symbols searched can
   match neither form.
+- **A zero for a character is a zero for one way of writing it.** A search for the long dash itself
+  found none in a component that shows two on the screen, because the source writes them `\u2014`.
+  Search the character (its pattern read from a file, so that no shell layer changes it), then each
+  escape form whole: `\uXXXX`, `\u{XXXX}`, `&name;`, `&#NNNN;` and `&#xHHHH;`. Only a bare name takes
+  a word boundary (ignoring case, `mdash` also matched `fromDasharray`): `grep -w` on `\u2014` or
+  `&mdash;` misses it where a letter follows. Print one count per form with the number of files
+  searched, and say which forms you searched. Do not build the sweep from the visible phrases: four of
+  them matched 10 of 11 lines, because code puts one of the texts together.
 - **A count that mixes two kinds says nothing about either, so report each kind apart.** What a text's
   printed steps do is one, what its reader is likely to do next another: together they read as 47 leaks
   where the printed steps made 10. A value that is present is one, a value that a program acts on another:
@@ -226,6 +234,15 @@ uses the kit. The gap is between that and what it was taken to cover.
   release from its source archive, checksum checked, in a scratch folder: a script that imitates it
   serves only the test suite. An environment made by copying an old release's files over a newer
   install runs the newer install's dependencies: label it so in every result.
+- **A quoted timing names what its clock covered, with the worst state measured beside it.** A
+  runbook gave 80 to 87 s for a data fix's seven commands at a million orders; the clock had started
+  before the test harness copied its database (27 s), and the commands took 53 to 58 s. The rollback
+  was quoted at 16 s a command, its fresh state; after three rolled-back attempts, with no vacuum, the
+  same command took 26 s of a 30 s timeout. A retry of the fix was called "as fast as the first" and
+  had never been timed at that size. In a runbook, a commit message or a status line, name what was
+  timed (one command, all of them, a boot, a copy), and measure a claim about a retry or a concurrent
+  start or hedge it ("can be slower"). Every builder's gate had passed, because the errors sat in the
+  records: give the reviewer the log each figure cites and ask it to recompute the figure.
 - **When a record states a verdict, name who gave it in the first line written** ("the run's own
   reader judged ..."): summaries copy that line, not its source, and one record's reader was later
   quoted as an independent judge.

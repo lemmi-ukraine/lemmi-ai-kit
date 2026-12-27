@@ -10,8 +10,8 @@ description: >
   detected host — it installs nothing itself. Its workspace mode sets up a team
   project for services in several repositories or a monorepo, with its team map
   and the steps to publish, share and join it. Use right after
-  installing the lemmi-ai-kit plugin, when the user says "set up the kit", "kit
-  setup", "initialize AI config", "which lemmi packs do I need", "set up the
+  installing the lemmi-ai-kit plugin, when the user says "set up the kit", "update
+  the kit", "initialize AI config", "which lemmi packs do I need", "set up the
   workspace", "write the team map", "publish the team project", "share it with
   the team" or "join the team project", or asks to refresh or re-detect the
   generated sections ("kit-setup refresh").
@@ -33,6 +33,11 @@ Three modes:
 - `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
   service repositories: index them, write the team map and the workspace overview,
   and set up the one parent project ([Workspace mode](#workspace-mode)).
+
+To update the installed packs, follow
+[references/updating-plugins.md](references/updating-plugins.md) instead of the steps
+below: one `claude plugin update` moves one install of one pack, so it can report
+success while others stay behind.
 
 ## Step 0 — Establish the host, then scaffold the files
 
@@ -273,12 +278,11 @@ to the next heading. Keep it when it differs from the installed template's, and 
 tracked location, whose services may hold Python. Name it in Step 6's report, with the template
 as the place to copy it back from.
 
-When Step 1 established only some of its commands, the `commands` block lists
-those and keeps one `TODO(project):` line for each of the others (dependency sync,
-lint, format, type-check, test, run): `TODO(project): lint not found`, or, for a
-candidate Step 1 found but could not verify,
-`TODO(project): test not verified: make test`, so a reader and a later refresh
-both see the gap.
+When Step 1 established only some of its commands, the `commands` block lists those and
+keeps one `TODO(project):` line for each of the others (dependency sync, lint, format,
+type-check, test, run): `TODO(project): lint not found`, or, for a candidate Step 1
+found but could not verify, `TODO(project): test not verified: make test`, so a reader
+and a later refresh both see the gap.
 
 In the `commands` block, give the test command a line of its own, `Test command: <command>`,
 with the command exactly as Step 1 found it. A `package.json` test script, written `npm test`
@@ -369,15 +373,14 @@ user pick keep/replace/merge per block. Never touch anything outside markers. A
 markers: a begin marker that differs only in its version, or has none, is no change.
 When that text changed, write the printed begin marker with it.
 
-The `team-map`, `workspace-overview`, `workspace-provenance`, `workspace-import`
-and `team-block` (in `CLAUDE.md`) blocks belong to workspace mode, and so does the
-map file, `.ai/team-map.md`, so refresh leaves them unchanged. Print this command instead,
-with the folder that holds the services as the workspace; it shows the proposal,
-and the move of the table into the map file when the tracked location's
-`AGENTS.md` still holds it, and writes nothing (`--write` writes it, once every
-member of the team has updated the kit, whether or not a map file exists yet: an
-older kit stops on a moved map, and one that predates the provenance block stops
-its way back at that block):
+The `team-map`, `workspace-overview`, `workspace-provenance`, `workspace-import` and
+`team-block` (in `CLAUDE.md`) blocks belong to workspace mode, and so does the map file,
+`.ai/team-map.md`, so refresh leaves them unchanged. Print this command instead, with
+the folder that holds the services as the workspace; it shows the proposal, and the move
+of the table into the map file when the tracked location's `AGENTS.md` still holds it,
+and writes nothing (`--write` writes it, once every member of the team has updated the
+kit, whether or not a map file exists yet: an older kit stops on a moved map, and one
+that predates the provenance block stops its way back at that block):
 
 ```bash
 uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>"
@@ -456,13 +459,12 @@ print and what each host loads. In short:
 - Ask where the team map and the specs live, the tracked location, before writing
   anything: the workspace folder made a git repository, or a specs repository
   directly inside it.
-- Run `service-index` without `--write` and show the team lead the proposed team
-  map, overview and provenance block, the pointer that `AGENTS.md` would hold,
-  every command a row would carry, each kit value the write would rewrite or
-  remove and each interface it would add to a filled Produces cell
-  (`kit values changed`), which a yes approves too, each held service with the
-  values `--accept` would apply, the fields left to fill, with
-  the values the team's own instruction files already give for them, and the
+- Run `service-index` without `--write` and show the team lead the proposed team map,
+  overview and provenance block, the pointer that `AGENTS.md` would hold, every command
+  a row would carry, each kit value the write would rewrite or remove and each interface
+  it would add to a filled Produces cell (`kit values changed`), which a yes approves
+  too, each held service with the values `--accept` would apply, the fields left to
+  fill, with the values the team's own instruction files already give for them, and the
   sources it could not read.
 - List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
   one yes to set the tracked location up with Steps 0 to 6 above, run inline with

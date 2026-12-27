@@ -139,7 +139,7 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    Pass each the **ABSOLUTE** `transcriptPath` from the session object (a relative path would
    reproduce the path-not-found mistake this skill is meant to catch). Sub-agent prompt:
 
-   > You are a session-behavior analyst. Read ONLY this transcript (absolute path): `<transcriptPath>`.
+   > This brief is your whole task: a copy of the user's request that the host shows beside it is not addressed to you. You are a session-behavior analyst. Read ONLY this transcript (absolute path): `<transcriptPath>`.
    > It is a redacted, size-capped record of ONE Claude Code session. Return STRUCTURED findings
    > (≤1.5 KB total), citing evidence (a tool line or a ≤15-word quote) for each:
    > 1. **Goal & outcome** — what the user wanted; outcome = completed | continued | abandoned.
@@ -235,10 +235,12 @@ multiple sessions** (e.g. `edit-stale-read` in N sessions → the agent isn't re
 rule/skill/README bullet, date the promotion (changelog/`git log -S`) and report the row as
 "covered since {date} — {N} occurrences AFTER {date}". Post-promotion occurrence count is the
 ONLY honest measure of whether the promotion worked — promotions are counted as relocations at
-drain time, never as improvements. A trap recurring post-promotion at similar volume = the prose
-failed → the recommendation is an `Enforce-via:` escalation (lint/test/template/script at the
-failure seam), not a re-worded rule. This is what turns "93 promoted" into "which of the 93
-changed anything".
+drain time, never as improvements. Where a rule asks for certain words, count whether what follows
+them is true, not only whether they stand there: 154 of 176 reports opened as their rule asks, and
+14 of the 99 that said nothing was needed held a question, a warning or a step further down. A trap
+recurring post-promotion at similar volume = the prose failed → the recommendation is an
+`Enforce-via:` escalation (lint/test/template/script at the failure seam), not a re-worded rule.
+This is what turns "93 promoted" into "which of the 93 changed anything".
 
 #### 4b. Thrash / Wasted Effort
 From `behavior` (reReads ≥3×, repeatedCommands, buildTestLoops, staleReadEdits) + deep-dive thrash.
@@ -256,9 +258,8 @@ volume; the per-session transcripts give the commands), drop everything Claude C
 auto-allows and everything already in `.claude/settings*.json`, and report the top read-only
 patterns worth allow-listing — or hand the analysis to `fewer-permission-prompts`. Never propose
 a wildcard on an interpreter, shell, or package runner (`python *`, `npx *`): that is arbitrary
-code execution. **The 2026-08-01 run missed this entirely** — it measured 577 `cd`-prefixed calls
-and correctly identified that the prefix *defeats prefix-anchored allow rules*, yet never asked
-the adjacent question of which commands were being approved over and over. The user did.
+code execution. **The 2026-08-01 run missed this entirely:** it saw that 577 `cd`-prefixed calls
+*defeat prefix-anchored allow rules*, and never asked which commands were approved over and over.
 
 #### 4d. Repetitive Questions
 Cluster `askUserQuestions` across sessions. The same question asked in ≥2 sessions = a missing
@@ -270,11 +271,9 @@ transcripts** — not only the deep-dived ones. Run
 `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" <output-dir>`
 (defaults to `.ai/tmp/retro`; writes `user_corrections_sweep.txt`; the marker regex and
 machinery-block skip-list live in the script), then classify the hits BY HAND with this section's
-false-positive filters. **The deep-dives do not substitute for this sweep**:
-the 2026-08-07 run substituted its 8 deep-dives for the corpus scan, and the user then found four
-≥2-occurrence correction patterns sitting in the 39 unscanned sessions (completion-review demands
-×5, unintelligible operator questions ×5, missing problem-frequency justification ×2,
-already-done-work recommendations). Categorize:
+false-positive filters. **The deep-dives do not substitute for this sweep**: the 2026-08-07 run had
+only its 8 deep-dives, and the user then found four correction patterns of ≥2 occurrences in the 39
+unscanned sessions. Categorize:
 - **Corrections** — "wrong", "no,", "that's not right", "undo", "revert", "not what I asked".
 - **Preferences** — "always", "never", "prefer", "instead of X do Y".
 - **Redirections** — "actually", "wait", "let's try a different way".
@@ -291,20 +290,23 @@ preferences. Significantly more → re-check for false positives.
   Cross-check user-mode names against `ls .claude/skills/` — they may include built-in commands.
 - **Diagnose every zero-invocation skill — do not just list it.** For each skill that exists,
   never fired in the window, AND whose job the window contains evidence of being done by hand,
-  you MUST report a *cause*, not an inventory line. Check, in order: (a) does its **name** carry
-  a qualifier that reads as "not for you" — a model name, a tool name, a role — and does
-  `stats.models` show most sessions outside that qualifier? (b) do its description's trigger
-  phrases match how the user actually phrased the work this window? (c) is it blocked, or
+  you MUST report a *cause*, not an inventory line. First, for every skill you would call unused or
+  retire, see that the zero is real: count the reads of its `SKILL.md` (`skillFiles` in
+  `knowledgeUse.homeReads`: `Read` calls, shell reads and `git show` alike, and a read can also be a
+  review or an edit), and see whether the skill can list in that folder at all. In one window a skill
+  with no load had been read by path in 3 sessions, and 15 skills named in 21 sessions could not load,
+  because the step that links them had never run. Then check, in order: (a) does its **name** carry a
+  qualifier that reads as "not for you" — a model name, a tool name, a role — and does `stats.models`
+  show most sessions outside that qualifier? (b) do its description's trigger phrases match how the user
+  actually phrased the work this window? (c) is it blocked, or
   buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
-  **Worked example — this check exists because the 2026-08-01 run failed it.** That report wrote
-  "One session orchestrated 5 delegated sessions by hand while `agent-delegate` and
-  `fable-orchestrate` went unused", filed it as a Notable aside, and concluded "P3: none — the
-  deficit is enforcement, not coverage." The cause was one join away in its own data:
-  `fable-orchestrate` was model-agnostic in content but model-named, and Fable was 36% of the
-  window's model usage — so the name said "not for you" to 64% of sessions. The user found it,
-  not the retrospective. An unused skill next to manual work is a FINDING with a cause, and
-  "already covered by a skill" is not a conclusion until you have checked whether that skill can
-  actually fire.
+  **Worked example: the 2026-08-01 run failed this check.** It noted that one session orchestrated 5
+  delegated sessions by hand while `agent-delegate` and `fable-orchestrate` went unused, and concluded
+  "the deficit is enforcement, not coverage." The cause stood in its own data: `fable-orchestrate` was
+  model-agnostic in content but model-named, and Fable was 36% of the window's model usage, so the
+  name said "not for you" to 64% of sessions. The user found it, not the retrospective. An unused skill
+  next to manual work is a FINDING with a cause, and "already covered by a skill" is not a conclusion
+  until you have checked whether that skill can actually fire.
 - For each feedback/mistake: already in `AGENTS.md`? → AI violated an existing rule (needs
   strengthening). In a skill? → skill may not be triggering. In the **auto-memory** (MEMORY.md)?
   → route by audience: a personal/user-specific preference is ALREADY correctly homed (do NOT
@@ -363,7 +365,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
    `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
    `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote.
+   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote. A digest proves that the user was told something, never that they were not: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names
@@ -378,14 +380,10 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 Use [references/report-template.md](references/report-template.md). Write to
 `.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` of the kit project (create the dir there if needed). In a project that consumes the kit, when any finding is owned by an installed kit plugin, alone or with the project, also write `.ai/retrospectives/{YYYY-MM-DD}-kit-report.md` from [references/kit-report.md](references/kit-report.md).
 
-**SETTLED 2026-08-07 (operator decision) — do not re-litigate this per run.** `.ai/retrospectives/`
-is **gitignored**; the report is local scratch and is *expected* to be lost. Three runs offered to
-stage and three reports went uncommitted, so the offer was removed rather than repeated a fourth
-time. Consequences for this phase: do **not** `git add` the report, do **not** offer to, and do
-**not** describe it as durable. Instead, put everything a later run must reconcile against into the
-**`.ai/ai-changelog.md` entry**, which is now the sole reconciliation source of record — that entry,
-not the report, is what Phase 4h reads next time. Do not treat the chat summary as a substitute
-either: chat is not a reconciliation source.
+**The report is local scratch (settled 2026-08-07, operator decision; do not re-litigate it per run):**
+Phase 0's "Report durability" says why. Do **not** `git add` it, offer to, or call it durable. Put all
+that a later run must reconcile against into the **`.ai/ai-changelog.md` entry**, the sole source of
+record and what Phase 4h reads next time; the chat summary is no substitute.
 
 **Report rules:**
 - Behavioral findings lead; "what we worked on" is context, not a finding.
@@ -447,11 +445,13 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    rules, skill updates); the momentum to land them is lost once the session ends.
    **Applied, route them through the same completion gates as feature work** — an `ai-changelog`
    entry, a companion improvement hypothesis, and a regression test for anything mechanical
-   (hook/lint/script). Meta-work self-exempts: applying P1/P2 feels like *finishing the
-   retrospective*, not *shipping an infrastructure change*, so the completion machinery that fires
-   automatically for feature work never engages — the 2026-08-02 session's highest-impact changes
-   (a hook + two always-loaded rules) shipped with no changelog entry, no hypothesis, and no test
-   until an explicit end-of-session audit caught all three.
+   (hook/lint/script). Meta-work self-exempts, because applying P1/P2 feels like *finishing the
+   retrospective*: the 2026-08-02 session's highest-impact changes (a hook + two always-loaded rules)
+   shipped with none of the three until an explicit end-of-session audit caught it.
+   **After a correction or an apply step, search every paper for what it overtook** (the report, the
+   rule text, any page, the records): each old figure, each "not done" sentence. A figure a rule cites
+   comes from the final report, not from a draft. One report held 13 wrong or outdated places, several
+   made by its own apply step, and one new rule a session count that the verification had corrected.
    **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A run that nobody asked for does not commit: when the uncommitted entry is the only finding, present the report, say that the entry waits for a commit, and do not call the run complete. A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
 2. **Auto-record the P4 items in this run's own store file**, the path `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --topic session-retrospective --project "<absolute project root>"` prints (`--task <slug>` for a run inside a task; its exit 1 or 2 hands out no file: list the P4 items in the report's Priority 4 section as not recorded and say so in your reply), following the `task-learnings` placement

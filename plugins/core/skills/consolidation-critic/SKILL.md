@@ -132,6 +132,11 @@ Watch for these specifically:
   from memory. If the claim is about the harness or a provider, test it in two calls.
 - **Remedies**, not just diagnoses. A correct problem statement with an incomplete fix is worse
   than none: it stops the next reader from looking further.
+- **A new "do not"** — read it literally against each command that the skills the project mandates
+  run (`task-learnings`, `post-task-review`, `branch-switch`), and name the forms that stay allowed in
+  the rule itself. One rule worded from a guard's refusals ("no write of a learnings file from a shell
+  call") forbade the `learnings-file` command that `task-learnings` Step 5 requires, and `git stash` or
+  `git checkout` over the store; the recommendation, the coordinator and the lints had all passed it.
 
 **Credentials.** Search the lines that the batch adds for a credential, and do it before you read the
 diff, because that read prints a real value whole. Run this from the repository root, with C1's base
@@ -227,7 +232,10 @@ A promotion that corrects a fact must correct **every** statement of that fact i
 its siblings. Grep the *old* claim, not the new one — the stale copy is what you are hunting.
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
-states against the commits and briefs the practice came from.
+states against the commits and briefs the practice came from. A section the batch moves or renames is
+an old claim too: search the installed plugins' skills for its heading and its file first, because a
+skill may read or edit it there, leave a pointer that covers both, and record the plugin's wording as
+a change for the plugin (a moved pipeline diagram left two skills naming the old file).
 
 Turn each rule the batch promotes on the batch's own output, because promoting a rule primes its
 author to see the pattern in the corpus under review and not in the text just written. A rule that

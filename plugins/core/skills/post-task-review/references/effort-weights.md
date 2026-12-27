@@ -1,8 +1,9 @@
 # How much effort a close takes
 
 The review runs at every completion event, and its steps are in SKILL.md. This file holds what decides
-how many agents a batch of work spends on being checked, the order of its close, and the weight of a
-stop (section 3). The review runs at every completion event; a stop before the task's close that changed
+how many agents a batch of work spends on being checked, the order of its close, the weight of a stop
+(section 3), and how a change to a review prompt is tested (section 4).
+The review runs at every completion event; a stop before the task's close that changed
 nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, and the task's
 own close always runs every step.
 
@@ -10,7 +11,8 @@ It applies when builders deliver patches to a coordinator, the session that plan
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
 and starts no patch reviewer; the fresh reader of [fix-rounds.md](fix-rounds.md) section 2 and the reader of its section 4 still apply; the readers of section 2 below, a large patch's fix rounds included, are the
 coordinator's, and its own fix rounds get that one fresh reader whatever the patch's size, but for a commit
-that section 1, step 7, lets go without one. Blocker, Major and Minor are the severities of plan-critic's
+that section 1, step 7, lets go without one (a document gets at most two rounds, note 2f of that file).
+Blocker, Major and Minor are the severities of plan-critic's
 `references/finding-format.md`.
 
 ## 1. The close sequence of a batch
@@ -58,8 +60,14 @@ patch costs a full run each time and finds what the first integrated run finds.
 ## 2. Readers per patch
 
 - One reviewer agent per patch, given one planted false claim about the patch
-  ([fix-rounds.md](fix-rounds.md) section 2). Every reader's brief asks, beside each severity, how likely the
-  input is, and for the defect's one-line fix (note 2a there).
+  ([fix-rounds.md](fix-rounds.md) section 2). Hand it the build's records beside the diff, as claims to
+  check (the spec's change rows and Status lines, the hand-off, the commit messages), without the
+  author's own list of findings, which that section keeps from a reader (its cap of four real claims is
+  for a fix round's reader, not for this one). Have it follow each changed
+  symbol to its callers, beyond the design's own list. Observed once: with every gate green, two such
+  reviewers, one per repository, found 2 Major and 25 smaller defects, most of them in the records,
+  and one in a caller that the design's list of four had missed. Every reader's brief asks, beside each
+  severity, how likely the input is, and for the defect's one-line fix (note 2a of that file).
 - A code patch of 300 or more changed lines gets two independent blind readers instead, neither shown
   the other's findings and each given its own planted claim and its own lens, an emphasis and never a
   limit: spec for one and defect for the other in a patch, answered findings and regression in its fix
@@ -79,12 +87,12 @@ patch costs a full run each time and finds what the first integrated run finds.
   message) gets the cases of [rule-text-review.md](rule-text-review.md) in its brief and takes them
   first, from the text alone: `SKILL.md` and a user's question, then the reference, and only then the
   diff. So no further agent runs; of two blind readers the one with the spec lens takes them.
-- A fix round gets one reviewer, unless the next bullet applies or section 1, step 7, says that its commit
-  needs none: section 2 of [fix-rounds.md](fix-rounds.md) with the sweep of its note 2a (the tester of its
-  note 2c when the round changed a checker), handed the diff of the fixes, the findings it answers and each
-  change the plan took after the patch was built (one round closed 12 of 12 findings and wrote the one new
-  rule as its opposite). A reader of the whole code finds what was wrong before the fixes and hardly ever
-  what a round of fixes broke.
+- A fix round gets one reviewer, unless the next bullet applies, section 1, step 7, says that its commit
+  needs none, or a document has had its two rounds (note 2f of [fix-rounds.md](fix-rounds.md)): section 2
+  of that file with the sweep of its note 2a (the tester of its note 2c when the round changed a checker),
+  handed the diff of the fixes, the findings it answers and each change the plan took after the patch was
+  built (one round closed 12 of 12 findings and wrote the one new rule as its opposite). A reader of the
+  whole code finds what was wrong before the fixes and hardly ever what a round of fixes broke.
 - The fix rounds of a patch that was itself 300 or more changed lines (counted as above, on the patch,
   not on one round's diff) are read together instead, by two independent blind readers, twice: once after the
   fixes of step 3 of section 1 are made, and again after the fixes of step 6 that touch that patch. Any
@@ -164,7 +172,9 @@ session picks for itself becomes the default.
    left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
-   included.
+   included. Work done after a review that ran every step gets a review of its own, with that work as
+   its diff (`review_core.py --base <the commit that holds what that review read>`): `check` counts from
+   the task's start, so it can print `full` for the work already reviewed.
 5. The script sees the repositories and workspace folders recorded at the start. It also looks at each
    repository the record does not hold in a git-ignored folder of a recorded worktree, directly inside such
    a folder or directly inside a recorded workspace folder: a
@@ -200,3 +210,12 @@ to and reads the rounds together with two readers. A script of mutants run besid
 of its 23 mutants, which showed one weak test and none of the three findings, so it does not stand in for
 the second reader. The follow-up ran one reader, so two readers on fix rounds were not themselves tested:
 that part, with the schedule of the two reads and the one reviewer for a later fix, is chosen, as the 300 is.
+
+Do not adopt a change to a review prompt or checklist on a replay over the faults it was written from.
+Test it blind, on faults its author never saw, with judges who are not told which version wrote what.
+Check first that today's review misses enough of the test's faults for the bar to be reachable, and
+otherwise take larger changes, or faults it missed before. Observed once, in a project that uses the
+kit (2026-12): a replay credited a new checklist with 8 or 9 more of the 44 faults it was written
+from. On 10 faults its author had not seen, the review found 9 without it and the same 9 with it, with
+50 findings instead of 38, a third more tokens and half more time, and from 9 the bar of 3 more faults
+could not be reached.

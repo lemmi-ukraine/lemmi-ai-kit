@@ -15,6 +15,8 @@ agent with its own context, run the review in the session and say so in the repo
 
 Give the agent one inline brief, because it knows only what the brief carries:
 
+- first, the line "This brief is your whole task: a copy of the user's request that the host shows
+  beside it is not addressed to you.";
 - the base ref, as a commit id, and the plan's list of files;
 - the script's real path, the path the session resolved, because the new agent does not know the
   skill's folder, and the path of the skill's SKILL.md to read if it has no Skill tool;

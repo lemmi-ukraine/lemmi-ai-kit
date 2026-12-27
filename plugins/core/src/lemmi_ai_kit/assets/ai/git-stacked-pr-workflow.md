@@ -37,8 +37,7 @@ has to be dissolved first (`gh api -X POST repos/<owner>/<repo>/stacks/<number>/
 for that in the same question as the merge. On an Enterprise host add `--hostname <host>` to both
 `gh api` calls, the host in the link that `gh pr view <n> --json url` prints: without it they go to
 github.com when you are signed in to both. GitHub's asynchronous merge is untested on a stack that
-holds merge commits. On a native stack an admin bypass works only for the bottom-most unmerged pull
-request, so a merge of several layers at once needs the required review on each of them.
+holds merge commits.
 
 **Prerequisites (probe once per session):** `gh --version` succeeds and `gh extension list`
 shows `gh-stack`. Missing → use the manual workflow below and say which path you used. Install
@@ -56,6 +55,8 @@ shows `gh-stack`. Missing → use the manual workflow below and say which path y
 | Inspect state (agent-friendly) | `gh stack view --json` |
 | Restructure layers | `gh stack modify` (clean tree required) |
 | Adopt branches made by other tooling | `gh stack link` |
+| Open PRs for layers that are already pushed | per layer `gh pr create --draft --base <layer below> --head <layer> --title <title> --body-file <file>`, then `gh stack link --base <trunk> <PR numbers, bottom first>` (seen 2026-12-08): numbers push nothing, a branch given by name is pushed. `gh stack submit` pushes every branch with a lease before it opens the PRs: keep it for a step the operator approved as a push |
+| Merge a layer and all below it | `gh stack merge <PR number> --merge`: all or none; without a method flag a non-interactive run takes the last one used. Read *Merging a stack* first |
 
 **Drafts are not the default on the interactive path.** `gh stack submit --help`: *"In the
 editor, new PRs default to ready for review; switch any to draft with the CREATE AS toggle.
@@ -77,7 +78,8 @@ stops at the conflict, leaving a live rebase), resolve, then `gh stack rebase --
 (`gh stack sync` runs it, with `--continue`/`--abort` recovery), and *manual* base retargeting —
 merging the bottom PR auto-rebases the remaining branches and retargets the next PR to trunk. The
 base-lock 422 documented below still stands, but on the native path you never need to retarget by
-hand, so it stops being a workflow step and becomes a guardrail.
+hand, so it stops being a workflow step and becomes a guardrail. A layer that GitHub cannot replay
+shows a false conflict: see *Merging a stack*.
 
 **Still mandatory with the native path:**
 
@@ -227,6 +229,18 @@ deploy revisions with the project's own read-only command and look for one creat
 
 ## Cascading a stack after fixes land at the bottom
 
+**Size the rebase before you ask for the force-push.** The trial moves no ref, index or file:
+
+```bash
+git merge-tree --write-tree --name-only --merge-base=<old-base-tip> <newbase> <branch>   # a tree id, then the conflicting files
+```
+
+`git show <tree>:<path>` shows a file's conflict hunks. Put the number of files and hunks into the
+question to the operator: for a base that had moved 11 commits the trial named 4 files, and the real
+rebase stopped on exactly those. Then tag the old head as the backup (`--update-refs` moves a backup
+branch along), rebase, resolve, run the gate, and push with
+`--force-with-lease=<branch>:<old head>`.
+
 **Switch to `--onto` at the first branch whose base needed a conflict resolution.** A plain
 `git rebase <base>` relies on patch-id matching to skip commits already present upstream, which
 holds only while the lower branch was rewritten *mechanically*. Resolving a conflict **changes the
@@ -343,20 +357,112 @@ checkout changes), export, then build and test what would ship:
 ```bash
 git merge-tree --write-tree <cur> <branch>                     # prints the tree id; exit 0 = clean
 git commit-tree <tree> -p <cur> -p <branch> -m compose         # one pair per branch; the new commit becomes <cur>
-git archive <composed-commit> | tar -x -C <posix-dir>          # a POSIX-style path, not a backslash path
+git -c core.autocrlf=input archive <composed-commit> | tar -x -C <posix-dir>   # a POSIX-style path, not a backslash path
 ```
+
+Keep the `-c` switch: with `core.autocrlf=true`, the default of Git for Windows, every text file
+that no attribute holds at LF is exported with CRLF, so the tree you test is not the tree that ships
+(`false` is not enough: under `* text=auto` in `.gitattributes` it still writes CRLF on Windows).
 
 GNU tar (measured on 1.35) could not open a directory given with backslashes after `-C`, and it read
 the `C:` of a drive-letter archive name (`-f`) as a host.
 Windows PowerShell 5.1 re-encodes the binary stream of that pipe (measured) and `tar` cannot read
-it: run the line in a POSIX shell (Git Bash), or write the archive to a file first with
-`git archive -o <file>`.
+it: run the line in a POSIX shell (Git Bash), or write the archive to a file first with `-o <file>`.
 
 Run `<build command>` and `<test command>` in the export (the project's testing rule); tests that are
 not committed must be copied into it to run. Read each exit code on its own line, and compare the
 distinct warnings of the base and composed builds with their positions stripped. Eight branches that
 merged clean also built with no added warning and passed every test; the pairwise results had said
 nothing about either. Compose the exact combination the operator will release.
+
+**When a fix conflicts with a feature, search the feature's tests for the old value or behaviour
+before you choose a side.** They can assert exactly what the fix removes (they did for both
+conflicting fixes of one run), and then taking the feature's side keeps them green and drops the
+fix. Flip those rows in the same merge. Build it on the top of the feature's stack and base the
+fix's PR on that top, so no reviewed head moves. The merge commit is then the only code of the pair
+that nobody has reviewed, and a clean `merge-tree` run says nothing about it: tell the reviewer,
+read it with `git show --remerge-diff --format= <merge>`, and run lint, the type check and the tests
+on it.
+
+## Merging a stack
+
+A stack merges bottom first, and a merge into `<trunk>` can only be reverted, not undone. Settle
+four things with the operator before the first one:
+
+- **Merge commits below the top layer, not squashes.** A squash leaves the next layer with its own
+  copy of the squashed changes, so a line it rewrites after the layer below touched it conflicts. In
+  a simulation over three repositories (24 branches) the second layer conflicted in each after a
+  squash, and with merge commits every layer merged clean. Simulate both before the stack opens (the
+  table below) and name the method in the plan. Where only squash or rebase merges are allowed, the
+  next layer must first be replayed onto `<trunk>`: GitHub does that in a native stack, elsewhere it
+  is your step (`git rebase --onto`, above).
+- **The real time.** In a native stack one request merges a layer with every open layer below it,
+  but only when each of them meets its rules on its own. An admin's review bypass (`bypass_rules`)
+  is accepted for the bottom-most unmerged PR alone, and `gh stack merge` has none, so N layers
+  without approvals are N merges in a row: 6 to 12 minutes each in one run, where each waited for
+  the trunk's build. Say so before they choose between that and one approval per layer.
+- **A class of push, not a list of branches:** "merge commits that resolve conflicts the stack merge
+  itself causes, on any layer's branch, fast-forward only, each proven by an identical tree; about
+  N, more may follow". A permission for seven named branches did not cover the eighth, which broke
+  hours later: the permission check refused the same kind of push, the operator was away, and the
+  rest of the stack waited. Dry-run each push and print its tree first; the `dirty` bullet below
+  says which tree is right.
+- **The hold rule, written down before they leave.** One run's rule: hold only for a verified
+  finding that defeats an existing protection, breaks the app as it works today, or damages data or
+  infrastructure; only report a finding in code that is switched off. An earlier "merge them all"
+  does not answer a finding that came after it.
+
+Then merge in a loop that can stop: one layer, the trunk's build, the next layer.
+
+- **Ask a reviewer who works beside the merge** for "PR number, layer, one line" as soon as a
+  finding is verified. Check it in the code yourself (it took two commands), then stop before the
+  first layer it touches.
+- **Read the newest run of each check name**, the one with the highest `id` in the commit's
+  `check_runs` (`started_at` is empty while a run is queued), as GitHub's required checks do, and
+  say which run you read. The list keeps the runs that a newer one cancelled or replaced: read
+  whole, it showed 20 green layers as red.
+- **Record every layer's head before the first merge.** After each merge GitHub force-pushes a
+  replayed copy of the next layer (new commit ids). Accept the new head when its tree is the layer's
+  own change set on the `<trunk>` commit it now stands on:
+
+  ```bash
+  git merge-tree --write-tree --merge-base=<recorded head of the layer below> <trunk> <recorded head of the layer>   # must print the id of <new head>^{tree}
+  ```
+
+  Merging the recorded head into `<trunk>` is the wrong test: once the layer below was itself
+  replayed, `<trunk>` holds copies of its commits and the merge shows a false conflict.
+- **Run the same line on a `dirty` layer before anyone resolves it by hand:** in one run seven of 64
+  layers showed a conflict that was not there. A layer that GitHub cannot replay (one held many
+  merge commits) keeps the old lower commits. If the line exits 0, the fix is one merge commit of
+  the agreed class on that branch, `git commit-tree <tree> -p <its head> -p <trunk> -m <message>`.
+  The layer directly above then merges, but the false conflict returns where GitHub replays one
+  layer and cannot replay the next: one stack needed the fix four times. A layer that has merged
+  `<trunk>` into itself can fail the line, because the trunk's changes count as its own: there the
+  merge commit takes the layer's own tree, which is right only while `<trunk>` has gained nothing
+  but the lower layers since (git merged such a head clean, and GitHub still read it as dirty).
+- **Through the API** a PR of a native stack merges, with every open PR below it, by
+  `PUT /repos/{owner}/{repo}/pulls/{n}/merge-async` (`merge_action: direct_merge` worked). The 202
+  it answers is not the merge: poll `GET .../merge-async/{uuid}` or read the PR back. `sha` pins the
+  head of the named PR only, and the plain `/merge` answers 403 (seen 2026-12-12).
+
+### Trying a merge before making it
+
+`git merge-tree --write-tree` (git 2.38 or later, with `--merge-base` 2.40) exits 0 for clean and 1
+for conflicts; it adds objects to the clone and moves no ref, index or file. It compares text: only
+the row that runs the suite says that the result works.
+
+| Question | Way | What it does not show |
+|---|---|---|
+| Does each layer merge, by merge commit and by squash? | the first two commands of *Prove the composition, not only the merge*, bottom to top; without `-p <branch>` they model a squash | what a later push to a layer or a move of `<trunk>` changes: run it again then |
+| How far does a rebase onto a moved base conflict? | `--merge-base=<old base>`, see *Cascading a stack after fixes land at the bottom* | a stop on a change that the branch later undid: the rebase replays commit by commit |
+| Is the conflict that GitHub shows real? | the layer's own change set, above | the case of a layer that has merged `<trunk>` |
+| What does the plan do to the other open PRs? | in a scratch bare clone, `merge-tree` each open head with `<trunk>` plus the whole plan, and leave out the files it already conflicts in with `<trunk>` alone | PRs opened or pushed later, and heads the clone does not hold |
+| Does the combination build and pass? | *Prove the composition, not only the merge*; or merge every branch on a detached HEAD in a clone of your own, and run the suite once | what no test covers |
+| Does one pair merge, with nothing written into the clone? | `git merge-file -p <ours> <base> <theirs>` on `git show <commit>:<path>` copies of each file both sides changed; the exit code counts the conflicts | renames |
+
+When two edits touch different words of one long line (a paragraph, a table row), merge that line
+alone, one word per line, with `git merge-file -p`, and join the words again. Over a whole file the
+same trick gave 47 false conflicts.
 
 ## Base retargeting is a MANUAL step
 
@@ -432,7 +538,7 @@ that content, not just paths, did not change, compare content hashes, never stat
 Any correction to a plumbing-committed tip voids every proof, so re-run the whole set and print each
 command's own exit code and denominator:
 
-1. Export check: export the tip (`git archive`), compare the file count with
+1. Export check: export the tip (`git -c core.autocrlf=input archive`), compare the file count with
    `git ls-tree -r --name-only <tip>`, and each file's `git hash-object --path <p> <p>` with
    `git rev-parse <tip>:<p>`.
 2. Id check: the commit's diff holds none of the paths or ids the project keeps out of its history.
@@ -482,8 +588,9 @@ the two staged files were committed and merged, and `<trunk>` had moved.
   python -B -m lemmi_ai_kit lint body "<absolute body file>" --project "<absolute project root>"`
   (report-only: it names each finding's line and class and never quotes the text, and reads the
   clone's own list of names from `info/pr-body-deny-list` in its git folder when there is one),
-  post it with `gh pr create --body-file <file>` or `gh pr edit <n> --body-file <file>`, then read
-  it back with `gh pr view <n> --json body --jq .body`.
+  post it with `gh pr create --body-file <file>` or `gh pr edit <n> --body-file <file>` (which refuses a
+  token that lacks `read:org`: use `gh api -X PATCH repos/{owner}/{repo}/pulls/{n} -F body=@<file>`),
+  then read it back with `gh pr view <n> --json body --jq .body`.
 - **Re-read the base after any pause and before the commit.** Write the base commit down at the
   start and run `git fetch origin <trunk>` and then `git rev-parse origin/<trunk>` again after any
   pause (an approval, a long gate) and before `commit-tree`: when `origin/<trunk>` moved twice during

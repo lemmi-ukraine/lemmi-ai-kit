@@ -308,8 +308,8 @@ How to fill this in. The checker ignores this comment.
 - Criteria 1 and 2 name the actor, the trigger and the observable result.
 ```
 
-After the person decides, a finding's last lines read like this; `Answer` is added later, when the
-owner has answered:
+After the person decides, a finding's last lines read like this; `Answer` is usually added later,
+when the owner has answered:
 
 ```markdown
 - **Decision:** approve
@@ -554,7 +554,8 @@ Rules across fields:
 - `Private note` is the person's own and never leaves the report: not into the export, the export
   file or any summary. A reason for declining, if the person writes one, goes here.
 - `Answer` is written after export, once the addressee has answered: what they said, briefly, and
-  where (`ticket:ABC-123`, comment of 2026-12-05).
+  where (`ticket:ABC-123`, comment of 2026-12-05). One exception: a finding the person settles at the
+  stop gets it with the decision, saying who decided and when ([gate.md](gate.md), The stop).
 
 A finding's state is derived, never written:
 
