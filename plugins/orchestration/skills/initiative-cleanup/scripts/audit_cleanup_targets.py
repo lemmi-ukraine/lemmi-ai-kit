@@ -1102,13 +1102,14 @@ class _Sweep:
 
     def _goes_on(self, line: str, end: int) -> bool:
         """Does the target's name, which ends at `end`, go on there as the name of a neighbour or of another
-        folder? `<name>-v2/plan.md` does not name `<name>`."""
+        folder? `<name>-v2/plan.md` does not name `<name>`. A neighbour `<name> v2` says nothing: in
+        `cp <name> v2/x` the blank, or another sign that ends a path, stands behind the target."""
         start = end - len(self.target.name)
         return bool(_ANOTHER_FOLDER.match(line, end)) or any(
             line.startswith(one, start)
             and not _NAME_GOES_ON.match(line, start + len(one))
-            and (" " not in one or line.startswith("/", start + len(one)))
             for one in self.longer
+            if " " not in one and _PATH_TEXT.fullmatch(one, len(self.target.name))
         )
 
     def _is_known(self, name: str, line: str, path: Path) -> bool:

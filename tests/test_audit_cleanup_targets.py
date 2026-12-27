@@ -2843,6 +2843,42 @@ def test_refs_sees_a_path_through_a_folder_with_a_sign_in_its_name(
     assert free.returncode == 0, _both(free)
 
 
+@pytest.mark.parametrize("sweep", _SWEEPS)
+@pytest.mark.parametrize(
+    ("line", "exits"),
+    [
+        ("cp -r $ROOT/.specs/billing v2/old", 1),
+        ("cat $ROOT/.specs/billing;v2/run.sh", 1),
+        ("cp -r $ROOT/.specs/billing-v2/old x", 0),
+    ],
+)
+def test_a_neighbour_with_a_blank_in_its_name_excuses_no_line(
+    consumer: Consumer, sweep: str, line: str, exits: int
+) -> None:
+    """The blank ends the path in a program: the line copies `billing` into a folder `v2`."""
+    names = ("billing", "billing v2", "billing;v2", "billing-v2")
+    held = {
+        f".specs/{name}/old": "x"
+        for name in names
+        if os.name != "nt" or ";" not in name
+    }
+    _lay(consumer, {**held, "tools/m.sh": line})
+
+    result = _audit(consumer, sweep, "--target", ".specs/billing")
+
+    assert result.returncode == exits, _both(result)
+
+
+def test_a_neighbour_of_a_name_with_a_blank_excuses_no_line(consumer: Consumer) -> None:
+    held = {".specs/billing v2/plan.md": "x", ".specs/billing v2.md": "x"}
+    _lay(consumer, {**held, "docs/a.md": "see [x](<../.specs/billing v2.md>)"})
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing v2")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
 def test_refs_sees_a_path_below_a_change_of_folder_beside_a_twin(
     consumer: Consumer,
 ) -> None:
