@@ -14,7 +14,7 @@
 
 ### INFRA-MODIFIED: the join check no longer calls a service ready whose clone stopped before its files were written, and the page for members without the kit says how to work on the host's web page
 - **What:**
-  - `team-project status` has a new state, `present, without its files`, for a clone that git did not finish: one that ended with `Clone succeeded, but checkout failed`, one that was killed, and one made with `--no-checkout`. It counts as left, so the last line is no longer `status: ready`, and the line prints the commands that finish the clone. They change no file that is there;
+  - `team-project status` has a new state, `present, without its files`, for a clone that git did not finish: one that ended with `Clone succeeded, but checkout failed`, one that was killed, and one made with `--no-checkout`. It counts as left, so the last line is no longer `status: ready`, and the line prints the commands that finish the clone. They change no file that is there, and a folder of fetched packs that may not be opened stops the run with exit 2;
   - the state stays after a repair that failed: the check reads git's own list of files and names how many are not there, and the first of them. Once something else was done in the clone, such as a commit, a pull or a plain `git stash`, a file that is not there is taken for one the member deleted; only when none of the files is there and `HEAD` is still at the cloned commit does the state stay;
   - the clone of the team project itself is checked the same way, on a line of its own. Without its map's file it was taken for a team set-up that nobody had merged yet;
   - such a clone under a folder name that no row of the map holds is still named as `present, other folder`, so nobody clones it a second time;
