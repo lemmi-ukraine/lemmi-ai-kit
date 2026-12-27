@@ -143,7 +143,9 @@ def main_worktree(project: str) -> str | None:
         line = read_capped(pointer, POINTER_BYTES).decode("utf-8").strip()
         if not line.startswith("gitdir:"):
             return None
-        gitdir = os.path.join(project, line[len("gitdir:") :].strip())
+        # Resolved first: Windows takes a `..` and the name before it out of a path as text, so
+        # behind a link to the worktree it would leave the link's own folder.
+        gitdir = os.path.join(os.path.realpath(project), line[len("gitdir:") :].strip())
         relative = read_capped(os.path.join(gitdir, "commondir"), POINTER_BYTES)
         common = os.path.realpath(
             os.path.join(gitdir, relative.decode("utf-8").strip())
