@@ -623,6 +623,61 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
     _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
 
 
+def test_a_dead_link_at_ai_is_a_store_that_cannot_be_read(tmp_path: Path) -> None:
+    """Under such a link every system raises `FileNotFoundError`, as for a missing file, so the
+    count was 0. Control: a link at `.ai` to a folder with no store in it counts 0."""
+    root = _s10_close(tmp_path)
+    shutil.rmtree(root / ".ai")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    _link(root / ".ai", empty)
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 0)
+
+    empty.rmdir()
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
+
+
+@pytest.mark.parametrize(
+    ("above", "missing"),
+    [
+        ("nothing", True),
+        ("a folder", True),
+        ("a link to a folder", True),
+        ("a file", False),
+        ("a link to a file", False),
+        ("a dead link", False),
+    ],
+)
+def test_what_stands_above_a_path_decides_whether_it_is_missing(
+    tmp_path: Path, above: str, missing: bool
+) -> None:
+    """Windows raises `FileNotFoundError` for a path under a file too, so the error alone made a file
+    at `.ai` a store with 0 lessons there. The folder `learnings` is one level down, its files two."""
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    folder, file, store = tmp_path / "folder", tmp_path / "file", tmp_path / ".ai"
+    folder.mkdir()
+    file.touch()
+    if above == "a folder":
+        store.mkdir()
+    elif above == "a file":
+        store.touch()
+    elif above != "nothing":
+        targets = {"a link to a folder": folder, "a link to a file": file}
+        _link(store, targets.get(above, tmp_path / "gone"))
+    for path in ("learnings.md", "learnings", "learnings/alpha-task.md"):
+        assert module.nothing_at(store / path) is missing, path
+
+
+def test_a_dead_link_in_the_place_of_a_path_is_not_missing(tmp_path: Path) -> None:
+    """The link stands there, though the system finds nothing behind it."""
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    _link(tmp_path / "learnings.md", tmp_path / "gone")
+    assert module.nothing_at(tmp_path / "learnings.md") is False
+    assert module.nothing_at(tmp_path / "other.md") is True
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
 @pytest.mark.parametrize("form", ["alone", "groups"])
 @pytest.mark.parametrize("shape", ["a named pipe", "a link to standard input"])

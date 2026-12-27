@@ -127,9 +127,11 @@ When the legacy buffer or one of the task's files cannot be read (an `OSError`, 
 file should be, or a symbolic link that names nothing), or `.ai/learnings/` cannot be listed, is a
 file or is a link that names nothing, the note says "lesson count for <slug> unknown: <what could
 not be read>" and gives no number: a store that could not be read is never reported as empty. A
-missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself is a
-store that cannot be read, as the lint reads it: reading the legacy buffer under it raises
-`NotADirectoryError`, which is never a missing file.
+missing legacy buffer, folder or task file holds no lesson. A file standing at `.ai` itself, or a
+symbolic link there that names nothing, is a store that cannot be read. The system's error does not
+say so everywhere: under a file it is `NotADirectoryError` on macOS and Linux and `FileNotFoundError`
+on Windows, and under such a link always the second. So what stands above the path decides whether a
+file is missing (`nothing_at`).
 
 A pipe, a socket or a device in the place of one of these files, or a link to one, such as to
 `/dev/stdin`, is not opened, because a read of it can wait for ever. The count is unknown then, and
@@ -534,17 +536,28 @@ def entries(text: str) -> list[list[str]]:
     return found
 
 
+def nothing_at(path: Path) -> bool:
+    """Whether a path the system did not find is missing: nothing stands there, and the nearest entry
+    above it is a folder, or a link to one. A file above it, for which Windows raises the same
+    `FileNotFoundError` as for a missing file, or a link that names nothing, there or above, is a
+    store that cannot be read."""
+    if os.path.lexists(path):
+        return False
+    above = next((each for each in path.parents if os.path.lexists(each)), None)
+    return above is None or os.path.isdir(above)
+
+
 def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
     """The file's text, as the lint reads it: one leading byte order mark dropped, bytes that are
     not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. Nothing
-    at the path is "" when `missing_ok`: no file holds no lesson.
+    at the path (`nothing_at`) is "" when `missing_ok`: no file holds no lesson.
 
-    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file
-    at `.ai` (`NotADirectoryError`) and a symbolic link that names nothing (`lstat` sees it, and
-    opening it fails), each a store that cannot be read, among them. A pipe, a socket or a device,
-    or a link to one, is not opened (NotARegularFile), because a read of it can wait for ever, and
-    git carries a link to `/dev/stdin` into every clone. The null device, which a link names to say
-    "nothing here", is an empty file, as for the lint (checks.read_text)."""
+    Any other `OSError` raises Unreadable: a folder where the file should be, a path under a file at
+    `.ai` and a symbolic link that names nothing, at the path or at `.ai`, each a store that cannot
+    be read, among them. A pipe, a socket or a device, or a link to one, is not opened
+    (NotARegularFile), because a read of it can wait for ever, and git carries a link to
+    `/dev/stdin` into every clone. The null device, which a link names to say "nothing here", is an
+    empty file, as for the lint (checks.read_text)."""
     path = root / relative
     try:
         mode = os.stat(path).st_mode
@@ -553,7 +566,7 @@ def read_text(root: Path, relative: str, *, missing_ok: bool = False) -> str:
             raise NotARegularFile(f"cannot read {relative} (not a regular file)")
         data = path.read_bytes()
     except OSError as exc:
-        if missing_ok and isinstance(exc, FileNotFoundError) and not path.is_symlink():
+        if missing_ok and isinstance(exc, FileNotFoundError) and nothing_at(path):
             return ""
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot read {relative} ({why})") from exc
@@ -565,17 +578,18 @@ def task_files(root: Path, slug: str) -> list[str]:
     """The task's own store files, sorted by path: `<slug>.md` and every `<slug>--<n>.md`.
 
     A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
-    file; a file at `.ai/learnings`, where the folder should be, a symbolic link there that names
-    nothing, a folder that cannot be listed, or a file at `.ai`, under which the folder's path
-    raises `NotADirectoryError`, is a store that cannot be read, never "no store"."""
+    file (`nothing_at`); a file at `.ai/learnings`, where the folder should be, a symbolic link
+    there that names nothing, a folder that cannot be listed, or a file or such a link at `.ai`, is
+    a store that cannot be read, never "no store"."""
     folder = root / STORE
     try:
         names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
-    except FileNotFoundError as exc:
-        if folder.is_symlink():
-            raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
-        return []
     except OSError as exc:
+        if isinstance(exc, FileNotFoundError):
+            if nothing_at(folder):
+                return []
+            if folder.is_symlink():
+                raise Unreadable(f"{STORE} is a symbolic link that names nothing") from exc
         why = exc.strerror or type(exc).__name__
         raise Unreadable(f"cannot list {STORE}/ ({why})") from exc
     if names is None:
