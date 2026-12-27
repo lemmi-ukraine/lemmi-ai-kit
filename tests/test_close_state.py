@@ -665,7 +665,7 @@ def test_a_link_to_what_the_caller_holds_open_is_a_no(
         lessons.symlink_to("../sub/0")
     elif target == "back out of a link to /dev/fd":
         sub.symlink_to("/dev/fd")
-        lessons.symlink_to("../sub/../stdin")
+        lessons.symlink_to("../sub/../fd/0")
     elif target == "other letters":
         if not os.path.exists("/Dev/stdin"):
             pytest.skip("this system tells /Dev from /dev")
