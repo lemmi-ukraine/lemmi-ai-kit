@@ -83,6 +83,11 @@ per session. The contract underneath: [references/harness-contract.md](reference
   `| tail` or `| grep`, which hands you the filter's exit code instead of the runner's.
 - A red run that died on an import or provisioning error is not red. Fix it and run again until
   the failure is the assertion about the new behaviour.
+- **A test that leans on a parser's recursion limit** nests far deeper than any platform allows and
+  is seen red on the runner that CI uses, never on the host alone: `json.loads` raised
+  `RecursionError` at 5,000 levels on Windows (Python 3.12.13), the Linux runner (3.12.14) parsed
+  6,000, and so the first red test passed on the unfixed code. At 140,000 levels, with the test's
+  body limit raised to fit, it went red; a Mac has parsed about 130,000, so nest a million.
 - The first run of a profile pays for provisioning (seconds); later tests in the same run pay
   milliseconds. Narrow the selection, not the rules.
 - **If CI cannot run the container suite**, the merge gate is a full local run on the exact
