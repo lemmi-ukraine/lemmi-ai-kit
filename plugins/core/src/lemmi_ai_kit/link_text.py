@@ -5,10 +5,12 @@ as a plain file that holds nothing but the link's text. A reader that opens it r
 another file for the file itself. `to_open` gives the file such a one leads to, so a reader answers
 as in a checkout with links, and `is_link` lets a reader that refuses a link refuse this one too.
 
-Git's index says which file is a link, never the text alone. Git is asked only about a file that can
-be one: short, and without a line end. So most checkouts start no git here, and within `one_run` each
-repository is asked once. Where git does not answer, the file is read as it is. Nothing outside the
-repository is opened because of such a text.
+Git's index says which file is a link, never the text alone. A reader asks git only about a file that
+can be one: short, and without a line end. So most checkouts start no git to read. A writer asks about
+every file it is to write (`takes_no_write`), since `git add` keeps the kind that the index has,
+whatever the file holds by then. Within `one_run` each repository is asked once. Where git does not
+answer, the file is read, and written, as it is. Nothing outside the repository is opened because of
+such a text.
 """
 
 from __future__ import annotations
@@ -109,13 +111,28 @@ def is_text(path: Path) -> bool:
     return not workspace.is_link(path) and _held(path) is not None
 
 
+def takes_no_write(path: Path) -> bool:
+    """Whether git keeps the file at `path` as a link that this checkout holds as text, whatever stands
+    there now: the link's text, that text with a line end which an editor added, a text of somebody's
+    own, or nothing. The next commit makes what a write puts there the place the link leads to, and a
+    colleague's clone cannot make such a link. A link on this disk is none, as in `is_text`."""
+    if workspace.is_link(path):
+        return False
+    return _kept(path) is not None
+
+
 def _held(path: Path) -> _Held | None:
     """The links of the repository that holds `path`, when `path` is one of them and is held as text;
     None for any other file, and when git does not say."""
-    if _text(path) is None:
-        return None
+    return None if _text(path) is None else _kept(path)
+
+
+def _kept(path: Path) -> _Held | None:
+    """As `_held`, and git is asked whatever the file at `path` holds. A folder on the way that the
+    system cannot look into, such as a link that loops, holds no repository here: whoever writes
+    names it."""
     for top in path.parents:
-        if workspace.present(top / workspace.GIT_ENTRY):
+        if os.path.lexists(top / workspace.GIT_ENTRY):
             break
     else:
         return None

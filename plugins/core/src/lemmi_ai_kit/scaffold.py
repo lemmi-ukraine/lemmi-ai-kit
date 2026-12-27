@@ -689,7 +689,7 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     path = target / relative
     if workspace.is_link(path):
         return "symbolic link"
-    if link_text.is_text(path):
+    if link_text.takes_no_write(path):
         return "link held as text"
     try:
         os.stat(path.parent)
@@ -966,6 +966,7 @@ def overwrite_diff(relative: str, replaced: Replaced) -> list[str]:
     return [_shown(line) for line in diff]
 
 
+@link_text.one_run()
 def scaffold(
     target: Path,
     manifest: Manifest,

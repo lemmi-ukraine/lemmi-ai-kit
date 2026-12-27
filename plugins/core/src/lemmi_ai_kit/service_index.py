@@ -4521,11 +4521,11 @@ def _current(folder: Path, path: Path) -> bytes | None:
 
 def _linked_file(path: Path) -> bool:
     """Whether the file at `path` is a link, which the team block is never written through: a
-    symlink or a junction, one that git holds as text here (`link_text.is_link`), or a hard link, a
-    regular file with a second name, which the scaffold counts as a link too: a write would land in
-    the file it links to. False when nothing is there; could not measure when the system refuses to
-    say."""
-    if link_text.is_link(path):
+    symlink or a junction, one that git keeps as a link and holds as text here, whatever the file holds
+    by now (`link_text.takes_no_write`), or a hard link, a regular file with a second name, which the
+    scaffold counts as a link too: a write would land in the file it links to. False when nothing is
+    there; could not measure when the system refuses to say."""
+    if workspace.is_link(path) or link_text.takes_no_write(path):
         return True
     try:
         status = os.lstat(path)
@@ -4945,7 +4945,7 @@ def parent_claude(
     link = _link_in_the_way(path, tracked)
     if link is not None:
         refusal = team_project.LINKED_CLAUDE
-        if link_text.is_text(link):
+        if link_text.takes_no_write(link):
             refusal = f"it {link_text.AS_TEXT}"
         return team_project.ParentClaude(
             link, False, b"", (), link=True, refusal=refusal
@@ -5324,7 +5324,7 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     agents = tracked / RULES_FILE
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
-        if link_text.is_text(path):  # a link on this disk is written through
+        if link_text.takes_no_write(path):  # a link on this disk is written through
             raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
         overviews = workspace.marked_blocks(folder, path, workspace.OVERVIEW)
         if len(overviews) > 1:
@@ -6427,6 +6427,11 @@ def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
     link = _link_in_the_way(root / CLAUDE_FILE, prepared.tracked)
     if composed.linked_block and link is not None:
         name = shown(link, root)
+        if link_text.takes_no_write(link):
+            return (
+                f"{said}; the one an earlier write left there stays, since {name} "
+                f"{link_text.AS_TEXT}, without that block"
+            )
         left = "left" if name == claude else f"so {claude} is left"
         return (
             f"{said}; {name} is a link, {left} as it is with the {scaffold.TEAM_BLOCK} block "
@@ -6490,7 +6495,7 @@ def _release_adds(
     link = _link_in_the_way(claude, prepared.tracked)
     if composed.map_file is not None and link is not None:
         why = "is a link; make it a file of its own to take the block"
-        if link_text.is_text(link):
+        if link_text.takes_no_write(link):
             why = link_text.AS_TEXT
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "

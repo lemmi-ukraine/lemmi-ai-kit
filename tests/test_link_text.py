@@ -292,28 +292,30 @@ def test_git_is_asked_only_about_a_file_that_can_be_the_text_of_a_link(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A file with a line end cannot be one, so the plain files of such a clone cost no git; the
-    control is one with none. What a look starts for that one only reads."""
+    """A file with a line end cannot be one, so to read the plain files of such a clone costs no git;
+    the control is one with none. What a look starts for that one only reads. A write asks the
+    repository that it writes to, whatever the files there hold."""
     files: Files = {"AGENTS.md": RULES, "openapi.yaml": api("Pay")}
     _, texts = two_clones(tmp_path, hosted(tmp_path, files))
     starts = starts_recorded(monkeypatch)
 
-    def asked() -> set[str]:
-        """The commands about links that ran since the last question."""
-        words = {word for start in starts for word in command_of(start)[:1]}
+    def asked() -> set[tuple[str, str]]:
+        """The commands about links that ran since the last question, each with its repository."""
+        ran = {(start.folder.name, command_of(start)[0]) for start in starts}
         starts.clear()
-        return words & {"config", "ls-files"}
+        return {(name, word) for name, word in ran if word in ("config", "ls-files")}
 
-    assert (read(capsys, texts)[0], looked(capsys, texts)[0], asked()) == (0, 0, set())
+    of_the_write = {(texts.name, "config")}
+    of_the_text = {("billing", "config"), ("billing", "ls-files")}
+    assert (read(capsys, texts)[0], asked()) == (0, of_the_write)
+    assert (looked(capsys, texts)[0], asked()) == (0, set())
     api_text = '{"openapi": "3.0.0", "info": {"title": "Pay", "version": "1.0.0"}}'
     put(texts / "billing", {"openapi.yaml": None, "openapi.json": api_text})
-    assert (read(capsys, texts, "--accept", "billing")[0], asked()) == (
-        0,
-        {"config", "ls-files"},
-    )
+    code = read(capsys, texts, "--accept", "billing")[0]
+    assert (code, asked()) == (0, of_the_write | of_the_text)
     looked(capsys, texts)
     assert starts and not_reading(starts) == []
-    assert asked() == {"config", "ls-files"}
+    assert asked() == of_the_text
 
 
 def test_a_link_somebody_made_in_such_a_clone_is_followed_as_a_link(
@@ -382,6 +384,158 @@ def test_no_write_of_the_map_changes_the_text_of_a_link(
         assert code == 2 and f"{name}: could not measure: it {AS_TEXT}\n" in out, out
         assert "nothing written" in out and dry == (code, out)
         assert git(texts / "mono", "status", "--porcelain").strip() == ""
+
+
+# What stands in the place of a link that such a clone held as text, once somebody or an editor saved
+# the file; None when it was deleted and that is not committed.
+SAVED: dict[str, bytes | None] = {
+    "a line end added": b"docs/ai.md\n",
+    "a line end of Windows added": b"docs/ai.md\r\n",
+    "a text of their own": b"# Mine\n\nBe brief.\n",
+    "emptied": b"",
+    "deleted": None,
+}
+
+
+def saved(path: Path, held: bytes | None) -> None:
+    path.unlink()
+    if held is not None:
+        path.write_bytes(held)
+
+
+def held_now(path: Path) -> bytes | None:
+    return path.read_bytes() if path.exists() else None
+
+
+@pytest.mark.parametrize("held", SAVED.values(), ids=SAVED)
+@pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md", MAP_FILE.as_posix()])
+def test_no_write_goes_into_a_file_that_git_keeps_as_a_link_whatever_it_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, held: bytes | None
+) -> None:
+    """`git add` keeps the kind that the index has, so what a write puts there becomes the place the
+    link leads to, and no colleague can make such a link. The way out that is printed ends that."""
+    up = "../" * name.count("/")
+    files: Files = {**MONO, "docs/ai.md": "# Rules\n", name: Link(f"{up}docs/ai.md")}
+    made = hosted(tmp_path, files, "mono")
+    top = two_clones(tmp_path, made)[1] / "mono"
+    held_as_text(top, files)
+    saved(top / name, held)
+    where = ("--tracked-location", str(top))
+
+    dry = said(capsys, top, "service-index", *where)
+    code, out = read(capsys, top)
+
+    assert held_now(top / name) == held
+    if name == "CLAUDE.md":
+        refused = f"block, which is not written: {name} {AS_TEXT}\n"
+        assert (code, dry[0]) == (0, 0) and refused in out and refused in dry[1], out
+    else:
+        assert code == 2 and f"{name}: could not measure: it {AS_TEXT}\n" in out, out
+        assert "nothing written" in out and dry == (code, out)
+    (top / name).unlink(missing_ok=True)
+    git(top, "add", "-A", "--", name)
+    git(top, "commit", "-q", "-m", "the link goes", "--", name)
+
+    code, out = read(capsys, top)
+
+    assert code == 0 and AS_TEXT not in out, out
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "a file of its own")
+    git(top, "push", "-q", "origin", "HEAD:main")
+    cloned(made, "-c", "core.symlinks=true", into=tmp_path / "ws-colleague")
+    theirs = tmp_path / "ws-colleague" / "mono" / name
+    assert not theirs.is_symlink() and theirs.read_bytes() == held_now(top / name)
+
+
+@pytest.mark.parametrize("held", SAVED.values(), ids=SAVED)
+def test_the_set_up_writes_into_no_file_that_git_keeps_as_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: bytes | None
+) -> None:
+    """The control is `CLAUDE.md`, a plain file of the same clone: it is replaced."""
+    files: Files = {
+        "AGENTS.md": Link("docs/ai.md"),
+        "docs/ai.md": RULES,
+        "CLAUDE.md": "# C\n",
+    }
+    top = two_clones(tmp_path, hosted(tmp_path, files))[1] / "billing"
+    held_as_text(top, files)
+    saved(top / "AGENTS.md", held)
+
+    code = main(["scaffold", str(top), "--reseed"])
+    out = capsys.readouterr().out
+
+    assert code == 0 and f"\n  - AGENTS.md: {AS_TEXT}\n" in out, out
+    assert held_now(top / "AGENTS.md") == held
+    assert "overwritten: 1" in out and "@AGENTS.md" in (top / "CLAUDE.md").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("links", [True, False], ids=["links", "texts"])
+def test_a_file_that_is_none_for_git_or_replaced_a_link_on_this_disk_is_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], links: bool
+) -> None:
+    """The control: where the clone holds links, git takes the new file in place of the link as the
+    plain file it is, and in the other clone the same file is a plain one from the start."""
+    text = "docs/ai.md\n"
+    files: Files = {
+        **MONO,
+        "docs/ai.md": "# Rules\n",
+        "CLAUDE.md": Link("docs/ai.md") if links else text,
+        "docs/link.md": Link("ai.md"),
+    }
+    made = hosted(tmp_path, files, "mono")
+    top = two_clones(tmp_path, made)[0 if links else 1] / "mono"
+    saved(top / "CLAUDE.md", text.encode())
+
+    code, out = read(capsys, top)
+
+    assert code == 0 and AS_TEXT not in out, out
+    assert b"team-block" in (top / "CLAUDE.md").read_bytes()
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "m")
+    assert git(top, "ls-tree", "HEAD", "CLAUDE.md").startswith("100644 ")
+
+
+def test_a_link_whose_target_holds_a_line_break_is_not_written_into(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files: Files = {**MONO, "CLAUDE.md": Link("docs/a\nb.md")}
+    top = two_clones(tmp_path, hosted(tmp_path, files, "mono"))[1] / "mono"
+    held_as_text(top, files)
+
+    code, out = read(capsys, top)
+
+    assert code == 0 and f"CLAUDE.md {AS_TEXT}\n" in out, out
+    assert (top / "CLAUDE.md").read_bytes() == b"docs/a\nb.md"
+
+
+def test_the_way_back_leaves_the_block_in_a_file_that_git_keeps_as_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An earlier release wrote the team block into such a text. The control is the same block in a
+    plain file, which the way back takes out."""
+    files: Files = {**MONO, "docs/ai.md": "# Rules\n", "CLAUDE.md": Link("docs/ai.md")}
+    top = two_clones(tmp_path, hosted(tmp_path, files, "mono"))[1] / "mono"
+    (top / "CLAUDE.md").unlink()
+    git(top, "commit", "-q", "-m", "the link goes", "--", "CLAUDE.md")
+    assert read(capsys, top)[0] == 0
+    written = (top / "CLAUDE.md").read_bytes()
+    assert b"team-block" in written
+
+    code, out = read(capsys, top, "--in-agents-md")
+
+    assert code == 0 and "is taken out" in out, out
+    assert b"team-block" not in (top / "CLAUDE.md").read_bytes()
+    git(top, "reset", "-q", "--soft", "HEAD~1")
+    git(top, "reset", "-q")
+    (top / "CLAUDE.md").write_bytes(written)
+    assert git(top, "ls-files", "-s", "CLAUDE.md").startswith("120000 ")
+
+    code, out = read(capsys, top, "--in-agents-md")
+
+    assert code == 0 and f"CLAUDE.md {AS_TEXT}, without that block\n" in out, out
+    assert (top / "CLAUDE.md").read_bytes() == written
 
 
 def test_a_link_somebody_made_in_such_a_clone_is_still_written_through(
@@ -548,12 +702,48 @@ def test_the_claude_md_of_the_folder_with_the_services_is_refused_as_text(
         assert git(top, "status", "--porcelain", "CLAUDE.md", "docs").strip() == ""
 
 
+@pytest.mark.parametrize("held", SAVED.values(), ids=SAVED)
+def test_the_claude_md_of_that_folder_is_refused_whatever_the_file_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: bytes | None
+) -> None:
+    """The control is the same file once its link is gone from the last commit: it is written, and is
+    current then."""
+    files: Files = {"CLAUDE.md": Link("docs/ai.md"), "docs/ai.md": "# C\n"}
+    top = two_clones(tmp_path, hosted(tmp_path, files, "home"))[1] / "home"
+    held_as_text(top, files)
+    for made in ("specs", "billing"):
+        put(repository(top / made), {"README.md": "# R\n"})
+        git(top / made, "add", "-A")
+        git(top / made, "commit", "-q", "-m", "first")
+    specs = top / "specs"
+    where = ("--tracked-location", str(specs), "--write")
+    assert said(capsys, top, "service-index", *where)[0] == 0
+    saved(top / "CLAUDE.md", held)
+
+    def project(*words: str) -> tuple[int, str]:
+        code = main(["team-project", *words, "--project", str(specs)])
+        return code, capsys.readouterr().out
+
+    for words in (("status",), ("parent-claude",), ("parent-claude", "--write")):
+        code, out = project(*words)
+
+        assert code != 0 and f"{top / 'CLAUDE.md'}: it {AS_TEXT}" in out, out
+        assert held_now(top / "CLAUDE.md") == held
+    git(top, "rm", "-q", "--cached", "CLAUDE.md")
+    git(top, "commit", "-q", "-m", "the link goes")
+
+    assert project("parent-claude", "--write")[0] == 0
+    assert b"team-block" in (top / "CLAUDE.md").read_bytes()
+    assert "team block: current in" in project("status")[1]
+
+
 def test_git_is_asked_once_a_run_about_the_links_of_a_repository(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """However many services it holds; and the next run asks again, since git may answer anew."""
+    """However many services it holds, and however many files the set-up writes; and the next run asks
+    again, since git may answer anew."""
     files: Files = {**MONO, "kept/ai.md": RULES}
     for name in ("web", "api", "ads"):
         files[f"apps/{name}/package.json"] = MANIFEST
@@ -570,3 +760,7 @@ def test_git_is_asked_once_a_run_about_the_links_of_a_repository(
         asked = [command_of(start) for start in starts]
         assert [words[0] for words in asked].count("config") == 1
         assert asked.count(("ls-files", "-s", "-v", "-z")) == 1
+
+    starts.clear()
+    assert main(["scaffold", str(texts / "mono"), "--reseed", "--force"]) == 0
+    assert [command_of(start)[0] for start in starts] == ["config", "ls-files"]
