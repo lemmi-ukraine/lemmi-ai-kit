@@ -333,7 +333,7 @@ _NOTED = re.compile(r"(?<=:)|[*_\s]*:")
 # Words that may say so of a path on their line, or below them. They only lead to a NOTE.
 _MAY_FORBID = re.compile(
     r"(?<![^\W_])(?:read[ -]?only|unchanged|untouched|unmodified|as[ -]is|frozen|off[ -]limits|leave\s+alone"
-    r"|(?:out\s+of|not\s+in)\s+scope|no\s+(?:changes?|edits?)|for\s+reference|reference\s+only"
+    r"|(?:out\s+of|not\s+in)\s+scope|no\s+(?:changes?|edits?)|for\s+reference(?:\s+only)?|reference\s+only"
     rf"|(?:not|never|cannot|(?:do|does|must|should|wo|ca)n['’]t){_GAP}(?:to{_GAP})?"
     rf"(?:{_VERB}|be{_GAP}{_DONE}|{_DONE}))(?![^\W_])[:*_\s]*",
     re.IGNORECASE,
@@ -882,8 +882,11 @@ class _ForbiddenList:
             and not _BUT.search(line.text)
             and (colon or not line.kind)
         )
-        sure = clear and (colon or not line.bare[0].islower())
-        if self.says_more(line) and not names and not sure:
+        first = _LETTER.search(line.bare)
+        sure = clear and (colon or bool(first and not first[0].islower()))
+        if self.says_more(line) and not sure:
+            if names:
+                self.end()
             return
         self.start(clear, line.indent, bool(line.kind), alone)
         self.bold = bool(line.kind) and line.bare.startswith("**")
@@ -893,7 +896,13 @@ class _ForbiddenList:
 
     def says_more(self, line: _PlanLine) -> bool:
         """Whether a line stands further right than the open list's items: it is about the one above."""
-        return self.has_items() and line.indent > self.indent + 1
+        inside = (self.open or self.doubt) and self.kind is not None
+        return inside and line.indent > self.indent + 1
+
+    def has_inside(self, line: _PlanLine) -> bool:
+        """Whether a line is an item of the open list, or stands below an item."""
+        beside = self.open and bool(line.kind) and line.indent >= self.floor
+        return beside or self.says_more(line)
 
     def takes(self, line: _PlanLine, begins: bool) -> bool:
         """Whether a line without such a label is an item that forbids the path it `begins` with."""
@@ -901,7 +910,7 @@ class _ForbiddenList:
         first = self.kind is None
         if not (self.open or self.doubt):
             return False
-        if self.says_more(line):
+        if self.open and self.says_more(line):
             return False
         if line.indent < self.floor and (self.item or self.doubt or not first):
             # Without a bullet it can be a remark between the label and its list.
@@ -977,9 +986,10 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
         if comment and not files.has_items():
             pass  # between the label and its list, as in the kit's `design.md`; behind an item it parts two
         elif read.ends is not None:
-            files.label(read, bool(named))
+            begun = (it for it in named if read.begins_with(it))
+            files.label(read, any(not _SAYS_MORE.match(line, it.end) for it in begun))
             heads.add(first)
-        elif may and not named and _may_be_label(line, files.open):
+        elif may and not named and _may_be_label(line, files.has_inside(read)):
             files.label(read, False)
         elif files.takes(read, first is not None):
             heads.add(first)

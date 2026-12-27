@@ -2065,6 +2065,13 @@ def _line_of(lines: list[str], above: int = 0) -> int:
         ],
         ["Do not touch:", "- src/user.py", "  - the file is frozen", "- src/app.py"],
         [
+            "Files NOT to modify:",
+            "- src/user.py: shared, please",
+            "  do not change: `docs/guide.md` describes it",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "  **do not change**", "- src/app.py"],
+        [
             "- **Files NOT to modify:**",
             "  - `src/user.py`",
             "    - must not be changed: CI reads it",
@@ -2365,7 +2372,35 @@ def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
         ],
         ["   Files NOT to modify:", "- src/user.py: CI", "- src/app.py: CI"],
         ["Do not touch:", "- src/user.py", "  - frozen files:", "    - src/app.py"],
+        # So is a file behind such a reason, when the list stands below a label that is not clear.
+        [
+            "## Out of scope",
+            "",
+            "- src/user.py: shared, the public",
+            "  code must stay unchanged",
+            "- src/app.py",
+        ],
+        [
+            "**Existing files NOT to modify:**",
+            "- src/user.py: we only call it, it stays",
+            "  unchanged.",
+            "- src/app.py",
+        ],
         # A second label that is not clear, and a comment, end a list that has items.
+        [
+            "- **Files NOT to modify:**",
+            "  - src/user.py",
+            "- **Reference files (read-only):**",
+            "  - src/app.py",
+        ],
+        [
+            "**Files NOT to modify:**",
+            "- src/user.py",
+            "",
+            "**Files (read-only):**",
+            "- src/app.py",
+        ],
+        ["**Files for reference only:**", "- src/app.py"],
         [
             "Do not touch:",
             "- src/user.py",
