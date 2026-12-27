@@ -2098,17 +2098,30 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
 def _lint_data_file(
     root: Path, name: str, named: bool, since: date | None, inventory_only: bool
 ) -> _LintRun:
-    """The changelog or the hypotheses ledger, one file, linted or listed."""
+    """The changelog or the hypotheses ledger, one file, linted or listed.
+
+    Only a missing one is not found: skipped under `all`, a usage error when named. Whatever
+    else stands there and cannot be read, a pipe, a folder or a link to nothing among them,
+    prints its NOT CHECKED line and is handed back as a check that did not run."""
     path = checks.target_path(name, root)
     where = checks.display_path(path, root)
-    if not path.is_file():
-        # An explicitly named missing file is a user error. Under `all` it is not: a project
-        # may not have scaffolded every log yet, and nothing to lint is not a lint failure.
-        if named:
-            raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
-        print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0, read=False)
-    text = checks.read_text(path)
+    try:
+        text = checks.read_text(path)
+    except OSError as error:
+        if isinstance(error, FileNotFoundError) and not path.is_symlink():
+            # An explicitly named missing file is a user error. Under `all` it is not: a project
+            # may not have scaffolded every log yet, and nothing to lint is not a lint failure.
+            if named:
+                raise _UsageError(
+                    f"no such file: {where} (run `scaffold` to create it)"
+                ) from error
+            print(checks.ascii_safe(f"{where}: not found, skipped"))
+            return _LintRun(0, read=False)
+        # Its own place, not where a link points.
+        where = path.relative_to(root).as_posix()
+        why = type(error).__name__
+        print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
+        return _LintRun(0, (f"the {name} file was not read ({where})",))
     if inventory_only:
         for line in checks.heading_inventory(text, where):
             print(checks.ascii_safe(line))

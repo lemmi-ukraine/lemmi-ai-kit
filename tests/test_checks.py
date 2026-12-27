@@ -5420,6 +5420,72 @@ def test_a_folder_in_a_files_place_keeps_its_own_words(
     assert said in capsys.readouterr().out
 
 
+_DATA_FILES = {
+    "changelog": "ai-changelog.md",
+    "hypotheses": "improvement-hypotheses.md",
+}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("target", list(_DATA_FILES))
+@pytest.mark.parametrize(
+    ("shape", "why"),
+    [
+        ("a named pipe", "NotARegularFile"),
+        ("a link to a pipe", "NotARegularFile"),
+        ("a folder", ""),
+        ("a link to nothing", "FileNotFoundError"),
+        ("nothing", None),
+    ],
+)
+def test_only_a_missing_log_is_skipped(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    shape: str,
+    why: str | None,
+) -> None:
+    """The changelog and the hypotheses ledger: one that stands there and cannot be read is a check
+    that did not run, by itself, under `all` and in the inventory alike, never a file "not found"
+    behind a pass. The control is a missing one: skipped under `all`, a usage error when named."""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex"))
+    root = _project(
+        tmp_path / "project", changelog=_GOOD_CHANGELOG, hypotheses=_GOOD_HYPOTHESES
+    )
+    where = f".ai/{_DATA_FILES[target]}"
+    whole = ["lint", "all", "--project", str(root)]
+    assert main(whole) == 0
+    (root / where).unlink()
+    if shape == "a named pipe":
+        os.mkfifo(root / where)
+    elif shape == "a link to a pipe":
+        os.mkfifo(tmp_path / "pipe")
+        (root / where).symlink_to(tmp_path / "pipe")
+    elif shape == "a folder":
+        (root / where).mkdir()
+    elif shape == "a link to nothing":
+        (root / where).symlink_to(tmp_path / "nowhere")
+    capsys.readouterr()
+
+    codes = [main(whole)]
+    out = [capsys.readouterr().out]
+    for flags in ([], ["--list-entries"]):
+        codes.append(main(["lint", target, *flags, "--project", str(root)]))
+        out.append(capsys.readouterr().out)
+
+    if why is None:
+        assert codes == [0, 2, 2]
+        assert f"{where}: not found, skipped" in out[0]
+        assert "NOT CHECKED" not in "".join(out)
+        return
+    assert codes == [2, 2, 2], out
+    for said in out:
+        assert f"NOT CHECKED: {where} cannot be read ({why}" in said
+        assert f"{where}: not found" not in said
+        assert "PASSED" not in said
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no null device to link to")
 def test_a_link_to_the_null_device_is_an_empty_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
