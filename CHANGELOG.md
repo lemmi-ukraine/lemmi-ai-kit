@@ -40,7 +40,7 @@ blocks.
 ### INFRA-MODIFIED: a test that fails only on Python 3.15 now fails CI
 - **What:**
   - the Linux cell with Python 3.15 leaves the `portability` report and becomes a job of its own, `newest-python`, with no `continue-on-error`. The Windows and macOS cells stay a report that blocks nothing;
-  - `tests/test_ci_workflow_policy.py` fails when that job, or a step of it, carries `continue-on-error`, when the job carries an `if:`, and when it runs on another system than `checks`, or names no Python or the pinned one;
+  - `tests/test_ci_workflow_policy.py` fails when that job, or a step of it, carries `continue-on-error` or an `if:`, and when it runs on another system than `checks`, or names no Python or the pinned one;
   - the trap test has no step of its own in the new job: it runs inside the suite, as in `checks`;
   - `AGENTS.md` and `CONTRIBUTING.md` list the new command and say how to run it without rebuilding `.venv`;
   - `.github/dependabot.yml` sets `labels: []` for both ecosystems: it asked for a label `dependencies` that the repository does not have, and Dependabot said so in a comment on each of its 12 pull requests.

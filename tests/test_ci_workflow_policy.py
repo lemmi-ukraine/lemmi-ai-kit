@@ -17,9 +17,9 @@ holds the report job `portability` to its shape: the job itself carries
 `continue-on-error: true` and none of its steps does, and each cell differs from the gate
 job `checks` in one thing, its system or its Python (the one `.python-version` pins), so
 that a red cell names its cause. A fifth holds the job `newest-python` to being a gate:
-neither the job nor a step of it carries `continue-on-error`, the job has no `if:`, because
-a skipped job fails no run, and it runs the suite on `checks`'s system with one other
-Python, which each of its uv commands names as a literal.
+neither the job nor a step of it carries `continue-on-error` or an `if:`, because a
+skipped job or step fails no run, and it runs the suite on `checks`'s system with one
+other Python, which each of its uv commands names as a literal.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name. Of a pin's comment
@@ -567,11 +567,8 @@ def _newest_python_findings(where: str, text: str, pinned: str) -> list[str]:
     findings = [
         f"{job_where} carries `{key}`, on the job or on a step, so a run can pass while "
         "the suite fails or is not run on that Python"
-        for key, holders in (
-            ("continue-on-error", [newest, *steps]),
-            ("if", [newest]),
-        )
-        if any(key in holder for holder in holders)
+        for key in ("continue-on-error", "if")
+        if any(key in holder for holder in (newest, *steps))
     ]
     system, gate_system = _inline(newest, "runs-on"), _inline(gate, "runs-on")
     if system != gate_system:
@@ -1067,6 +1064,11 @@ _NEWEST_PLANTS: dict[str, tuple[str, str, str]] = {
     "a-condition-on-the-job": (
         _NEWEST + r"^    runs-on: [^\n]*\n)",
         "\\1    if: ${{ github.event_name == 'push' }}\n",
+        "carries `if`",
+    ),
+    "a-condition-on-the-suite-step": (
+        _NEWEST + r"^      - name: Tests \(pytest\)\n)",
+        "\\1        if: ${{ github.event_name == 'push' }}\n",
         "carries `if`",
     ),
     "no-job": (

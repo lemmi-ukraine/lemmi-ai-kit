@@ -909,7 +909,7 @@ Windows. The suite still carries Windows branches.
 CI's gates run on Linux: the job `checks` with the Python that `.python-version` pins, and the job
 `newest-python` with the newest one, `3.15`, a literal raised by hand. The second was a cell of this
 report until it met the second row of the table below. `tests/test_ci_workflow_policy.py` fails when
-a run could pass over it: `continue-on-error` on the job or on a step, an `if:` on the job, or a
+a run could pass over it: `continue-on-error` or an `if:`, on the job or on a step, or a
 command that names no Python or the pinned one. A newer Python than the job's starts as a cell of the
 report, with no counted runs.
 
