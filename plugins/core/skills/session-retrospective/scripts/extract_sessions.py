@@ -1487,7 +1487,8 @@ def process_session(
         if obj.get("gitBranch") and not sess["gitBranch"]:
             sess["gitBranch"] = obj["gitBranch"]
         if otype == "ai-title":
-            sess["title"] = obj.get("aiTitle")
+            title = obj.get("aiTitle")
+            sess["title"] = redact(title) if title else title
             continue
         if otype == "system" and obj.get("subtype") == "compact_boundary":
             # context compaction event ({"type":"system","subtype":"compact_boundary",

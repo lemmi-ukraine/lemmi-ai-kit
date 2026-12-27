@@ -530,6 +530,7 @@ def _planted_session(folder: Path, key: str) -> str:
         *[("Read", {"file_path": f"/repo/{key}.md"})] * 3,
         ("StructuredOutput", {"plain": key, "nested": {"inner": [key]}}),
     )
+    records.append({"type": "ai-title", "aiTitle": f"Try {key}"})
     add("user", {"type": "text", "text": f"please use {key} now"})
     for number, (name, given) in enumerate(calls):
         add(
