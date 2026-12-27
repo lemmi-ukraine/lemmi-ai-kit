@@ -1899,7 +1899,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     # reads `root` itself.
     store_root = root
     if "learnings" in targets:
-        store_root, note = _learnings_root(root)
+        store_root, note, _ = _learnings_root(root)
         if note:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
@@ -2413,11 +2413,13 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     )
 
 
-def _learnings_root(given: Path) -> tuple[Path, str]:
+def _learnings_root(given: Path) -> tuple[Path, str, str]:
     """The folder whose learnings store a run at the project root `given` uses (`learnings-file`
-    picks a file there, `lint learnings` reads it), and the note to print on stderr when that is
-    not `given` ("" otherwise): its kit project (`workspace.resolve_kit_project`), a listed
-    service's team project among them, else `given` when no folder holds `.ai/` or `.git`. What
+    picks a file there, `lint learnings` reads it), the note to print on stderr when that is
+    not `given` ("" otherwise), and the line `learnings-file` adds when a `.ai/` of working files
+    only was passed over on the way (`_passed_over_line`, "" otherwise): its kit project
+    (`workspace.resolve_kit_project`), a listed service's team project among them, else `given`
+    when no folder holds `.ai/` or `.git`. What
     keeps the kit project unknown (an entry beside the repository, its `.ai/` or a map file that
     cannot be read, a map refused, two maps that list the service) stops the run with exit 2,
     naming it, before anything is read or written."""
@@ -2433,9 +2435,25 @@ def _learnings_root(given: Path) -> tuple[Path, str]:
         ) from None
     root = found.path or given
     if workspace.same_path(root, given):
-        return given, ""
+        return given, "", ""
     service = f" (team project of service {found.service})" if found.service else ""
-    return root, f"kit project: {root}{service}"
+    return root, f"kit project: {root}{service}", _passed_over_line(found)
+
+
+def _passed_over_line(found: workspace.KitProject) -> str:
+    """What `learnings-file` says on stderr when the kit project's rules passed over a `.ai/` that
+    holds only working files (`workspace.WORKING_FOLDERS`), before the lesson is written: that
+    folder and its names, where the lesson goes, and the lessons folder that keeps lessons in
+    place from then on. "" when nothing was passed over."""
+    if found.passed_over is None or found.keep is None or found.path is None:
+        return ""
+    kit = found.passed_over / workspace.KIT_FOLDER
+    keep = found.keep.joinpath(*checks.LEARNINGS_STORE_DIR.split("/"))
+    return (
+        f"passed over: {kit} holds only {', '.join(found.working)}; this lesson goes to "
+        f"{found.path}: say so in your reply. To keep lessons here, make {keep}/; if the file "
+        "named below is empty, delete it; then ask again"
+    )
 
 
 def _printable_root(root: Path) -> None:
@@ -2460,9 +2478,10 @@ def _cmd_learnings_file(args: argparse.Namespace) -> int:
     of its project root (`_learnings_root`). Stdout is one line: the path from the project root
     when the kit project is that root, else the absolute path, which a relative one would not
     name. The `kit project:` note goes to stderr first, so a pick that fails is read against the
-    folder it was made in."""
+    folder it was made in; a `passed over:` line follows it once a file was picked, so the session
+    can pass on where the lesson goes, or keep it in place before it writes."""
     stem = _learnings_stem(args.task, args.topic, date.today())
-    root, note = _learnings_root(_project_root(args.project))
+    root, note, passed = _learnings_root(_project_root(args.project))
     if note:
         print(checks.ascii_safe(note), file=sys.stderr)
         _printable_root(root)
@@ -2473,6 +2492,8 @@ def _cmd_learnings_file(args: argparse.Namespace) -> int:
         return code
     if note:
         picked = str(root.joinpath(*picked.split("/")))
+    if passed:
+        print(checks.ascii_safe(passed), file=sys.stderr)
     print(picked)
     return 0
 
