@@ -296,9 +296,10 @@ the brief: apply each one to the brief you are about to send.
   session that needs the checks asks for the pull request. Before the push,
   `git log <base>..<branch> --format=%B | grep -n -i -E 'push|CI after|session|developer'` finds
   such words while an amend is still cheap.
-- **A brief that ends in a commit puts the read-through and the search for dependents before it**,
-  or allows one replacement commit: the Close block runs after the last work step, and in one run
-  its review cost a replaced commit and found a second file to change, outside the worker's set.
+- **A brief that ends in a commit or a walk of the app in a browser puts the read-through and the
+  search for dependents before it**, or allows one replacement commit or a second walk: the Close
+  block runs after the last work step, and in one run its review cost a replaced commit and found
+  a second file to change, outside the worker's set; in another, a second walk (about 20 minutes).
 - **A rule pasted into every brief must hold for every worker and every project it reaches.**
   Name the kinds of worker it goes to (a native sub-agent, each external CLI) and put the fallback,
   or a pointer to the project's own value, in the rule itself: the close block once told external
