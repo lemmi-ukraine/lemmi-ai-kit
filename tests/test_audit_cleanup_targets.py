@@ -3060,6 +3060,13 @@ def test_an_open_line_counts_with_a_path_that_a_link_encodes(
             False,
         ),
         ("docs/roadmap.md", "- ./briefs/run.md: D-3", "", False),
+        # The line leaves the record's folder first.
+        (
+            ".specs/billing/briefs/topology.md",
+            "- `cd .. && cat ./run.md`: D-3",
+            "billing",
+            False,
+        ),
         # A folder whose name holds a blank, and a path as Windows writes it.
         (
             ".specs/billing/topology.md",

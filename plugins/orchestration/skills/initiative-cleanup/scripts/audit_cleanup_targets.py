@@ -1179,7 +1179,8 @@ class _Sweep:
     def is_settled(self, line: str, path: Path) -> bool:
         """Does this line of the record `path` name the target by a path that leads to it? A path is
         followed from the record's own folder first: a nearer file of that path is another brief. One
-        with `./` or `../` is followed from the record's own folder alone."""
+        with `./` or `../` is followed from the record's own folder alone, and settles nothing in a line
+        that changes the folder."""
         for one in self.paths_for(path):
             for at in _whole_places(line, one, joined="_-./\\"):
                 places = (folder / one for folder in path.parents)
@@ -1188,7 +1189,7 @@ class _Sweep:
                     line[:at], one, path
                 ):
                     return True
-        return any(
+        return not _CD.search(line) and any(
             rest is None
             and way.startswith(("./", "../"))
             and self._is_it(path.parent, way)
