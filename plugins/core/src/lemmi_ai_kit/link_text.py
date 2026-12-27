@@ -30,7 +30,10 @@ from lemmi_ai_kit.git_objects import (
 )
 from lemmi_ai_kit.shared_branch import LINK
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
-from lemmi_ai_kit.task_files import _way  # pyright: ignore[reportPrivateUsage]
+from lemmi_ai_kit.task_files import (
+    _way,  # pyright: ignore[reportPrivateUsage]
+    one_form,
+)
 from lemmi_ai_kit.team_project import (
     _index_entries,  # pyright: ignore[reportPrivateUsage]
 )
@@ -115,22 +118,40 @@ def takes_no_write(path: Path) -> bool:
     """Whether git keeps the file at `path` as a link that this checkout holds as text, whatever stands
     there now: the link's text, that text with a line end which an editor added, a text of somebody's
     own, or nothing. The next commit makes what a write puts there the place the link leads to, and a
-    colleague's clone cannot make such a link. A link on this disk is none, as in `is_text`."""
+    colleague's clone cannot make such a link. A link on this disk is none, as in `is_text`.
+    Git may have the link under a name in other letters: another case, or an accent written apart,
+    where the disk takes the two for one file."""
     if workspace.is_link(path):
         return False
-    return _kept(path) is not None
+    here = _repository_of(path)
+    if here is None or here.name in here.links:
+        return here is not None
+    wanted = one_form(here.name).casefold()
+    return any(
+        one_form(name).casefold() == wanted and not _is_another(here.top / name, path)
+        for name in here.links
+    )
 
 
 def _held(path: Path) -> _Held | None:
     """The links of the repository that holds `path`, when `path` is one of them and is held as text;
     None for any other file, and when git does not say."""
-    return None if _text(path) is None else _kept(path)
+    held = None if _text(path) is None else _repository_of(path)
+    return held if held is not None and held.name in held.links else None
 
 
-def _kept(path: Path) -> _Held | None:
-    """As `_held`, and git is asked whatever the file at `path` holds. A folder on the way that the
-    system cannot look into, such as a link that loops, holds no repository here: whoever writes
-    names it."""
+def _is_another(first: Path, second: Path) -> bool:
+    """Whether something is at `first` that is not the file at `second`."""
+    try:
+        return not os.path.samefile(first, second)
+    except OSError:
+        return os.path.lexists(first)
+
+
+def _repository_of(path: Path) -> _Held | None:
+    """The links of the repository that holds `path`, whether or not `path` is one of them; None
+    outside of any. A folder on the way that the system cannot look into, such as a link that loops,
+    holds no repository here: whoever writes names it."""
     for top in path.parents:
         if os.path.lexists(top / workspace.GIT_ENTRY):
             break
@@ -142,8 +163,7 @@ def _kept(path: Path) -> _Held | None:
         links = _links_of(top)
         if said is not None:
             said[top] = links
-    name = path.relative_to(top).as_posix()
-    return _Held(top, name, links) if name in links else None
+    return _Held(top, path.relative_to(top).as_posix(), links)
 
 
 def _links_of(top: Path) -> frozenset[str]:

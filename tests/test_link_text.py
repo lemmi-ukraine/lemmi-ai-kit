@@ -497,6 +497,38 @@ def test_a_file_that_is_none_for_git_or_replaced_a_link_on_this_disk_is_written(
     assert git(top, "ls-tree", "HEAD", "CLAUDE.md").startswith("100644 ")
 
 
+@pytest.mark.parametrize(
+    ("inside", "typed"),
+    [
+        ("agents.md", ""),
+        ("Caf\u00e9/AGENTS.md", "CAF\u00c9"),
+        ("Caf\u00e9/AGENTS.md", "Cafe\u0301"),
+    ],
+    ids=["the file", "a folder in capitals", "a folder with its accent apart"],
+)
+def test_a_link_that_git_names_in_other_letters_is_not_written_into(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], inside: str, typed: str
+) -> None:
+    """Where the disk takes both spellings for one file, git keeps the link under its own. Where the
+    disk tells them apart, the file that was asked for is another one, and it is written."""
+    folder = Path(inside).parent
+    files: Files = {
+        inside: Link("docs/ai.md"),
+        (folder / "docs/ai.md").as_posix(): RULES,
+    }
+    top = two_clones(tmp_path, hosted(tmp_path, files))[1] / "billing"
+    held_as_text(top, files)
+    project = top / typed
+    one_file = (project / "AGENTS.md").exists()
+    project.mkdir(exist_ok=True)
+
+    code = main(["scaffold", str(project), "--reseed"])
+    out = capsys.readouterr().out
+
+    assert code == 0 and (f"\n  - AGENTS.md: {AS_TEXT}\n" in out) == one_file, out
+    assert (top / inside).read_bytes() == b"docs/ai.md"
+
+
 def test_a_link_whose_target_holds_a_line_break_is_not_written_into(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
