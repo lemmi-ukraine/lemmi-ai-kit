@@ -4,13 +4,27 @@ The records come from `process_map.py`. The checks are functions of plain record
 defect is planted in made-up ones, and nothing is patched.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
-from process_map import Gap, Phase, Skill, problems, read_records
+from process_map import (
+    COMMAND,
+    PAGE,
+    Gap,
+    Phase,
+    Records,
+    Skill,
+    page_with,
+    problems,
+    read_records,
+    render,
+    write,
+)
 
-from lemmi_ai_kit.manifest import load_manifest
+from lemmi_ai_kit.manifest import load_manifest, repository_root
 
 pytestmark = pytest.mark.whole_surface
 
@@ -219,3 +233,190 @@ def test_each_defect_is_named_once(
 )
 def test_an_allowed_entry_is_no_defect(skills: Sequence[Skill]) -> None:
     assert problems(_PHASES, skills, _GAPS) == []
+
+
+# --- the page --------------------------------------------------------------------------------
+
+_HAND_PAGE = (
+    "# The map\n\nBy hand, above.\n\n"
+    "<!-- process-map:begin (generated) -->\n"
+    "an old part\n"
+    "<!-- process-map:end -->\n\n"
+    "By hand, below.\n"
+)
+
+
+def _real_page() -> str:
+    return (repository_root() / PAGE).read_text(encoding="utf-8")
+
+
+def _block(page: str, heading: str) -> list[str]:
+    """The lines of the first fenced block below a heading of the page."""
+    lines = page.split(f"\n## {heading}\n", 1)[1].split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith("```"))
+    return lines[start + 1 : lines.index("```", start + 1)]
+
+
+def _text_boxes(lines: Sequence[str]) -> dict[str, list[str]]:
+    """Phase -> every name inside its box of the text drawing."""
+    boxes: dict[str, list[str]] = {}
+    phase = ""
+    for line in lines:
+        title = re.match(r"┌─ \d+ ([A-Z-]+): ", line)
+        if title:
+            phase = title.group(1).lower()
+            boxes[phase] = []
+        elif line.startswith("│"):
+            boxes[phase] += re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", line[18:])
+    return boxes
+
+
+def test_the_page_shows_the_registry_of_today() -> None:
+    records = read_records()
+    page = _real_page()
+
+    written = page_with(page, render(records.phases, records.skills, records.gaps))
+
+    assert page == written, f"{PAGE} is old; write it again: {COMMAND}"
+
+
+def test_the_command_writes_an_old_part_and_nothing_else(tmp_path: Path) -> None:
+    page = tmp_path / "map.md"
+    page.write_bytes(_HAND_PAGE.encode("utf-8"))
+    records = Records(_PHASES, _SKILLS, _GAPS)
+
+    assert write(page, records) == 0
+    written = page.read_bytes().decode("utf-8")
+    head, tail = _HAND_PAGE.split("an old part\n")
+    assert written == f"{head}\n{render(_PHASES, _SKILLS, _GAPS)}\n{tail}"
+
+    assert write(page, records) == 0
+    assert page.read_bytes().decode("utf-8") == written
+
+
+@pytest.mark.parametrize(
+    ("text", "skills"),
+    [
+        pytest.param(
+            _HAND_PAGE.replace("<!-- process-map:end -->\n", ""),
+            _SKILLS,
+            id="no end marker",
+        ),
+        pytest.param(
+            _HAND_PAGE.replace("an old part\n", "<!-- process-map:begin -->\n"),
+            _SKILLS,
+            id="two begin markers",
+        ),
+        pytest.param(
+            _HAND_PAGE,
+            (*_SKILLS, _skill("lost-check", internal=True)),
+            id="a registry with a defect",
+        ),
+    ],
+)
+def test_the_command_stops_and_changes_nothing(
+    tmp_path: Path, text: str, skills: tuple[Skill, ...]
+) -> None:
+    page = tmp_path / "map.md"
+    page.write_bytes(text.encode("utf-8"))
+
+    assert write(page, Records(_PHASES, skills, _GAPS)) == 2
+
+    assert page.read_bytes() == text.encode("utf-8")
+
+
+def test_the_picture_shows_each_phase_once() -> None:
+    records = read_records()
+    lines = _block(_real_page(), "The picture")
+    box = re.compile(r'    ([a-z-]+)(?:\["|\(")(.*)(?:"\]|"\))')
+    boxes = [match for line in lines if (match := box.fullmatch(line))]
+    ids = [phase.id for phase in records.phases]
+
+    assert [match.group(1) for match in boxes] == ids
+    assert 0 < len(boxes) <= 12
+    listed: list[str] = []
+    for phase, match in zip(records.phases, boxes, strict=True):
+        parts = match.group(2).split("<br/>")
+        here = [skill for skill in records.skills if skill.phase == phase.id]
+        missing = sum(gap.phase == phase.id for gap in records.gaps)
+        assert parts[1] == f"<i>{phase.question}</i>"
+        assert parts[-1].startswith(f"{len(here)} skill")
+        assert (f", {missing} step" in parts[-1]) == bool(missing)
+        flows = parts[2].split(", ") if len(parts) == 4 else []
+        assert sorted(flows) == sorted(skill.name for skill in here if skill.workflow)
+        listed += flows
+    assert sorted(listed) == sorted(s.name for s in records.skills if s.workflow)
+
+    # Every other line is the setting, the head, or an arrow between known phases.
+    rest = [line for line in lines if not box.fullmatch(line)]
+    assert rest[0].startswith("%%{init:") and rest[1] == "flowchart TB"
+    arrows = rest[2:]
+    for arrow in arrows:
+        assert set(re.split(r" -->? | -\.-> ", arrow.strip())) <= set(ids), arrow
+    for phase in records.phases:
+        if phase.loop is not None:
+            start, back = phase.loop
+            assert f"    {start} --> {phase.id} -.-> {back}" in arrows
+
+
+def test_the_text_names_each_skill_and_missing_step_once() -> None:
+    records = read_records()
+    lines = _block(_real_page(), "The same as text, with every skill")
+
+    boxes = _text_boxes(lines)
+
+    assert list(boxes) == [phase.id for phase in records.phases]
+    for phase in records.phases:
+        expected = [s.name for s in records.skills if s.phase == phase.id]
+        expected += [gap.id for gap in records.gaps if gap.phase == phase.id]
+        assert sorted(boxes[phase.id]) == sorted(expected), phase.id
+    assert len(lines) <= 90
+    assert max(len(line) for line in lines) <= 80
+
+
+@pytest.mark.parametrize(
+    ("phases", "skills", "limit"),
+    [
+        pytest.param(
+            _PHASES,
+            (*_SKILLS, _skill("x" * 70)),
+            "the limit is 80",
+            id="a name of 70 letters",
+        ),
+        pytest.param(
+            _PHASES,
+            (*_SKILLS, *(_skill(f"made-up-skill-number-{n:03}") for n in range(200))),
+            "the limit is 90",
+            id="200 skills in one phase",
+        ),
+        pytest.param(
+            tuple(Phase(f"phase-{n}", "Why?") for n in range(13)),
+            (),
+            "the limit is 12",
+            id="13 phases",
+        ),
+    ],
+)
+def test_a_drawing_over_a_limit_is_refused(
+    phases: Sequence[Phase], skills: Sequence[Skill], limit: str
+) -> None:
+    with pytest.raises(ValueError, match=limit):
+        render(phases, skills, ())
+
+
+def test_a_skill_that_moves_is_shown_under_its_new_pack_and_folder() -> None:
+    link = "../plugins/learning/skills/end-task/SKILL.md"
+    moved = _with_skill("end-task", pack="learning", link=link)
+
+    before = render(_PHASES, _SKILLS, _GAPS)
+    after = render(_PHASES, moved, _GAPS)
+
+    def row(part: str) -> str:
+        return next(line for line in part.split("\n") if line.startswith("│ learning"))
+
+    assert "│ learning" not in before
+    assert "end-task" in row(after)
+    assert _text_boxes(_block(f"\n{after}", "The same as text, with every skill"))[
+        "close"
+    ] == ["end-task", "deployment"]
+    assert f"| close | [end-task]({link}) | task | learning |" in after
