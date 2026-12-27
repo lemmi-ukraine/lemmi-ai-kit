@@ -358,7 +358,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
-| Finished artifact read end to end (as it now stands, after the last edit) | yes/no | {what was read, whole} |
+| Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 
 ### 1. High-Level Assessment
 {Summary of conceptual review findings}
