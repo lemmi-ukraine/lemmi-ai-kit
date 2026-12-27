@@ -23,9 +23,10 @@ It is `no` when a task path has uncommitted changes, or when the session declare
 that still runs (`--running`, repeatable): its own background jobs and agents, which no command here
 can see. Notes, never a `no`: the commits not yet pushed, checked after a `git fetch` with prompts off
 and a 30-second limit that ends what git started too (a fetch that fails or times out says the push
-state is unknown), and the task's lessons. The operator pushes, and may keep the lessons
-uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
-another session's work in a shared checkout, is not the task's and does not count.
+state is unknown), and the task's lessons, except that a pipe, a socket or a device in the place of a
+lessons file is a `no` (below). The operator pushes, and may keep the lessons uncommitted, so neither
+is a reason to keep a session open. A file outside `--paths`, such as another session's work in a
+shared checkout, is not the task's and does not count.
 
 So no lessons path is a task path, and a session need not pass one. A lessons path is the legacy
 buffer `.ai/learnings.md`, the store `.ai/learnings/` or a path in it, read from the root:
@@ -136,9 +137,10 @@ file is missing (`nothing_at`).
 
 A pipe, a socket or a device in the place of the buffer or of one of the task's files, or a link that
 leads to one, is not opened, because a read of it can wait for ever. The count is unknown then, and
-the line is `no`, naming it, also when another of these files could not be read either. A link to
-`/dev/stdin`, `/dev/fd/<n>` or `/proc/<n>/fd/<n>`, by further links too, counts as one also when the
-null device or a file stands behind it. A link to the null device itself is an empty file.
+the line is `no`, naming it and what to do, also when another of these files could not be read
+either. A link to `/dev/stdin`, `/dev/fd/<n>` or `/proc/<n>/fd/<n>`, by further links too, counts as
+one also when the null device or a file stands behind it. A link to the null device itself is an
+empty file.
 
 It reads the files of the checkout it runs in, and its kit project's: a build clone holds the task's
 commits but not the session's lessons, so run it where the session wrote them (with --paths) and
@@ -1295,8 +1297,11 @@ def kit_lessons(kit: Path, slug: str) -> int:
 
 
 def no_regular_file(exc: Unreadable) -> str | None:
-    """The reason for `no` when the store holds a pipe, a socket or a device, else None."""
-    return str(exc) if isinstance(exc, NotARegularFile) else None
+    """The reason for `no`, with the way out, when the store holds a pipe, a socket or a device,
+    else None."""
+    if not isinstance(exc, NotARegularFile):
+        return None
+    return f"{exc}: put a regular file in its place or remove it"
 
 
 def lessons_note(

@@ -284,7 +284,7 @@ deny list below exists**.
   `Made-with` or `Assisted-by` trailer, or a line that starts "Generated with" or "Generated
   by" and goes on with an AI tool's name). Each finding names the commit, the file or message,
   the line and the class, never the text it matched; a credential in a file's name is masked
-  there.
+  there, in most forms (the script names the others), and one in a branch name is not.
 - **What it does not read.** File paths, branch and tag names, annotated-tag messages, author
   names and e-mail addresses, and the files git calls binary, which can be text files that an
   attribute (`-diff`) or `core.bigFileThreshold` hides: it prints how many and the paths of

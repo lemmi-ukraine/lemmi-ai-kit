@@ -28,11 +28,15 @@ allowlist included, imported and never copied:
 
 **What it does not read.** Path, branch and tag names, annotated-tag messages, author names and
 e-mail addresses, files git calls binary (it prints their paths), and the letters outside ASCII
-of a file that is not UTF-8. A path it prints has its credentials masked. A credential with a
-sign written as `%5F`, `&#95;`, `\\x5f` or `\\u005f`, or with a `-` or a `.` that Markdown wrote
-`\\-` or `\\.`, can pass. Home paths in messages are left out, as the message test leaves them
-out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan (`.sh`, `.html`,
-no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in CI.
+of a file that is not UTF-8. A credential with a sign written as `%5F`, `&#95;`, `\\x5f` or
+`\\u005f`, or with a `-` or a `.` that Markdown wrote `\\-` or `\\.`, can pass. Home paths in
+messages are left out, as the message test leaves them out. So are paths and `_INTERNAL_IDS` in a
+file kind their tests do not scan (`.sh`, `.html`, no suffix), and the other shapes of
+`_FORBIDDEN`, which those tests check in CI.
+
+**What a printed line can still show.** A path is printed with its credentials masked
+(`leak_check.masked_name`), but a quoted `private_key` field, or a key glued to other letters, in
+the name of a file can stay readable. A branch name is printed as it is, with any key in it.
 
 **The deny list** is `info/push-deny-list` in the clone's git folder, never in the tree: one
 UTF-8 entry per line, `#` starting a comment line. An absent list refuses; an empty one states

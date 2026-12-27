@@ -372,6 +372,8 @@ def test_a_staged_change_of_an_ignored_path_still_says_no(tmp_path: Path) -> Non
 
 _TASK = "alpha-task"
 _STORE_NOTE = "lesson(s) for {slug} in .ai/learnings.md and .ai/learnings/"
+# What the reason for `no` adds behind the name of a lessons file that is a pipe or a device.
+_WAY_OUT = ": put a regular file in its place or remove it"
 
 
 def _entry(title: str, context: str, category: str, extra: str = "") -> str:
@@ -688,7 +690,7 @@ def test_a_link_to_what_the_caller_holds_open_is_a_no(
             )
         line = out.read_text(encoding="utf-8")
         why = "cannot read .ai/learnings.md (not a regular file)"
-        assert line.startswith(f"Safe to close: no - {why}; "), (given, line)
+        assert line.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), (given, line)
         assert re.search(r"\d+ lesson", line) is None, (given, line)
 
 
@@ -712,8 +714,9 @@ def test_an_unreadable_buffer_hides_no_pipe_in_the_tasks_own_file(
 
     os.mkfifo(root / ".ai" / "learnings" / f"{_TASK}--7.md")
     done = _run(root, *group, "--paths", "task.py", slug=_TASK)
-    why = f"cannot read .ai/learnings/{_TASK}--7.md (not a regular file)"
-    assert done.stdout.startswith(f"Safe to close: no - {why}"), done
+    kit = f" in the kit project {os.path.realpath(root)}" if form == "groups" else ""
+    why = f"cannot read .ai/learnings/{_TASK}--7.md (not a regular file){kit}"
+    assert done.stdout.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), done
     assert re.search(r"\d+ lesson", done.stdout) is None, done
 
 
@@ -830,8 +833,9 @@ def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
     assert linked == alone
     assert emptied.startswith("Safe to close: yes - "), emptied
     assert re.search(rf"\b[0-5] lesson\(s\) for {_TASK} in ", emptied), emptied
-    why = f"cannot read {place} (not a regular file)"
-    assert refused.startswith(f"Safe to close: no - {why}"), refused
+    kit = f" in the kit project {os.path.realpath(root)}" if form == "groups" else ""
+    why = f"cannot read {place} (not a regular file){kit}"
+    assert refused.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), refused
     assert f"lesson count for {_TASK} unknown: {why}" in refused, refused
     assert re.search(r"\d+ lesson", refused) is None, refused
 
@@ -1441,13 +1445,15 @@ def test_a_pipe_in_the_team_projects_store_is_a_no_in_a_listed_service(
 
     for form in (["--no-fetch"], ["--repo", "."]):
         done = _run(orders, *form, "--paths", "AGENTS.md", slug="demo-task")
-        assert done.stdout.startswith(f"Safe to close: no - {why}{team}; "), done
+        assert done.stdout.startswith(f"Safe to close: no - {why}{team}{_WAY_OUT}; "), (
+            done
+        )
         assert f"lesson count for demo-task unknown: {why}{team}" in done.stdout, done
 
     # A store of the service that cannot be read hides no pipe in the team project's.
     (orders / ".ai").write_text("not a folder\n", encoding="utf-8", newline="\n")
     done = _run(orders, "--no-fetch", "--paths", "AGENTS.md", slug="demo-task")
-    assert done.stdout.startswith(f"Safe to close: no - {why}{team}; "), done
+    assert done.stdout.startswith(f"Safe to close: no - {why}{team}{_WAY_OUT}; "), done
 
 
 @pytest.mark.usefixtures("isolated_git")
