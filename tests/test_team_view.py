@@ -1910,6 +1910,32 @@ def test_a_folder_that_holds_a_service_beside_its_own_checkout_answers_for_itsel
     assert not [line for line in told if "main checkout" in line]
 
 
+@pytest.mark.parametrize("beside", [("billing", "catalog", "orders"), ("orders",)])
+def test_an_extra_checkout_that_is_asked_itself_names_the_folder_of_the_services_beside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], beside: tuple[str, ...]
+) -> None:
+    """The specs layout again, and the run gets the checkout in place of the folder above it. The
+    control is the main checkout asked the same way, whose words stand here too: no service is called
+    missing. With no service beside this checkout the main one's are the answer."""
+    folder, project = local_team(tmp_path, capsys, "specs")
+    (tmp_path / "catalog").rename(folder / "catalog")
+    extra = tmp_path / "second" / "team-specs"
+    extra.parent.mkdir()
+    extra_checkout(project, extra)
+    here, main_one = (Team(capsys, one, one) for one in (extra, project))
+    assert here.view()["billing"].freshness == "unchanged"
+    asked = tail_of(main_one.printed()), scan_of(capsys, project)
+    for name in beside:
+        (folder / name).rename(extra.parent / name)
+    assert (tail_of(here.printed()), scan_of(capsys, extra)) == asked
+    assert asked[1][0] == 2
+    assert "give that folder as --workspace" in "\n".join(here.view().lines)
+    above = Team(capsys, extra.parent, extra)
+    assert {row.service for row in above.view().rows if row.cloned != "no"} == set(
+        beside
+    )
+
+
 def test_an_extra_checkout_of_a_monorepo_answers_for_its_own_folders(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1994,7 +2020,8 @@ def test_an_extra_checkout_is_judged_by_the_findings_the_team_accepted(
     accepted = "accepted-findings.json"
     assert scan_of(capsys, folder, "--write-baseline")[0] == 0
     Team(capsys, folder, project).commit("2026-11-10")
-    extra = extra_checkout(project, tmp_path / "extra")
+    # In a folder of its own: beside it no service may lie, and `local_team` puts one in `tmp_path`.
+    extra = extra_checkout(project, tmp_path / "elsewhere" / "extra")
     before = (project / accepted).read_bytes()
     assert before.count(b'"check"') == 2  # catalog has no folder, and orders changed
     code, lines = scan_of(capsys, extra, "--baseline")

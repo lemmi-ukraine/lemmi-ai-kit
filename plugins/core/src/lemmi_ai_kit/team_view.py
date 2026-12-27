@@ -141,16 +141,25 @@ def services_of(
     """Where the services of the map `block` are for a run on the workspace `folder`: in it, or, for
     a map in an extra checkout of the team project, in or beside the main one, as `team-project
     status` finds them; another extra checkout that lies there is a copy and no service. A folder
-    that holds a service of the map answers for itself: it can be a second full workspace. Could not
-    measure as `service_index.service_scan`, `service_index.services_are_here` and
+    that holds a service of the map answers for itself: it can be a second full workspace. So can the
+    folder that an extra checkout lies in: `service_index.services_are_here` then names it as the one
+    to give, unless the main checkout has its services there too. Could not measure as
+    `service_index.service_scan`, `service_index.services_are_here` and
     `team_project.services_at_main` are."""
     tracked = block.tracked_location
-    here = {
-        found.name for found in workspace.scan_workspace(folder, tracked).repositories
-    }
-    if here.isdisjoint(row.service for row in rows):
+
+    def holds_a_service(place: Path) -> bool:
+        found = workspace.scan_workspace(place, tracked).repositories
+        return not {one.name for one in found}.isdisjoint(row.service for row in rows)
+
+    if not holds_a_service(folder):
         place = team_project.services_at_main(block, rows)
-        if place is not None:
+        near = tracked.parent
+        if place is not None and (
+            workspace.same_path(*place)
+            or workspace.same_path(place[0], near)
+            or not holds_a_service(near)
+        ):
             services, main = place
             where = "in" if workspace.same_path(services, main) else "beside"
             scan = service_index.service_scan(services, main)
