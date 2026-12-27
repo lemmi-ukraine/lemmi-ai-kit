@@ -12,7 +12,7 @@ repository, and compares it with the same run outside a hook. Git makes the two 
 - a commit in a linked worktree sets `GIT_DIR` too.
 
 A folder whose git folder only `GIT_DIR` names cannot be told from such a hook, so its answer
-changes, and the last two tests hold that the text then says the variable is not used. For
+changes, and the tests at the end hold that the text then says the variable is not used. For
 `check_report.py` and the share no such folder is a repository, with the variable or without.
 
 `cite-check`, `lint body`, `lint instructions`, `publish-check` and `review_weight.py` have tests
@@ -21,6 +21,7 @@ of their own for this, each beside the rest of its command's.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -224,11 +225,14 @@ def _stranger(root: Path, env: Mapping[str, str]) -> Path:
     return root
 
 
-def _run(case: _Case, root: Path, env: Mapping[str, str]) -> str:
-    """What the case's run prints from its own project, then its exit code."""
+def _run(
+    case: _Case, root: Path, env: Mapping[str, str], at: Path | None = None
+) -> str:
+    """What the case's run prints from its own project, or from the folder `at`, then its exit
+    code."""
     done = subprocess.run(
         [sys.executable, "-B", *case.command(root)],
-        cwd=root,
+        cwd=at or root,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -616,3 +620,164 @@ def test_a_refusal_for_a_bare_git_folder_names_the_git_dir_that_is_not_used(
     assert without.count("exited 128") == 2 and _NOT_USED not in without, without
     assert told.count(f"; {_NOT_USED}") == 2, told
     assert told.replace(f"; {_NOT_USED}", "") == without
+
+
+# --- a yes that may be another repository's -----------------------------------------------------
+
+
+def _kit(*args: str) -> Callable[[Path], list[str]]:
+    return lambda root: ["-m", "lemmi_ai_kit", *args, "--project", str(root)]
+
+
+_DRAIN = _CORE_SKILLS / "learning-consolidator" / "scripts" / "drain_audit.py"
+_MARKET = {"name": "m", "plugins": [{"name": "core", "source": "./plugins/core"}]}
+_PACK = json.dumps({"name": "core", "version": "1.0.0"})
+# Each run that passes because the repository it asks holds what the case tracks. The drain audit
+# takes the project from the folder of its own file, so the project holds a copy of it.
+_PASSES: dict[str, _Case] = {
+    "buffer_table": _CASES["buffer_table"],
+    "validate_register": _CASES["validate_register"],
+    "verify_no_code_change": _Case(
+        {"a.py": "a = 1\n"},
+        lambda root: _script(
+            _FLOW_SCRIPTS, "verify_no_code_change.py", "HEAD", "./a.py"
+        ),
+        "identical=1  changed=0  missing=0",
+    ),
+    "drain_audit": _Case(
+        {
+            "tools/drain_audit.py": _DRAIN.read_text(encoding="utf-8"),
+            ".ai/before.md": "### [2031-02-19] A lesson\n- **Finding**: `a_token_x`\n",
+            "docs/home.md": "The rule names `a_token_x`.\n",
+        },
+        lambda root: _script(
+            root / "tools", "drain_audit.py", ".ai/before.md", ":/the start"
+        ),
+        "CANDIDATE LOSS   : 0",
+    ),
+    "lint handoffs": _Case(
+        {".ai/handoffs/README.md": "x\n"},
+        _kit("lint", "handoffs", "--resolve-anchors"),
+        "remotes 0, tags 1,",
+    ),
+    "lint instructions": _Case(
+        {"AGENTS.md": "# Rules\n", ".codex/config.toml": "project_doc_max_bytes = 9\n"},
+        _kit("lint", "instructions"),
+        "from .codex/config.toml (tracked",
+    ),
+    "lint body": _Case(
+        {"body.md": "It names nobody.\n"},
+        _kit("lint", "body", "body.md", "--strict"),
+        "names: checked 1 name from ",
+    ),
+    "cite-check": _Case(
+        {"docs/a.md": "one\n", "doc.md": "See docs/a.md:1.\n"},
+        _kit("cite-check", "doc.md", "--at", "HEAD"),
+        "CITE-CHECK PASSED",
+    ),
+    "publish-check": _Case(
+        {
+            ".claude-plugin/marketplace.json": json.dumps(_MARKET),
+            ".agents/plugins/marketplace.json": json.dumps(_MARKET),
+            "plugins/core/.claude-plugin/plugin.json": _PACK,
+            "plugins/core/.codex-plugin/plugin.json": _PACK,
+        },
+        lambda root: ["-m", "lemmi_ai_kit", "publish-check", "--repo", str(root)],
+        "core: 1.0.0, set at ",
+    ),
+}
+
+
+def _holding(top: Path, env: Mapping[str, str], case: _Case, below: str) -> Path:
+    """A repository at `top` that holds what the case tracks in the folder `below`, which it
+    returns, with a tag and a list of names for `lint body`."""
+    top.mkdir(parents=True)
+    _git(top, env, "init", "-q")
+    _git(top, env, "commit", "-q", "--allow-empty", "-m", "the start")
+    _write(top, "a.py", "a = 1\n")
+    for relative, text in case.tracked.items():
+        _write(top, f"{below}/{relative}", text)
+    _git(top, env, "add", "-A", "-f")
+    _git(top, env, "commit", "-q", "-m", "the project")
+    _git(top, env, "tag", "kept")
+    _write(top, ".git/info/pr-body-deny-list", "A Name\n")
+    return top / below
+
+
+@pytest.mark.parametrize("name", list(_PASSES))
+def test_a_yes_of_the_repository_around_the_project_names_the_git_dir(
+    tmp_path: Path, name: str
+) -> None:
+    """The project holds no commit, and only `GIT_DIR` names its git folder. The checkout around it
+    holds the same files, so the answer is that one's yes, and it says that the variable is not
+    used: each of these passed without a word. The controls are the same run without the variable,
+    and the project's own answer, through a `.git` file, which is no yes."""
+    case = _PASSES[name]
+    env = _environment(tmp_path / "host")
+    root = _holding(tmp_path / "around", env, case, "asked")
+    _git(root, env, "init", "-q")
+    apart = tmp_path / "apart.git"
+    (root / ".git").rename(apart)
+
+    without = _run(case, root, env)
+    told = _run(case, root, {**env, "GIT_DIR": str(apart), "GIT_WORK_TREE": str(root)})
+    nowhere = _run(case, root, {**env, "GIT_DIR": str(tmp_path / "nowhere")})
+    (root / ".git").write_text(f"gitdir: {apart.as_posix()}\n", encoding="utf-8")
+    own = _run(case, root, env)
+
+    assert case.says in without and _NOT_USED not in without, without
+    assert case.says in told and _NOT_USED in told, told
+    assert nowhere == told
+    expected = without.splitlines()
+    lines = [line.replace(f"; {_NOT_USED}", "") for line in told.splitlines()]
+    assert [line for line in lines if line in expected] == expected, told
+    assert case.says not in own, own
+
+
+@pytest.mark.parametrize("name", list(_PASSES))
+def test_a_yes_in_a_hook_of_the_projects_own_repository_adds_nothing(
+    tmp_path: Path, name: str
+) -> None:
+    """In an ordinary hook `GIT_DIR` names the very repository that answers, also for a project below
+    its top and for a relative value, which counts from the folder the run starts in. There every
+    answer is the one that the same run gives without the variable."""
+    case = _PASSES[name]
+    env = _environment(tmp_path / "host")
+    top = tmp_path / "own" / "top"
+    main = _holding(top, env, case, "proj")
+    said, alone = tmp_path / "said.txt", tmp_path / "alone.txt"
+    if {"--project", "--project-root", "--repo"} & {*case.command(main)}:
+        relative = _run(case, main, {**env, "GIT_DIR": ".git"}, at=top)
+        assert relative == _run(case, main, env, at=top)
+        assert case.says in relative, relative
+    project = top.parent / "linked" / "proj"
+
+    both = [
+        *_hook_lines(case, project, said),
+        "unset GIT_DIR",
+        *_hook_lines(case, project, alone),
+    ]
+    given = _commit_with_hook(top, env, "linked worktree", both)
+
+    assert given == _FORMS["linked worktree"]
+    inside = said.read_text(encoding="utf-8")
+    assert inside == alone.read_text(encoding="utf-8")
+    assert case.says in inside and _NOT_USED not in inside, inside
+
+
+@pytest.mark.parametrize("name", list(_PASSES))
+def test_a_yes_at_the_top_of_a_repository_adds_nothing(
+    tmp_path: Path, name: str
+) -> None:
+    """A project with a git folder of its own answers for itself, whatever `GIT_DIR` names, so a
+    hook of another repository changes no word of it."""
+    case = _PASSES[name]
+    env = _environment(tmp_path / "host")
+    root = _holding(tmp_path / "asked", env, case, ".")
+    stranger = _stranger(tmp_path / "stranger", env)
+
+    alone = _run(case, root, env)
+
+    assert case.says in alone, alone
+    for given in (stranger / ".git", tmp_path / "nowhere"):
+        assert _run(case, root, {**env, "GIT_DIR": str(given)}) == alone

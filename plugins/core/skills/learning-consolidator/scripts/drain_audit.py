@@ -245,6 +245,12 @@ INDEX_NOT_USED_NOTE = (
     "another working tree of this one, so the audit reads this project's own index."
 )
 
+GIT_DIR_NOT_USED_NOTE = (
+    "NOTE: GIT_DIR is set and is not used: the audit reads the repository around this folder, which "
+    "GIT_DIR does not name. If the folder in GIT_DIR is the project's own git folder, name it in a "
+    "`.git` file at the project's root."
+)
+
 NO_REF_MESSAGE = (
     "no base ref given. The audit is sound only against the lines a drain ADDED, so pass "
     "the commit to compare with as the second argument: HEAD while the promotions are "
@@ -657,6 +663,34 @@ def strangers_index(root: Path) -> bool:
         return proc.returncode == 0 and not os.path.samefile(folder, own)
     except OSError:  # no git, or a git folder whose name cannot be read
         return False
+
+
+def another_git_dir(root: Path) -> bool:
+    """Whether a yes for `root` may be another project's: `GIT_DIR`, which was left out, names another
+    git folder than the repository around `root`, and may name the project's own. No in a hook of
+    that repository, where both are one folder, and no for a `root` at the top of one."""
+    given = os.environ.get("GIT_DIR")
+    if given is None:
+        return False
+    kept = {name: value for name, value in os.environ.items() if name not in PINNED}
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    try:
+        # A relative `GIT_DIR` counts from the folder this process runs in.
+        own, named = (
+            subprocess.run(
+                [find_program("git"), *question],
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="surrogateescape",
+            ).stdout.split("\n")
+            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
+        )
+        return own[0] != "" and not os.path.samefile(own[1], named[1])
+    except (OSError, IndexError):
+        return True  # `GIT_DIR` names no git folder
 
 
 def git_environment(root: Path) -> dict[str, str]:
@@ -1087,6 +1121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         if strangers_index(root):
             print(INDEX_NOT_USED_NOTE, file=sys.stderr)
+        if another_git_dir(root):
+            print(GIT_DIR_NOT_USED_NOTE, file=sys.stderr)
         hay = load_added_targets(root, args.base_ref, snapshot, globs)
         if hay is None:
             print(

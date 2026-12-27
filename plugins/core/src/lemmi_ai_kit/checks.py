@@ -2197,6 +2197,35 @@ def unused_git_dir() -> str:
     return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
+def another_git_dir(root: Path) -> bool:
+    """Whether a yes for `root` may be another project's: `GIT_DIR`, which was left out, names another
+    git folder than the repository around `root`, and may name the project's own. No in a hook of
+    that repository, where both are one folder, and no for a `root` at the top of one."""
+    given = os.environ.get("GIT_DIR")
+    if given is None:
+        return False
+    kept = git_environment()
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    try:
+        # A relative `GIT_DIR` counts from the folder this process runs in.
+        own, named = (
+            subprocess.run(
+                [find_program("git"), *question],
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="surrogateescape",
+                timeout=_GIT_TIMEOUT_SECONDS,
+            ).stdout.split("\n")
+            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
+        )
+        return own[0] != "" and not os.path.samefile(own[1], named[1])
+    except (OSError, subprocess.SubprocessError, IndexError):
+        return True  # `GIT_DIR` names no git folder
+
+
 class AnchorState(Enum):
     """What git says about one anchor.
 
@@ -2233,30 +2262,32 @@ _NOT_CHECKED = AnchorVerdict(AnchorState.NOT_CHECKED)
 
 @dataclass(frozen=True)
 class RefCensus:
-    """How many refs each namespace held when the run asked git, as `describe` prints them."""
+    """How many refs each namespace held when the run asked git, as `describe` prints them, and
+    what the line adds where they may be another project's (`another_git_dir`)."""
 
     heads: int
     remotes: int
     tags: int
     backups: int
     other: int
+    unused: str = ""
 
     @classmethod
-    def of(cls, refs: Sequence[str]) -> RefCensus:
+    def of(cls, refs: Sequence[str], unused: str = "") -> RefCensus:
         """Count full ref names by the namespace each sits under. A ref sits under one."""
         heads = sum(ref.startswith(_HEADS_PREFIX) for ref in refs)
         remotes = sum(ref.startswith(_REMOTES_PREFIX) for ref in refs)
         tags = sum(ref.startswith(_TAGS_PREFIX) for ref in refs)
         backups = sum(ref.startswith(BACKUP_REF_PREFIXES) for ref in refs)
         other = len(refs) - heads - remotes - tags - backups
-        return cls(heads, remotes, tags, backups, other)
+        return cls(heads, remotes, tags, backups, other, unused)
 
     def describe(self) -> str:
         """The one line a run prints, so a reader can tell what the classes were judged against."""
         return (
             f"anchor refs seen: heads {self.heads}, remotes {self.remotes}, "
             f"tags {self.tags}, backups {self.backups}, other {self.other} "
-            f"(backups: {', '.join(BACKUP_REF_PREFIXES)})"
+            f"(backups: {', '.join(BACKUP_REF_PREFIXES)}){self.unused}"
         )
 
 
@@ -2321,7 +2352,8 @@ class AnchorResolver:
             except _GitUnavailable as exc:
                 self.not_checked = str(exc)
             else:
-                self._census = RefCensus.of(refs)
+                unused = unused_git_dir() if another_git_dir(self.root) else ""
+                self._census = RefCensus.of(refs, unused)
         return self._census
 
     def _classify(self, token: str) -> AnchorVerdict:
@@ -3516,7 +3548,7 @@ def _config_tracking(root: Path) -> str:
     `AnchorResolver` starts git. A git that fails, cannot start or does not answer in time is
     an answer of its own, never tracked or untracked. For a work tree that only `GIT_DIR` leads to,
     the repository around it answers, or none, so an answer other than tracked names that variable
-    (`unused_git_dir`)."""
+    (`unused_git_dir`), and tracked does where it may be that repository's (`another_git_dir`)."""
     try:
         done = subprocess.run(
             [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
@@ -3529,7 +3561,7 @@ def _config_tracking(root: Path) -> str:
     except (OSError, subprocess.SubprocessError):
         return CONFIG_UNANSWERED
     if done.returncode == 0 and done.stdout:
-        return CONFIG_TRACKED
+        return CONFIG_TRACKED + (unused_git_dir() if another_git_dir(root) else "")
     answer = CONFIG_UNTRACKED if done.returncode == 0 else CONFIG_UNANSWERED
     return f"{answer}{unused_git_dir()}"
 

@@ -21,6 +21,7 @@ from typing import Any
 
 from flow_support import (
     Once,
+    another_git_dir,
     find_program,
     git_environment,
     probe_project,
@@ -689,6 +690,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     findings = validate(args.document, args.flows_root, args.code_root, index=code)
     visible = [f for f in findings if args.check is None or f.check == args.check]
     render_findings(args.document, visible, code.not_checked)
+    # A path that is not tracked says it in its finding.
+    if any(_TRACKED_CACHE.values()) and another_git_dir(REPO_ROOT):
+        print(
+            f"cited paths looked up in the repository around the project{unused_git_dir()}"
+        )
     flagged = bool(code.not_checked) and any(f.needs_index for f in visible)
     # With no flagged Symbol, the run keeps its exit code and names what the index could not
     # read; a run limited to a check that reads no symbol has nothing to name.

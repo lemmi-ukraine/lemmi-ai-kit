@@ -80,11 +80,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit.checks import git_environment, unused_git_dir
+from lemmi_ai_kit.checks import another_git_dir, git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 
 _GIT_TIMEOUT_SECONDS = 30
@@ -153,7 +153,8 @@ class ProbeResult:
 
 @dataclass(frozen=True)
 class VersionDrift:
-    """One pack's version string, the commits that set it, and what changed since.
+    """One pack's version string, the commits that set it, what changed since, and what the summary
+    adds where those commits may be another repository's (`checks.another_git_dir`).
 
     `set_at` is empty while the version is in no commit yet: a restamp still sitting in
     the working tree, which the working-tree probe already blocks on.
@@ -163,6 +164,7 @@ class VersionDrift:
     version: str
     set_at: tuple[str, ...]
     paths: tuple[str, ...]
+    unused: str = ""
 
     @property
     def blocks(self) -> bool:
@@ -175,7 +177,7 @@ class VersionDrift:
             return f"{self.pack}: {self.version} is in no commit yet, so nothing to compare"
         where = ", ".join(sha[:7] for sha in self.set_at)
         since = f"{len(self.paths)} changed since" if self.paths else "unchanged since"
-        return f"{self.pack}: {self.version}, set at {where}: {since}"
+        return f"{self.pack}: {self.version}, set at {where}: {since}{self.unused}"
 
 
 @dataclass(frozen=True)
@@ -232,9 +234,9 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
 
     A hook's `GIT_DIR` does not choose the repository (`git_environment`). For a checkout that
     only `GIT_DIR` leads to, the repository around it answers, or none: a refusal then names
-    the variable, and where the one around it tracks the payload too, that one is measured
-    without a word. The check can then pass on a file that the checkout's own repository does
-    not track, when the one around it does.
+    the variable, and where the one around it tracks the payload too, that one is measured and
+    each pack's version line names the variable. The check can then pass on a file that the
+    checkout's own repository does not track, when the one around it does.
     """
     try:
         completed = subprocess.run(
@@ -651,7 +653,8 @@ def version_drift(root: Path, payload: tuple[str, ...]) -> tuple[VersionDrift, .
             f"git rev-parse --is-shallow-repository answered {answer!a}, so whether "
             "the history is complete is unknown (git 2.15 or newer is needed)"
         )
-    return tuple(_pack_drift(root, spec) for spec in payload)
+    unused = unused_git_dir() if another_git_dir(root) else ""
+    return tuple(replace(_pack_drift(root, spec), unused=unused) for spec in payload)
 
 
 def drift_remedy(drifted: tuple[VersionDrift, ...]) -> tuple[str, ...]:
