@@ -198,6 +198,6 @@ jobs:
       # `!cancelled()`: the suite still reports when the trap step above failed.
       - name: Tests (pytest)
         if: ${{ !cancelled() }}
-        # 120, not 45: most Windows runs were cut at 45 minutes, before pytest printed a verdict.
-        timeout-minutes: 120
+        # 180, not 120: on 2026-12-26 the limit cut 20 of 64 Windows runs, the worst at 88% of its tests.
+        timeout-minutes: 180
         run: uv run --locked --python ${{ matrix.python }} pytest
