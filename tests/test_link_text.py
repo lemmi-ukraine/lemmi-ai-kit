@@ -46,7 +46,8 @@ REPLACE_IT = "could not measure: it is a link; replace it with a file of its own
 # What each refusal of such a text says after the file's name, or after "it".
 AS_TEXT = (
     "is a link that git wrote as a text file: git still keeps it as a link, so first "
-    "`git rm --cached <file>`, then write it as a file of its own and `git add` it"
+    "`git rm --cached <file>`, then write it as a file of its own and `git add` it, and commit "
+    "without naming the file"
 )
 # A repository with a team map of its own.
 MONO: Files = {
@@ -418,7 +419,8 @@ def test_the_rules_of_a_team_held_as_the_text_of_a_link_are_refused_as_the_link_
 def test_the_way_out_that_is_printed_makes_a_plain_file_for_everybody(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A new file in the place of the text is not enough: git keeps what its index says of it."""
+    """A new file in the place of the text is not enough: git keeps what its index says of it, and a
+    commit that names the file what the last commit says."""
     held = MAP_FILE.as_posix()
     own = {"CLAUDE.md": "# C\n", "AGENTS.md": "# A\n", held: "# Team map\n"}
     files: Files = {**MONO, "kept.md": "# K\n"}
@@ -439,7 +441,10 @@ def test_the_way_out_that_is_printed_makes_a_plain_file_for_everybody(
     code, out = read(capsys, top)
 
     assert code == 0 and AS_TEXT not in out, out
-    git(top, "commit", "-q", "-a", "-m", "files of their own")
+    git(top, "commit", "-q", "-m", "by its name", "--", "AGENTS.md")
+    assert git(top, "ls-tree", "HEAD", "AGENTS.md").startswith("120000 ")
+    git(top, "add", "-A")
+    git(top, "commit", "-q", "-m", "files of their own")
     git(top, "push", "-q", "origin", "HEAD:main")
     cloned(made, "-c", "core.symlinks=true", into=tmp_path / "ws-colleague")
     for name in own:
