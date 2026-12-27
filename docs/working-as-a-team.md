@@ -218,8 +218,9 @@ clones only what is still missing.
 
 **A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
 checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
-the team project itself, as present without its files until they are all written, and prints the commands
-that write them. They change no file that is there.
+the team project itself, as present without its files, and prints the commands that finish it. They change
+no file that is there; the last one, `git status`, shows whether a file was cut off, and the line says what
+to do then.
 
 **One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
 CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is

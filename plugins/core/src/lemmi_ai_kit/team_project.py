@@ -1125,17 +1125,16 @@ def compared_remote(checkout: Path, url: str) -> ServiceState:
 _ENTRY_NUMBERS = struct.Struct(">10I")
 _FLAGS = struct.Struct(">H")
 _MORE_FLAGS = 0x4000
-_LEFT_OUT = (
-    0x4000  # Of the second flags: a sparse checkout keeps the file off the disk.
-)
+# Of the second flags: a sparse checkout keeps the file off the disk, or `git add -N` named it.
+_LEFT_OUT = 0x6000
 _IN_CONFLICT = 0x3000
 
 
 def _never_written(folder: Path, index: bytes, id_length: int) -> list[str]:
     """The files that git's list `index` of the clone `folder` names, that are not there and that git
-    never wrote: their entries hold no time, which git notes when it writes a file or finds it. So a
-    file a member deleted is not among them. Not read, and then no file is named: a list in git's
-    version 4, which a setting asks for, and one that is damaged."""
+    never wrote: their entries hold no time, which git notes when it writes a file or finds it. A file
+    that was deleted keeps its time until the deletion is staged and taken back. Not read, and then no
+    file is named: a list in git's version 4, which a setting asks for, and one that is damaged."""
     found: list[str] = []
     if index[:4] != b"DIRC" or int.from_bytes(index[4:8]) not in (2, 3):
         return found
@@ -1183,26 +1182,62 @@ def _refs_in(store: Path) -> set[bytes]:
     return names
 
 
-def _settings(config: Path) -> dict[tuple[str, str], str]:
-    """The entries of the sections without a subsection in the git configuration `config`, in lower
-    case; none when it does not read: the check of the remote names that."""
+def _settings(config: Path) -> list[tuple[re.Match[str], str, str | None]]:
+    """The entries of the git configuration `config` (`_config_entries`); none when it does not read,
+    which the check of the remote names."""
     try:
-        return {
-            (section["name"].lower(), key): _config_value(value or "").lower()
-            for section, key, value in _config_entries(config, _config_text(config))
-            if section["sub"] is None
-        }
+        return list(_config_entries(config, _config_text(config)))
     except CouldNotMeasure:
-        return {}
+        return []
 
 
-# In the order to run them. The last one keeps a file that is there, so nothing a member changed
+def _plain_settings(config: Path) -> dict[tuple[str, str], str]:
+    """The entries of `config` whose section has no subsection, by section and key, in lower case."""
+    return {
+        (section["name"].lower(), key): _config_value(value or "").lower()
+        for section, key, value in _settings(config)
+        if section["sub"] is None
+    }
+
+
+def _only_cloned(store: Path) -> bool:
+    """Whether nothing has moved or reset `HEAD` since `git clone`, by git's own log of it: no commit,
+    no pull that brought something, no switch, no stash. After any of those a file that git's list
+    holds with no time is mostly one a member deleted."""
+    log = (_read(store / "logs" / "HEAD") or b"").splitlines()
+    return len(log) == 1 and b"\tclone: from " in log[0]
+
+
+# In the order to run them. No command changes a file that is there, so nothing a member changed
 # meanwhile is lost; `git read-tree` would drop what is staged, so it is for a clone without a list.
 _REPAIR_START = (
     "run in that folder, in this order: `git config core.longpaths true` (on Windows only, where git "
     "refuses a long path), "
 )
-_REPAIR_END = "`git checkout-index --all --quiet`; an error that the last one prints names what still stops it"
+_REPAIR_END = (
+    "`git checkout-index --all --quiet`, `git status`; an error that one of them prints names what "
+    "still stops it, and a file that the last one calls modified though nobody changed it was cut off: "
+    "`git restore -- <file>` writes it anew"
+)
+
+
+def _fetch_and_switch(config: Path) -> str:
+    """The commands for a clone with no branch checked out. git notes which branches to fetch only
+    after a clone has fetched them, so a clone that was killed before that may lack the setting."""
+    entries = _settings(config)
+    names = {_remote_name(section) for section, key, _ in entries if key == "url"}
+    names.discard(None)
+    remote = "origin"
+    if len(names) == 1:
+        remote = str(names.pop())
+    if not re.fullmatch(_USER, remote):
+        remote = "<remote>"
+    noted = any(key == "fetch" and _remote_name(section) for section, key, _ in entries)
+    branches = "" if noted else f'`git remote set-branches --add {remote} "*"`, '
+    return (
+        f"{_REPAIR_START}{branches}`git fetch {remote}`, `git switch <branch>` with the branch the team "
+        "works from; an error that one of them prints names what still stops it"
+    )
 
 
 def _unfinished(folder: Path) -> str:
@@ -1210,22 +1245,30 @@ def _unfinished(folder: Path) -> str:
     `.git` with no git run. git writes its list of files, `index`, at the end of a checkout, so a clone
     that ended with "Clone succeeded, but checkout failed" has none, nor has one made with
     `--no-checkout` or one killed in its fetch. With the list there, `git read-tree` may have written
-    it and no file (`_never_written`). A clone of a repository with no commit lacks no file. Not seen:
-    a clone without the list whose branches git keeps in `reftable`, and what `_never_written` does
-    not read."""
+    it and no file: so a file it names is looked for too, as long as nothing else was done in the clone
+    (`_only_cloned`, `_never_written`). A clone of a repository with no commit lacks no file. Not seen:
+    a clone without the list whose branches git keeps in `reftable`; one where `git add`, `git reset`
+    or `git stash` wrote the list; a file that was cut off; and what `_never_written` does not read."""
     store = folder / ".git"
-    settings = _settings(store / "config")
+    settings = _plain_settings(store / "config")
+    if settings.get(("extensions", "worktreeconfig")) == "true":
+        settings |= _plain_settings(store / "config.worktree")
     if settings.get(("core", "bare")) == "true":
         return ""
     index = _read(store / "index")
     if index is not None:
         long_ids = settings.get(("extensions", "objectformat")) == "sha256"
-        files = _never_written(folder, index, 32 if long_ids else 20)
+        files = (
+            _never_written(folder, index, 32 if long_ids else 20)
+            if _only_cloned(store)
+            else []
+        )
         if not files:
             return ""
         return (
-            f"{len(files)} of the files git lists there were never written, "
-            f"{_named(printed(files[0]))} first; {_REPAIR_START}{_REPAIR_END}"
+            f"{len(files)} of the files git lists are not there, {_named(printed(files[0]))} first: "
+            "git did not write them, or somebody deleted them here, and then leave it so; to write "
+            f"them {_REPAIR_START}{_REPAIR_END}"
         )
     if workspace.present(store / "reftable"):
         return ""
@@ -1247,8 +1290,8 @@ def _unfinished(folder: Path) -> str:
     fetching = branch == b"refs/heads/.invalid"
     if refs or fetching or any((store / "objects" / "pack").glob("*pack*")):
         return (
-            "git stopped before it checked a branch out; run in that folder, in this order: `git fetch "
-            f"origin`, `git switch <branch>` with the branch the team works from{busy}"
+            "git stopped before it checked a branch out; "
+            f"{_fetch_and_switch(store / 'config')}{busy}"
         )
     return ""
 

@@ -647,13 +647,16 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`).
   A clone that was killed, as by a closed window, leaves such a folder too, and one somebody made with
   `--no-checkout` reads the same: ask before you run anything there.
-  1. Show the member the line that `status` prints. On their yes, run its commands in that folder, in the order
-     of the line. They leave a file that is there as it is, and `checkout-index` then ends with 1. Take them and
-     not the one git proposes, which leaves every file marked as deleted.
-  2. An `error:` or `fatal:` line of the last command names a file git still cannot write, and why. Show it, word
-     for word, take the cause away and run that command again.
-  3. Run `git status` there, then `status` again. The clone is done when the first names nothing but
-     what the member changed and the second says `present`.
+  1. Show the member the line that `status` prints. When it says that files are not there and the member
+     deleted them, leave it so: the line goes with their next commit. Else run its commands in that folder on
+     their yes, in the order of the line. They leave a file that is there as it is, and `checkout-index` then
+     ends with 1. Take them and not the one git proposes, which leaves every file marked as deleted. In a clone
+     made with `--sparse` they write every file.
+  2. An `error:` or `fatal:` line of any of them names what still stops git, and why. Show it, word for word,
+     take the cause away and run the commands again from the one that printed it.
+  3. `git status` must name nothing but what the member changed. A file it calls modified that nobody changed
+     was cut off when git stopped: on the member's yes, `git restore -- <file>` writes it anew.
+  4. Run `status` again. The clone is done when it says `present` and step 3 found nothing more.
 
   The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
   `git restore` with `--staged` and `--worktree` finished one such clone.
