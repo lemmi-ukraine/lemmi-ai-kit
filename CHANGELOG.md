@@ -51,6 +51,47 @@ blocks.
 - **Affected workflows:** every CI run of this repository; nothing an adopter installs
 - **Adopter action:** none
 
+### SKILL-MODIFIED: the page on sharing a task or doc change says that its `gh pr create` has now run on GitHub as printed
+- **What:** the run status of `sharing-a-change.md` and the "Not verified" line of the adoption guide say that the command of step 7 that opens the pull request ran on GitHub as printed, on 2026-12-26. The request for a review is still marked as not run there.
+- **Why:** both pages said it had run only in another form. It has since run as printed, during a trial on 2026-12-26.
+- **Files:** `plugins/core/skills/team-progress/references/sharing-a-change.md`, `docs/adoption-guide.md`
+- **Affected workflows:** `team-progress` and `team-docs`, which share a change through this page
+- **Adopter action:** none
+
+### INFRA-MODIFIED: on Windows, the worker watch reads each file's time from the disk, and the compaction card finds the main worktree behind a folder link
+- **What:**
+  - `watch_workers.py`, the script of `orchestrate` that reports how old each worker's last change is, asks the disk for a file's time. On Windows it took the time that the folder listing gave;
+  - `reorient_after_compact`, the hook that prints the compaction card, resolves the project folder before it follows a relative path in the worktree's `.git` file.
+- **Why:** a listing's time on Windows can be behind, and a file deleted a moment later still has one. The report named such a file as the newest, and a worker that had just saved its file could read as LATE or STALLED. Windows also takes a `..` and the name before it out of a path as text. So a linked worktree with a relative path in `.git` (git's `worktree.useRelativePaths`, off by default), opened through a link to its folder, got no card after a compaction.
+- **Limits:** on a Windows computer where long paths are off, a file whose path is longer than 259 characters is now left out of the worker report, as a folder that deep was before. This is from Microsoft's documentation, not from a run.
+- **Files:** `plugins/orchestration/skills/orchestrate/scripts/watch_workers.py`, `plugins/core/hooks/reorient_after_compact.py`, `tests/test_watch_workers.py`, `tests/test_reorient_after_compact.py`
+- **Affected workflows:** `orchestrate`, when it checks on running workers; a Claude Code session after a compaction, where the card is on
+- **Adopter action:** none
+
+### SKILL-MODIFIED: the backup before a branch switch can be restored whatever the user set for reading diffs
+- **What:** two scripts read git's own diff, not the one that the user's settings shape
+  - `branch-switch`'s `pre_switch_backup.py` writes both patches so that `git apply` can read them again, also with a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`), colour (`color.ui always`), other path prefixes (`diff.noprefix`, `diff.srcPrefix`, `diff.dstPrefix`), `diff.relative`, fewer context lines (`diff.context`, `GIT_DIFF_OPTS`), `diff.submodule log` or `diff.ignoreSubmodules all`;
+  - the backup also holds `tracked-against-head.patch`, all tracked changes in one patch against `HEAD`, and names the files that a stopped merge left unmerged on a line that starts with `UNMERGED`: only that patch restores them;
+  - `learning-consolidator`'s `drain_audit.py` passes over a diff tool and a text conversion when it looks for the lines that a drain added.
+- **Why:** the backup said "Saved" and could not be restored. In a trial with three changed files, `git apply` took none of them back when a diff tool or colour was set, because the patch held the tool's output. With a text conversion or a driver it took back one of three, and with `diff.relative`, run from a subfolder, the patch held only what lies below that folder. The audit, with a diff tool set, called a lesson that had landed a possible loss. During a merge that stopped at a conflict, git writes an unmerged file as a combined diff, and `git apply` left that file out with exit 0, in five of the six kinds of conflict tried.
+- **Limits:** a backup still holds only the names of untracked files, and from a subfolder only the names below it. Changes inside a submodule are not saved, only the commit it stands at. The patch against `HEAD` restores what the working tree held, not which side of a conflict was already added. The switch's own stash is not touched by this.
+- **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/learning-consolidator/scripts/drain_audit.py`, `tests/test_branch_switch_backup.py`, `tests/test_drain_audit.py`
+- **Affected workflows:** `branch-switch`, its mandatory backup; `learning-consolidator`, the audit after a drain
+- **Adopter action:** none for new backups; before you rely on an older one in `.git/pre-switch-backups/`, run `git apply --check` on its patches if you have one of these settings
+
+### SKILL-MODIFIED: the review script reads the repository it is started in, names a closed folder behind `..`, and reads names outside ASCII
+- **What:** in `post-task-review`, `review_core.py`
+  - reads the repository of the folder it is started in, whatever git variables are set. Not passed on to git are those that name another repository or index (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and others that git lists as local to one repository) and those that change how git reads a path (`GIT_LITERAL_PATHSPECS` and three like it). When `GIT_DIR` is set, the first line says that it is not used. Variables that carry git configuration (`GIT_CONFIG...`) and `GIT_CEILING_DIRECTORIES` still count;
+  - takes a `..` out of a `--roots` path by its text, as git does. `--roots src/../lib` names a folder in `lib` that the account may not open, as `--roots lib` does; an earlier entry named that case as left out. Where a link before the `..` leads elsewhere on disk, git's reading is searched as before, and a NOT CHECKED line says so, exit 2;
+  - prints a NOT CHECKED line and exits 2 for a root that git refuses, such as `:(bad)src`, also when a folder is closed to the account;
+  - names a changed definition or value whose name starts with a letter outside ASCII, in every language it reads;
+  - reads the changes as git itself writes them, whatever the user has set. Passed over are a diff tool (`diff.external`, `GIT_EXTERNAL_DIFF`, a driver's `command`), a text conversion (`textconv`) and additional context lines (`diff.interHunkContext`, `GIT_DIFF_OPTS`). So a removed test line behind a text conversion that prints nothing is a row now; its file was NOT CHECKED, exit 2.
+- **Why:** each was a wrong or a missing answer. Started by a git hook of another repository, or with `GIT_DIR` set by hand, the script listed that repository's files and exited 0; in a hook of a linked worktree it took the folder it was started in for the top. With `GIT_LITERAL_PATHSPECS` set it searched 0 code files and said that nobody reads a changed name. A closed folder behind `src/../lib` was not named when the plan led elsewhere, exit 0. A refused root beside a closed folder ended in a traceback, exit 1. A changed signature of `über` was named nowhere. For a user with a diff tool set in git, the script derived no name at all and exited 0; with context lines set it missed some.
+- **Limits:** a name is read up to its first combining mark, so a name in a script that writes vowels as marks can be cut short; the script's output says so. A path in git's own `:` form is not checked for a link before a `..`.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`, `tests/test_review_core.py`, `tests/test_review_core_test_changes.py`, `tests/test_git_hook_environment.py`
+- **Affected workflows:** `post-task-review`, Step 0 and the steps that read the script's output
+- **Adopter action:** none, unless you point git at the project with `GIT_DIR` alone: the script then exits 2, or reads the repository around the folder, and says that `GIT_DIR` is not used; give the folder a `.git` file that names its git folder
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service

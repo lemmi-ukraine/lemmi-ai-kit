@@ -31,8 +31,8 @@ USAGE (from anywhere inside the repository)
                      file, and the way to list the readers of a name the diff adds
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
                      it narrows where names are searched, not which are derived (a plan limits those).
-                     Write `lib`, not `src/../lib`: an untracked folder this account may not open is
-                     not named when only a relative path with `..` in it leads there
+                     Git takes a `..` out by the text. Where a link before it leads elsewhere on
+                     disk, a NOT CHECKED line says so
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
     --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
                      printed as NOT CHECKED
@@ -54,6 +54,10 @@ with the limit of its own instrument. Section 3 reads a signature from the line 
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed".
 
+The repository read is that of the folder the script is started in. Git's variables that name another
+one, or another index (GIT_DIR and GIT_INDEX_FILE, as a git hook sets them), are not used, and the
+first line says so when GIT_DIR is set.
+
 A repository inside this one (a submodule, a clone, a service of a workspace) has its own git, so no
 section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one
 (a pattern, or a path with `..` in it, is not looked up), is a NOT CHECKED line that names it. Without
@@ -68,12 +72,12 @@ EXIT CODES
        (unless it holds a path relative to the root and none of its paths names a tracked file: they
        are git-ignored or not there yet), a plan whose git-ignored files could not be listed, no
        Commands section to read, a changed test file that git printed no hunk for, more names or
-       rows than a cap allows, a --roots entry under which git lists no file on disk or that lies
-       outside the repository, a --tests entry that matches no such file and no changed path, a
-       changed file or a folder this account may not open, or a repository inside this one that no
-       section read (above). A blank --roots or --tests entry is refused, exit 2 too, and so is any
-       option given twice but --symbol and --assertion: argparse would keep the last one and drop
-       the first unsaid.
+       rows than a cap allows, a --roots entry under which git lists no file on disk, that lies
+       outside the repository or whose `..` a link leads elsewhere, a --tests entry that matches no
+       such file and no changed path, a changed file or a folder this account may not open, or a
+       repository inside this one that no section read (above). A blank --roots or --tests entry is
+       refused, exit 2 too, and so is any option given twice but --symbol and --assertion: argparse
+       would keep the last one and drop the first unsaid.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -120,11 +124,11 @@ _CODE_EXTENSIONS = frozenset(
 _MODIFIERS = r"(?:(?:export|default|async|public|private|protected|static|final|abstract|pub|unsafe)\s+|pub\([^)]*\)\s+)*"
 _DEFINITION = re.compile(
     rf"^\s*{_MODIFIERS}(?:def|class|function|func|fn|struct|enum|trait|interface|type)\s+"
-    r"(?:\([^)]*\)\s*)?([A-Za-z_]\w*)"
+    r"(?:\([^)]*\)\s*)?([^\W\d]\w*)"
 )
 # The name, or the list of names (`A, B = 1, 2`), that a line at the left edge gives a value.
 _ASSIGNMENT = re.compile(
-    rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[A-Za-z_]\w*\s*[,=]\s*)*[A-Za-z_]\w*)\s*(?::[^=]+)?=(?![=>])"
+    rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[^\W\d]\w*\s*[,=]\s*)*[^\W\d]\w*)\s*(?::[^=]+)?=(?![=>])"
 )
 _INSIDE = "body or value changed"
 _SKIP_RULE = "dunder, test_/Test, under 3 characters"
@@ -231,6 +235,16 @@ _LONE_RETURN = re.compile(rb"\r(?!\n)")
 # Git's own words in the C locale. The name can hold an apostrophe or a line break.
 _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
+# What git lists as local to one repository (`git rev-parse --local-env-vars`) and what changes how it
+# reads a path, as `_GIT_REDIRECTING` in the support CLI's checks.py has them. A git hook sets some, and
+# they win over the folder git runs in, so no git here gets one, nor GIT_DIFF_OPTS, which wins over -U0.
+# The `GIT_CONFIG...` ones are kept: a container may mark its checkout as safe with them.
+_REDIRECTING = re.compile(
+    r"GIT_(?:DIR|WORK_TREE|IMPLICIT_WORK_TREE|PREFIX|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY"
+    r"|ALTERNATE_OBJECT_DIRECTORIES|SHALLOW_FILE|GRAFT_FILE|NO_REPLACE_OBJECTS|REPLACE_REF_BASE"
+    r"|NAMESPACE|(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS|DIFF_OPTS)"
+)
+
 
 class _GitError(Exception):
     pass
@@ -286,7 +300,9 @@ def _git(
 ) -> bytes:
     """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
     C locale's words then: a translation can put a name in quotes of its own."""
-    env = None if warned is None else {**os.environ, "LC_ALL": "C"}
+    env = {k: v for k, v in os.environ.items() if not _REDIRECTING.fullmatch(k)}
+    if warned is not None:
+        env["LC_ALL"] = "C"
     try:
         command = [
             find_program("git"),
@@ -358,6 +374,11 @@ def _from_root(root: Path, path: Path) -> Path:
         if os.path.isdir(above) and os.path.samefile(above, root):
             return path.relative_to(above)
     return path
+
+
+def _root_to_git(root: Path, given: str) -> str:
+    """A --roots entry relative to the root, each `..` in it taken out by the text, as git does it."""
+    return _from_root(root, Path(os.path.normpath(given))).as_posix()
 
 
 def _repository_of(root: Path, path: str) -> str | None:
@@ -656,13 +677,17 @@ def _derive_symbols(
         else:
             seen.setdefault(name, set()).add(side)
 
+    # No diff tool, text conversion or context lines of the user's own: they hide changed definitions.
     # Fixed prefixes, so that `current` is the path itself under diff.mnemonicPrefix or
     # diff.noprefix and the `keep` test below compares like with like.
     diff = _git(
         root,
         "diff",
         "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
         "-U0",
+        "--inter-hunk-context=0",
         "--no-color",
         "--src-prefix=a/",
         "--dst-prefix=b/",
@@ -1135,8 +1160,10 @@ def _test_changes(
             "diff",
             "--no-renames",
             "--no-ext-diff",
+            "--no-textconv",
             "--text",
             "-U0",
+            "--inter-hunk-context=0",
             "--no-color",
             "--src-prefix=a/",
             "--dst-prefix=b/",
@@ -1209,8 +1236,8 @@ def _test_changes(
             more = f" and {len(unread) - 5} more" if len(unread) > 5 else ""
             report.fail(
                 f"test changes: {len(unread)} changed test file(s) lost lines in the diff stat but "
-                f"git printed no hunk for them, so they were not read (a diff driver or a text "
-                f"conversion may be in the way): {', '.join(unread[:5])}{more}"
+                f"git printed no hunk for them, so they were not read (they may have changed while "
+                f"this ran; run it again): {', '.join(unread[:5])}{more}"
             )
         counted = sorted((path, count) for path, count in other.items() if count)
         for path, count in counted:
@@ -1290,10 +1317,12 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
     report = _Report()
     warned: list[bytes] = []
+    # It may name the project's own git folder, which cannot be told from a hook's of another one.
+    unused = "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
     try:
         root = Path(_git(None, "rev-parse", "--show-toplevel").decode("utf-8").strip())
     except _GitError as exc:
-        report.fail(f"not inside a git work tree ({exc})")
+        report.fail(f"not inside a git work tree ({exc}){unused}")
         return report.finish(0, 0)
     try:
         sha = (
@@ -1312,10 +1341,10 @@ def main(argv: list[str] | None = None) -> int:
         index = _split_nul(_git(root, "ls-files", "-z", "--stage"))
     except _GitError as exc:
         report.fail(
-            f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>"
+            f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>{unused}"
         )
         return report.finish(0, 0)
-    print(f"review_core: base={args.base} ({sha[:7]})")
+    print(f"review_core: base={args.base} ({sha[:7]}){unused}")
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     entries: list[str] | None = None
@@ -1393,7 +1422,9 @@ def main(argv: list[str] | None = None) -> int:
     changed = [path for path in changed if path not in unopened]
     # A closed folder can hide a change and a reader alike, so it counts where either is looked for.
     planned = ["."] if entries is None else local
+    # A root counts as typed too: nobody can say whether a link stands before a `..` in a closed one.
     looked = [*planned, *(_from_root(root, Path(at)).as_posix() for at in args.roots)]
+    looked += [_root_to_git(root, at) for at in args.roots]
     closed = [
         folder
         for folder in _closed_folders(root, index, warned)
@@ -1571,13 +1602,14 @@ def main(argv: list[str] | None = None) -> int:
     names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
     roots: list[str] = []
     for folder in args.roots:
-        at = _from_root(root, Path(folder)).as_posix()
+        at = _root_to_git(root, folder)
         try:
+            # Git is asked before `hides`, which a root that git refuses can satisfy too.
             held = (
                 folder == "."
                 or _other_repository(root, folder)
-                or report.hides(at)
                 or _scope(root, [folder])
+                or report.hides(at)
             )
         except _GitError as exc:
             report.fail(
@@ -1589,6 +1621,12 @@ def main(argv: list[str] | None = None) -> int:
             report.fail(
                 f"dependents: git lists no file on disk under --roots {folder} (missing, empty, "
                 "git-ignored or a link), so nothing there was searched"
+            )
+        typed = os.path.join(root, folder)
+        if os.path.realpath(typed) != os.path.realpath(os.path.normpath(typed)):
+            report.fail(
+                f"dependents: --roots {folder} was searched as `{at}`, as git reads it, and on disk a link "
+                "before the `..` leads elsewhere; write the path without `..`"
             )
     roots = roots or [_NO_FILE]
     code_specs = _code_pathspecs(roots)
@@ -1678,8 +1716,8 @@ def main(argv: list[str] | None = None) -> int:
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), among others a function whose decorator alone changed, "
-        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name stands in brackets or beside a starred name or an attribute, "
-        "a name that starts with a letter outside ASCII, or a body below a left-edge line in it. "
+        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
+        "or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
@@ -1689,7 +1727,7 @@ def main(argv: list[str] | None = None) -> int:
         "config-driven wiring are invisible to it) and a common name over-counts. Derived names come only from "
         "definition lines and from changed lines inside the parentheses a definition line opens after its name "
         "(a parenthesis in a string or a comment is counted; a decorator and a parameter list that opens on a "
-        "later line are not seen), and are searched only in code files; a name given with --symbol is searched in every "
+        "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files; a name given with --symbol is searched in every "
         "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "

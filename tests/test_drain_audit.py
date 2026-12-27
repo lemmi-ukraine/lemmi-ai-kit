@@ -272,6 +272,24 @@ def test_a_token_added_only_to_a_top_level_docs_file_lands(repo: _Repo) -> None:
     assert counts["CANDIDATE LOSS"] == 0, done.stdout
 
 
+@pytest.mark.parametrize("setting", ["diff.external", "diff.x.textconv"])
+def test_a_landed_token_is_found_whatever_the_user_set_for_reading_diffs(
+    repo: _Repo, setting: str
+) -> None:
+    """Red before the fix: the added lines were those of the user's tool, a false loss."""
+    _stage(repo, "docs/x.md", "The new rule names `zeta_widget_token` once.\n")
+    snapshot = _snapshot(
+        repo, _entry("zeta", "the lesson is about `zeta_widget_token`")
+    )
+    _git(repo.root, "config", setting, "echo same; :")
+    (repo.root / ".git" / "info").mkdir(exist_ok=True)
+    (repo.root / ".git" / "info" / "attributes").write_text("*.md diff=x\n", "utf-8")
+    assert "zeta" not in _git(repo.root, "diff", repo.base), "control: the tool is used"
+    done = _run(repo, str(snapshot), repo.base)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _counts(done.stdout)["landed (>=1 tok)"] == 1, done.stdout
+
+
 # The `--surface` globs the table also runs with, both outside the defaults: one that
 # leans on `**/` and one on `*`, given as two options to show that the option repeats.
 _SURFACES: tuple[str, ...] = ("notes/**/*.md", "lib/*.py")
