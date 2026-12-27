@@ -202,7 +202,7 @@ The first notes below describe `pre-commit`; the last two cover both hooks.
 - **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
   it reads each one from the index git hands the hook, never from the working tree, and
   runs `ruff format --check` and `ruff check` on that content with the settings and
-  exclusions of `pyproject.toml`, but one: ruff 0.16.7 does not apply `[tool.ruff.format]
+  exclusions of `pyproject.toml`, but one: ruff 0.17.8 does not apply `[tool.ruff.format]
   exclude` to content it reads from standard input, which is how the hook hands it a
   file, so the hook still format-checks a file named only in that list and refuses a
   commit that stages it unformatted. A ruff finding refuses the commit and names the file,
