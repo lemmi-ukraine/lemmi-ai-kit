@@ -7,7 +7,8 @@ the team map or the kit's release, otherwise any other member. Ask that person w
 
 On the web page:
 
-1. Open the file. If a pull request for this change is open already, choose its branch first.
+1. Open the file. For a new task or doc open the folder it belongs in, on GitHub with *Add file* and *Create new file*, and copy the
+   first lines from below. If a pull request for this change is open already, choose its branch first.
 2. Choose to edit the file, on GitHub with the pencil. Before you save, compare your change with the tables below: a new status can
    need one more line.
 3. Save it as a commit on a new branch, `task/<short-name>` or `doc/<name>`, never on the default branch, and open the pull request that

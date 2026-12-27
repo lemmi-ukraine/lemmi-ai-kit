@@ -517,6 +517,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
   service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
   so, not counted as left: tell the member, and leave the folder.
+- **`team project: present, without its files: <repair>`**, above the services and counted as left: the clone
+  of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
   map of a second team project beside the first. The member moves that one out, or repairs the file named.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
@@ -623,29 +625,38 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   yourself. A clone with worktrees needs `git worktree repair` in it after the rename.
 - **E3, a row has no clone URL** (`no clone URL`). Report it and tell the member to ask the lead.
 - **E4, cloning the team project fails.** When the folder is there already and holds a clone of it, A4
-  applies. Else paste the tool's own error line word for word, in a code block, then stop. Nothing was
-  written: a failed clone removes the folder it created.
+  applies. Else paste the tool's own error line word for word, in a code block. After `Clone succeeded, but
+  checkout failed` go on with E8 in that folder. After any other error stop: a clone that fails earlier
+  removes the folder it created, and only one that was killed leaves it (E8).
 - **E5, the connection drops during a service clone.** Report that service as not cloned. A
-  `git clone` that fails before its files are written (E8 is the other case) removes the folder it created, so the next `status` lists the service as missing and
-  a second run clones it (measured with a repository that did not exist; a dropped connection is
-  unverified). Never delete a folder yourself.
+  `git clone` that fails before its files are written removes the folder it created, so the next `status`
+  lists the service as missing and a second run clones it (measured with a repository that did not exist; a
+  dropped connection is unverified). One that was killed, or that failed while it wrote the files, leaves
+  the folder: E8. Never delete a folder yourself.
 - **E6, a team-map value fails its check** (`refused: <reason>`: a clone URL or a folder name).
   The service gets no command and is never cloned. Report it with the reason. A folder whose name
   differs from the map's only in case is not taken for the service, and its lessons stay in it: tell
   the member to rename it to the map's spelling.
-- **E7, `status` finds no team map** (`could not measure: no team-map block in ...`, exit 2). The
+- **E7, `status` finds no team map** (`could not measure: no team-map block in ...`, exit 2). With a line
+  `team project: present, without its files` above it, the clone is not finished: E8. Else the
   default branch does not hold the team files yet: the lead's pull request is probably not merged
   (Publish A2). Report that, then stop; after the merge the join goes on with A4.
-- **E8, a clone without its files** (`present, without its files: <repair>`). git says `Clone succeeded, but
-  checkout failed`, keeps the folder and writes only a part of the files or none; `git status` there names
-  them as deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too
-  long`). Show the member the line that `status` prints. On their yes, run its commands in that folder, the last
-  one first where git had named a long path; `checkout-index` ends with 1 when a file is there already, and
-  leaves it. Then `git status` there names nothing but what the member changed. Take these commands and not the
-  one git proposes, which leaves every file marked as deleted. A clone somebody made with `--no-checkout` reads
-  the same: ask before you run anything there. The commands were run on macOS. They were not run on Windows.
-  There, `git config core.longpaths true` and then `git restore` with `--staged` and `--worktree` finished one
-  such clone.
+- **E8, a clone without its files** (`present, without its files: <repair>`, for a service or, on a line of
+  its own, for the team project). git did not finish the clone and kept its folder. Mostly it said `Clone
+  succeeded, but checkout failed`: it wrote some of the files or none, and `git status` there names the others as
+  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`).
+  A clone that was killed, as by a closed window, leaves such a folder too, and one somebody made with
+  `--no-checkout` reads the same: ask before you run anything there.
+  1. Show the member the line that `status` prints. On their yes, run its commands in that folder, in the order
+     of the line. They leave a file that is there as it is, and `checkout-index` then ends with 1. Take them and
+     not the one git proposes, which leaves every file marked as deleted.
+  2. An `error:` or `fatal:` line of the last command names a file git still cannot write, and why. Show it, word
+     for word, take the cause away and run that command again.
+  3. Run `git status` there, then `status` again. The clone is done when the first names nothing but
+     what the member changed and the second says `present`.
+
+  The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
+  `git restore` with `--staged` and `--worktree` finished one such clone.
 
 The kit writes nothing inside a service repository in any of these steps.
 

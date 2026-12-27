@@ -216,9 +216,10 @@ never cloned. A folder already there is left as it is.
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
 
-**On Windows a clone can stop half-way,** with `Filename too long` and `Clone succeeded, but checkout
-failed`: the folder is there, its files are not. The check names such a service as present without its
-files and prints the commands that write them. They change no file that is there.
+**A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
+checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
+the team project itself, as present without its files until they are all written, and prints the commands
+that write them. They change no file that is there.
 
 **One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
 CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is
