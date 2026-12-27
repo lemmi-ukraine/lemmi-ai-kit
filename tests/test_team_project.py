@@ -1190,6 +1190,36 @@ def test_a_clone_killed_in_its_fetch_is_finished_by_the_printed_commands(
     assert "orders: present" in cli(capsys, "status", project).lines
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 does not stop root, and Windows has no such mode",
+)
+@pytest.mark.parametrize(
+    ("folder", "mode"), [("objects", 0), ("objects", 0o444), ("objects/pack", 0)]
+)
+def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_listed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str, mode: int
+) -> None:
+    """The part of a pack is all that such a clone has. The answer is one on every version of Python:
+    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too."""
+    project = ready_team(tmp_path)
+    orders = project / "orders"
+    assert cli(capsys, "status", project).lines[-1] == "status: ready"
+    killed_by_an_older_git(orders / ".git")
+    line = service_line(cli(capsys, "status", project))
+    assert line.startswith("orders: present, without its files: "), line
+    closed = orders / ".git" / folder
+    before = closed.stat().st_mode
+    closed.chmod(mode)
+    try:
+        run = cli(capsys, "status", project)
+    finally:
+        closed.chmod(before)
+    packs = (orders / ".git" / "objects" / "pack").resolve()
+    assert run.lines == [f"error: [Errno 13] Permission denied: '{packs}'"], run.out
+    assert run.code == 2, run.out
+
+
 def test_a_head_that_names_nothing_readable_stops_no_other_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

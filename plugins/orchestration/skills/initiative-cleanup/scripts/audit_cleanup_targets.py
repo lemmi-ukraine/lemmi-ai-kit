@@ -391,12 +391,34 @@ MANIFEST_NAME = "cleanup-kinds.txt"
 PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
+# What the system answers for a path that leads to nothing. On Windows also: a drive that is not ready, a
+# name that no file can have and a link that leads nowhere.
+_NOTHING = (errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP)
+_NOTHING_ON_WINDOWS = (21, 123, 1921)
+
+
+def _mode(path: Path, *, link: bool = False) -> int:
+    """The mode of what `path` leads to, or with `link` of `path` itself; 0 where nothing is there. Raises
+    OSError where this user may not look. `exists`, `is_dir`, `is_file` and `is_symlink` of `Path` did so up
+    to Python 3.13 and say False from 3.14 on, which would read as "it is not there"."""
+    try:
+        return (os.lstat(path) if link else os.stat(path)).st_mode
+    except ValueError:  # a name that no file can have
+        return 0
+    except OSError as error:
+        windows = getattr(error, "winerror", None)
+        if error.errno in _NOTHING or windows in _NOTHING_ON_WINDOWS:
+            return 0
+        raise
+
+
 def _top_of(folder: Path) -> Path | None:
     """The top folder of the repository around `folder`. As for git, an empty `.git` folder is none."""
     for around in (folder, *folder.parents):
         entry = around / ".git"
         try:
-            if entry.is_file() or (entry.is_dir() and any(entry.iterdir())):
+            mode = _mode(entry)
+            if stat.S_ISREG(mode) or (stat.S_ISDIR(mode) and any(entry.iterdir())):
                 return around
         except PermissionError:  # it is there, and git will say that it cannot be read
             return around
@@ -457,10 +479,10 @@ def _ways_here() -> list[Path]:
     here = Path.cwd()
     ways = [here]
     shell = Path(os.environ.get("PWD", ""))
-    if shell.is_absolute() and shell.is_dir() and shell.samefile(here):
+    if shell.is_absolute() and stat.S_ISDIR(_mode(shell)) and shell.samefile(here):
         ways.append(shell)
     its = _top_of(Path(__file__).resolve().parent)
-    if its is not None and (its / ".specs").is_dir():
+    if its is not None and stat.S_ISDIR(_mode(its / ".specs")):
         linked = (its / ".specs").resolve()
         if here.is_relative_to(linked):
             ways.append(its / ".specs" / here.relative_to(linked))
@@ -760,7 +782,7 @@ def _git_holder(path: Path) -> str:
     removed, to find what still names it. The index knows a file that only the disk lost, the history
     of HEAD one that `git rm`, `git mv` or a commit took away."""
     folder = path.parent
-    while not folder.is_dir():
+    while not stat.S_ISDIR(_mode(folder)):
         folder = folder.parent
     name = f":(literal){path.relative_to(folder).as_posix()}"
     if git(folder, "ls-files", "-z", "--", name):
@@ -866,7 +888,7 @@ class _Sweep:
 
     def _is_link(self, folder: Path) -> bool:
         """Is `folder` a link, which is not followed? What lies in a searched folder is read there."""
-        if not folder.is_symlink():
+        if not stat.S_ISLNK(_mode(folder, link=True)):
             return False
         real = Path(os.path.realpath(folder))
         if not any(real.is_relative_to(top) for top in self.folders):
@@ -1221,7 +1243,9 @@ class _Sweep:
         return not _stands_whole(line, name, (longer,))
 
     def is_folder(self) -> bool:
-        return not self.target.suffix if self.held else self.target.is_dir()
+        if self.held:
+            return not self.target.suffix
+        return stat.S_ISDIR(_mode(self.target))
 
     def report(self) -> str:
         halted = [
@@ -1384,7 +1408,9 @@ def _folders_around(ways: list[Path]) -> list[Path]:
 def _limit(within: str, *held: Path) -> Path:
     """The folder that `--within` names. Raises ValueError for one that does not hold each of `held`."""
     outer = _as_listed(Path(within).resolve())
-    if not outer.is_dir() or not all(one.is_relative_to(outer) for one in held):
+    if not stat.S_ISDIR(_mode(outer)) or not all(
+        one.is_relative_to(outer) for one in held
+    ):
         raise ValueError(
             f"--within {within} is no folder that holds the working folder and the target"
         )
@@ -1437,7 +1463,7 @@ def _checkouts_beside(
         for one in found:
             # A worktree that is gone is no reader. One that this user may not look into may be there.
             with contextlib.suppress(PermissionError):
-                if not one.is_dir():
+                if not stat.S_ISDIR(_mode(one)):
                     continue
             one = _as_listed(one.resolve())
             if not any(one.is_relative_to(folder) for folder in seen):
@@ -1576,7 +1602,9 @@ def _holds_repository(folder: Path) -> bool:
     one: git passes over it and answers for the next repository up, which calls every file of the
     damaged one untracked. An empty `.git` folder holds no history, so it is no repository."""
     entry = folder / ".git"
-    if not os.path.lexists(entry) or (entry.is_dir() and not any(entry.iterdir())):
+    if not os.path.lexists(entry) or (
+        stat.S_ISDIR(_mode(entry)) and not any(entry.iterdir())
+    ):
         return False
     git(folder, "rev-parse", "--resolve-git-dir", ".git")
     return True
@@ -1664,7 +1692,7 @@ def cmd_census(root: Path, target: str) -> int:
     recoverable by nothing."""
     base = root / target
     try:
-        if not base.exists():
+        if not _mode(base):
             print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
             return 1
         for name in PINNED:
@@ -1825,7 +1853,7 @@ def _list_below(base: Path) -> _Listing:
 
     for folder, below, names in os.walk(base, onerror=refuse):
         at = Path(folder)
-        links = [one for one in below if (at / one).is_symlink()]
+        links = [one for one in below if stat.S_ISLNK(_mode(at / one, link=True))]
         listing.caches += [name(at / one) for one in below if one in CACHE_FOLDERS]
         below[:] = [one for one in below if one not in {*links, *CACHE_FOLDERS, ".git"}]
         for one in (*names, *links):
@@ -1853,7 +1881,7 @@ def _load_manifest(
     the thing this gate exists to stop. Lines are `kind: glob`, `#` comments ignored.
     """
     path = root / manifest if manifest else root / target / MANIFEST_NAME
-    if not path.exists():
+    if not _mode(path):
         return []
     rules: list[tuple[str, str]] = []
     for lineno, raw in enumerate(
@@ -1898,7 +1926,7 @@ def cmd_kinds(
     which says only whether a delete is recoverable, never whether it is warranted.
     """
     base = root / target
-    if not base.exists():
+    if not _mode(base):
         print(f"FAIL  target does not exist: {target}\n{_searched(root)}")
         return 2
 
@@ -1918,7 +1946,7 @@ def cmd_kinds(
     print(f"KINDS  {target}   ({len(files)} files)\n{_searched(root)}")
     print(
         f"  manifest: {target}/{MANIFEST_NAME}"
-        f"{'' if (root / target / MANIFEST_NAME).exists() else '  (ABSENT -- defaults only)'}"
+        f"{'' if _mode(root / target / MANIFEST_NAME) else '  (ABSENT -- defaults only)'}"
     )
     below.report()
     print()
@@ -1982,7 +2010,7 @@ def cmd_extraction(target: str, records: list[str], within: str | None = None) -
     """
     try:
         sweep = _sweep_for(target, within)
-        if not sweep.target.is_file():
+        if not stat.S_ISREG(_mode(sweep.target)):
             raise ValueError("it is no file on the disk")
         text = sweep.target.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError) as error:
@@ -2185,7 +2213,7 @@ def _spec_dirs_naming(base: Path, symbol: str) -> tuple[list[str], list[Path]]:
 
     specs: list[Path] = []
     try:
-        specs = sorted(path for path in base.iterdir() if path.is_dir())
+        specs = sorted(path for path in base.iterdir() if stat.S_ISDIR(_mode(path)))
     except OSError as error:
         refuse(error)
     for spec in specs:
@@ -2197,7 +2225,7 @@ def _spec_dirs_naming(base: Path, symbol: str) -> tuple[list[str], list[Path]]:
             for name in names:
                 text = None
                 try:
-                    if (at / name).is_file():
+                    if stat.S_ISREG(_mode(at / name)):
                         text = _read_text_unless_binary(at / name)
                 except OSError as error:
                     refuse(error)
@@ -2289,7 +2317,9 @@ def cmd_evidence(
     other = [p for p in paths if p not in (*docs, *specs, *code)]
 
     spec_roots = [
-        folder / spec_root for folder in around if (folder / spec_root).is_dir()
+        folder / spec_root
+        for folder in around
+        if stat.S_ISDIR(_mode(folder / spec_root))
     ]
     print(f"EVIDENCE  symbol={symbol!r}  ref={ref}\n{_searched(root)}")
     if spec_roots:
@@ -2399,7 +2429,7 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
     try:
         sweep = _sweep_for(target, within)
         own_plan = None if plan is None else _as_listed(repo_root() / plan)
-        if own_plan is not None and not own_plan.is_file():
+        if own_plan is not None and not stat.S_ISREG(_mode(own_plan)):
             raise ValueError(f"there is no plan {plan}")
     except (OSError, ValueError) as error:
         return _unmeasured(target, error)
@@ -2507,13 +2537,13 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
     Use --per-file whenever the target IS one initiative rather than the whole `.specs` tree.
     """
     plan_path = root / plan
-    if not plan_path.exists():
+    if not _mode(plan_path):
         print(f"FAIL  plan not found: {plan}\n{_searched(root)}")
         return 2
     text = plan_path.read_text(encoding="utf-8", errors="replace")
 
     base = root / target
-    if not base.is_dir():
+    if not stat.S_ISDIR(_mode(base)):
         print(f"FAIL  target is no folder: {target}\n{_searched(root)}")
         return 2
     if per_file:
@@ -2522,7 +2552,9 @@ def cmd_coverage(root: Path, target: str, plan: str, per_file: bool = False) -> 
     else:
         try:
             folders = [
-                p.name for p in base.iterdir() if p.is_dir() and p.name != ".git"
+                p.name
+                for p in base.iterdir()
+                if stat.S_ISDIR(_mode(p)) and p.name != ".git"
             ]
         except OSError as error:
             print(f"FAIL  could not measure {target}: {error}")
