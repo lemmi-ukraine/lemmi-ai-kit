@@ -43,12 +43,15 @@
 ### SKILL-MODIFIED: the session report masks a key that Markdown wrote with `\_`, and a key in a session's title
 - **What:**
   - the extractor of `session-retrospective` masks a key whose `_` is written `\_`, as Markdown can write it, or `\\_`, as a JSON text holds such Markdown, in every file it writes. `--self-check` and `--check-file` find such a key too and stop. Only the key is masked: a backslash in a path or in quoted code stays as it is;
+  - a value after a name with `password`, `token`, `secret` or `key` in it is masked also where another rule takes that name for a secret: `token_settings:` with `db_password: <value>` on the next line, or `bearer access_token=<value>`;
   - a session's title is masked in `aggregate.json`, as the schema page says.
-- **Why:** such a key stayed readable in the session pages, in `aggregate.json` and in the digest, and `--self-check` passed. A key in a title was not masked at all, so the whole run failed its self-check.
+- **Why:** such a key stayed readable in the session pages, in `aggregate.json` and in the digest, and `--self-check` passed. A key in a title was not masked at all, so the whole run failed its self-check. The value in those two examples stayed readable, and no check reported it.
 - **Limits:**
   - a name with `key` or `token` in it loses its value in this spelling too, as it always did in the plain one: `max\_tokens\_total: 4096`;
   - names of branches, tools, skills, models and commands are not masked. A key in one of them stops the run with exit 3, in this spelling too;
-  - `--check-file` reads only the lines that hold a `\_` in this way, so it misses a `private_key` field whose name and value stand on two lines.
+  - `--check-file` reads only the lines that hold a `\_` in this way, so it misses a `private_key` field whose name and value stand on two lines;
+  - neither check reports a value that is secret only for the name before it, such as a password. A check for it would stop on a message that ends in "the api key:", because the next line of the page would be its value;
+  - a web token directly after another key, with only a plain `_` between them, keeps its last two parts readable, as before.
 - **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `references/extractor-output-schema.md`), `plugins/core/src/lemmi_ai_kit/secret_forms.py` (comments), `tests/test_extractor_token_redaction.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests the same script writes
 

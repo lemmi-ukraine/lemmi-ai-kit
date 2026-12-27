@@ -913,7 +913,8 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and
   `--self-check` scans them too (it rglobs `sessions/`), so they cannot leak either.
 - `--self-check` greps the artifacts for high-confidence secret shapes; exit code 3 on any hit. It and
-  the redaction also find a key whose `_` is written `\_`, as Markdown can write it.
+  the redaction also find a key whose `_` is written `\_`, as Markdown can write it. It does not report
+  a value that is secret only for the name before it, such as a password.
 - `interaction-digest.md` (see § Session scoping) quotes **user messages verbatim** and is therefore
   the highest-risk artifact emitted. It is listed explicitly in `self_check()`, and on a leak the
   digest is **deleted** before exit 3 — a consumed artifact must not remain readable after failing

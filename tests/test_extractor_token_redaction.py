@@ -17,12 +17,14 @@ long run of letters and digits as its length, so it never prints a token either.
 At the end: seven kinds of other providers, which both lists hold for the same reason. What counts as
 one of them, character by character, is tried in tests/test_secret_forms.py on the leak check's copy
 of the same patterns; here each kind is masked, seen, and told from a text that only begins like it.
-Then the same for a key whose underscores Markdown escaped, in one text and in the files of a run.
+Then the same for a key whose underscores Markdown escaped, in one text and in the files of a run, and
+that no rule hides the name of a password from the rule for its value.
 """
 
 import base64
 import importlib.util
 import json
+import random
 import re
 import subprocess
 import sys
@@ -508,6 +510,154 @@ def test_a_long_run_of_backslashes_takes_no_more_than_seconds(tmp_path: Path) ->
     start = time.monotonic()
     assert _redact(text) == text
     assert _leaks(tmp_path, text) == 0
+    assert time.monotonic() - start < 10
+
+
+# --- a match never hides a name from the rule for its value -------------------------------------------
+
+_SPELLINGS = ("", *_BACKSLASHES)
+_VALUE = "Zebra77Quartz"
+_SECRET_KEY = "sk" + "-" + _run(20)
+# Each holds a name such as db_password that another rule takes, for the value of the name before it or
+# for a part of a key.
+_SWALLOWED_NAMES = (
+    f"token_settings:\n  db_password: {_VALUE}",
+    f"token_settings:\r\n  db_password: {_VALUE}",
+    f"token_name: db_password = {_VALUE}",
+    f"token_a: token_b: token_c: {_VALUE}",
+    f"token_dir: x/y/db_password: {_VALUE}",
+    f"bearer access_token={_VALUE}",
+    f"Bearer client_secret: {_VALUE}",
+    f"Authorization: Bearer client_secret: {_VALUE}",
+    f"{_SECRET_KEY}_api_key={_VALUE}",
+)
+
+
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("text", _SWALLOWED_NAMES)
+def test_a_value_is_masked_though_another_rule_takes_its_name(
+    text: str, backslashes: str
+) -> None:
+    out = _redact(_escaped(text, backslashes))
+    assert _VALUE not in out, out
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("backslashes", _BACKSLASHES)
+@pytest.mark.parametrize("key", (_JWT, _SECRET_KEY))
+def test_a_web_token_after_a_key_and_an_escaped_underscore_is_masked_whole(
+    key: str, backslashes: str
+) -> None:
+    """Read as one text, the key would end at the first dot of the token."""
+    out = _redact(f"{key}{backslashes}_{_JWT} end")
+    assert re.fullmatch(r"(?:\[REDACTED_(?:KEY|JWT)\][\\_]*)+ end", out), _shown(out)
+
+
+def test_a_private_key_after_a_name_is_masked_to_its_last_line() -> None:
+    lines = (f"-----{edge} PRIVATE KEY-----" for edge in ("BEGIN", "END"))
+    assert _redact(f"MY\\_PASSWORD={f'{_VALUE}'.join(lines)}\nnext") == (
+        "MY\\_PASSWORD=[REDACTED]\nnext"
+    )
+
+
+def _generated(rng: random.Random) -> tuple[str, list[str]]:
+    """A text of names, values, keys and what stands between them, and the values that stand directly
+    after a name such as db_password. No two values in it are the same."""
+    pieces: list[str] = []
+    values: list[str] = []
+    for number in range(rng.randint(2, 7)):
+        value = f"Zq{number}x{rng.randint(1000, 9999)}"
+        name = rng.choice(
+            ("db_password", "API_KEY", "my_token_name", "secret", "a_b_CRED", "TOKEN_")
+        )
+        separator = rng.choice((":", "=", ": ", " = ", " :", ":\n  ", ":\r\n\t", "=\r"))
+        long = _run(16) + value  # what a key is made of
+        kind = rng.randrange(9)
+        if kind < 3:
+            values.append(value)
+            pieces += name, separator, value + rng.choice(("", "_b", "-c", "/d.e"))
+        else:
+            pieces += rng.choice(
+                (
+                    (name, separator),
+                    (rng.choice(("bearer ", "Authorization: Bearer ")), value * 2),
+                    (rng.choice(("bearer ", "Authorization: bearer ")),),
+                    ("sk" + "-", long),
+                    ("gh" + "p_", long * 2),
+                    ("eyJ", long, ".", long, ".", long),
+                    ("AKIA", _run(16).upper()),
+                    ("ab12" * 9,),
+                    ("/home/", value, "/x"),
+                    ("snake_case_word", value),
+                )
+            )
+        pieces.append(
+            rng.choice((" ", "\n", "\r\n", "_", ", ", '"', "/", "", "; ", " _"))
+        )
+    return "".join(pieces), values
+
+
+def _rules_alone(text: str) -> str:
+    """`text` as the rules leave it, one after the other on the text as it stands."""
+    for pattern, mark in cast(list[tuple[re.Pattern[str], str]], _EXTRACT.REDACTIONS):
+        text = pattern.sub(mark, text)
+    return text
+
+
+@pytest.mark.parametrize(
+    ("text", "out"),
+    (
+        (
+            f"my_keyAuthorization: Bearer {_run(16)} end",
+            "my_keyAuthorization=[REDACTED] [REDACTED] end",
+        ),
+        (
+            f'my_token: Bearer {_run(16)}"type": "service_account"',
+            'my_token=[REDACTED] [REDACTED]"type":"[REDACTED_SA]"',
+        ),
+    ),
+)
+def test_a_mark_that_a_later_rule_cuts_reads_as_the_rules_alone_write_it(
+    text: str, out: str
+) -> None:
+    assert _redact(text) == out == _rules_alone(text)
+
+
+def _left(text: str) -> list[str]:
+    """The runs of letters and digits that a masked text still shows, in small letters: a mark writes
+    `bearer` with a capital."""
+    rest = re.sub(r"\[REDACTED[A-Z_]*\]", " ", text).lower()
+    return re.findall(r"[a-z0-9]{3,}", rest)
+
+
+def test_no_text_shows_more_than_the_rules_alone_leave_or_a_value_after_its_name() -> (
+    None
+):
+    """The rules alone, one after the other on the text as it stands, are the least that is masked:
+    whatever the second reading finds comes on top. 12000 texts, the same in each run."""
+    rng = random.Random(12)
+    more = named = 0
+    for _ in range(4000):
+        plain, values = _generated(rng)
+        for backslashes in _SPELLINGS:
+            text = _escaped(plain, backslashes)
+            alone, out = _rules_alone(text), _redact(text)
+            shown = [run for run in _left(out) if run not in alone.lower()]
+            assert not shown, (text, alone, out)
+            kept = [value for value in values if value in out]
+            assert not kept, (text, out)
+            more += out != alone
+            named += len(values)
+    assert more > 1000 and named > 10_000, "the texts no longer try what they are for"
+
+
+@pytest.mark.parametrize("end", ("", "= x"))
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+def test_a_long_name_takes_no_more_than_seconds(backslashes: str, end: str) -> None:
+    """Tried from each KEY in it to its end, one of this length takes about a minute."""
+    text = f"KEY{backslashes}_" * 40_000 + end
+    start = time.monotonic()
+    assert _redact(text) == text
     assert time.monotonic() - start < 10
 
 

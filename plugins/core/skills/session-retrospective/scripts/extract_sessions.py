@@ -377,6 +377,15 @@ PROVIDER_TOKEN_REDACTIONS = [
     ),
 ]
 
+# A value after a name with one of these words in it, such as DB_PASSWORD. The name is read whole and
+# never in part (`++`): tried again from each word in it, a long one would take minutes. Whether a `=`
+# or `:` follows comes first, because most words end there: a third of the time.
+NAMED_VALUE_RE = re.compile(
+    r"(?i)\b(?=[A-Z0-9_]++\s*[=:])(?=[A-Z0-9_]*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED))"
+    r"([A-Z0-9_]++)\s*[=:]\s*([^\s,;\"']{4,})"
+)
+_VALUE_MARK = "=[REDACTED]"
+
 REDACTIONS = [
     # A private key from its first to its last line: PEM and PGP, whose lines end in "BLOCK-----", then
     # SSH2, then a key file of PuTTY. LEAK_PATTERNS looks for the first line of each.
@@ -434,12 +443,7 @@ REDACTIONS = [
     (GITHUB_PREFIXED_TOKEN_RE, "[REDACTED_GITHUB_TOKEN]"),
     (GITHUB_FINE_GRAINED_PAT_RE, "[REDACTED_GITHUB_TOKEN]"),
     *PROVIDER_TOKEN_REDACTIONS,
-    (
-        re.compile(
-            r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)[A-Z0-9_]*)\s*[=:]\s*([^\s,;\"']{4,})"
-        ),
-        r"\1=[REDACTED]",
-    ),
+    (NAMED_VALUE_RE, r"\1" + _VALUE_MARK),
     # Long hex runs are redacted EXCEPT exactly-40 and exactly-64, which are git SHA-1 and
     # sha256 digests. Those are citation anchors, not secrets, and blanket redaction destroys the
     # provenance the report exists to carry — one measured run lost 70 anchors. The exemption is
@@ -461,7 +465,8 @@ REDACTIONS = [
 # Markdown can write a `_` as `\_`, and its page shows a key all the same; a JSON text that holds such
 # Markdown writes `\\_`. So the masking and the leak gate read a text that holds one a second time, with
 # a plain `_` there. A match only from the first backslash of a run: tried from each, a long run would
-# take minutes.
+# take minutes. One text still does, in this reading as with a plain `_`: `eyJ` and 8 letters, again and
+# again with a `_` between them and no dot. 100 KB of it take half a second, twice as much four times that.
 _ESCAPED_UNDERSCORE_RE = re.compile(r"(?<!\\)\\+_")
 # What the second reading masks: all but the home folders. In `C:\Users\name\_build` it would take the
 # next folder for a part of the name.
@@ -526,36 +531,106 @@ def _second_reading(text):
     return _ESCAPED_UNDERSCORE_RE.sub("_", text), place_in_text
 
 
-def _redact_escaped(text):
-    """`text` with each secret masked that its second reading holds: found there, masked in the text
-    as it stands, so every backslash outside a secret stays."""
-    reading, place_in_text = _second_reading(text)
-    for pattern, repl in _SECOND_READING_REDACTIONS:
-        shown, at = [], 0
-        for match in pattern.finditer(reading):
-            start, end = map(place_in_text, match.span())
-            if r"\1" in repl:  # the name before a value stays, and as it is written
-                name = slice(*map(place_in_text, match.span(1)))
-                shown += text[at:start], repl.replace(r"\1", text[name])
-            else:
-                shown += text[at:start], repl
-            at = end
-        if shown:
-            text = "".join(shown) + text[at:]
-            reading, place_in_text = _second_reading(text)
-    return text
+def _shown(text, places):
+    """`text` with the mark of each of its `places` where that place was. A place is where it starts,
+    where it ends, and its mark; places stand in their order and share no character."""
+    parts, at = [], 0
+    for start, end, mark in places:
+        parts += text[at:start], mark
+        at = end
+    return "".join(parts) + text[at:]
+
+
+def _then(places, found):
+    """The places of a text once the places `found` in `_shown(text, places)` are masked too."""
+    result, left = [], places[::-1]
+    ahead = 0  # how much further on a character stands in the shown text than in the text itself
+    for start, end, mark in found:
+        first = None
+        while left and left[-1][0] + ahead < end:
+            old_start, old_end, old = left.pop()
+            shown_start = old_start + ahead
+            shown_end = shown_start + len(old)
+            if shown_end <= start:
+                result.append((old_start, old_end, old))
+            elif shown_start < start:  # only the tail of this mark is masked
+                result.append((old_start, old_end, old[: start - shown_start]))
+                first = old_end
+            elif first is None:
+                first = start - ahead
+            ahead = shown_end - old_end
+            if shown_end > end:  # only the head of this mark is masked
+                left.append((old_end, old_end, old[end - shown_start :]))
+                ahead = end - old_end
+        result.append((start - ahead if first is None else first, end - ahead, mark))
+    return result + left[::-1]
+
+
+def _joined(places):
+    """`places`, in any order, as places that share no character. Of those that do, the first and
+    longest gives the mark. A place of no length is the rest of a mark that `_then` cut."""
+    result = []
+    for start, end, mark in sorted(
+        dict.fromkeys(places),
+        key=lambda place: (place[0], place[0] < place[1], -place[1]),
+    ):
+        last_end, last_mark = result[-1][1:] if result else (0, None)
+        if start < last_end or (start == last_end and mark == last_mark == _VALUE_MARK):
+            result[-1] = (result[-1][0], max(end, last_end), last_mark)
+        else:
+            result.append((start, end, mark))
+    return result
+
+
+def _named_values(text):
+    """The places of all values after a name (NAMED_VALUE_RE). A value can end in such a name itself:
+    in `token_dirs:`, a line end and `db_password: <value>`, `db_password:` is the value of the first
+    name. So the search goes on from the last word of a value, not from its end."""
+    places, at = [], 0
+    while match := NAMED_VALUE_RE.search(text, at):
+        places.append((match.end(1), match.end(), _VALUE_MARK))
+        at = match.end() - re.match(r"[=:]?\w*", match[2][::-1]).end()
+    return places
+
+
+def _secret_places(text, rules):
+    """The places of `text` that `rules` mask, one rule after the other as `re.sub` would. Then the
+    values after a name in the text as it came in, because a rule can take the name for a secret:
+    `bearer access_token=<value>`."""
+    places, shown = [], text
+    for pattern, mark in rules:
+        found = [
+            (match.end(1), match.end(), mark.removeprefix(r"\1"))
+            if pattern.groups
+            else (match.start(), match.end(), mark)
+            for match in pattern.finditer(shown)
+        ]
+        if found:
+            places = _then(places, found)
+            shown = _shown(text, places)
+    # With no place at all the rule for such values found none either.
+    return _joined(places + _named_values(text)) if places else places
 
 
 def redact(text):
     """Mask secrets/PII in any string before it is emitted. Safe on non-strings."""
     if not isinstance(text, str):
         text = str(text)
+    places = _secret_places(text, REDACTIONS)
     if "\\_" in text:
-        # First, because as it stands a key can end before its first `\_`, and the rest would stay.
-        text = _redact_escaped(text)
-    for pattern, repl in REDACTIONS:
-        text = pattern.sub(repl, text)
-    return text
+        # Both readings are of the text as it came in. One after the other, the first could take the
+        # name of a password for a secret, and the second would not find the password.
+        reading, place_in_text = _second_reading(text)
+        places = _joined(
+            places
+            + [
+                (place_in_text(start), place_in_text(end), mark)
+                for start, end, mark in _secret_places(
+                    reading, _SECOND_READING_REDACTIONS
+                )
+            ]
+        )
+    return _shown(text, places)
 
 
 # --- line endings ----------------------------------------------------------------------------
