@@ -2736,7 +2736,7 @@ def plan_citations(lines: Sequence[str]) -> list[PlanCitation]:
                 error = (
                     f"'{token}{further.group()}' writes a further line in a form the checker does "
                     "not read: a range is '<path>:<first>-<last>', and any other line a citation "
-                    "of its own"
+                    "of its own; if the number is no line, put the citation alone in backticks"
                 )
                 found.append(PlanCitation(number, token, None, error))
                 continue

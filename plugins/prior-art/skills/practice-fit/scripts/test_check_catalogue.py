@@ -2930,6 +2930,9 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
         followed = pc_plan(replace_with=(SCAFFOLD, f"{SCAFFOLD}{after}"))
         kept = check_pc(capsys, in_tmp, followed, *roots)
         assert kept.code == 0 and line in kept.out, f"{after}: {kept.out}"
+    # Nor does a larger number behind a citation in backticks, the way out that the message names.
+    quoted = pc_plan(replace_with=(SCAFFOLD, f"`{SCAFFOLD}`, 500 ms"))
+    assert check_pc(capsys, in_tmp, quoted, *roots).code == 0
     # The underscore that ends an emphasis is no part of the lines before it.
     emphasis = check_pc(
         capsys, in_tmp, pc_plan(replace_with=(CI, f"_see {CI}_")), *roots
@@ -3334,6 +3337,12 @@ def test_a_shortened_plan_citation_is_a_problem_naming_the_whole_path(
             (SCAFFOLD, f"({SCAFFOLD}, 9999, 10000) and more"),
             0,
             f"'{SCAFFOLD}, 9999' writes a further line",
+        ),
+        (
+            "a number that may be no line",
+            (SCAFFOLD, f"{SCAFFOLD}, 500 ms"),
+            0,
+            "if the number is no line, put the citation alone in backticks",
         ),
         # Directly inside underscores the first one may be the file's own name: named, not guessed.
         (
