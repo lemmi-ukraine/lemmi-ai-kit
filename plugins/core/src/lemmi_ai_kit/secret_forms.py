@@ -12,7 +12,7 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
    hexadecimal texts, which are masked too. Both read a `_` with backslashes before it as a plain one as
-   well, see `second_reading`.
+   well, see `further_readings`.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -68,6 +68,8 @@ LIMITS: tuple[str, ...] = (
     " value that ends in 12 equal characters.",
     "In a private_key field these pass too: a value in <...> or ${...}, most paths, a short value, and"
     " a key in short groups with a colon, a hyphen or a space between them, as hex can be written.",
+    "In a private_key field a value with \\\\_ in it is read as a path of Windows, so a key there passes"
+    " when no 20 of its characters stand in a row.",
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
@@ -249,10 +251,12 @@ FORMS: tuple[SecretForm, ...] = (
     ),
 )
 
-# A `_` with every backslash before it. A match begins only at the first of them: tried from each, a
-# long run would take minutes. The pattern looks behind that one only after it, which is several times
-# as fast.
-ESCAPED_UNDERSCORE_RE = re.compile(r"\\(?<!\\\\)\\*_")
+# Every backslash before a `_`. A match begins only at the first of them: tried from each, a long run
+# would take minutes. The pattern looks behind that one only after it, which is several times as fast.
+_EVERY_BACKSLASH_RE = re.compile(r"\\(?<!\\\\)\\*(?=_)")
+# The last backslash before a `_`, and a `_` with only one.
+_LAST_BACKSLASH_RE = re.compile(r"\\(?=_)")
+_ONE_BACKSLASH_RE = re.compile(r"\\(?<!\\\\)_")
 # The name of the field `private_key`, written plain, before a value with a `\\_`.
 _PLAIN_FIELD_RE = re.compile(r'"private_key"(?=\s*:\s*"[^"]*\\\\_)')
 
@@ -328,7 +332,7 @@ def secrets_in(content: bytes) -> tuple[Finding, ...]:
     a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
 
     Markdown can write a `_` as `\\_`, and its page shows the key all the same. So each reading that
-    holds a `\\_` is searched a second time, see `second_reading`.
+    holds a `\\_` is searched again, see `further_readings`.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
@@ -350,19 +354,29 @@ def _wide_readings(content: bytes) -> Iterator[str]:
             yield content[start:].decode(encoding, errors="replace")
 
 
-def second_reading(text: str) -> str:
-    """`text` with `_` for each `\\_` of Markdown, however many backslashes stand there: JSON doubles
-    them, as in a notebook. Where the field `private_key` has its plain name, no Markdown wrote it, and
-    two backslashes before a `_` in its value are those of a Windows path. So that name is changed, to
-    one of the same length, and its form passes over the field."""
-    return ESCAPED_UNDERSCORE_RE.sub("_", _PLAIN_FIELD_RE.sub('"private-key"', text))
+def further_readings(text: str) -> Iterator[tuple[str, re.Pattern[str]]]:
+    """`text` as Markdown shows it, with the pattern of what is left out. None without a `\\_`.
+
+    First without every backslash before a `_`, since JSON doubles them, as in a notebook. Where the
+    field `private_key` has its plain name, no Markdown wrote it, and two backslashes before a `_` in
+    its value are those of a Windows path. So that name is changed, to one of the same length, and its
+    form passes over the field.
+
+    Then, when a `_` with one backslash and one with more are there, without the last backslash of
+    each: next to such a value the first reading can add a character to it, or pass over its field."""
+    if "\\_" not in text:
+        return
+    named = _PLAIN_FIELD_RE.sub('"private-key"', text)
+    yield _EVERY_BACKSLASH_RE.sub("", named), _EVERY_BACKSLASH_RE
+    if "\\\\_" in text and _ONE_BACKSLASH_RE.search(text):
+        yield text.replace("\\_", "_"), _LAST_BACKSLASH_RE
 
 
 def _findings(text: str) -> list[Finding]:
-    """The values of `text`, then those of its second reading. One that both hold is given twice."""
+    """The values of `text`, then those of its further readings. One that two hold is given twice."""
     found = _values(text)
-    if "\\_" in text:
-        found += _values(second_reading(text))
+    for reading, _ in further_readings(text):
+        found += _values(reading)
     return found
 
 

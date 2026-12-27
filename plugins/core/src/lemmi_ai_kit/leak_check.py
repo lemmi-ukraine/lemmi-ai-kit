@@ -17,14 +17,13 @@ from collections.abc import Iterator, Sequence
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.secret_forms import (
-    ESCAPED_UNDERSCORE_RE,
     EXAMPLE_ENDINGS,
     FORMS,
     LIMITS,
     REFUSED_NAMES,
     SecretForm,
     _matches,  # pyright: ignore[reportPrivateUsage]
-    second_reading,
+    further_readings,
     secrets_in,
     secrets_in_name,
 )
@@ -308,18 +307,18 @@ def masked(line: str) -> str:
 
 def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
     """Where the values of `form` in `line` start and end, in their order. The line is read as it
-    stands and in its second reading, as `secrets_in` reads it. Where both show a value, the place is
+    stands and in its further readings, as `secrets_in` reads it. Where two show a value, the place is
     that of the two together: read as it stands, a key can end before its first `\\_`."""
-    # Where each `_` that lost its backslashes stands in the second reading, and how many are left out
-    # up to there: a place behind it moves by their number.
-    escaped: list[int] = []
-    left_out = [0]
-    for run in ESCAPED_UNDERSCORE_RE.finditer(line):
-        escaped.append(run.start() - left_out[-1])
-        left_out.append(left_out[-1] + len(run[0]) - 1)
     places = [match.span() for match in _matches(form, line)]
-    if escaped:
-        for match in _matches(form, second_reading(line)):
+    for reading, backslashes in further_readings(line):
+        # Where each `_` that lost its backslashes stands in the reading, and how many are left out up
+        # to there: a place behind it moves by their number.
+        escaped: list[int] = []
+        left_out = [0]
+        for run in backslashes.finditer(line):
+            escaped.append(run.start() - left_out[-1])
+            left_out.append(left_out[-1] + len(run[0]))
+        for match in _matches(form, reading):
             start, end = match.span()
             start += left_out[bisect_left(escaped, start)]
             places.append((start, end + left_out[bisect_left(escaped, end)]))

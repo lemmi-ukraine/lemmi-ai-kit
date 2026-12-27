@@ -42,6 +42,7 @@ from lemmi_ai_kit.secret_forms import (
     Finding,
     SecretForm,
     _tried,  # pyright: ignore[reportPrivateUsage]
+    _values,  # pyright: ignore[reportPrivateUsage]
     refused_name,
     secrets_in,
     secrets_in_name,
@@ -672,6 +673,43 @@ def test_a_windows_path_in_the_field_is_no_key_as_json_writes_it() -> None:
             assert masked(after) == f"{text}, [{FORMS[-1].name}]"
 
 
+_GOOGLE_WITH_ONE = "AIza" + _run(20) + "_" + _run(14)
+
+
+def test_a_text_that_mixes_the_spellings_is_refused_for_all_that_one_backslash_shows() -> (
+    None
+):
+    """Two values side by side, each `_` of them in a spelling of its own. Whatever is found with one
+    backslash taken from each `\\_` alone is found, on its line, and no printed line shows it. The
+    count is of the texts in which only that reading shows a value."""
+    drawn = random.Random(20261227)
+    values = [
+        *(value for kinds in _KINDS.values() for value in kinds.values()),
+        *(text for text in _HARMLESS.values() if "_" in text),
+        # The two in which one character more, or another name of the field, makes a value none.
+        *[f'{_FIELD}: "{_run(15)}_{_run(15)}_{_run(4)}"', _GOOGLE_WITH_ONE] * 20,
+    ]
+    spellings = ["_", *("\\" * count + "_" for count in (1, 1, 2, 2, 3, 4))]
+    between = ["", " ", "_", "/", '"', ", ", "\n", "\\n", "a", "C:\\\\"]
+    only_there = 0
+    for _ in range(10_000):
+        first, second = drawn.choices(values, k=2)
+        parts = [first, drawn.choice(between), second, drawn.choice(between)]
+        text = "".join(
+            drawn.choice(spellings) if sign == "_" else sign for sign in "".join(parts)
+        )
+        whole = {*_values(text)}
+        one_less = {*_values(text.replace("\\_", "_"))}
+        found = {*secrets_in(text.encode())}
+        assert whole | one_less <= found, text
+        every_less = {*_values(re.sub(r"\\+_", "_", text))}
+        only_there += not one_less <= whole | every_less
+        for line in text.split("\n"):
+            assert secrets_in(masked(line).encode()) == (), line
+    print(f"{only_there} of 10000 texts show a value to that reading only")
+    assert only_there > 20
+
+
 # --- where a name ends and a key begins -------------------------------------------------------------
 
 
@@ -796,11 +834,12 @@ _MISSED: tuple[tuple[bytes, ...], ...] = (
             _in_groups(base64.b32encode(_BYTES).decode().rstrip("=")),
         )
     ),
+    (f'{_FIELD}: "{_run(15)}\\\\_{_run(15)}\\\\_{_run(15)}"'.encode(),),
 )
 
 
 def test_each_limit_that_is_printed_is_true() -> None:
-    assert len(LIMITS) == len(_MISSED) == 8
+    assert len(LIMITS) == len(_MISSED) == 9
     for limit, contents in zip(LIMITS, _MISSED, strict=True):
         for content in contents:
             assert secrets_in(content) == (), limit
