@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -817,7 +818,7 @@ def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
 @pytest.mark.parametrize(
     ("command", "under"),
     [(("scaffold",), ""), (("audit-skills", "--project"), "missing")],
-    ids=["a file that cannot be read", "a folder that is not there"],
+    ids=["a folder that cannot be made", "a folder that is not there"],
 )
 def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     tmp_path: Path, command: tuple[str, ...], under: str
@@ -825,7 +826,8 @@ def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     """The errors that several commands leave to one place, exit 2: with a traceback the exit code is
     1, which means findings."""
     project = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
-    (project / "AGENTS.md").mkdir(parents=True)
+    project.mkdir()
+    (project / ".ai").write_text("a file\n", encoding="utf-8")
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
 
     done = subprocess.run(
@@ -840,6 +842,50 @@ def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
     (line,) = done.stdout.decode("utf-8").splitlines()
     assert line.startswith("error: ") and project.name in line, line
+
+
+def _a_folder(path: Path) -> None:
+    path.mkdir()
+
+
+def _a_named_pipe(path: Path) -> None:
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes here: counted, never a pass")
+    os.mkfifo(path)
+
+
+@pytest.mark.parametrize("flags", [("--dry-run",), (), ("--force", "--reseed")])
+@pytest.mark.parametrize("plant", [_a_named_pipe, _a_folder])
+@pytest.mark.parametrize(
+    "relative", ["AGENTS.md", "CLAUDE.md", ".ai/templates/design.md"]
+)
+def test_a_planned_file_that_is_no_plain_file_stops_the_run_before_its_first_write(
+    tmp_path: Path,
+    relative: str,
+    plant: Callable[[Path], None],
+    flags: tuple[str, ...],
+) -> None:
+    """A read of a named pipe with no writer never returns, so the run is a process of its own with a
+    limit. A folder there stopped the run too, once it had written every file planned before it."""
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    plant(path)
+    before = sorted(tmp_path.rglob("*"))
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(tmp_path), *flags],
+        capture_output=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        check=False,
+        timeout=60,
+    )
+
+    assert (done.returncode, done.stderr) == (2, ""), done.stdout + done.stderr
+    (line,) = done.stdout.splitlines()
+    assert line.startswith(f"error: could not measure: {relative}: "), line
+    assert line.endswith("; nothing written"), line
+    assert sorted(tmp_path.rglob("*")) == before
 
 
 @pytest.mark.skipif(

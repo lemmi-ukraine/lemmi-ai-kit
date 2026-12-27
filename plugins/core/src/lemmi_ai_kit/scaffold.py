@@ -569,6 +569,18 @@ def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str
     return again
 
 
+def _refuse_what_is_no_file(target: Path, planned: Sequence[PlannedFile]) -> None:
+    """Raises `ValueError` when something else than a plain file, links followed, is where a file of
+    `planned` belongs, so the run stops before its first write. Such a path is never opened: a read
+    of a named pipe that nobody writes to does not end."""
+    for item in planned:
+        path = target / item.relative
+        if path.exists() and not path.is_file():
+            raise ValueError(
+                f"{item.relative}: it is no plain file; move it or take it away"
+            )
+
+
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
     """Equal once CRLF is read as LF: a checkout that converts line endings is no edit."""
     return existing.replace(b"\r\n", b"\n") == kit.replace(b"\r\n", b"\n")
@@ -922,7 +934,8 @@ def scaffold(
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
     check and before the write, on a dry run too, so they are the bytes the write replaces
-    and a linked file has none.
+    and a linked file has none. Raises `ValueError`, with nothing written, for what `plan`,
+    `_team_places` and `_refuse_what_is_no_file` turn away.
     """
     report = Report()
     home: str | None = None
@@ -932,6 +945,7 @@ def scaffold(
     planned = plan(manifest, team_packs, ai_folder, home)
     if home is not None:
         planned += _team_places(target, home)
+    _refuse_what_is_no_file(target, planned)
     for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
