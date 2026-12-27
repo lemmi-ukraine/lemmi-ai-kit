@@ -34,10 +34,9 @@ Three modes:
   service repositories: index them, write the team map and the workspace overview,
   and set up the one parent project ([Workspace mode](#workspace-mode)).
 
-To update the installed packs, follow
-[references/updating-plugins.md](references/updating-plugins.md) instead of the steps
-below: one `claude plugin update` moves one install of one pack, so it can report
-success while others stay behind.
+To update the installed packs, follow [references/updating-plugins.md](references/updating-plugins.md)
+instead of the steps below: one `claude plugin update` moves one install of one pack, so it can
+report success while others stay behind.
 
 ## Step 0 — Establish the host, then scaffold the files
 
@@ -61,15 +60,14 @@ discriminator's own input, so every later command in that shell would read
 Codex. The host matters in Step 2, where the two clients disagree about
 something that is a hard error rather than a preference.
 
-**A `KIT_PLUGIN_ROOT` that is not the plugin's folder stops here.** Empty, or a folder
-where `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/` does not exist, it would make every later
-path wrong. Take the folder
-two levels above this skill's own folder, `${CLAUDE_SKILL_DIR}/../..`, when the host has
-filled that path in (it is the folder that holds `src/`), else ask the user for the
-plugin's folder; set `KIT_PLUGIN_ROOT` to it and run the check again. A shell that keeps
-no variables between calls, as Claude Code's Bash tool does, has lost `KIT_PLUGIN_ROOT`
-by the next call: start every later call that reads it with the assignment and the check
-again, joined to the command with `&&`, so a failed check stops the command.
+**A `KIT_PLUGIN_ROOT` that is not the plugin's folder stops here.** Empty, or a folder where
+`${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/` does not exist, it would make every later path wrong. Take
+the folder two levels above this skill's own folder, `${CLAUDE_SKILL_DIR}/../..`, when the host
+has filled that path in (it is the folder that holds `src/`), else ask the user for the plugin's
+folder; set `KIT_PLUGIN_ROOT` to it and run the check again. A shell that keeps no variables
+between calls, as Claude Code's Bash tool does, has lost `KIT_PLUGIN_ROOT` by the next call: start
+every later call that reads it with the assignment and the check again, joined to the command
+with `&&`, so a failed check stops the command.
 
 ### Scaffold
 
