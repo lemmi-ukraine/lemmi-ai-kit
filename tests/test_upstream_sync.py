@@ -23,6 +23,7 @@ reject anything is an assumption, not a check.
 from __future__ import annotations
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,7 @@ from upstream_sync import (
     load_sync_record,
     main,
     measure_drift,
+    note_layout_problems,
     resolve_upstream,
 )
 
@@ -368,6 +370,151 @@ def test_a_malformed_record_names_its_file(tmp_path: Path) -> None:
     _ = path.write_text("this is not toml = = =", encoding="utf-8")
     with pytest.raises(SyncRecordError, match="not valid TOML"):
         _ = load_sync_record(path)
+
+
+# --------------------------------------------------------------------------------------
+# The note's two forms: one string, or a list of dated entries one a line
+# --------------------------------------------------------------------------------------
+
+_LATER = "Local override, 2026-01-02: the entry written first."
+_EARLIER = "Local override, 2026-01-01: the entry written second."
+
+
+def test_a_string_note_and_a_list_note_both_load(tmp_path: Path) -> None:
+    """A branch from before the list form still writes a string, so both must load."""
+    rows = f"""
+[[skills]]
+name = "alpha"
+upstream = "alpha"
+direction = "upstream-origin"
+note = "{_LATER} {_EARLIER}"
+
+[[skills]]
+name = "beta"
+upstream = "beta"
+direction = "upstream-origin"
+note = [
+    "{_LATER}",
+    "{_EARLIER}",
+]
+
+[[skills]]
+name = "gamma"
+upstream = "gamma"
+direction = "upstream-origin"
+"""
+    alpha, beta, gamma = load_sync_record(_write(tmp_path, rows)).skills
+    assert alpha.note_entries == (f"{_LATER} {_EARLIER}",)
+    assert alpha.note == f"{_LATER} {_EARLIER}"
+    assert beta.note_entries == (_LATER, _EARLIER), "written order, not date order"
+    assert beta.note == alpha.note, "the entries joined by one space read as the string"
+    assert (gamma.note_entries, gamma.note) == ((), "")
+
+
+@pytest.mark.parametrize(
+    ("note", "direction", "expected"),
+    [
+        pytest.param(
+            '[""]', "upstream-origin", "entry 1 must be a non-empty", id="empty"
+        ),
+        pytest.param(
+            f'["{_LATER}", "  "]',
+            "upstream-origin",
+            "entry 2 must be a non-empty",
+            id="blank",
+        ),
+        pytest.param(
+            "[1]", "upstream-origin", "entry 1 must be a non-empty", id="number"
+        ),
+        pytest.param(
+            "3", "upstream-origin", "a string or a list of strings", id="no list"
+        ),
+        pytest.param(
+            "[]", "divergent-both", "`divergent-both` must carry", id="no entry"
+        ),
+    ],
+)
+def test_the_loader_rejects_a_malformed_list_note(
+    tmp_path: Path, note: str, direction: str, expected: str
+) -> None:
+    rows = f"""
+[[skills]]
+name = "alpha"
+upstream = "alpha"
+direction = "{direction}"
+note = {note}
+"""
+    with pytest.raises(SyncRecordError, match=f"^skill alpha: .*{expected}"):
+        _ = load_sync_record(_write(tmp_path, rows))
+
+
+_ONE_A_LINE = f"""[[skills]]
+name = "alpha"
+note = [
+    "{_LATER}",
+    "{_EARLIER}",
+]
+"""
+
+
+@pytest.mark.parametrize(
+    ("planted", "expected"),
+    [
+        pytest.param(
+            f'[[skills]]\nname = "alpha"\nnote = ["{_LATER}", "{_EARLIER}"]\n',
+            [
+                "line 3 (skill alpha): a list note holds its entries on the `note = [` line"
+            ],
+            id="two entries on the note line",
+        ),
+        pytest.param(
+            _ONE_A_LINE.replace(f'"{_LATER}",\n    ', f'"{_LATER}", '),
+            ["line 4 (skill alpha): a list note's line must hold one entry"],
+            id="two entries on one line",
+        ),
+        pytest.param(
+            _ONE_A_LINE.replace(f'"{_EARLIER}",', f'"{_EARLIER}"'),
+            ["line 5 (skill alpha): a list note's line must hold one entry"],
+            id="no comma",
+        ),
+        pytest.param(
+            _ONE_A_LINE.replace("    ", "  ", 1),
+            ["line 4 (skill alpha): a list note's line must hold one entry"],
+            id="two-space indent",
+        ),
+        pytest.param(
+            _ONE_A_LINE.removesuffix("]\n"),
+            ["line 3 (skill alpha): the list note has no closing `]`"],
+            id="no closing bracket",
+        ),
+    ],
+)
+def test_a_list_note_laid_out_otherwise_is_named(
+    planted: str, expected: list[str]
+) -> None:
+    problems = note_layout_problems(planted)
+    assert [p[: len(e)] for p, e in zip(problems, expected, strict=True)] == expected
+
+
+def test_each_list_note_in_the_shipped_record_holds_one_entry_a_line() -> None:
+    """With `note = ["a", "b"]` two branches that append conflict on the whole line again.
+
+    Fired first at a plant (the cases above) and at its control, then at the shipped
+    record, whose list notes are counted twice, by the parser and by the layout's opening
+    lines, so a scan that read none of them cannot pass.
+    """
+    assert note_layout_problems(f'[[skills]]\nname = "alpha"\nnote = ["{_LATER}"]\n')
+    assert note_layout_problems(_ONE_A_LINE) == []
+
+    text = RECORD_PATH.read_text(encoding="utf-8")
+    parsed = tomllib.loads(text)["skills"]
+    lists = sum(1 for row in parsed if isinstance(row.get("note"), list))
+    opened = sum(1 for line in text.splitlines() if line.replace(" ", "") == "note=[")
+    assert opened == lists, (
+        f"{lists} list notes parsed, {opened} laid out one entry a line"
+    )
+    assert note_layout_problems(text) == []
+    print(f"list notes judged: {lists} of {len(parsed)} rows")
 
 
 # --------------------------------------------------------------------------------------
