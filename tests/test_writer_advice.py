@@ -445,13 +445,27 @@ def a_change_nobody_wrote_down(shop: Path) -> set[str]:
     return set()
 
 
+def the_change_on_top_of_one_nobody_wrote_down(shop: Path) -> set[str]:
+    """The member's branch holds the change of a teammate who left the map as it was."""
+    put(shop, {"apps/web/AGENTS.md": "# Rules\n\nTest command: `npm run team-test`\n"})
+    git(shop, "commit", "-q", "-am", "a merged change")
+    return the_change(shop)
+
+
+def steps_after_a_change(page: str) -> str:
+    """The steps an agent follows once a task changed a service, on one line."""
+    steps = page.partition("### When a service changes")[2].partition("\n## ")[0]
+    assert steps
+    return " ".join(steps.split())
+
+
 def accepts_in_a_monorepo(
     advice: str, shop: Path, named: Sequence[str], brings: set[str]
 ) -> bool:
     """Whether `advice` lets the member accept whose held line names the files `named` and whose
     branch is to bring those of `brings`: read as `accepts` reads its rule, each file by itself."""
     rule = re.search(
-        r"only when each (?:of them|file named above) is (.+?)[,;]",
+        r"only when each (?:of them|file named above|file the dry run names) is (.+?)[,;]",
         " ".join(advice.split()),
     )
     assert rule, advice
@@ -474,6 +488,7 @@ def accepts_in_a_monorepo(
         (the_change_and_a_private_edit, False),
         (the_change_and_an_ignored_file, False),
         (a_change_nobody_wrote_down, True),
+        (the_change_on_top_of_one_nobody_wrote_down, True),
     ],
 )
 def test_a_monorepos_service_may_be_accepted_when_the_team_gets_every_file_that_differs(
@@ -484,8 +499,8 @@ def test_a_monorepos_service_may_be_accepted_when_the_team_gets_every_file_that_
 ) -> None:
     """In a monorepo the map goes to the team with the change, on one branch, and no lookup compares
     a branch there, so the line asks for neither. `--accept` takes every file of the service, a
-    private edit beside the change too: the printed line and each page that gives the same advice
-    then say no."""
+    private edit beside the change too: the printed line, each page that gives the same advice and
+    the steps after a change then say no."""
     web = {f"apps/web/{name}": str(text) for name, text in FILES.items()}
     shop = monorepo(tmp_path / "shop", {**web, LEAD_LIST: "apps/web\n"})
     git(shop, "commit", "-q", "-m", "shop")
@@ -498,9 +513,10 @@ def test_a_monorepos_service_may_be_accepted_when_the_team_gets_every_file_that_
     assert "team-map" not in line and "accept nothing" not in line
     pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
     advised = [
-        accepts_in_a_monorepo(one, shop, named, brings) for one in (line, *pages)
+        accepts_in_a_monorepo(one, shop, named, brings)
+        for one in (line, *pages, steps_after_a_change(pages[0]))
     ]
-    assert advised == [may] * 4
+    assert advised == [may] * 5
     written(capsys, shop, *shlex.split(line[line.index("--accept") :]))
     row = map_of(shop).read_text(encoding="utf-8")
     assert "feature-api" in row
@@ -510,8 +526,7 @@ def test_a_monorepos_service_may_be_accepted_when_the_team_gets_every_file_that_
 def test_the_steps_after_a_change_offer_no_write_from_a_feature_branch() -> None:
     """The steps an agent follows once a task changed a service: they ask to update the map now only
     from a clone that may accept, and name the monorepo as the exception."""
-    page = " ".join((ROOT / PAGES[0]).read_text(encoding="utf-8").split())
-    steps = page.partition("### When a service changes")[2].partition("## What")[0]
+    steps = steps_after_a_change((ROOT / PAGES[0]).read_text(encoding="utf-8"))
     assert "Offer to update the map now only when your clone may accept" in steps
     assert (
         "On a feature branch, or in any other clone, write nothing and go to step 4"

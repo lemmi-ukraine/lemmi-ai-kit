@@ -795,8 +795,9 @@ service the map lists:
    writers](#several-writers): it stands on the branch the whole team merges into, pulled, checked out
    whole, with no commit, edit or untracked file of its own. On a feature branch, or in any other clone,
    write nothing and go to step 4, because the map describes what the team shares. A monorepo is the
-   exception: the map travels on the same branch as the change, so offer it now, unless the dry run names
-   a file that the branch does not bring. So is a service that the team does not share, with no git
+   exception: the map travels on the same branch as the change, so offer it now, but only when each file
+   the dry run names is as your branch brings it or as the branch your whole team merges into has it;
+   else have the other edits set aside first. So is a service that the team does not share, with no git
    remote and no Clone URL in the map.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
