@@ -19,6 +19,14 @@
 
 ## 2026-12-27
 
+### [SKILL-MODIFIED] a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+- **Category:** Quality
+- **Hypothesis:** By telling a session to search the Bash calls of its peers and their sub-agents for a file's name, and to list `cp`, `mv`, `tee` and in-place edits beside redirects, we expect a dirty path or a stray write of a read-only worker to be traced to the call that made it more often, because until now the pages read only redirects and Write and Edit calls, and every write in one trial went through Bash.
+- **Signal:** The attributions of dirty paths and the read-only checks written by this repository's maintainers' sessions on an Orchestration build carrying this change, until 2027-03-31, read from their hand-offs and lessons by the session that runs `hypothesis-validator`: a path named "owner unknown" that a later look traced to a `sed -i`, `cp`, `mv`, `tee` or script call in a transcript is a miss. Confirmed with no such miss in 5 or more attributions; refuted by one; inconclusive below 5 by the date.
+- **Risk:** Searching by a file's name finds more calls that only read it, and a reader who takes such a call for a write names the wrong session.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+
 ### [SKILL-MODIFIED] a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
 - **Category:** Quality
 - **Hypothesis:** By sizing the fidelity read at one fresh reader per about 35 entries, we expect few misleading gaps to get past a first reader, because in the drain of 2026-12-25 packs of about 65 lessons missed gaps that packs of about 33 found (68 in 195 lessons, 17 of which would have misled a session).
