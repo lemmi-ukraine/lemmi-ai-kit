@@ -28,10 +28,11 @@ allowlist included, imported and never copied:
 
 **What it does not read.** Path, branch and tag names, annotated-tag messages, author names and
 e-mail addresses, files git calls binary (it prints their paths), and the letters outside ASCII
-of a file that is not UTF-8. A credential with a sign written as `%5F`, `&#95;`, `\\x5f` or
-`\\u005f` is not found. Home paths in messages are left out, as the message test leaves
-them out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan (`.sh`,
-`.html`, no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in CI.
+of a file that is not UTF-8. A path it prints has its credentials masked. A credential with a
+sign written as `%5F`, `&#95;`, `\\x5f` or `\\u005f`, or with a `-` or a `.` that Markdown wrote
+`\\-` or `\\.`, can pass. Home paths in messages are left out, as the message test leaves them
+out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan (`.sh`, `.html`,
+no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in CI.
 
 **The deny list** is `info/push-deny-list` in the clone's git folder, never in the tree: one
 UTF-8 entry per line, `#` starting a comment line. An absent list refuses; an empty one states
@@ -287,6 +288,8 @@ class Tables:
         self.doc_examples = cast("frozenset[str]", examples)
         forms = load_module("lemmi_ai_kit.secret_forms")
         self.further_readings = cast("Readings", table(forms, "further_readings"))
+        check = load_module("lemmi_ai_kit.leak_check")
+        self.masked_name = cast("Callable[[str], str]", table(check, "masked_name"))
         gone = {_SESSION_ID_REASON} - {why for _, why in ids}
         for rules in (self.publication_rules, self.asset_rules):
             gone |= _PATH_REASONS - {why for _, why in rules}
@@ -795,11 +798,13 @@ def judge_range(
         raise CannotRun("git did not show the lines and the message of every commit")
     for adds in commits:
         reading.added_lines += sum(len(file.lines) for file in adds.files)
-        reading.unread.extend(f"{adds.sha[:8]} {path}" for path in adds.unread)
+        for path in adds.unread:
+            reading.unread.append(f"{adds.sha[:8]} {tables.masked_name(path)}")
         for file in adds.files:
             refused, reported = judge_file(file, tables, deny)
-            reading.findings += findings(adds.sha, file.path, refused)
-            reading.reported += findings(adds.sha, file.path, reported)
+            shown = tables.masked_name(file.path) if refused or reported else ""
+            reading.findings += findings(adds.sha, shown, refused)
+            reading.reported += findings(adds.sha, shown, reported)
     for sha, subject, body in messages:
         reading.messages += 1
         hits = judge_message(subject, body, tables, deny)
