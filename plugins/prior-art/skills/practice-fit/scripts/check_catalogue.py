@@ -502,10 +502,12 @@ NOT_RUN = "not run"
 RAN = "ran:"
 RUN_MARK_TRIM = " \t*_`."
 # What follows `ran:` where nobody ran anything: one placeholder and no more, since a command can
-# begin with `<tmp>/`, or a text that says so. The word alone, since a run can show that "none of the
-# hooks fired"; behind `not run` a reason may follow, but no word (`not run as root it exits 1`).
+# begin with `<tmp>/`, or a text that says so. `none` and the like alone, since a run can show that
+# "none of the hooks fired". `not run` with any reason: only a word behind it that begins none makes it
+# what a run showed (`not run as root it exits 1`).
 RAN_NOTHING = re.compile(
-    r"<[^<>]*>\Z|not run[\s*_`]*(?:[,:(]|\Z)|(?:none|nothing|nothing was run|n/a)\Z"
+    r"<[^<>]*>\Z|(?:none|nothing|nothing was run|n/a)\Z"
+    r"|not run(?![^\W_])(?!\s+[*_`]*(?!(?:because|since|yet|here|at all)\b)[^\W_])"
 )
 QUOTE_OPEN = 'quote:"'
 QUOTE_CLOSE = '"'
