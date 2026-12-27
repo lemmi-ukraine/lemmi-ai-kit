@@ -101,23 +101,26 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 # Moves `victim` to `aside` the moment before the script lists the folder `watched` ("listing") or
-# reads the time of the directory entry `watched` ("stat"), both of which the interpreter announces.
+# asks whether the directory entry `watched` is a file ("entry"), both of which the interpreter
+# announces. The entry first keeps the file's status, as every entry on Windows does when listed.
 _VANISH = """\
 import os, runpy, sys
 script, moment, watched, victim, aside = sys.argv[1:6]
 sys.argv[:] = [script, *sys.argv[6:]]
 
 def vanish():
-    if not os.path.lexists(aside):
-        os.rename(victim, aside)
+    if os.path.lexists(victim):
+        os.replace(victim, aside)
 
 def on_audit(event, args):
     if moment == "listing" and event == "os.scandir" and args[0] == watched:
         vanish()
 
 def on_call(frame, event, function):
-    if moment == "stat" and event == "c_call" and function.__name__ == "stat":
-        if getattr(function.__self__, "path", None) == watched:
+    if moment == "entry" and event == "c_call" and function.__name__ == "is_file":
+        entry = function.__self__
+        if getattr(entry, "path", None) == watched:
+            entry.stat(follow_symlinks=False)
             vanish()
 
 sys.addaudithook(on_audit)
@@ -553,22 +556,29 @@ def test_tc06h_a_checkpoint_that_is_a_folder_is_unknown(tmp_path: Path) -> None:
 
 
 def _watch_while(
-    folder: Path, worker: dict[str, object], moment: str, watched: Path, victim: Path
+    folder: Path,
+    worker: dict[str, object],
+    moment: str,
+    watched: Path,
+    victim: Path,
+    aside: Path | None = None,
 ) -> _Run:
-    """The report of a run during which `victim` goes away at `moment`, seen by `_VANISH`."""
-    aside = folder / "gone"
+    """The report of a run during which `victim` goes away at `moment`, seen by `_VANISH`; it takes
+    the place of `aside` when that is given."""
+    aside = aside or folder / "gone"
     register = _write_register(folder, [worker])
     places = [str(watched), str(victim), str(aside)]
     script = [str(_SCRIPT), moment, *places, "--register", str(register)]
     run = _python("-I", "-c", _VANISH, *script)
-    assert aside.exists(), f"nothing went away during the run: {run}"
+    moved = aside.exists() and not victim.exists()
+    assert moved, f"nothing went away during the run: {run}"
     return run
 
 
 @pytest.mark.parametrize(
     ("moment", "victim"),
     [
-        pytest.param("stat", "work/temporary.txt", id="a-file"),
+        pytest.param("entry", "work/temporary.txt", id="a-file"),
         pytest.param("listing", "scratch", id="a-folder"),
     ],
 )
@@ -598,7 +608,7 @@ def test_tc06j_what_goes_away_during_the_walk_is_skipped(
     ("moment", "watched"),
     [
         pytest.param("listing", "", id="before-it-is-listed"),
-        pytest.param("stat", "work/draft.txt", id="in-the-middle-of-the-walk"),
+        pytest.param("entry", "work/draft.txt", id="in-the-middle-of-the-walk"),
     ],
 )
 @pytest.mark.skipif(os.name == "nt", reason="Windows does not rename an open folder")
@@ -611,6 +621,20 @@ def test_tc06k_a_tree_that_goes_away_during_the_walk_is_unknown(
     out = _expect(_watch_while(tmp_path, worker, moment, tree / watched, tree), 2)
     assert _state(out, "w1") == "UNKNOWN"
     assert _fields(_line(out, "w1"))["path"] == str(tree)
+
+
+def test_tc06l_a_file_saved_after_it_was_listed_counts_with_its_new_time(
+    tmp_path: Path,
+) -> None:
+    """A folder listing can hold a time that is behind. Read from there, a worker that has just
+    saved its only file would read as stalled."""
+    worker = _worker(tmp_path, "w1", tree_age=90, checkpoint_age=90)
+    draft = tmp_path / "w1" / "tree" / "work" / "draft.txt"
+    saved = _touch(tmp_path / "saved.txt", 1)
+    run = _watch_while(tmp_path, worker, "entry", draft, saved, aside=draft)
+    out = _expect(run, 0)
+    assert _state(out, "w1") == "ALIVE"
+    assert _fields(_line(out, "w1"))["newest"] == str(draft)
 
 
 @pytest.mark.parametrize("ahead", ["tree/work/draft.txt", "checkpoint.md"])
