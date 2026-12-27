@@ -2230,6 +2230,15 @@ def _without_filters(top: Path, place: Path) -> tuple[str, ...]:
     )
 
 
+def _through_a_filter(top: Path, held: Path, settings: Sequence[str]) -> bool:
+    """Whether the attributes of the file `held` give it a content filter that `settings`, of
+    `_without_filters`, switched off."""
+    told = _git(top, "check-attr", "-z", "filter", "--", held.name, settings=settings)
+    # The file's name, `filter` and the filter's name, each with a NUL behind it.
+    named = os.fsdecode(told).split("\0")[2:3]
+    return any(f"filter.{name}.clean=" in settings for name in named)
+
+
 def _held(path: Path) -> str | None:
     """Why the store file `path` is held, as the words that follow its path in a refusal, or None
     when it is not: it holds a change no commit holds, so writing there could mix two sessions'
@@ -2241,7 +2250,7 @@ def _held(path: Path) -> str | None:
     says nothing of the file. A file that is a link is held by a change of the link too. No program
     is started that the settings of either name: a project may come with settings its user never
     read. So a file that a content filter turns into another form is held once git has to read it
-    again."""
+    again, with a reason that says so and what settles it."""
     if not path.is_file():
         return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
     unanswered = "could not be checked, because {}, so it is taken as held"
@@ -2250,7 +2259,13 @@ def _held(path: Path) -> str | None:
     for held in dict.fromkeys((entry, Path(os.path.realpath(path)))):
         top = _repository_top(held.parent)
         if top is None:
-            nothing = f"no git repository holds it{checks.unused_git_dir()}"
+            nothing = "no git repository holds it"
+            if unused := checks.unused_git_dir():
+                nothing += (
+                    f"{unused} (if that folder is this project's, a `.git` file in the project with "
+                    "the line `gitdir: <that folder>` lets git find it; a bare one also needs "
+                    "`git config core.bare false` in it)"
+                )
             return unanswered.format(nothing)
         try:
             # From the file's own folder, so that git finds the way down to it: the path may be typed
@@ -2260,8 +2275,22 @@ def _held(path: Path) -> str | None:
             name = f":(literal){held.name}"
             changed = _git(top, "status", *listing, "--", name, settings=settings)
             watched = _git(top, "ls-files", "-v", "--", name, settings=settings)
+            # Changed since the last `git add`, by git's account of a file it had to read again.
+            by_filter = changed.startswith(b" M") and _through_a_filter(
+                top, held, settings
+            )
         except _GitFailed as problem:
             return unanswered.format(problem)
+        if by_filter:
+            switched_off = (
+                "git keeps another form of it, made by a content filter, a program of git's settings "
+                "that is not started here"
+            )
+            return (
+                unanswered.format(switched_off)
+                + "; one `git status` in that repository, by a person who trusts its settings, settles "
+                "it, or names the file as changed"
+            )
         if changed.strip():
             return (
                 "holds a change no commit holds (modified, staged, untracked or ignored), so "
