@@ -93,8 +93,8 @@ shows as the rest of the body counted as code.
 Git is started only through `find_program`, as every program a shipped module starts is, and without
 the variables that name another repository (`checks.git_environment`): a hook's `GIT_DIR` does not
 choose the list. A work tree whose git folder only `GIT_DIR` names is read as a part of the
-repository around it, or as no clone, and a `NOT CHECKED` line then says `GIT_DIR is set and is not
-used`; a list the repository around it has is read without that word.
+repository around it, or as no clone, and the `names:` line then says `GIT_DIR is set and is not
+used`, also where the list of the repository around it was read.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ from html import unescape
 from itertools import groupby
 from pathlib import Path
 
-from lemmi_ai_kit.checks import git_environment, unused_git_dir
+from lemmi_ai_kit.checks import another_git_dir, git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 
 TARGET = "body"
@@ -230,7 +230,8 @@ class Report:
 
 @dataclass(frozen=True)
 class Names:
-    """What the body deny list gave: its entries and where they came from, or why not."""
+    """What the body deny list gave: its entries and where they came from, or why not. The note of a
+    list that was read is what its line adds where the list may be another clone's."""
 
     entries: tuple[str, ...]
     shown: str
@@ -641,7 +642,8 @@ def read_names(root: Path) -> Names:
         for entry in (line.strip() for line in split_lines(text))
         if _stream_of(entry).text and not entry.startswith("#")
     )
-    return Names(entries, shown, True, False, "")
+    unused = unused_git_dir() if another_git_dir(root) else ""
+    return Names(entries, shown, True, False, unused)
 
 
 def _count(number: int, noun: str) -> str:
@@ -669,7 +671,7 @@ def build_report(
     out += [f"line {f.line}: {f.kind}: {_DESCRIPTIONS[f.kind]}" for f in findings]
     if names.checked:
         out.append(
-            f"names: checked {_count(len(names.entries), 'name')} from {names.shown}"
+            f"names: checked {_count(len(names.entries), 'name')} from {names.shown}{names.note}"
         )
     else:
         out.append(f"names: NOT CHECKED ({names.note})")

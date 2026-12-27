@@ -19,6 +19,7 @@ in both directions, which is the whole point: a refresh that adds a category the
 rejects would otherwise turn every conforming entry into a false positive.
 """
 
+import os
 import re
 import shlex
 import subprocess
@@ -5324,3 +5325,175 @@ def test_an_unreadable_registry_is_not_read_for_a_buffer_with_no_entity_value(
     (note,) = checks.lint_learnings(_learnings_with_entity("none"), "x.md")
     assert note.note
     assert "Entity check did not run" in note.message
+
+
+# --- a file that is no regular file -------------------------------------------------------------
+
+_NOT_READ = "cannot be read (NotARegularFile)"
+# Each file that a lint finds by itself: the target that reads it, the exit code, what the run says.
+# The last two are read for a note and for the last drain alone, so the run keeps its verdict.
+_FOUND_BY_THE_RUN = {
+    ".ai/learnings.md": ("learnings", 2, f"NOT CHECKED: .ai/learnings.md {_NOT_READ}"),
+    ".ai/learnings/a-task.md": (
+        "learnings",
+        2,
+        f"NOT CHECKED: .ai/learnings/a-task.md {_NOT_READ}",
+    ),
+    "AGENTS.md": ("instructions", 2, f"NOT CHECKED: AGENTS.md {_NOT_READ}"),
+    ".codex/config.toml": (
+        "instructions",
+        2,
+        f"NOT CHECKED: .codex/config.toml {_NOT_READ}",
+    ),
+    ".ai/handoffs/2026-08-22-x.md": ("handoffs", 2, "not a regular file: "),
+    ".ai/learnings/README.md": ("learnings", 0, "LINT PASSED"),
+    ".ai/ai-changelog.md": ("handoffs", 0, "LINT PASSED"),
+}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("shape", ["a link to the input", "a named pipe"])
+@pytest.mark.parametrize("place", list(_FOUND_BY_THE_RUN))
+def test_a_lint_never_waits_on_a_file_it_finds_by_itself(
+    tmp_path: Path, place: str, shape: str
+) -> None:
+    """Git carries a link to `/dev/stdin` into every clone, and a run that opened one read its own
+    input, for ever where the caller holds it open; a named pipe waits for a writer. Guard: a run
+    that waits fails at the time limit. The control is a link to a regular file, read as the file."""
+    target, exit_code, said = _FOUND_BY_THE_RUN[place]
+    root = _project(
+        tmp_path / "project", learnings=_GOOD_LEARNINGS, changelog=_GOOD_CHANGELOG
+    )
+    _write(root / "AGENTS.md", "# Rules\n")
+    _write(root / ".codex" / "config.toml", "project_doc_max_bytes = 500\n")
+    _write(root / ".ai" / "learnings" / "a-task.md", _GOOD_LEARNINGS)
+    _write(root / ".ai" / "learnings" / "README.md", "# The store\n")
+    _write(root / ".ai" / "handoffs" / "2026-08-22-x.md", _GOOD_HANDOFF)
+    held_open, writer = os.pipe()
+
+    def run() -> tuple[int, str]:
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "lemmi_ai_kit", "lint", target]
+            + ["--project", str(root)],
+            env={**os.environ, "CODEX_HOME": str(tmp_path / "no-codex")},
+            stdin=held_open,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        return done.returncode, done.stdout
+
+    try:
+        alone = run()
+        moved = (root / place).rename(tmp_path / "moved")
+        (root / place).symlink_to(moved)
+        linked = run()
+        (root / place).unlink()
+        if shape == "a named pipe":
+            os.mkfifo(root / place)
+        else:
+            (root / place).symlink_to("/dev/stdin")
+        code, out = run()
+    finally:
+        os.close(held_open)
+        os.close(writer)
+
+    assert alone[0] == 0, alone[1]
+    assert linked == alone
+    assert (code, said in out) == (exit_code, True), out
+
+
+def test_a_folder_in_a_files_place_keeps_its_own_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Reading a folder fails at once and says so: only what can wait is refused before the read."""
+    root = _project(tmp_path)
+    (root / ".ai" / "learnings.md").mkdir()
+    with pytest.raises(OSError) as refused:
+        (root / ".ai" / "learnings.md").read_bytes()
+
+    assert main(["lint", "learnings", "--project", str(root)]) == 2
+    said = f"cannot be read ({type(refused.value).__name__})"
+    assert said in capsys.readouterr().out
+
+
+_DATA_FILES = {
+    "changelog": "ai-changelog.md",
+    "hypotheses": "improvement-hypotheses.md",
+}
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("target", list(_DATA_FILES))
+@pytest.mark.parametrize(
+    ("shape", "why"),
+    [
+        ("a named pipe", "NotARegularFile"),
+        ("a link to a pipe", "NotARegularFile"),
+        ("a folder", ""),
+        ("a link to nothing", "FileNotFoundError"),
+        ("nothing", None),
+    ],
+)
+def test_only_a_missing_log_is_skipped(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    shape: str,
+    why: str | None,
+) -> None:
+    """The changelog and the hypotheses ledger: one that stands there and cannot be read is a check
+    that did not run, by itself, under `all` and in the inventory alike, never a file "not found"
+    behind a pass. The control is a missing one: skipped under `all`, a usage error when named."""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex"))
+    root = _project(
+        tmp_path / "project", changelog=_GOOD_CHANGELOG, hypotheses=_GOOD_HYPOTHESES
+    )
+    where = f".ai/{_DATA_FILES[target]}"
+    whole = ["lint", "all", "--project", str(root)]
+    assert main(whole) == 0
+    (root / where).unlink()
+    if shape == "a named pipe":
+        os.mkfifo(root / where)
+    elif shape == "a link to a pipe":
+        os.mkfifo(tmp_path / "pipe")
+        (root / where).symlink_to(tmp_path / "pipe")
+    elif shape == "a folder":
+        (root / where).mkdir()
+    elif shape == "a link to nothing":
+        (root / where).symlink_to(tmp_path / "nowhere")
+    capsys.readouterr()
+
+    codes = [main(whole)]
+    out = [capsys.readouterr().out]
+    for flags in ([], ["--list-entries"]):
+        codes.append(main(["lint", target, *flags, "--project", str(root)]))
+        out.append(capsys.readouterr().out)
+
+    if why is None:
+        assert codes == [0, 2, 2]
+        assert f"{where}: not found, skipped" in out[0]
+        assert "NOT CHECKED" not in "".join(out)
+        return
+    assert codes == [2, 2, 2], out
+    for said in out:
+        assert f"NOT CHECKED: {where} cannot be read ({why}" in said
+        assert f"{where}: not found" not in said
+        assert "PASSED" not in said
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no null device to link to")
+def test_a_link_to_the_null_device_is_an_empty_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read of the null device ends at once, and it is the usual way to say "nothing here"."""
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "no-codex"))
+    root = _project(tmp_path)
+    (root / "AGENTS.md").symlink_to(os.devnull)
+
+    assert main(["lint", "instructions", "--project", str(root)]) == 0
+    assert "AGENTS.md: 0 bytes" in capsys.readouterr().out

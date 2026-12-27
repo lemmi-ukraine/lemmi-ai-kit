@@ -55,11 +55,12 @@ import re
 import shutil
 import sys
 import tomllib
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -114,6 +115,11 @@ SCHEMA_VERSION = 15
 # reads of each skill's SKILL.md by the skill's name, and it MOVES counts of a session that started
 # in a folder above the run's project: that project is then the root its reads are measured
 # against, no longer the folder above it (_home_root).
+# v16 renames and removes no key, and SCHEMA_KEYS gains none. It adds a shape to every
+# environmentShapes for each refusal of the kit's shell-prefix gate but the one it had, and it
+# MOVES their counts to `environment`, from `test-failure` and `runtime-exit` (GATE_DENIAL_ANCHORS).
+# The build that brought v16 also MOVES home reads: the run's project is where the run was started,
+# not a specs repository beside it nor a worktree inside its checkout (run_places).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -122,8 +128,8 @@ SCHEMA_KEYS = {
         "errorTaxonomy",
         "subAgentErrorTaxonomy",
         "sessions",
-        "deepDiveCandidates",  # v4 (C-1): deterministic Phase-3 selection
-        "subAgentDeepDiveCandidates",  # v4 (C-1): deterministic Phase-3b selection
+        "deepDiveCandidates",  # v4: deterministic Phase-3 selection
+        "subAgentDeepDiveCandidates",  # v4: deterministic Phase-3b selection
         "unmeasured",  # v10: sessions asked for and not measured, with the reason
     ],
     "session": [
@@ -142,9 +148,9 @@ SCHEMA_KEYS = {
         "subAgents",
         "transcriptPath",
         "backtrackingMarkers",
-        "slashCommands",  # v4 (C-2): user-typed /skill invocations
-        "models",  # v4 (C-4a): assistant model ids seen -> msg count
-        "compactions",  # v4 (C-4b): context-compaction boundary count
+        "slashCommands",  # v4: user-typed /skill invocations
+        "models",  # v4: assistant model ids seen -> msg count
+        "compactions",  # v4: context-compaction boundary count
         "userRejected",  # v4 (additive): TRUE count of user-rejected results (samples are capped)
         "hookDenials",  # v4 (additive): TRUE count of results a PreToolUse hook blocked, main thread
         "environmentShapes",  # v5: environment shape -> count, main thread
@@ -272,7 +278,7 @@ SUBAGENT_GLOB = "agent-*.jsonl"
 # The folder under subagents/ that holds the Workflow runs; a helper anywhere else is native.
 SUBAGENT_WORKFLOWS_DIR = "workflows"
 
-# Deep-dive candidate selection (v4, C-1): the Phase-3/3b ranking used to be done by the model
+# Deep-dive candidate selection (v4): the Phase-3/3b ranking used to be done by the model
 # (LLM arithmetic/sorting is a known error class; the 06-22 run hand-wrote an ad-hoc script for
 # it). The extractor now emits the selections deterministically; the SKILL consumes the lists.
 DEEP_DIVE_TOOLUSE_MIN = 15
@@ -284,14 +290,14 @@ SUBAGENT_DEEPDIVE_CAP = 6
 # ones that waited, so one busy parent still fills every slot. A starting value, not calibrated.
 SUBAGENT_DEEPDIVE_PER_PARENT_CAP = 4
 
-# Slash-command capture (v4, C-2): user-typed "/skill" runs surface as <command-name> pseudo-user
+# Slash-command capture (v4): user-typed "/skill" runs surface as <command-name> pseudo-user
 # messages, which SYSTEM_PREFIXES filters out of user text — previously making the primary
 # invocation path of user-invocable skills invisible to the skill-effectiveness analysis.
 COMMAND_NAME_RE = re.compile(r"<command-name>\s*/?([^<\s]+)\s*</command-name>")
 COMMAND_ARGS_RE = re.compile(r"<command-args>([\s\S]*?)</command-args>")
 SLASH_COMMANDS_CAP = 40
 
-# Date pre-scan (v4, C-3): bytes read from each end of a .jsonl to find first/last timestamps
+# Date pre-scan (v4): bytes read from each end of a .jsonl to find first/last timestamps
 # before committing to a full parse (sub-agent walks make full parses expensive).
 PRESCAN_HEAD_LINES = 50
 PRESCAN_TAIL_BYTES = 64 * 1024
@@ -371,6 +377,15 @@ PROVIDER_TOKEN_REDACTIONS = [
     ),
 ]
 
+# A value after a name with one of these words in it, such as DB_PASSWORD. The name is read whole and
+# never in part (`++`): tried again from each word in it, a long one would take minutes. Whether a `=`
+# or `:` follows comes first, because most words end there: a third of the time.
+NAMED_VALUE_RE = re.compile(
+    r"(?i)\b(?=[A-Z0-9_]++\s*[=:])(?=[A-Z0-9_]*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED))"
+    r"([A-Z0-9_]++)\s*[=:]\s*([^\s,;\"']{4,})"
+)
+_VALUE_MARK = "=[REDACTED]"
+
 REDACTIONS = [
     # A private key from its first to its last line: PEM and PGP, whose lines end in "BLOCK-----", then
     # SSH2, then a key file of PuTTY. LEAK_PATTERNS looks for the first line of each.
@@ -428,12 +443,7 @@ REDACTIONS = [
     (GITHUB_PREFIXED_TOKEN_RE, "[REDACTED_GITHUB_TOKEN]"),
     (GITHUB_FINE_GRAINED_PAT_RE, "[REDACTED_GITHUB_TOKEN]"),
     *PROVIDER_TOKEN_REDACTIONS,
-    (
-        re.compile(
-            r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)[A-Z0-9_]*)\s*[=:]\s*([^\s,;\"']{4,})"
-        ),
-        r"\1=[REDACTED]",
-    ),
+    (NAMED_VALUE_RE, r"\1" + _VALUE_MARK),
     # Long hex runs are redacted EXCEPT exactly-40 and exactly-64, which are git SHA-1 and
     # sha256 digests. Those are citation anchors, not secrets, and blanket redaction destroys the
     # provenance the report exists to carry — one measured run lost 70 anchors. The exemption is
@@ -452,6 +462,15 @@ REDACTIONS = [
     # username. Drive-letter-anchored so it won't match mid-word "…s:users…".
     (re.compile(r"(?i)\b[a-z]:users[a-z0-9._\-]+"), "~"),
 ]
+# Markdown can write a `_` as `\_`, and its page shows a key all the same; a JSON text that holds such
+# Markdown writes `\\_`. So the masking and the leak gate read a text that holds one a second time, with
+# a plain `_` there. A match only from the first backslash of a run: tried from each, a long run would
+# take minutes. One text still does, in this reading as with a plain `_`: `eyJ` and 8 letters, again and
+# again with a `_` between them and no dot. 100 KB of it take half a second, twice as much four times that.
+_ESCAPED_UNDERSCORE_RE = re.compile(r"(?<!\\)\\+_")
+# What the second reading masks: all but the home folders. In `C:\Users\name\_build` it would take the
+# next folder for a part of the name.
+_SECOND_READING_REDACTIONS = [rule for rule in REDACTIONS if rule[1] != "~"]
 # High-confidence shapes whose presence in OUTPUT means a redaction miss (used by --self-check).
 LEAK_PATTERNS = [
     re.compile(_KEY_START + r"sk-[A-Za-z0-9_\-]{16,}"),
@@ -498,13 +517,120 @@ DOC_EXAMPLE_ALLOWLIST = frozenset(
 # below targets true secret shapes only, not the home username.
 
 
+def _second_reading(text):
+    """`text` with a plain `_` for each escaped one (_ESCAPED_UNDERSCORE_RE), and the function that
+    gives for a place in that reading the same place in `text`."""
+    spots, left_out = [], [0]
+    for run in _ESCAPED_UNDERSCORE_RE.finditer(text):
+        spots.append(run.start() - left_out[-1])
+        left_out.append(left_out[-1] + len(run[0]) - 1)
+
+    def place_in_text(place):
+        return place + left_out[bisect_left(spots, place)]
+
+    return _ESCAPED_UNDERSCORE_RE.sub("_", text), place_in_text
+
+
+def _shown(text, places):
+    """`text` with the mark of each of its `places` where that place was. A place is where it starts,
+    where it ends, and its mark; places stand in their order and share no character."""
+    parts, at = [], 0
+    for start, end, mark in places:
+        parts += text[at:start], mark
+        at = end
+    return "".join(parts) + text[at:]
+
+
+def _then(places, found):
+    """The places of a text once the places `found` in `_shown(text, places)` are masked too."""
+    result, left = [], places[::-1]
+    ahead = 0  # how much further on a character stands in the shown text than in the text itself
+    for start, end, mark in found:
+        first = None
+        while left and left[-1][0] + ahead < end:
+            old_start, old_end, old = left.pop()
+            shown_start = old_start + ahead
+            shown_end = shown_start + len(old)
+            if shown_end <= start:
+                result.append((old_start, old_end, old))
+            elif shown_start < start:  # only the tail of this mark is masked
+                result.append((old_start, old_end, old[: start - shown_start]))
+                first = old_end
+            elif first is None:
+                first = start - ahead
+            ahead = shown_end - old_end
+            if shown_end > end:  # only the head of this mark is masked
+                left.append((old_end, old_end, old[end - shown_start :]))
+                ahead = end - old_end
+        result.append((start - ahead if first is None else first, end - ahead, mark))
+    return result + left[::-1]
+
+
+def _joined(places):
+    """`places`, in any order, as places that share no character. Of those that do, the first and
+    longest gives the mark. A place of no length is the rest of a mark that `_then` cut."""
+    result = []
+    for start, end, mark in sorted(
+        dict.fromkeys(places),
+        key=lambda place: (place[0], place[0] < place[1], -place[1]),
+    ):
+        last_end, last_mark = result[-1][1:] if result else (0, None)
+        if start < last_end or (start == last_end and mark == last_mark == _VALUE_MARK):
+            result[-1] = (result[-1][0], max(end, last_end), last_mark)
+        else:
+            result.append((start, end, mark))
+    return result
+
+
+def _named_values(text):
+    """The places of all values after a name (NAMED_VALUE_RE). A value can end in such a name itself:
+    in `token_dirs:`, a line end and `db_password: <value>`, `db_password:` is the value of the first
+    name. So the search goes on from the last word of a value, not from its end."""
+    places, at = [], 0
+    while match := NAMED_VALUE_RE.search(text, at):
+        places.append((match.end(1), match.end(), _VALUE_MARK))
+        at = match.end() - re.match(r"[=:]?\w*", match[2][::-1]).end()
+    return places
+
+
+def _secret_places(text, rules):
+    """The places of `text` that `rules` mask, one rule after the other as `re.sub` would. Then the
+    values after a name in the text as it came in, because a rule can take the name for a secret:
+    `bearer access_token=<value>`."""
+    places, shown = [], text
+    for pattern, mark in rules:
+        found = [
+            (match.end(1), match.end(), mark.removeprefix(r"\1"))
+            if pattern.groups
+            else (match.start(), match.end(), mark)
+            for match in pattern.finditer(shown)
+        ]
+        if found:
+            places = _then(places, found)
+            shown = _shown(text, places)
+    # With no place at all the rule for such values found none either.
+    return _joined(places + _named_values(text)) if places else places
+
+
 def redact(text):
     """Mask secrets/PII in any string before it is emitted. Safe on non-strings."""
     if not isinstance(text, str):
         text = str(text)
-    for pattern, repl in REDACTIONS:
-        text = pattern.sub(repl, text)
-    return text
+    places = _secret_places(text, REDACTIONS)
+    if "\\_" in text:
+        # Both readings are of the text as it came in. One after the other, the first could take the
+        # name of a password for a secret, and the second would not find the password.
+        reading, place_in_text = _second_reading(text)
+        places = _joined(
+            places
+            + [
+                (place_in_text(start), place_in_text(end), mark)
+                for start, end, mark in _secret_places(
+                    reading, _SECOND_READING_REDACTIONS
+                )
+            ]
+        )
+    return _shown(text, places)
 
 
 # --- line endings ----------------------------------------------------------------------------
@@ -802,9 +928,9 @@ DOTNET_BUILD_SIGNATURES = (
 )
 
 # The `environment` category: a call the harness or a hook refused or stopped, which is no measure
-# of the agent: give the rule a home, not an agent-quality count. Three shapes, each named by text
+# of the agent: give the rule a home, not an agent-quality count. Each shape is named by text
 # the harness or the kit's own hook writes, and only where that text OPENS an error record (after
-# leading whitespace and the harness's own <tool_use_error> tag, and for cd-denial also right after
+# leading whitespace and the harness's own <tool_use_error> tag, and for the hook's also right after
 # the harness's hook-error prefix): the same words quoted inside a failed command, a log or a
 # workflow's failure list keep their ordinary class, and a result that is not an error is data.
 # Nothing else moves: a failed shell call opens with "Exit code N" whoever failed, so that opening
@@ -819,21 +945,29 @@ DOTNET_BUILD_SIGNATURES = (
 #   * usage-limit: the harness's limit sentence ("You've hit your 5-hour limit", "... session
 #     limit"). It stops a turn as an assistant record marked isApiErrorMessage (is_usage_limit_stop),
 #     and it is the shape too when it opens an error tool result.
-#   * cd-denial: the kit shell-prefix gate (hooks/gate_shell_prefix.py) denies a move by returning
-#     its MOVE text as the whole reason. CD_DENIAL_ANCHOR is that text's opening, and a test loads
-#     the hook by path and holds the two equal. It is read at the opening and right after the
-#     harness's hook-error prefix (HOOK_DENIAL_RE): the gate denies by JSON, and a JSON denial has
-#     come back in both forms, bare in the store measured here and behind the prefix in every
-#     denial of a consumer project's store (2026-11). Another hook's wording is not encoded here,
-#     and the other two shapes are not read behind the prefix.
-ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", "cd-denial")
+#   * the refusals of the kit shell-prefix gate (hooks/gate_shell_prefix.py), which returns one of
+#     its texts as the whole reason; each text asks for something else, so each is a shape.
+#     GATE_DENIAL_ANCHORS holds the opening of each, and a test loads the hook by path and holds
+#     the two equal. They are read at the opening and right after the harness's hook-error prefix
+#     (HOOK_DENIAL_RE): the gate denies by JSON, and a JSON denial has come back in both forms,
+#     bare in the store measured here and behind the prefix in every denial of a consumer
+#     project's store (2026-11). Another hook's wording is not encoded here, and the other two
+#     shapes are not read behind the prefix.
+GATE_DENIAL_ANCHORS = {
+    "cd-denial": "Do not move the shell's working directory",
+    "shadow-denial": "Do not redefine, alias or replace cd",
+    "assign-denial": "Drop the leading variable assignment",
+    "modifier-denial": "Put braces around the name",
+    "status-denial": "Read the result of the command itself, not of the pipeline",
+    "pipestatus-denial": "zsh has no PIPESTATUS",
+}
+ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", *GATE_DENIAL_ANCHORS)
 TOOL_USE_ERROR_TAG = "<tool_use_error>"
 SLEEP_DENIAL_RE = re.compile(
     r"Blocked: (?:(?:sleep|Start-Sleep) \S+ followed by\b"
     r"|standalone (?:sleep|Start-Sleep) \S+\.)"
 )
 USAGE_LIMIT_RE = re.compile(r"You['\u2019]ve hit your (?:[\w-]+ ){0,2}limit\b")
-CD_DENIAL_ANCHOR = "Do not move the shell's working directory"
 # The label a usage-limit stop's sample carries where a tool result's carries its tool.
 API_ERROR_SOURCE = "api-error"
 
@@ -847,9 +981,9 @@ def _opening(text):
 
 
 def environment_shape(origin, is_error, text):
-    """The environment shape of one tool result ('sleep-denial', 'usage-limit', 'cd-denial'),
-    or None. Only an error result has one; the sleep and cd shapes only from a shell tool, and
-    the cd shape at the opening or right after the harness's hook-error prefix."""
+    """The environment shape of one tool result (one of ENVIRONMENT_SHAPES), or None. Only an
+    error result has one; every shape but the usage limit only from a shell tool, and the gate's
+    (GATE_DENIAL_ANCHORS) at the opening or right after the harness's hook-error prefix."""
     if not is_error:
         return None
     head = _opening(text)
@@ -859,8 +993,10 @@ def environment_shape(origin, is_error, text):
         if SLEEP_DENIAL_RE.match(head):
             return "sleep-denial"
         hook = HOOK_DENIAL_RE.match(head)
-        if head[hook.end() if hook else 0 :].startswith(CD_DENIAL_ANCHOR):
-            return "cd-denial"
+        reason = head[hook.end() if hook else 0 :]
+        for shape, anchor in GATE_DENIAL_ANCHORS.items():
+            if reason.startswith(anchor):
+                return shape
     return None
 
 
@@ -1299,8 +1435,8 @@ def process_session(
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
     it). The caller reports the number: it is not part of the returned session. `run`, when given, is
     {"ids": the ids of the run's sessions, "taken": the origins of the copies that forks already in
-    the run kept, "project": the path of the run's kit project, or None when it could not be
-    measured}: a record a fork copied is left out when another session counts it
+    the run kept, "places": the folders the run's project lies in (run_places), none when it could
+    not be measured}: a record a fork copied is left out when another session counts it
     (counted_elsewhere); with none, every copy is kept; and the home reads of a session started
     above that project are measured against it (_home_root). `copies`, when given, receives
     {session id: {"left out": number, "kept": number, "origins": those of the kept ones}} for a
@@ -1426,11 +1562,12 @@ def process_session(
         if obj.get("gitBranch") and not sess["gitBranch"]:
             sess["gitBranch"] = obj["gitBranch"]
         if otype == "ai-title":
-            sess["title"] = obj.get("aiTitle")
+            title = obj.get("aiTitle")
+            sess["title"] = redact(title) if title else title
             continue
         if otype == "system" and obj.get("subtype") == "compact_boundary":
             # context compaction event ({"type":"system","subtype":"compact_boundary",
-            # "compactMetadata":…}) — a friction signal (v4, C-4b)
+            # "compactMetadata":…}) — a friction signal (v4)
             sess["compactions"] += 1
             emit("  [context compacted]")
             continue
@@ -1518,7 +1655,7 @@ def process_session(
                         if not operator:  # not shown to be the person's: a skill's text, say
                             emit(f"HOST: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
                 elif bt == "text":
-                    # v4 (C-2): user-typed slash invocations surface as <command-name>
+                    # v4: user-typed slash invocations surface as <command-name>
                     # pseudo-user messages (filtered from user text; still not a userMsg).
                     cm = COMMAND_NAME_RE.search(b.get("text", ""))
                     if cm and len(sess["slashCommands"]) < SLASH_COMMANDS_CAP:
@@ -1607,8 +1744,8 @@ def process_session(
     is_fork = copied["left out"] + copied["kept"] > 0  # by its main transcript alone
     fork = {"sid": sid, "run": run, "copied": copied}
     walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
-    project = None if run is None else run["project"]
-    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, project)
+    places = () if run is None else run["places"]
+    sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, places)
     try:  # v10: a pass of its own, which never costs the session the keys above
         sess["kitUsage"] = kit_usage_for_session(jsonl_path)
     except Exception as exc:  # the class only: the message may hold a path or a name
@@ -1900,7 +2037,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
         seen.add(p["rel"])
         ordered.append(p)
     ordered = ordered[:MAX_SUBAGENT_EMIT_PER_SESSION]
-    # v4 (C-8): error-bearing agents beyond the emission cap are taxonomy-only; record how many,
+    # v4: error-bearing agents beyond the emission cap are taxonomy-only; record how many,
     # so "scanned via taxonomy only" is reportable (not derivable from agentsWithErrors −
     # transcriptsEmitted, since emitted also includes top-by-bytes non-error agents).
     emitted_rels = {p["rel"] for p in ordered}
@@ -1951,8 +2088,8 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
 # counts sit beside the classes, as the comment above ERROR_CATEGORIES asks of a new measure, so
 # no class, exit code or digest gate moves. Every count is a floor, and extractor-output-schema.md
 # says where each one stops.
-#   * The project root is the first `cwd` the main transcript records, or the kit project the run
-#     is started from when that lies below it: a session started in a folder that holds several
+#   * The project root is the first `cwd` the main transcript records, or the project of the run
+#     (run_places) when that lies below it: a session started in a folder that holds several
 #     projects is measured against the one the run is for (_home_root). A Read is a home read when
 #     it names a README.md inside the root (not the root's own), a SKILL.md or a file under a
 #     skill's references/ inside the root or under the plugin cache (~/.claude/plugins), or a file
@@ -2203,13 +2340,42 @@ def _classify_home(path, root, cache, base, home):
     return None if _home_shape(key[1]) is None else "outside"
 
 
-def _home_root(started, project, home):
-    """(text, placed) of the folder the home reads are measured against: `started`, the folder the
-    session started in, or `project`, the kit project of the run, when it lies below `started`. A
-    folder that holds several projects is no project of its own to a run for one of them. A session
-    that started anywhere else keeps its own folder."""
-    root, own = _path_key(started, home=home), _path_key(project, home=home)
-    return (project, own) if own != root and _is_inside(own, root) else (started, root)
+def run_places(kit, cwd):
+    """The folders the project of a run started in `cwd` lies in, as text, the one to measure
+    against first. The project is `kit`, the run's kit project (None when it has none), when that
+    holds `cwd`, or the main checkout of the linked worktree `cwd` is in; else the repository `cwd`
+    is in, because the kit project of a service can be a specs repository beside it. A project in a
+    linked worktree lies in the main checkout too, which comes first when it holds the worktree."""
+    here = Path(os.path.realpath(cwd))
+    top = next((up for up in (here, *here.parents) if _kp_marks(str(up), ".git")), None)
+    main = None if top is None else _kp_main_worktree(str(top))
+    held = [here] if main is None else [here, Path(main)]
+    if kit is not None and any(folder.is_relative_to(kit) for folder in held):
+        project = Path(kit)
+    else:
+        project = top or here
+    if top is None or main is None or not project.is_relative_to(top):
+        return [str(project)]
+    checkout = Path(main) / project.relative_to(top)
+    if project.is_relative_to(checkout):
+        return [str(checkout), str(project)]
+    return [str(project), str(checkout)]
+
+
+def _home_root(started, places, home):
+    """(text, placed) of the one folder the home reads are measured against: the first of
+    `places`, where the project of the run lies (run_places), that is below `started`, the folder
+    the session started in. A folder that holds several projects is no project of its own to a run
+    for one of them. A session that started in one of `places`, or anywhere else, keeps its own
+    folder."""
+    root = _path_key(started, home=home)
+    for place in places:
+        own = _path_key(place, home=home)
+        if own == root:
+            break
+        if _is_inside(own, root):
+            return place, own
+    return started, root
 
 
 def _skill_file(path, base, home):
@@ -2886,12 +3052,12 @@ def _prepared(uses, home):
     }
 
 
-def _counted_home_reads(main, sub, project):
+def _counted_home_reads(main, sub, places):
     """homeReads of both threads, each measured against one root (_home_root): the main thread's,
-    or the run's `project` below it."""
+    or the one of `places` below it."""
     home = _host_home()
     started = _path_key(main["root"], home=home)
-    text, root = _home_root(main["root"], project, home)
+    text, root = _home_root(main["root"], places, home)
     cache = None if home is None else _path_key(home + "/.claude/plugins")
     threads = {"main": _prepared(main, home), "subAgents": _prepared(sub, home)}
     return {
@@ -2900,15 +3066,15 @@ def _counted_home_reads(main, sub, project):
     }
 
 
-def knowledge_use(main, sub, rules=None, project=None):
+def knowledge_use(main, sub, rules=None, places=()):
     """sessions[].knowledgeUse from the main thread's tally and the sub-agents' (new_use_tally),
-    the run's rule-action file (load_rule_actions; None when the walk was given none) and the path
-    of the run's kit project (None when it is not known). It is report-only, so a count that cannot
-    be made never costs the session its place in the run: both threads of that count then read not
-    counted, with the error's name as the reason. The home reads and the rule actions are guarded
-    apart, so either stands when the other fails."""
+    the run's rule-action file (load_rule_actions; None when the walk was given none) and the
+    folders the run's project lies in (run_places; none when it is not known). It is report-only,
+    so a count that cannot be made never costs the session its place in the run: both threads of
+    that count then read not counted, with the error's name as the reason. The home reads and the
+    rule actions are guarded apart, so either stands when the other fails."""
     try:
-        reads = _counted_home_reads(main, sub, project)
+        reads = _counted_home_reads(main, sub, places)
     except Exception as exc:  # report-only: the session is measured without this count
         reason = f"{NOT_COUNTABLE} ({type(exc).__name__})"
         reads = {
@@ -3366,7 +3532,7 @@ def _derive_session_dir(cwd=None, home=None):
     return found
 
 
-# --- date pre-scan (v4, C-3) ------------------------------------------------------------------
+# --- date pre-scan (v4) -----------------------------------------------------------------------
 def prescan_date_range(jsonl_path):
     """Cheaply estimate a session's (first_ts, last_ts) without a full parse.
 
@@ -3395,7 +3561,7 @@ def prescan_date_range(jsonl_path):
     return (min(head_ts) if head_ts else None), (max(tail_ts) if tail_ts else None)
 
 
-# --- deep-dive candidate selection (v4, C-1) ---------------------------------------------------
+# --- deep-dive candidate selection (v4) --------------------------------------------------------
 def select_deep_dive(sessions):
     """Deterministic Phase-3 selection: qualify by toolUse/userMsgs, rank, cap at DEEP_DIVE_CAP."""
     qualifiers = [
@@ -3502,7 +3668,7 @@ def select_subagent_deep_dive(sessions):
 
 # --- main ------------------------------------------------------------------------------------
 def check_file(path, unreadable_is_leak=True):
-    """Run LEAK_PATTERNS over one file (v4, C-7 — the Phase-6 report-privacy gate).
+    """Run LEAK_PATTERNS over one file (v4 — the Phase-6 report-privacy gate).
 
     Same code path as the --self-check artifact gate. Returns a list of leak descriptions.
     The CLI gate treats an unreadable target as a failure (fail-closed); self_check keeps its
@@ -3512,11 +3678,16 @@ def check_file(path, unreadable_is_leak=True):
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         return [f"{path}: unreadable ({exc})"] if unreadable_is_leak else []
+    readings = [text]
+    if "\\_" in text:
+        # Of the lines that hold one: no other line reads differently, and a large file has few.
+        lines = "\n".join(line for line in text.split("\n") if "\\_" in line)
+        readings.append(_ESCAPED_UNDERSCORE_RE.sub("_", lines))
     leaks = []
     for pat in LEAK_PATTERNS:
         # finditer, not search: `search` stops at the first hit, so a single allow-listed
         # documentation example at the top of a file would mask a real key further down.
-        for m in pat.finditer(text):
+        for m in (m for reading in readings for m in pat.finditer(reading)):
             hit = m.group(0)
             if hit in DOC_EXAMPLE_ALLOWLIST:
                 continue
@@ -6579,7 +6750,7 @@ def main():
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if callable(reconfigure):
         reconfigure(encoding="utf-8")
-    # v4 (C-7): single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
+    # v4: single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
     # the SKILL's Phase-6 report-privacy check on the draft report. Handled before argparse so
     # the extraction positionals are not required in this mode.
     if "--check-file" in sys.argv[1:]:
@@ -6698,7 +6869,7 @@ def main():
         )
         sys.exit(2)
     sessions_dir = output_dir / "sessions"
-    # v4 (C-3): output hygiene — out-of-range/stale transcripts from previous runs otherwise
+    # v4: output hygiene — out-of-range/stale transcripts from previous runs otherwise
     # accumulate forever and become a Phase-5 grep-verification foot-gun. Never clear silently
     # (a parallel session could be reading): always print what was removed.
     if sessions_dir.is_dir():
@@ -6718,10 +6889,9 @@ def main():
     since = None if selectors or notes else args.since
     until = None if selectors or notes else args.until
 
-    # The project this run is for, the kit project of the folder it is started from: the home reads
-    # of a session started above it are measured against it (_home_root). One that cannot be
-    # measured leaves each session its own folder.
-    project = None if unknown is not None else kit or os.getcwd()
+    # The home reads of a session started above the project this run is for are measured against it
+    # (_home_root). One that cannot be measured leaves each session its own folder.
+    places = [] if unknown is not None else run_places(kit, os.getcwd())
 
     # v9: the rule-action file of the kit project of the folder the run is started from, read once
     # per run (see the rule-action comment below knowledge_use). Report-only: nothing in it stops
@@ -6768,7 +6938,7 @@ def main():
     env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
     copies = {}  # session id -> the records it copied when it was forked (process_session)
-    run = {"ids": {f.stem for f in files}, "taken": set(), "project": project}
+    run = {"ids": {f.stem for f in files}, "taken": set(), "places": places}
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}
@@ -6776,7 +6946,7 @@ def main():
     prescan_skipped = 0
     prescan_times = {}  # session id -> (first, last) prescan timestamp of a session that raised
     for f in files:
-        # v4 (C-3): timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
+        # v4: timestamp pre-scan — skip clearly out-of-range sessions BEFORE the full
         # parse (the sub-agent walk is the expensive part; cost otherwise grows with project
         # age). Undeterminable dates → full parse; the exact overlap filter below still runs.
         if since or until:
@@ -6920,7 +7090,7 @@ def main():
         "branchesWorkedOn": sorted(
             {s["gitBranch"] for s in sessions if s["gitBranch"]}
         ),
-        # v4 (C-2): union of model-invoked (Skill tool) and user-typed (/slash) names — same
+        # v4: union of model-invoked (Skill tool) and user-typed (/slash) names — same
         # list-of-names shape as v3; user-mode entries may include built-in commands (the
         # consumer cross-checks against `ls .claude/skills/`).
         "skillsUsed": sorted(
@@ -7085,7 +7255,7 @@ def _merge_tools(sessions):
 
 
 def _invocation_modes(sessions):
-    """Per-skill invocation counts by mode (v4, C-2; harness v5): user = a /slash command the
+    """Per-skill invocation counts by mode (v4; harness v5): user = a /slash command the
     operator typed, harness = one the harness typed (slashCommands[].by), model = Skill tool."""
     modes = defaultdict(lambda: {"user": 0, "model": 0, "harness": 0})
     for s in sessions:

@@ -91,7 +91,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   One file is refused once for one reason: with the line, with the oldest unpushed commit that
   holds it and how many later versions do, or none when only the index or the working tree does, and
   with a way out. No
-  line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`).
+  line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`, and
+  `leak_check.masked_name` for the name of a file, which can hold a space).
   Each run that ends in ready or refused names or counts the files of the project: a later push with
   `--branch` counts them only. It says what it looks for (`leak_check.looked_for`) and what it
   does not read (`_NOT_READ`). It names
@@ -2320,11 +2321,13 @@ def _path_refusal(
         if way == _STAYS_HERE and folder not in embedded:
             way = _NOT_NAMED
         if way is not None or folder in embedded:
-            return {f"a file under the service folder {folder}": way or _STAYS_HERE}
+            shown = leak_check.masked_name(folder)
+            return {f"a file under the service folder {shown}": way or _STAYS_HERE}
     local = None if copy.folder else _local_only(parts)
     if local is None:
         return {}
-    return {f"a file under the local-only folder {local}": _STAYS_HERE}
+    shown = leak_check.masked_name(local)
+    return {f"a file under the local-only folder {shown}": _STAYS_HERE}
 
 
 def _own_refusals(copy: SentCopy) -> dict[str, str]:
@@ -2342,7 +2345,7 @@ def _own_refusals(copy: SentCopy) -> dict[str, str]:
         found[why] = (
             "; take it out of the index and of the commits that were not pushed and name it in "
             ".gitignore, or, when it holds nothing secret, keep it as an example file such as "
-            f"{PurePosixPath(copy.path).name}.example"
+            f"{leak_check.masked_name(PurePosixPath(copy.path).name)}.example"
         )
     for reason in leak_check.name_reasons(copy.path):
         found[f"its name {reason}"] = (
@@ -2383,8 +2386,8 @@ def _refusal(
     line = (copy.reasons or {}).get(reason, 0)
     measured = reason != _NOT_HERE
     return _Refusal(
-        f"{path}{f':{line}' if line else ''}: {'' if measured else 'could not measure: '}"
-        f"{reason}{place}{way}",
+        f"{leak_check.masked_name(path)}{f':{line}' if line else ''}: "
+        f"{'' if measured else 'could not measure: '}{reason}{place}{way}",
         bool(sent)
         and way not in (_NOT_NAMED, _NAMED_WITH_A_URL, _TAKEN_FOR_A_REPOSITORY),
         measured,
@@ -2474,7 +2477,7 @@ def _text_refusals(project: Path, texts: Collection[Path]) -> list[_Refusal]:
     for."""
     return [
         _Refusal(
-            f"--text {spec_tables.shown(path, project)}:{line}: {reason}"
+            f"--text {leak_check.masked_name(spec_tables.shown(path, project))}:{line}: {reason}"
             f"{leak_check.way_out(reason)}"
         )
         for path in texts
@@ -2504,7 +2507,9 @@ def preflight(
             (f"could not measure: {failed.line}", "preflight: could not measure"), 2
         )
     except CouldNotMeasure as problem:
-        return Outcome((problem.render(project), "preflight: could not measure"), 2)
+        name = spec_tables.shown(problem.path, project)
+        said = leak_check.masked_name(name) + problem.render(project).removeprefix(name)
+        return Outcome((said, "preflight: could not measure"), 2)
     if not_here := [refusal.said for refusal in refusals if not refusal.measured]:
         way = (
             "to have it here, run git lfs fetch --all <remote> with a remote that holds it; if none "
@@ -2524,7 +2529,7 @@ def preflight(
         ]
     else:
         lines = [f"the first commit would hold {len(sent.files)} files:"]
-        lines += [f"  {relative}" for relative in sent.files]
+        lines += [f"  {leak_check.masked_name(relative)}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
         f"{sent.held} versions of files and folders {push.where}"

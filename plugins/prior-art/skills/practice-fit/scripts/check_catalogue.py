@@ -293,7 +293,8 @@ PATH_CITATION = re.compile(
 # with no path before it (`, :115` after a citation, `_:115_`) is read too, as one that names no
 # file. What that grammar only counts, a citation directly inside underscores (`_docs/a.md:3_`,
 # where the first may be the name's own), is a problem here (`plan_citations`).
-PLAN_LINES = r"[0-9]{1,18}(?:[-\u2013\u2014\u2212][0-9]{1,18})?"
+PLAN_DASH = r"[-\u2010-\u2015\u2212]"
+PLAN_LINES = rf"[0-9]{{1,18}}(?:{PLAN_DASH}[0-9]{{1,18}})?"
 PLAN_SEGMENT = r"[\w.@+-]+"
 PLAN_JOINER = r"(?:/|\\+)"
 PLAN_EXTENSION = r"\.[^\W\d_][^\W_]{0,9}"
@@ -315,7 +316,7 @@ PLAN_CITATION = re.compile(
             # a heading's slug (`#3-install`, `#l1-cache`, a date `#2026-12-21`), never a line.
           | (?P<anchor>
                 (?:\#[Ll]?|:[Ll]) [0-9]{{1,18}} (?:C[0-9]{{1,18}})?
-                (?:[-\u2013\u2014\u2212][Ll]?[0-9]{{1,18}}(?:C[0-9]{{1,18}})?)?
+                (?:{PLAN_DASH}[Ll]?[0-9]{{1,18}}(?:C[0-9]{{1,18}})?)?
                 (?!-)
             )
         )
@@ -325,7 +326,17 @@ PLAN_CITATION = re.compile(
     """,
     re.VERBOSE,
 )
-PLAN_RANGE_DASH = re.compile(r"[-\u2013\u2014\u2212]")
+PLAN_RANGE_DASH = re.compile(PLAN_DASH)
+# A further line behind the lines of a citation, in a form that is not read: the end of a range that
+# is no number (`414-L425`, `414-425x`), or a comma and a line (`414, 425`). One in a date, a time or
+# a decimal is no line, nor is one that a word follows (`, 3 callers`), unless it is past the lines
+# before it: of 46 such places in real documents all 6 of the smaller numbers were prose, and 36 of
+# the 40 larger ones were lines.
+PLAN_FURTHER_LINE = re.compile(
+    rf"{PLAN_DASH}[Ll]?[0-9]\w*"
+    rf"|,[ ]?[Ll]?(?P<line>[0-9]{{1,18}})(?:{PLAN_DASH}[Ll]?[0-9]{{1,18}})?"
+    rf"(?!{PLAN_DASH}|[\w%:/]|\.[0-9])(?=(?P<word>[ ][^\W\d_])?)"
+)
 # A bare `#<n>` after a path whose last part has no extension is an issue or pull request
 # reference (`owner/repo#7`), unless a root holds a file at that path (`scripts/run#12`); after a
 # file name (`scaffold.py#12`) it is a line.
@@ -490,6 +501,12 @@ COVERS_EXAMPLE = "covers: <kit citation> <the surface it handles>"
 NOT_RUN = "not run"
 RAN = "ran:"
 RUN_MARK_TRIM = " \t*_`."
+# What follows `ran:` where nobody ran anything: one placeholder and no more, since a command can
+# begin with `<tmp>/`, or a text that says so. The word alone, since a run can show that "none of the
+# hooks fired"; behind `not run` a reason may follow, but no word (`not run as root it exits 1`).
+RAN_NOTHING = re.compile(
+    r"<[^<>]*>\Z|not run[\s*_`]*(?:[,:(]|\Z)|(?:none|nothing|nothing was run|n/a)\Z"
+)
 QUOTE_OPEN = 'quote:"'
 QUOTE_CLOSE = '"'
 MAX_QUOTE_WORDS = 25
@@ -1843,13 +1860,14 @@ def searched_phrasings(cell: str) -> list[str] | None:
 
 def run_mark(reason: str) -> str | None:
     """What a Reason says of running the target's mechanism: NOT_RUN, RAN, or None for neither.
-    One that holds both is NOT_RUN: a part of it is still only read."""
+    One that holds both is NOT_RUN: a part of it is still only read. A `ran:` that names no run is
+    neither."""
     parts = [p.strip(RUN_MARK_TRIM).casefold() for p in seen_text(reason).split(";")]
     if NOT_RUN in parts:
         return NOT_RUN
+    runs = [p[len(RAN) :].strip(RUN_MARK_TRIM) for p in parts if p.startswith(RAN)]
     told = any(
-        part.startswith(RAN) and any(char.isalnum() for char in part[len(RAN) :])
-        for part in parts
+        any(map(str.isalnum, run)) and not RAN_NOTHING.match(run) for run in runs
     )
     return RAN if told else None
 
@@ -2710,6 +2728,18 @@ def plan_citations(lines: Sequence[str]) -> list[PlanCitation]:
                 error = (
                     f"'{token}_' stands directly inside underscores, and the first may be the "
                     "file's own: write the citation in backticks"
+                )
+                found.append(PlanCitation(number, token, None, error))
+                continue
+            last = int(PLAN_RANGE_DASH.split(match.group("lines"))[-1])
+            further = PLAN_FURTHER_LINE.match(text, match.end())
+            if further and (
+                not further.group("word") or int(further.group("line")) > last
+            ):
+                error = (
+                    f"'{token}{further.group()}' writes a further line in a form the checker does "
+                    "not read: a range is '<path>:<first>-<last>', and any other line a citation "
+                    "of its own; if the number is no line, put the citation alone in backticks"
                 )
                 found.append(PlanCitation(number, token, None, error))
                 continue

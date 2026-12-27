@@ -106,9 +106,9 @@ Exit codes, as in the lint:
     2  usage or error: no ref (and no --current-contents), a snapshot that is missing, unreadable
        or holds no entry, a snapshot of one file when the base ref (under --current-contents,
        the live folder) holds a store file, or a diff that could not be taken.
-       A part of a directory snapshot that cannot be read (a folder where a file
-       should be, a store folder that cannot be listed or a file where it should be) makes the
-       snapshot unreadable, never skipped. A run that could not measure never exits 0.
+       A part of a directory snapshot that cannot be read (a folder, a pipe or a device where a
+       file should be, a store folder that cannot be listed or a file where it should be) makes
+       the snapshot unreadable, never skipped. A run that could not measure never exits 0.
 
 For each entry in the snapshot it extracts the most distinctive backticked identifiers and greps
 every promotion target. A file that holds or quotes the entries themselves is never a landing
@@ -153,6 +153,7 @@ import ntpath
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -242,6 +243,12 @@ ONE_FILE_CURRENT_CONTENTS_NOTE = (
 INDEX_NOT_USED_NOTE = (
     "NOTE: GIT_INDEX_FILE is set and is not used: it names the index of another repository, or of "
     "another working tree of this one, so the audit reads this project's own index."
+)
+
+GIT_DIR_NOT_USED_NOTE = (
+    "NOTE: GIT_DIR is set and is not used: the audit reads the repository around this folder, which "
+    "GIT_DIR does not name. If the folder in GIT_DIR is the project's own git folder, name it in a "
+    "`.git` file at the project's root."
 )
 
 NO_REF_MESSAGE = (
@@ -362,7 +369,7 @@ class Entry:
 
 @dataclass(frozen=True)
 class FencedHeading:
-    """A `### [` heading the fence reading hides: no entry of G-5's count, but audited for a
+    """A `### [` heading the fence reading hides: no entry of the lint's count, but audited for a
     landing as an entry is, since two fences left open in one file pair their markers up and
     hide every lesson between them. Its chunk runs from its text after `### ` to the line before
     the next `### [` line, fenced or not, so it never takes in an entry that follows it."""
@@ -429,8 +436,8 @@ def _heading_ends(lines: Sequence[str]) -> dict[int, int]:
 
 
 def entries_of(text: str, source: str) -> list[Entry]:
-    """The entries of one file's text, G-5's count: each `### [` heading outside a code fence, with
-    its text up to the next `### [` line, fenced or not. The lines are the lint's
+    """The entries of one file's text, as the lint counts them: each `### [` heading outside a code
+    fence, with its text up to the next `### [` line, fenced or not. The lines are the lint's
     (`newline_lines`)."""
     lines = newline_lines(text)
     offsets = _line_starts(text)
@@ -473,7 +480,7 @@ def unclosed_fence(
     An odd number of markers leaves a fence open, as `buffer_table.scan` finds it, but not which
     one: an open fence followed by a closed block reads, under the toggle, as fenced text before
     the block and again after it, so the headings after the last marker are not all it hides.
-    G-5's count stays as the lint reads it, so the fenced headings are no entries; this lists each
+    The count stays as the lint reads it, so the fenced headings are no entries; this lists each
     one, landed or not, as `buffer_table.scan` lists the fenced headings it skips, so a file whose
     fence reading is in doubt never reads as a clean audit and the operator knows which to read.
     A file whose markers pair up can hide headings too; `main` audits every hidden heading.
@@ -558,8 +565,14 @@ def read_snapshot(
     fenced: list[FencedHeading] = []
     for path, source in sources:
         # Read as the lint reads a learnings file (`checks.read_text`): `utf-8-sig` drops a
-        # byte-order mark, which would otherwise hide a first line's `### [` heading.
+        # byte-order mark, which would otherwise hide a first line's `### [` heading. A pipe or a
+        # device is never opened, since a read of one can wait for ever. A folder fails the read, and
+        # the null device is an empty file.
         try:
+            mode = path.stat().st_mode
+            ends = stat.S_ISREG(mode) or stat.S_ISDIR(mode)
+            if not ends and not path.samefile(os.devnull):
+                raise OSError(errno.EINVAL, "not a regular file")
             text = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as exc:
             raise SnapshotUnreadable(
@@ -650,6 +663,34 @@ def strangers_index(root: Path) -> bool:
         return proc.returncode == 0 and not os.path.samefile(folder, own)
     except OSError:  # no git, or a git folder whose name cannot be read
         return False
+
+
+def another_git_dir(root: Path) -> bool:
+    """Whether a yes for `root` may be another project's: `GIT_DIR`, which was left out, names another
+    git folder than the repository around `root`, and may name the project's own. No in a hook of
+    that repository, where both are one folder, and no for a `root` at the top of one."""
+    given = os.environ.get("GIT_DIR")
+    if given is None:
+        return False
+    kept = {name: value for name, value in os.environ.items() if name not in PINNED}
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    try:
+        # A relative `GIT_DIR` counts from the folder this process runs in.
+        own, named = (
+            subprocess.run(
+                [find_program("git"), *question],
+                cwd=folder,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="surrogateescape",
+            ).stdout.split("\n")
+            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
+        )
+        return own[0] != "" and not os.path.samefile(own[1], named[1])
+    except (OSError, IndexError):
+        return True  # `GIT_DIR` names no git folder
 
 
 def git_environment(root: Path) -> dict[str, str]:
@@ -1080,6 +1121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         if strangers_index(root):
             print(INDEX_NOT_USED_NOTE, file=sys.stderr)
+        if another_git_dir(root):
+            print(GIT_DIR_NOT_USED_NOTE, file=sys.stderr)
         hay = load_added_targets(root, args.base_ref, snapshot, globs)
         if hay is None:
             print(
@@ -1120,7 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             lost.append((entry, toks))
     # Each heading the fence reading hides is probed as an entry is and stays out of the counts
-    # (G-5's, the lint's). One with no token cannot show a landing, so it is a row too.
+    # (the lint's). One with no token cannot show a landing, so it is a row too.
     unlanded: list[tuple[FencedHeading, list[str]]] = []
     for heading in fenced:
         toks = tokens_for(heading.title, heading.chunk)

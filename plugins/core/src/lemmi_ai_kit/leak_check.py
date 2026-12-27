@@ -1,11 +1,12 @@
 """What a content or a name that a push would send is refused for.
 
 `reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
-(`secret_forms.py`), an http or https URL with user information, any URL with a password, and an
-absolute home path. `name_reasons` judges a name, such as a branch's, and `masked` takes each value
-out of a line before it is printed. `looked_for` says what all of this finds, and that it finds
-nothing else. Which contents a push sends is read in `team_project.py`; this module opens nothing
-and runs nothing.
+(`secret_forms.py`), an http or https URL with user information, any URL with a password, a
+password, a token or a secret in the query of an address, and an absolute home path. `name_reasons`
+judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed,
+`masked_name` out of the name of a file before it is put into a line.
+`looked_for` says what all of this finds, and that it finds nothing else. Which contents a push sends
+is read in `team_project.py`; this module opens nothing and runs nothing.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import codecs
 import re
 from bisect import bisect_left
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.secret_forms import (
@@ -23,6 +24,8 @@ from lemmi_ai_kit.secret_forms import (
     REFUSED_NAMES,
     SecretForm,
     _matches,  # pyright: ignore[reportPrivateUsage]
+    further_readings,
+    one_backslash_less,
     secrets_in,
     secrets_in_name,
 )
@@ -38,11 +41,13 @@ _NOT_A_MASK = (
 )
 _USERINFO_RE = re.compile(rf"\bhttps?://{_NOT_A_MASK}[^\s/?#@]+@", re.IGNORECASE)
 _PASSWORD_RE = re.compile(rf"\b{_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:[^\s/?#@]*@")
-# A host that a variable names whole, or an IPv6 address, before a path. A port in a variable counts
-# only when its name ends in the word port, as in `$port`, `$devPort` and `$VITE_PORT`: a password
-# can begin with `$` too, behind a user in a variable, and end in those letters, as `$upport` does.
+# A host that a variable names whole, or an IPv6 address, before a path. The address holds at least two
+# colons: with one, the brackets can hold a user and the start of a password. A port in a variable
+# counts only when its name ends in the word port, as in `$port`, `$devPort` and `$VITE_PORT`: a
+# password can begin with `$` too, behind a user in a variable, and end in those letters, as `$upport`
+# does.
 _NOT_A_HOST = (
-    r"(?!(?:\$\w+|\$\{\w+\}|\[[0-9a-f:.]+\])"
+    r"(?!(?:\$\w+|\$\{\w+\}|\[[0-9a-f]*:[0-9a-f]*:[0-9a-f:.]*\])"
     r"(?::(?:[0-9]+|\$\{[^\s{}]*\}|\$(?-i:port|\w*(?:_port|Port|PORT))))?[/?#])"
 )
 # A password with a `/`, `?` or `#` in it, which clients of other schemes than http take as it is.
@@ -50,8 +55,8 @@ _NOT_A_HOST = (
 # password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
 # program fills in. A later host may lack its port only before a `/database?option=`, since a
 # password can hold a comma and a `/`; one of that whole shape, as in `u:12,ab/c?d=e@`, is not found
-# either. Nor is one that reads as an address in brackets with its user, as in `[ab:cd]/ef@`, or one
-# in the query, as in `$HOST:$PORT/db?password=ab@cd`.
+# either. Nor is one that reads as an IPv6 address with its user, as in `[ab:cd:ef]/gh@`, or one in
+# the query under a name that `_QUERY_NAME` does not hold, as in `$HOST:$PORT/db?pass=ab@cd`.
 _RAW_PASSWORD_RE = re.compile(
     rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}{_NOT_A_HOST}[^\s/?#@:]*:"
     r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
@@ -61,15 +66,77 @@ _RAW_PASSWORD_RE = re.compile(
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
+# What stands in a query, or in a regular expression that reads one, in the place of a value: a text
+# in `<...>`, `{...}`, `${...}`, `$(...)`, `\(...)` or `[...]`, a `$NAME`, a `:name` of a route, an
+# `@Model.Name` of a page, a `%s`, `%q`, `%[1]s`, `%1` or `%NAME%` that a program fills in, a run of
+# `x`, a word such as `REDACTED`, `YOUR_TOKEN`, `TOKEN` or `undefined`, an ellipsis that is written
+# `\u2026`, and a class such as `\w`. What stands beside one is still a value, as in `$1abc`. The
+# lengths are bounded for the time alone.
+_BRACKETS = r"\[(?:\\.|[^\[\]\\\n]){0,200}\]"
+_STANDS_FOR_A_VALUE = (
+    r"(?:<(?!/)(?:[=-]>|[^<>\n]){1,200}>"
+    r"|\$?\{(?:[^{}\n]|\{[^{}\n]{0,80}\}){0,200}\}"
+    r"|[$\\@]\((?:[^()\n]|\([^()\n]{0,80}\)){0,200}\)"
+    r"|\$(?:env:)?[a-z_]\w*|\$[0-9]|[:@][a-z_]\w*(?:\.[a-z_]\w*)*"
+    r"|%(?:\(\w{1,80}\)|[0-9]\$|\[[0-9]\])?[sdvq]|%[a-z_]\w{0,80}%|%[0-9]"
+    rf"|{_BRACKETS}|\?P(?=<)|\(\?:\w*|\\{{1,2}}(?:u2026|[a-z])"
+    r"|x{3,}|redacted|undefined|null|none|your[-_][a-z_-]*"
+    r"|(?-i:[A-Z_]{0,40}(?:TOKEN|PASSWORD|SECRET)))"
+)
+# One of four names, whole, behind the `?` or `&` before it, and its value; `==` compares two values
+# in code. An address inside another writes those signs and the `=` as `%3F`, `%26` and `%3D`, XML
+# the `&` as `&amp;` and JSON as `\u0026`. A value ends at a space, a quote, `<`, `>`, `&`, `#`, `|`,
+# `,`, `;`, `)` or `]`, a line end that is written `\n`, or the next such name. So a password that
+# begins with one of these signs is not found, nor is one whose name stands behind a `;`, which parts
+# no names for today's clients.
+_QUERY_NAME = (
+    r"(?:[?&]|%3F|%26|&amp;|\\u00(?:3f|26))"
+    r"(?P<{0}>password|pwd|token|secret)(?:=(?!=)|%3D|\\u003d)"
+)
+_QUERY_RE = re.compile(
+    _QUERY_NAME.format("name") + rf"(?P<value>(?:(?!{_QUERY_NAME.format('next')})"
+    r"(?!\\(?:(?-i:[nrt])|u00(?:2[267]|3[ce])))"
+    rf"(?:{_STANDS_FOR_A_VALUE}|[^\s\x00-\x1f\"'`<>&#|,;)\]]))*+)",
+    re.IGNORECASE,
+)
+_STANDS_FOR_A_VALUE_RE = re.compile(_STANDS_FOR_A_VALUE, re.IGNORECASE)
+_ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
+# An encoded `$`, `:` or `@`.
+_ENCODED_SIGN_RE = re.compile(r"%(?:24|3[Aa]|40)")
+# How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+` and
+# `ey[A-Z]{20}`, or with its end, as in `/\?token=/i.test(url)`. Whatever follows is its next part or
+# its flags, so a password that begins so is not found.
+_EXPRESSION_RE = re.compile(
+    r"(?:\((?:\?(?::|P?<\w{1,80}>))?)?"
+    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:[*+]|\{{[0-9])"
+    r"|/[gimsuy]{0,6}\.(?:exec|test)\(",
+    re.IGNORECASE,
+)
+# The flags behind what `sed` writes in the place of a value, as in `<your token>/g`, and behind the
+# signs that close an expression in other places of a `/`.
+_FLAGS_RE = re.compile(r"[/~!@}][0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
+# Where a printed line shows again what stands behind such a value: before that it can be its rest. A
+# space is a part of a name, so in one only the next `&` counts.
+_BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
+_BEHIND_A_VALUE_IN_A_NAME_RE = re.compile("&")
+
+# `one_backslash_less` or `further_readings`.
+_Readings = Callable[[str], Iterator[tuple[str, re.Pattern[str]]]]
+
 # What a content is refused for beside the forms of `secret_forms.py`.
 HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
+HOLDS_A_QUERY = "holds a password, a token or a secret in the query of an address"
 HOLDS_A_PATH = "holds an absolute home path"
 # The one form of `secret_forms.py` whose way out is not that of the others.
 HOLDS_A_KEY_BLOCK = "holds a private key block"
-# What of these two is not found, for the run to print beside `secret_forms.LIMITS`.
-_WIDE_TEXTS = "A URL or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
+# What of these is not found, for the run to print beside `secret_forms.LIMITS`.
+_QUERIES = (
+    "In a query a value passes that reads as a variable ($NAME, :name, @Name), that begins as a regular"
+    " expression does or with , ; ) ' or =, or that stands behind \\?token\\= or &#38;token=."
+)
+_WIDE_TEXTS = "A URL, a query or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
 # when the path is absolute, and any folder named `home` when it is relative or a web address.
 _HOME_RE = checks.PATH_PATTERNS[1]
@@ -140,6 +207,23 @@ def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
     return min((match.start() for match in found if match is not None), default=None)
 
 
+def _in_queries(text: str) -> Iterator[re.Match[str]]:
+    """Each name in a query of `text` whose value is no placeholder and no regular expression: a
+    letter or a digit stays of it, its `%xx` and Markdown's `\\_` read, when what stands for a value is
+    taken out. An encoded `$`, `:` or `@` opens no name, since no program fills one in there. In an
+    address inside another, whose `=` is encoded, an encoded `&` ends the value."""
+    for match in _QUERY_RE.finditer(text):
+        if _EXPRESSION_RE.match(match["value"]):
+            continue
+        value = _ENCODED_SIGN_RE.sub(" ", match["value"].replace("\\_", "_"))
+        value = _ENCODED_RE.sub(lambda sign: chr(int(sign[1], 16)), value)
+        if text[match.end("name")] == "%":
+            value = value.partition("&")[0]
+        rest = _FLAGS_RE.sub("", _STANDS_FOR_A_VALUE_RE.sub("", value))
+        if any(map(str.isalnum, rest)):
+            yield match
+
+
 def _first_home_path(text: str) -> int | None:
     """Where the first absolute path of `text`, read as `_PATH_WORDS`, that passes through a home
     folder starts. Only a line that holds the name of one is read so."""
@@ -162,19 +246,21 @@ def reasons(data: bytes) -> dict[str, int]:
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
     patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
-    url = path = 0
+    url = query = path = 0
     for line, text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
         if not url and "://" in plain:
             at = _first(plain, _URL_PATTERNS)
             url = 0 if at is None else line + plain.count("\n", 0, at)
+        if not query and (value := next(_in_queries(text), None)) is not None:
+            query = line + text.count("\n", 0, value.start())
         if not path:
             home = _first(text, (_HOME_RE,)) if binary else _first_home_path(text)
             starts = (_first(text, patterns), home)
             at = min((start for start in starts if start is not None), default=None)
             path = 0 if at is None else line + text.count("\n", 0, at)
-    found = {HOLDS_A_URL: url, HOLDS_A_PATH: path}
+    found = {HOLDS_A_URL: url, HOLDS_A_QUERY: query, HOLDS_A_PATH: path}
     for finding in secrets_in(data):
         found.setdefault(_holds(finding.form), finding.line)
     return {reason: line for reason, line in found.items() if line}
@@ -192,6 +278,8 @@ def way_out(reason: str) -> str:
         return (
             "; write the URL without them, or <your token> in their place, which passes"
         )
+    if reason == HOLDS_A_QUERY:
+        return "; write <your token> in the place of the value, which passes"
     if reason == HOLDS_A_PATH:
         return "; write it relative to the project, or with ~ in the place of the home folder"
     way = "; a placeholder is written <your token>, which passes"
@@ -202,39 +290,80 @@ def way_out(reason: str) -> str:
 
 
 def name_reasons(name: str) -> tuple[str, ...]:
-    """What the name of a file or a branch is refused for: each known form it holds."""
-    return tuple(_holds(form) for form in secrets_in_name(name))
+    """What the name of a file or a branch is refused for: each known form it holds, and a value in
+    a query, as in the name `wget` gives the file it saves."""
+    query = (HOLDS_A_QUERY,) if any(_in_queries(name)) else ()
+    return (*(_holds(form) for form in secrets_in_name(name)), *query)
 
 
-def masked(line: str) -> str:
-    """`line` with the name of the form in brackets in the place of each value it holds. A value
-    that only shows once its neighbour is taken out is taken out too."""
+def masked_name(name: str) -> str:
+    """`name`, that of a file or a folder, `masked` before it is put into a line, where nobody can tell
+    its end."""
+    return masked(name, _BEHIND_A_VALUE_IN_A_NAME_RE)
+
+
+def masked(line: str, behind: re.Pattern[str] = _BEHIND_A_VALUE_RE) -> str:
+    """`line` with the name of the form in brackets in the place of each value it holds, for a value
+    in a query the name before it. All values are taken out together: one that goes before the next is
+    looked for can take the head of that one along, and its tail is no value any more. Of values that
+    share a character, the first and longest gives the name. A value that only shows once its neighbour
+    is taken out is taken out too."""
+    before = ""
+    while line != before:
+        before = line
+        places: list[tuple[int, int, str]] = []
+        for match in _in_queries(line):
+            rest = behind.split(line[match.end() :], maxsplit=1)[0]
+            places.append(
+                (match.start("value"), match.end() + len(rest), match["name"])
+            )
+        for form in FORMS:
+            found = _places(form, line, further_readings)
+            places += ((*place, form.name) for place in found)
+        for readings in (one_backslash_less, further_readings):
+            places += _one_by_one(line, readings)
+        shown, at = "", 0
+        for start, end, name in sorted(places, key=lambda place: (place[0], -place[1])):
+            if start >= at:
+                shown += f"{line[at:start]}[{name}]"
+            at = max(at, end)
+        line = shown + line[at:]
+    return line
+
+
+def _one_by_one(line: str, readings: _Readings) -> Iterator[tuple[int, int, str]]:
+    """Where the values in `line` start and end, with the name of their form, when each form is looked
+    for in what those before it have left. That can show a value which another one hides in the whole
+    line. As many `]` stand for what is taken out: no value goes on over one."""
     before = ""
     while line != before:
         before = line
         for form in FORMS:
-            shown, at = "", 0
-            for start, end in _places(form, line):
-                shown += f"{line[at:start]}[{form.name}]"
+            left, at = "", 0
+            for start, end in _places(form, line, readings):
+                yield start, end, form.name
+                left += line[at:start] + "]" * (end - start)
                 at = end
-            line = shown + line[at:]
-    return line
+            line = left + line[at:]
 
 
-def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
+def _places(form: SecretForm, line: str, readings: _Readings) -> list[tuple[int, int]]:
     """Where the values of `form` in `line` start and end, in their order. The line is read as it
-    stands and with each `\\_` as `_`, as `secrets_in` reads it. Where both readings show a value, the
-    place is that of the two together: read as it stands, a key can end before its first `\\_`."""
-    # Where the `_` of each `\\_` stands in the second reading; each before a place moves it by one.
-    found = (match.start() for match in re.finditer(r"\\_", line))
-    escaped = [at - count for count, at in enumerate(found)]
+    stands and in its further `readings`. Where two show a value, the place is that of the two
+    together: read as it stands, a key can end before its first `\\_`."""
     places = [match.span() for match in _matches(form, line)]
-    if escaped:
-        for match in _matches(form, line.replace("\\_", "_")):
+    for reading, backslashes in readings(line):
+        # Where each `_` that lost its backslashes stands in the reading, and how many are left out up
+        # to there: a place behind it moves by their number.
+        escaped: list[int] = []
+        left_out = [0]
+        for run in backslashes.finditer(line):
+            escaped.append(run.start() - left_out[-1])
+            left_out.append(left_out[-1] + len(run[0]))
+        for match in _matches(form, reading):
             start, end = match.span()
-            places.append(
-                (start + bisect_left(escaped, start), end + bisect_left(escaped, end))
-            )
+            start += left_out[bisect_left(escaped, start)]
+            places.append((start, end + left_out[bisect_left(escaped, end)]))
     joined: list[tuple[int, int]] = []
     for start, end in sorted(places):
         if joined and start < joined[-1][1]:
@@ -246,14 +375,15 @@ def _places(form: SecretForm, line: str) -> list[tuple[int, int]]:
 
 def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
     """The lines that say what the check finds, and what it does not: `secret_forms.LIMITS`,
-    `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
+    `_QUERIES`, `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
-        "looked for: an http or https URL with user information, a URL with a password, an "
-        "absolute home path, and a key or token of these forms: "
+        "looked for: an http or https URL with user information, a URL with a password, a value "
+        "behind ?password=, ?pwd=, ?token= or ?secret= in an address, or behind & and one of these "
+        "names, an absolute home path, and a key or token of these forms: "
         + ", ".join(form.name for form in FORMS),
         f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
         f"{', '.join(endings)} or {last} passes",
         "nothing else is looked for:",
-        *(f"- {sentence}" for sentence in (*LIMITS, _WIDE_TEXTS, *not_read)),
+        *(f"- {sentence}" for sentence in (*LIMITS, _QUERIES, _WIDE_TEXTS, *not_read)),
     )
