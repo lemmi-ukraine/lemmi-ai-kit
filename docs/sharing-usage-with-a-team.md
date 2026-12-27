@@ -348,7 +348,7 @@ git ls-remote https://github.com/lemmi-ukraine/lemmi-ai-kit refs/heads/main
 
 If the team [pins a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead, set
 `ref` to the commit of that release's tag, and move it in the same change that moves the pin. Read it
-with the tag's name, such as `1.4.0`, in place of `<tag>`:
+with the tag's name, such as `1.5.0`, in place of `<tag>`:
 
 ```bash
 git ls-remote --exit-code https://github.com/lemmi-ukraine/lemmi-ai-kit 'refs/tags/<tag>' 'refs/tags/<tag>^{}'

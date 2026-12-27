@@ -35,6 +35,25 @@ blocks.
 
 ---
 
+## 2026-12-28
+
+### RELEASE: `1.5.0`
+- **What:** the release tag `1.5.0` on the merge commit of the pull request that brings this entry. The packs, the package and the tag all say `1.5.0`. It holds
+  the changes since the tag `1.4.0`, among them 95 pull requests, #129 to #215 and #219 to #226:
+  team projects with the `team-project` command and the `team-progress` and `team-docs` skills, repairs to checks that passed wrongly, the clean-up gates,
+  the close line and the review script among them, and changes to the Prior Art pack.
+  Also in it: the session report masks a password in quotes; the clean-up gates follow a path to where it leads and never pass
+  beside a file they could not open; the line on a damaged team map says what helps; links that git wrote as text files are read as links; `team-project status`
+  no longer calls an unfinished clone ready; and the stacked pull request page gives `gh stack link` its base.
+  `git log 1.4.0..1.5.0` lists their commits and `git diff 1.4.0 1.5.0 -- CHANGELOG.md` the entries they added. The release owner tags that
+  commit the same day, once CI's push run on it has passed at its first attempt and no tag `1.5.0` exists yet
+  ([the release standard](docs/working-on-the-kit.md#release-standard)); if the pull request is merged on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and 1.4.0 has none of the team project's steps: the docs ask a team for a release later than it.
+- **Files:** `pyproject.toml`, `uv.lock` and both host manifests of each of the six packs take the new version; the release notes link this file and the
+  commits since `1.4.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** update all packs together; a team moves every member first; look for passwords that an earlier version wrote into a session report you kept or, since 1.3.0, into the usage records, a team's shared ones among them (the entry "the session report masks a password that stands in quotes behind its name" of 2026-12-27 says where and in which order to remove them); where `.ai/team-kit.toml` says `release = "1.4.0"` (a team project set up from `main` before this release), the lead (1) sets `release = "1.5.0"` there and (2) runs `service-index --write` or kit-setup's workspace mode again, then commits and pushes (by a pull request where the team project is on its host already), because after the edit alone the team block still reads 1.4.0; with a specs repository each member then pulls and runs `team-project parent-claude --write` once on each machine; a team map made with 1.4.0 needs workspace mode run again; run the gates of a clean-up that is planned and not yet carried out again; a Prior Art catalogue made before this release needs `ran:` or `not run` on each `have` and `better` row; do the `Adopter action` of the entries since `1.4.0` that fit you; to move a pinned install, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
+
 ## 2026-12-27
 
 ### SKILL-MODIFIED: the stacked pull request page gives `gh stack link` its base, and says what unlocks a base and why `git cherry` misses a landed commit

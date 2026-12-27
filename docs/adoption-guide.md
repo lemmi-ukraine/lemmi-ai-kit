@@ -280,8 +280,8 @@ edits `release` and commits it. The file pins no one's install: each member stil
 with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
-your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
-none of the team project's steps, so every machine of the team needs a kit release later than 1.4.0.
+your projects". It never reads a release it cannot check as a match. The team project's steps
+arrived in release 1.5.0, so every machine of the team needs 1.5.0 or later.
 
 ### How verified each of these is
 
@@ -1158,7 +1158,8 @@ check that `uv --version` prints 0.5.26 or newer. If you approved
 [Can a skill run commands on my machine?](faq.md#can-a-skill-run-commands-on-my-machine).
 On Codex, review Core's hooks again. On a pinned install, change the pin as
 [Stay on a numbered release](#stay-on-a-numbered-release) says. The changelog's
-[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) lists the rest.
+[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) lists the rest, and the
+[RELEASE 1.5.0 entry](../CHANGELOG.md#release-150) what release 1.5.0 asks of you.
 
 After an update that changed detection or templates, optionally re-run:
 

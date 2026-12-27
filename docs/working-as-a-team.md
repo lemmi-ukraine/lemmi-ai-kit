@@ -59,8 +59,8 @@ on:** it is a second stop if an agent ever runs one without your yes.
 
 ### Set up (the lead)
 
-**Every machine of the team needs a kit release later than 1.4.0,** because the 1.4.0 tag has none of
-these steps. Set a team project up only once every member can install such a release.
+**Every machine of the team needs kit release 1.5.0 or later,** because the 1.4.0 tag has none of
+these steps. Set a team project up only once every member is on such a release.
 
 **If your company has a base plugin, install it first,** beside the kit's packs
 ([the steps](adoption-guide.md#a-plugin-for-the-whole-company)). Keep the default scope: installed

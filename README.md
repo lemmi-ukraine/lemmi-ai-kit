@@ -147,8 +147,8 @@ left unset, unresolved facts, and any restart needed to load new tools. Do not
 commit, push or deploy.
 ```
 
-Once setup is done, the lead publishes the team project as a private repository and shares it. The
-1.4.0 tag has none of these steps, so every machine of the team needs a kit release later than 1.4.0.
+Once setup is done, the lead publishes the team project as a private repository and shares it.
+These steps arrived in release 1.5.0, so every machine of the team needs 1.5.0 or later.
 Creating the repository, pushing to it and joining from it were run on GitHub; sharing it, other git
 hosts and every Codex step were not run (unverified). Start a new session in the same folder and
 paste:
@@ -786,7 +786,8 @@ still run a project's program. When you update:
   skills now print their scripts in a form that rule does not cover;
 - on Codex, review Core's hooks again;
 - on a pinned install, change the pin as [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release) says;
-- read the changelog's [RELEASE 1.4.0 entry](CHANGELOG.md#release-140).
+- read the changelog's [RELEASE 1.4.0 entry](CHANGELOG.md#release-140) and, after it, the
+  [RELEASE 1.5.0 entry](CHANGELOG.md#release-150).
 
 Claude Code updates the kit by itself only once you turn auto-update on for the `lemmi` marketplace
 ([how](docs/faq.md#how-do-skills-get-updated)). From release 1.4.0 on, a pack's version reads
