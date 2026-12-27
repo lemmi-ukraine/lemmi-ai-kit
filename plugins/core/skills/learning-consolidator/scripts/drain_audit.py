@@ -369,7 +369,7 @@ class Entry:
 
 @dataclass(frozen=True)
 class FencedHeading:
-    """A `### [` heading the fence reading hides: no entry of G-5's count, but audited for a
+    """A `### [` heading the fence reading hides: no entry of the lint's count, but audited for a
     landing as an entry is, since two fences left open in one file pair their markers up and
     hide every lesson between them. Its chunk runs from its text after `### ` to the line before
     the next `### [` line, fenced or not, so it never takes in an entry that follows it."""
@@ -436,8 +436,8 @@ def _heading_ends(lines: Sequence[str]) -> dict[int, int]:
 
 
 def entries_of(text: str, source: str) -> list[Entry]:
-    """The entries of one file's text, G-5's count: each `### [` heading outside a code fence, with
-    its text up to the next `### [` line, fenced or not. The lines are the lint's
+    """The entries of one file's text, as the lint counts them: each `### [` heading outside a code
+    fence, with its text up to the next `### [` line, fenced or not. The lines are the lint's
     (`newline_lines`)."""
     lines = newline_lines(text)
     offsets = _line_starts(text)
@@ -480,7 +480,7 @@ def unclosed_fence(
     An odd number of markers leaves a fence open, as `buffer_table.scan` finds it, but not which
     one: an open fence followed by a closed block reads, under the toggle, as fenced text before
     the block and again after it, so the headings after the last marker are not all it hides.
-    G-5's count stays as the lint reads it, so the fenced headings are no entries; this lists each
+    The count stays as the lint reads it, so the fenced headings are no entries; this lists each
     one, landed or not, as `buffer_table.scan` lists the fenced headings it skips, so a file whose
     fence reading is in doubt never reads as a clean audit and the operator knows which to read.
     A file whose markers pair up can hide headings too; `main` audits every hidden heading.
@@ -1163,7 +1163,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             lost.append((entry, toks))
     # Each heading the fence reading hides is probed as an entry is and stays out of the counts
-    # (G-5's, the lint's). One with no token cannot show a landing, so it is a row too.
+    # (the lint's). One with no token cannot show a landing, so it is a row too.
     unlanded: list[tuple[FencedHeading, list[str]]] = []
     for heading in fenced:
         toks = tokens_for(heading.title, heading.chunk)

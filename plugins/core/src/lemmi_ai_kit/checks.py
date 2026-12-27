@@ -1237,7 +1237,7 @@ def learning_entries(text: str) -> list[tuple[int, str]]:
     """Each entry of a learnings file as `(line, title)`: a `### [` heading outside a fence.
 
     A fenced example of the format, a `### ` heading without `[`, and a deeper or an indented
-    heading are not entries (the spec's G-5). Only the listing and the counting read this; the
+    heading are not entries. Only the listing and the counting read this; the
     lint still parses every `### ` heading and reports one whose title is not
     `[YYYY-MM-DD] title`. Read with `startswith`, which a heading of many spaces cannot slow.
     """
@@ -1258,12 +1258,11 @@ class LearningsStore:
     the store is then not found, never empty. `texts` holds each file read, as `(path, text)`.
     `unreadable` holds each part that could not be read, as `(path, why)`, in the same order: a
     file whose opening raises an `OSError` (a folder where a file is expected does), and the
-    folder when it cannot be listed or is not a folder (the spec's G-3: a store that cannot be
-    read, never no store). A path that cannot even be looked at is such a part, never a missing
-    one: under a file standing at `.ai` both paths raise `NotADirectoryError`, so both are named
-    (G-3 as written, the coordinator's ruling of 2026-12-14). `nested` names every `*.md` below
-    the folder's top level, which no reader lists (G-4). Every path is relative to the project
-    root.
+    folder when it cannot be listed or is not a folder (a store that cannot be read, never no
+    store). A path that cannot even be looked at is such a part, never a missing one: under a file
+    standing at `.ai` both paths raise `NotADirectoryError`, so both are named. `nested` names
+    every `*.md` below the folder's top level, which no reader lists. Every path is relative to the
+    project root.
     """
 
     found: bool
@@ -3666,7 +3665,7 @@ def instructions_report(
     stand on a line of their own, outside it, since Codex loads that file whole and spends
     `project_doc_max_bytes` on project files only, and a global file that cannot be read is a NOTE
     beside the verdict. Every `#` heading from the cut line on is listed, the heading on
-    the cut line among them (the spec's G-9): its section is lost. At a budget of 0 the cut is
+    the cut line among them: its section is lost. At a budget of 0 the cut is
     before line 1, and every heading is listed."""
     root_file = files.root_file
     if root_file is None:
@@ -3858,7 +3857,7 @@ def _buffer_titles(text: str) -> frozenset[str]:
 
     Read with `startswith`, not the entry pattern, which a heading of many spaces turns
     quadratic. An entry above the first `## ` counts: its title is in the file all the same. A
-    heading without `[` is no entry (the spec's G-5) but is kept here: a `Lessons:` title always
+    heading without `[` is no entry but is kept here: a `Lessons:` title always
     opens with its date bracket, so such a heading can never match one. Lines are the store's
     one line model, the inventory's: the text as `read_text` gives it, split on the newline
     alone (`newline_lines`), so a line separator or a form feed inside a line ends nothing, and
@@ -4502,7 +4501,7 @@ def inventory(text: str, where: str) -> list[str]:
     """A learnings file's per-section counts plus every `line<TAB>title`.
 
     An entry is a `### [` heading outside a fenced block and a section a `## ` heading outside
-    one, as `learning_entries` reads them (the spec's G-5), so a fenced example and a heading
+    one, as `learning_entries` reads them, so a fenced example and a heading
     without `[` are neither counted nor listed. Lines are numbered on the newline alone, as git
     numbers them. The changelog and the hypotheses ledger, whose entries open with no bracket,
     are listed by `heading_inventory`.
