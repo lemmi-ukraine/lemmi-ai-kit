@@ -238,7 +238,7 @@ Keep coupled, load-bearing pieces in your own thread; parallelize only independe
 **What the operator waits for comes first:** a second reading, a wording pass or work for a later run
 follows it, named in one line as open (6 waits in 4 sessions stood behind work that did not change the
 result). A result they have seen and ask for goes into place at once, its known wrong points in one line,
-and is corrected there; hold it back only for an error that does harm when used, and say so with the minutes it takes.
+and is corrected there; hold it back only for an error that does harm when used, and say so with the minutes it takes, and with a lighter check where one exists.
 
 **First, is this an initiative rather than a task?** If the work has more than one deliverable, AND
 will outlive this session, AND has an operator gate before it is done — **stop and run
