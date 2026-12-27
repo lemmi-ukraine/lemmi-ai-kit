@@ -7,6 +7,17 @@ Every skill name opens the skill's own instructions.
 The commands are written for Claude Code. In Codex, ask for the skill by its full name
 ([how, and why](../README.md#in-codex-name-the-skill-you-want)).
 
+**Words used on this page**
+
+| Word | What it means here |
+|---|---|
+| spec | the plan of one change, written down before the code: what to build, how, in which tasks, and how to test it |
+| approval, gate | a place where the agent stops and waits for your yes |
+| initiative | work with more than one result, longer than one session; it is cut into *slices*, each with a result of its own |
+| orchestration | one agent session splits a task among other agents and checks what they bring back |
+| stacked pull requests | pull requests that build on each other, so that each one stays small enough to review |
+| blind reader | a second agent that has not seen the first one's conclusions |
+
 ## Plan and deliver
 
 ### Turn an idea into a team task
@@ -92,7 +103,8 @@ flowchart TB
     a -- "large: you answer any blocking questions" --> c["requirements"]
     c -- "you approve" --> d["design"]
     d -- "you approve" --> e["tasks and verification plan, in parallel"]
-    e -- "you approve each" --> f
+    e -- "you approve each" --> r["one read of all the documents together"]
+    r -- "you answer any scope change, or design change outside a class you delegated" --> f
     f -- "scope change, or design change outside a class you delegated: you agree" --> f
     f --> g["post-task-review"]
 ```
@@ -110,7 +122,7 @@ recorded choice, deleting it when none is recorded.
 
 - **When:** A service exposes an HTTP API that QA or agents call
 - **Skill:** Core · [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](../plugins/core/skills/spec-driven-dev/references/bruno-collection.md)
-- **You type:** One line under `### Project rules` in your `AGENTS.md`, such as `API collection: bruno, docs/api-collection`, with its reason on the next line; then plan endpoint changes as usual
+- **You type:** One line under `### Project rules` in your `AGENTS.md`, such as `API collection: bruno, docs/api-collection`, with its reason on the next line; then plan endpoint changes as usual. The first time, the agent asks whether to create the collection
 - **You get:** One request file per endpoint, added, edited or deleted in the same pull request as the endpoint, and a removed endpoint listed in the design's API Changes
 
 <details><summary>How it runs</summary>
@@ -170,14 +182,15 @@ ran on a synthetic service and is untried on a real one.
 
 For everyday Git work, Core provides [branch-switch](../plugins/core/skills/branch-switch/SKILL.md)
 for preserving local changes while switching and [commit-message](../plugins/core/skills/commit-message/SKILL.md)
-for a conventional message from the staged diff. Publishing and destructive actions
+for a conventional message from the staged diff, or from the unstaged one when nothing is staged.
+Claude Code loads `commit-message` only when you type it. Publishing and destructive actions
 remain subject to your authorization.
 
 ## Review and resolve
 
 ### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict
+- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
 - **Skill:** Core · [post-task-review](../plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
@@ -197,7 +210,9 @@ flowchart TB
     f --> g["Safe to close line from git"]
 ```
 
-It runs through without stopping for your approval. You read the report's step inventory first,
+It runs through without stopping for your approval, with one exception: when a second or later round of
+fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
+on your word. You read the report's step inventory first,
 and its last line is printed by a script that reads git, pasted as printed.
 
 </details>
@@ -234,13 +249,13 @@ decline is never routed.
 - **When:** An existing PR or stack
 - **Skill:** Orchestration · [pr-review-concise](../plugins/orchestration/skills/pr-review-concise/SKILL.md)
 - **You type:** `/lemmi-ai-kit-orchestration:pr-review-concise <PR URL>`
-- **You get:** Short, actionable inline findings; posting requires authorization
+- **You get:** Short inline comments, each with the defect and its fix; nothing is posted without your word. GitHub only, with `gh` 2.48 or later
 
 ### Investigate a change in depth
 
 - **When:** A change needing deeper investigation
 - **Skill:** Orchestration · [scout-review](../plugins/orchestration/skills/scout-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-orchestration:scout-review <branch, PR or diff>`
+- **You type:** `/lemmi-ai-kit-orchestration:scout-review` for your uncommitted work, `scout-review base=<branch>` for the branch you are on against that one, or `scout-review <PR URL>`
 - **You get:** Parallel reviewers trace leads beyond the diff and try to disprove findings before reporting
 
 ### Fix what reviewers asked for
@@ -248,7 +263,7 @@ decline is never routed.
 - **When:** Review comments that need fixing
 - **Skill:** Orchestration · [pr-comment-resolver](../plugins/orchestration/skills/pr-comment-resolver/SKILL.md)
 - **You type:** `/lemmi-ai-kit-orchestration:pr-comment-resolver <PR URL>`
-- **You get:** Evidence-backed verdicts and fixes in the owning branch; force-pushes require authorization
+- **You get:** A verdict with its evidence for each comment, and fixes in the branch that owns the code; a force-push waits for your word. GitHub only, with `gh` 2.48 or later
 
 ## Research and diagnose
 
@@ -286,7 +301,8 @@ flowchart TB
 
 The source is read from a folder outside your working directory and is never run, built or installed; a team's own
 configuration is copied by allowlist, its settings, hook and MCP files read by name only. A run writes to a dated
-folder under `.prior-art/` in your project, or under `.specs/` where git ignores that folder. It sizes its sub-agents
+folder: under `.specs/` in your project when git ignores that folder or the project is in no git repository, and otherwise
+under `.prior-art/`, which it makes git ignore first. It sizes its sub-agents
 by depth and asks before a deep one, and it ends by running `post-task-review`, then `task-learnings`.
 Each step also runs alone, as `practice-inventory`, `practice-fit` or `extension-plan`. Building the suggestions is a
 step of its own, through Orchestration's `initiative-planner`.
@@ -332,7 +348,8 @@ step of its own, through Orchestration's `initiative-planner`.
 **Research workflows:** parallel research uses [research-source-planner](../plugins/research/skills/research-source-planner/SKILL.md)
 to curate and assign sources, then [research-source-claim](../plugins/research/skills/research-source-claim/SKILL.md)
 for each worker. For separate sessions, give each the same manifest and its owner ID.
-Additional claim verification is opt-in; source ownership alone does not prove
+A second check of the claims is off unless you ask for it, except that the run may check a finding its
+reader was unsure of, or one on which two readers disagree; one owner for each source alone does not prove
 correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
 
 **Flow mapping:** documents and project overrides stay in your repository; validators
@@ -354,10 +371,12 @@ stay in the plugin. [What each language gets](../plugins/core/README.md#flow-map
 
 <details><summary>What it records</summary>
 
-`task-learnings` appends each session's counts at every hand-off and close, and the retrospective
-sweeps in the sessions no hand-off covered, to `.ai/usage/ledger.jsonl`. The ledger holds counts,
+`task-learnings` appends each session's counts to `.ai/usage/ledger.jsonl` at a hand-off and at the
+close (a light stop leaves them to the close), and the retrospective adds the sessions that no hand-off
+or close covered. The ledger holds counts,
 dates, kit ids, tool and program names, task slugs, session ids, version strings and each
-session's tokens by model and skill, never message text or a path. In a git project it records
+session's tokens by model and skill. It never holds message text, and no path but the name of a skill's
+script, such as `<skill>/<file>.py`. In a git project it records
 nothing until git ignores `.ai/usage/`. The scaffold places a self-ignoring `.ai/usage/.gitignore`
 that does so; a scaffold from an earlier kit release did not place it, so in a project set up by
 one, run the scaffold again or add the line `.ai/usage/` to your `.gitignore`. A day with no data reads "not
@@ -387,7 +406,8 @@ flowchart TB
     g --> h["consolidation critic"]
 ```
 
-With `--dry-run` the run ends at the plan. A blocker the critic finds is resolved before the run is
+With `--dry-run` the run ends at the plan. A new skill that the plan proposes waits for a second yes, to
+its concept, before it is written. A blocker the critic finds is resolved before the run is
 reported complete, and one that only you can decide heads the summary.
 
 </details>
