@@ -372,6 +372,8 @@ def test_a_staged_change_of_an_ignored_path_still_says_no(tmp_path: Path) -> Non
 
 _TASK = "alpha-task"
 _STORE_NOTE = "lesson(s) for {slug} in .ai/learnings.md and .ai/learnings/"
+# What the reason for `no` adds behind the name of a lessons file that is a pipe or a device.
+_WAY_OUT = ": put a regular file in its place or remove it"
 
 
 def _entry(title: str, context: str, category: str, extra: str = "") -> str:
@@ -621,6 +623,221 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_the_count_is_unknown(
 
     done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
     _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/fd"), reason="no /dev/fd on this system")
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/dev/stdin",
+        "/dev/stdout",
+        "/dev/stderr",
+        "/dev/fd/0",
+        "/proc/self/fd/0",
+        "relative",
+        "a second link",
+        "a link to /dev",
+        "a link to /dev/fd",
+        "back out of a link to /dev/fd",
+        "other letters",
+    ],
+)
+def test_a_link_to_what_the_caller_holds_open_is_a_no(
+    tmp_path: Path, target: str
+) -> None:
+    """Behind such a link stands the caller's input. As the null device, which most callers give, it
+    was a store with no lessons, and as a file its entries were counted: a `yes` both times. Git
+    carries a link to a folder too, so the name can stand behind a second link."""
+    root = _s10_close(tmp_path)
+    lessons, sub = root / ".ai" / "learnings.md", root / "sub"
+    lessons.unlink()
+    if target == "relative":
+        up = os.path.relpath("/dev/stdin", os.path.realpath(root / ".ai"))
+        lessons.symlink_to(up)
+    elif target == "a second link":
+        (tmp_path / "second.md").symlink_to("/dev/stdin")
+        lessons.symlink_to(tmp_path / "second.md")
+    elif target == "a link to /dev":
+        sub.symlink_to("/dev")
+        lessons.symlink_to("../sub/fd/0")
+    elif target == "a link to /dev/fd":
+        sub.symlink_to("/dev/fd")
+        lessons.symlink_to("../sub/0")
+    elif target == "back out of a link to /dev/fd":
+        sub.symlink_to("/dev/fd")
+        lessons.symlink_to("../sub/../fd/0")
+    elif target == "other letters":
+        if not os.path.exists("/Dev/stdin"):
+            pytest.skip("this system tells /Dev from /dev")
+        lessons.symlink_to("/Dev/stdin")
+    else:
+        lessons.symlink_to(target)
+    entry = tmp_path / "input.md"
+    entry.write_text(_entry("Not ours", f"{_TASK}: x", "pitfall"), encoding="utf-8")
+    out, errors = tmp_path / "out.txt", tmp_path / "errors.txt"
+
+    for given in (Path(os.devnull), entry):
+        with given.open("rb") as held, out.open("wb") as said, errors.open("wb") as bad:
+            subprocess.run(
+                [sys.executable, "-B", str(_SCRIPT), "--slug", _TASK]
+                + ["--no-fetch", "--paths", "task.py"],
+                cwd=root,
+                stdin=held,
+                stdout=said,
+                stderr=bad,
+                check=True,
+                timeout=60,
+            )
+        line = out.read_text(encoding="utf-8")
+        why = "cannot read .ai/learnings.md (not a regular file)"
+        assert line.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), (given, line)
+        assert re.search(r"\d+ lesson", line) is None, (given, line)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("form", ["alone", "groups"])
+@pytest.mark.parametrize("buffer", ["a folder", "a dead link"])
+def test_an_unreadable_buffer_hides_no_pipe_in_the_tasks_own_file(
+    tmp_path: Path, buffer: str, form: str
+) -> None:
+    """The first file that could not be read ended the count, so nobody looked at the next. Control:
+    without the pipe the buffer is named and the line is a `yes`, as before."""
+    root = _s10_close(tmp_path)
+    group = ["--repo", "."] if form == "groups" else ["--no-fetch"]
+    (root / ".ai" / "learnings.md").unlink()
+    if buffer == "a folder":
+        (root / ".ai" / "learnings.md").mkdir()
+    else:
+        (root / ".ai" / "learnings.md").symlink_to("gone.md")
+    done = _run(root, *group, "--paths", "task.py", slug=_TASK)
+    _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
+
+    os.mkfifo(root / ".ai" / "learnings" / f"{_TASK}--7.md")
+    done = _run(root, *group, "--paths", "task.py", slug=_TASK)
+    kit = f" in the kit project {os.path.realpath(root)}" if form == "groups" else ""
+    why = f"cannot read .ai/learnings/{_TASK}--7.md (not a regular file){kit}"
+    assert done.stdout.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), done
+    assert re.search(r"\d+ lesson", done.stdout) is None, done
+
+
+def test_a_dead_link_at_ai_is_a_store_that_cannot_be_read(tmp_path: Path) -> None:
+    """Under such a link every system raises `FileNotFoundError`, as for a missing file, so the
+    count was 0. Control: a link at `.ai` to a folder with no store in it counts 0."""
+    root = _s10_close(tmp_path)
+    shutil.rmtree(root / ".ai")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    _link(root / ".ai", empty)
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_counts(done, _TASK, 0)
+
+    empty.rmdir()
+    done = _run(root, "--paths", "task.py", "--no-fetch", slug=_TASK)
+    _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
+
+
+@pytest.mark.parametrize(
+    ("above", "missing"),
+    [
+        ("nothing", True),
+        ("a folder", True),
+        ("a link to a folder", True),
+        ("a file", False),
+        ("a link to a file", False),
+        ("a dead link", False),
+    ],
+)
+def test_what_stands_above_a_path_decides_whether_it_is_missing(
+    tmp_path: Path, above: str, missing: bool
+) -> None:
+    """Windows raises `FileNotFoundError` for a path under a file too, so the error alone made a file
+    at `.ai` a store with 0 lessons there. The folder `learnings` is one level down, its files two."""
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    folder, file, store = tmp_path / "folder", tmp_path / "file", tmp_path / ".ai"
+    folder.mkdir()
+    file.touch()
+    if above == "a folder":
+        store.mkdir()
+    elif above == "a file":
+        store.touch()
+    elif above != "nothing":
+        targets = {"a link to a folder": folder, "a link to a file": file}
+        _link(store, targets.get(above, tmp_path / "gone"))
+    for path in ("learnings.md", "learnings", "learnings/alpha-task.md"):
+        assert module.nothing_at(store / path) is missing, path
+
+
+def test_a_dead_link_in_the_place_of_a_path_is_not_missing(tmp_path: Path) -> None:
+    """The link stands there, though the system finds nothing behind it."""
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    _link(tmp_path / "learnings.md", tmp_path / "gone")
+    assert module.nothing_at(tmp_path / "learnings.md") is False
+    assert module.nothing_at(tmp_path / "other.md") is True
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("form", ["alone", "groups"])
+@pytest.mark.parametrize(
+    "shape", ["a named pipe", "a link to standard input", "a link to a device"]
+)
+@pytest.mark.parametrize("place", [".ai/learnings.md", ".ai/learnings/alpha-task.md"])
+def test_a_lessons_file_that_is_no_regular_file_is_a_no_and_never_waited_for(
+    tmp_path: Path, place: str, shape: str, form: str
+) -> None:
+    """Git carries a link to `/dev/stdin` into every clone, and a run that opened one read its own
+    input, for ever where the caller holds it open; a named pipe waits for a writer. Guard: a run
+    that waits fails at the time limit. Controls: a link to a regular file is read as the file, and
+    one to the null device is an empty file, as for the lints."""
+    root = _s10_close(tmp_path)
+    group = ["--repo", "."] if form == "groups" else ["--no-fetch"]
+    held_open, writer = os.pipe()
+
+    def close() -> str:
+        done = subprocess.run(
+            [sys.executable, "-B", str(_SCRIPT), "--slug", _TASK]
+            + [*group, "--paths", "task.py"],
+            cwd=root,
+            stdin=held_open,
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+            timeout=30,
+        )
+        assert (done.returncode, done.stderr) == (0, ""), done
+        return done.stdout
+
+    try:
+        alone = close()
+        moved = (root / place).rename(tmp_path / "moved.md")
+        (root / place).symlink_to(moved)
+        linked = close()
+        (root / place).unlink()
+        (root / place).symlink_to(os.devnull)
+        emptied = close()
+        (root / place).unlink()
+        if shape == "a named pipe":
+            os.mkfifo(root / place)
+        elif shape == "a link to a device":
+            (root / place).symlink_to(
+                "/dev/ptmx"
+            )  # a read of it waits, and gives nothing
+        else:
+            (root / place).symlink_to("/dev/stdin")
+        refused = close()
+    finally:
+        os.close(held_open)
+        os.close(writer)
+
+    assert alone.startswith("Safe to close: yes - "), alone
+    assert f"6 lesson(s) for {_TASK} in " in alone, alone
+    assert linked == alone
+    assert emptied.startswith("Safe to close: yes - "), emptied
+    assert re.search(rf"\b[0-5] lesson\(s\) for {_TASK} in ", emptied), emptied
+    kit = f" in the kit project {os.path.realpath(root)}" if form == "groups" else ""
+    why = f"cannot read {place} (not a regular file){kit}"
+    assert refused.startswith(f"Safe to close: no - {why}{_WAY_OUT}; "), refused
+    assert f"lesson count for {_TASK} unknown: {why}" in refused, refused
+    assert re.search(r"\d+ lesson", refused) is None, refused
 
 
 # Uncommitted team usage files. A team's sharing run writes its records as a new file under
@@ -1209,6 +1426,34 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
     assert str(team_map) in grouped.stdout, grouped
     assert re.search(r"\d+ lesson", grouped.stdout) is None, grouped
     assert not (orders / ".ai").exists()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_pipe_in_the_team_projects_store_is_a_no_in_a_listed_service(
+    tmp_path: Path,
+) -> None:
+    """The team project's store is read by the same rule as the root's, and the line names it."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _git(orders, "add", "--", "AGENTS.md")
+    _git(orders, "commit", "-q", "-m", "base", "--", "AGENTS.md")
+    (team / ".ai" / "learnings").mkdir()
+    os.mkfifo(team / ".ai" / "learnings" / "demo-task.md")
+    why = "cannot read .ai/learnings/demo-task.md (not a regular file) in the kit project "
+
+    for form in (["--no-fetch"], ["--repo", "."]):
+        done = _run(orders, *form, "--paths", "AGENTS.md", slug="demo-task")
+        assert done.stdout.startswith(f"Safe to close: no - {why}{team}{_WAY_OUT}; "), (
+            done
+        )
+        assert f"lesson count for demo-task unknown: {why}{team}" in done.stdout, done
+
+    # A store of the service that cannot be read hides no pipe in the team project's.
+    (orders / ".ai").write_text("not a folder\n", encoding="utf-8", newline="\n")
+    done = _run(orders, "--no-fetch", "--paths", "AGENTS.md", slug="demo-task")
+    assert done.stdout.startswith(f"Safe to close: no - {why}{team}{_WAY_OUT}; "), done
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -4079,7 +4324,7 @@ def test_a_file_monitor_does_not_answer_for_git(tmp_path: Path, form: str) -> No
     status = ["git", "status", "--porcelain"]
     for _ in range(2):  # the second one finds each file marked as seen
         subprocess.run(status, cwd=root, capture_output=True, check=True)
-    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    (root / "task.py").write_text("x = 20\n", encoding="utf-8", newline="\n")
     silent = subprocess.run(status, cwd=root, capture_output=True, check=True)
     assert silent.stdout == b"", silent
     done = _close_of(root, form, "task.py")

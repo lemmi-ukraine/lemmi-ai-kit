@@ -1070,6 +1070,115 @@ def test_every_credential_shape_refuses_in_a_file_and_in_a_message(
     assert body not in outcome.output.lower(), "the refusal printed a credential back"
 
 
+def test_a_credential_with_escaped_underscores_refuses_the_push(tmp_path: Path) -> None:
+    """Markdown can write a `_` as `\\_`, and JSON doubles that backslash, as in a notebook: the
+    page shows the key all the same. In files and in messages, and none is printed back."""
+    body = secrets.token_hex(12)
+    keys = (
+        "gh" + "p_" + body * 2,
+        "github" + "_pat_" + "A" + body * 2,
+        "sk" + "_live_" + body,
+        "np" + "m_" + body * 2,
+        "h" + "f_" + body * 2,
+        "sk" + "-" + body[:9] + "_" + body[9:],
+    )
+    plants = [key.replace("_", sign) for sign in ("\\_", "\\\\_") for key in keys]
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    sha = _write_commit(
+        lab, {"docs/keys.md": _lines(*plants)}, "a subject\n\n" + _lines(*plants)
+    )
+
+    outcome = _push(lab, "main")
+
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {
+        _refusal(sha, where, _CLASS_CREDENTIAL)
+        for number in range(1, len(plants) + 1)
+        for where in (f"docs/keys.md:{number}", f"message:{number + 2}")
+    }
+    assert body[:9] not in outcome.output, "the refusal printed a credential back"
+
+
+def test_an_escape_beside_a_credential_hides_nothing(tmp_path: Path) -> None:
+    """The further readings come beside the text as it stands and never in its place: they pass over
+    a plain `private_key` field, whose doubled backslashes can be those of a Windows path. And there
+    are two of them: without every backslash, a Google key next to an escape is one letter too long."""
+    body = secrets.token_hex(12)
+    google = "AI" + "za" + body[:9] + "\\_" + (body * 2)[:25]
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    first = _write_commit(lab, {"docs/a.md": _lines(*"abcdefgh")})
+    assert _push(lab, "main").returncode == 0
+    before = _remote_branch(lab, "main")
+    plants = {
+        3: '"private' + '_key": "' + body + "\\\\_" + body + '"',
+        5: google + "\\\\_",
+        8: _a_token().replace("_", "\\_"),
+    }
+    text = [plants.get(number, "abcdefgh"[number - 1]) for number in range(1, 9)]
+    sha = _write_commit(lab, {"docs/a.md": _lines(*text)})
+    assert first == before
+
+    outcome = _push(lab, "main")
+
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {
+        _refusal(sha, f"docs/a.md:{number}", _CLASS_CREDENTIAL) for number in plants
+    }
+    assert body[:9] not in outcome.output, "the refusal printed a credential back"
+
+
+def test_a_credential_in_the_name_of_a_file_is_not_printed(tmp_path: Path) -> None:
+    """In the line of a finding and among the binary files. The name itself is still not judged: the
+    control is a clean file of such a name, which goes."""
+    token, other = _a_token(), _a_token().replace("_", "\\_")
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    _write_commit(lab, {f"docs/{token}.md": _lines("clean")})
+    clean = _push(lab, "main")
+    before = _remote_branch(lab, "main")
+    sha = _write_commit(
+        lab,
+        {
+            f"docs/{token}.md": _lines("clean", _a_token()),
+            f"docs/{token}.bin": "\0one",
+            f"docs/{other}.txt": _lines(_a_token()),
+            "tests/" + _a_token() + ".py": _lines(_a_session_id()),
+        },
+    )
+
+    outcome = _push(lab, "main")
+
+    assert clean.returncode == 0, clean.output
+    _assert_refused(lab, before, outcome)
+    shown = "docs/[GitHub token]"
+    assert len(_refusals(outcome)) == 2, outcome.output
+    assert _refusal(sha, f"{shown}.md:2", _CLASS_CREDENTIAL) in _refusals(outcome)
+    assert _unread(outcome) == {f"{_short(sha)} {shown}.bin"}
+    assert "tests/[GitHub token].py:1: session id" in outcome.output, outcome.output
+    for secret in (token, other):
+        assert secret[-36:] not in clean.output + outcome.output, "a name was printed"
+
+
+def test_ordinary_escapes_and_the_allowed_example_beside_one_go(tmp_path: Path) -> None:
+    """The allowlist counts in the second reading too, which holds the whole text again. The control
+    is the same example with one more word, which no list names."""
+    example = "sk" + "-content-reduction-spec"
+    escaped = "`snake\\_case` and sk\\_learn and C:\\\\_build\\\\_two"
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    _write_commit(lab, {"docs/a.md": _lines(f"{example} {escaped}")})
+
+    outcome = _push(lab, "main")
+
+    _assert_pushed(lab, before, outcome)
+    assert _read_line(messages=1, added=1) in outcome.output, outcome.output
+    before = _remote_branch(lab, "main")
+    sha = _write_commit(lab, {"docs/a.md": _lines(f"{example}\\_two {escaped}")})
+    outcome = _push(lab, "main")
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_CREDENTIAL)}
+
+
 def test_a_session_id_in_a_message_refuses_the_push(tmp_path: Path) -> None:
     """A whole id of any session, and a listed one in fragments.
     (push-hygiene-gate#TC-02q)"""

@@ -133,7 +133,7 @@ service's name in front; a name printed with a `?` is not the real one, which
 person and offer the update (kit-setup's [workspace
 mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
-date, with no edit and no untracked or ignored source file.
+date, no sparse checkout, no edit and no untracked or ignored source file.
 
 - At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
   ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
@@ -142,9 +142,9 @@ date, with no edit and no untracked or ignored source file.
   person's own: ask whether to switch to the named branch first, or leave the write to a clone that
   stands on it. A file marked `(gone)` that your clone still holds after the pull is one git ignores
   there: the write must come from a clone without it.
-- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
-  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
-  because that records your own files as the team's map.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch and
+  is checked out whole. In a clone on another branch, in a sparse checkout, or with commits or edits
+  of its own, never write with `--accept`, because that records what your clone holds as the team's map.
 - In a fork, or in a team that works on another branch than the one the line names, a difference can
   stay though the row is right, and `matches the map` says nothing about the team's branch: read the
   files on the team's own branch, and write nothing because of the line.

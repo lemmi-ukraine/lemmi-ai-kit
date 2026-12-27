@@ -1260,9 +1260,9 @@ class LearningsStore:
     file whose opening raises an `OSError` (a folder where a file is expected does), and the
     folder when it cannot be listed or is not a folder (a store that cannot be read, never no
     store). A path that cannot even be looked at is such a part, never a missing one: under a file
-    standing at `.ai` both paths raise `NotADirectoryError`, so both are named. `nested` names
-    every `*.md` below the folder's top level, which no reader lists. Every path is relative to the
-    project root.
+    standing at `.ai` both paths raise `NotADirectoryError`, so both are named, and so they are when
+    `.ai` is a link that points nowhere (`in_a_dead_link`). `nested` names every `*.md` below the
+    folder's top level, which no reader lists. Every path is relative to the project root.
     """
 
     found: bool
@@ -1322,6 +1322,12 @@ def _standing(path: Path) -> tuple[bool, str | None]:
     return True, None
 
 
+def in_a_dead_link(path: Path) -> bool:
+    """Whether the folder of `path`, a missing file, is a link that points nowhere: what the project
+    keeps there cannot be seen, which is not the same as missing."""
+    return path.parent.is_symlink() and not os.path.exists(path.parent)
+
+
 def read_learnings_store(root: Path) -> LearningsStore:
     """Read the learnings store of the project at `root`: the one listing every reader shares."""
     legacy = target_path("learnings", root)
@@ -1332,6 +1338,9 @@ def read_learnings_store(root: Path) -> LearningsStore:
     # A legacy buffer that cannot be looked at is listed, and reading it fails the same way.
     legacy_there, _ = _standing(legacy)
     folder_there, folder_blocked = _standing(folder)
+    if not legacy_there and in_a_dead_link(legacy):  # the folder `.ai`, of both
+        legacy_there = folder_there = True
+        folder_blocked = FileNotFoundError.__name__
     nested: tuple[str, ...] = ()
     if legacy_there:
         listed.append((_FILE_TARGETS["learnings"], legacy))

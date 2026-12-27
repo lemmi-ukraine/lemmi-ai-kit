@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -228,7 +229,7 @@ def printed(run: Run, pattern: str) -> str:
     return found[0]
 
 
-PUSHED_VERSION = r"`(git checkout origin/<default branch> -- [^`]+)`"
+PUSHED_VERSION = r'`(git checkout "origin/<default branch>" -- [^`]+)`'
 
 
 def run_printed(ws: Path, command: str) -> None:
@@ -444,3 +445,92 @@ def test_the_printed_recovery_keeps_the_pushed_row_whichever_side_it_stands_on(
     run_printed(b, printed(stopped, r"`(git add [^`]+)`"))
     assert lookup(capsys, b).code == 0
     assert owner(b, "api") == "team-pushed"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no sh on this machine")
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("feat$x", "x$(touch${IFS}pwned)", "a`touch${IFS}pwned`"),
+        pytest.param(
+            'a"b',
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="Windows allows no such file name"
+            ),
+        ),
+    ],
+)
+def test_the_printed_recovery_works_where_a_shell_reads_the_default_branchs_name_as_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path, name: str
+) -> None:
+    """The command stands in double quotes, and a shell reads such a name there as a variable, a
+    command or the end of the text. Run in a real shell as the reader fills it in, it takes the
+    pushed version and starts nothing."""
+    remotes = team_world(tmp_path, capsys, own_git_config)
+    git(remotes / "team.git", "branch", "-m", "main", name)
+    a = member(remotes, "A", SERVICES)
+    b = member(remotes, "B", SERVICES)
+    set_owner(a, "api", "team-pushed")
+    commit_map(a, "team map: the owner of api")
+    git(a, "push", "-q", "origin", f"HEAD:refs/heads/{name}")
+    set_owner(b, "api", "team-member")
+    commit_map(b, "team map: another owner of api")
+    pulled = git(b, "pull", "-q", "--no-rebase", "origin", name, check=False)
+    assert pulled.returncode != 0 and has_conflict_marks(b / MAP_FILE), pulled.stderr
+    stopped = lookup(capsys, b)
+    assert stopped.code == 2, stopped.out
+    command = printed(stopped, r"`(git checkout [^`]+)`")
+    done = subprocess.run(
+        ["sh", "-c", command.replace("<default branch>", name)],
+        cwd=b,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, (command, done.stderr)
+    assert owner(b, "api") == "team-pushed"
+    assert name not in stopped.out and not (b / "pwned").exists()
+
+
+def test_the_printed_recovery_asks_the_host_first_which_branch_is_the_default_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """The host renamed the default branch, whose old name a shell reads as more, and the member's
+    clone still notes the old one and has a copy of it. `origin/HEAD` alone would bring back the map
+    as it was before the rename. The two commands are printed apart: not every shell knows `&&`."""
+    remotes = team_world(tmp_path, capsys, own_git_config)
+    git(remotes / "team.git", "branch", "-m", "main", "feat$x")
+    a = member(remotes, "A", SERVICES)
+    b = member(remotes, "B", SERVICES)
+    git(remotes / "team.git", "branch", "-m", "feat$x", "main")
+    set_owner(a, "api", "team-pushed")
+    commit_map(a, "team map: the owner of api")
+    git(a, "push", "-q", "origin", "HEAD:refs/heads/main")
+    set_owner(b, "api", "team-member")
+    commit_map(b, "team map: another owner of api")
+    git(b, "fetch", "-q", "origin")
+    noted = git(b, "symbolic-ref", "refs/remotes/origin/HEAD").stdout.strip()
+    assert noted == "refs/remotes/origin/feat$x"
+    merged = git(b, "merge", "-q", "origin/main", check=False)
+    assert merged.returncode != 0 and has_conflict_marks(b / MAP_FILE), merged.stderr
+
+    stopped = lookup(capsys, b)
+
+    assert stopped.code == 2, stopped.out
+    commands = re.findall(r"`(git (?:remote|checkout) [^`]+)`", stopped.out)
+    for command in commands:
+        done = subprocess.run(
+            ["sh", "-c", command],
+            cwd=b,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        assert done.returncode == 0, (command, done.stderr)
+    assert owner(b, "api") == "team-pushed", stopped.out
+    assert commands == [
+        "git remote set-head origin --auto",
+        'git checkout "origin/HEAD" -- .ai/team-map.md',
+    ]

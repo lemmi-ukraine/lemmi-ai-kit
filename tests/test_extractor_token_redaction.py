@@ -18,14 +18,17 @@ At the end: seven kinds of other providers, which both lists hold for the same r
 one of them, character by character, is tried in tests/test_secret_forms.py on the leak check's copy
 of the same patterns; here each kind is masked, seen, and told from a text that only begins like it.
 Then the same for a key whose underscores Markdown escaped, in one text and in the files of a run, and
-that no rule hides the name of a password from the rule for its value.
+that no rule hides the name of a password from the rule for its value. Then a value that stands in
+quotes behind its name.
 """
 
 import base64
 import importlib.util
+import itertools
 import json
 import random
 import re
+import string
 import subprocess
 import sys
 import time
@@ -66,6 +69,11 @@ _EXTRACT = _load(_EXTRACTOR, "extract_sessions_token_redaction")
 _redact = cast(Callable[[str], str], _EXTRACT.redact)
 _check_file = cast(Callable[[Path], list[str]], _EXTRACT.check_file)
 _self_check = cast(Callable[[Path], tuple[list[str], int]], _EXTRACT.self_check)
+_kit_key = cast(Callable[[str], str], _EXTRACT._kit_key)
+_shell_uses = cast(
+    Callable[[str], tuple[list[tuple[str, str, str | None]], list[str]]],
+    _EXTRACT.kit_shell_uses,
+)
 
 _MARK = "[REDACTED_GITHUB_TOKEN]"
 _FILL = "Qz7Wm4"  # letters and digits, none of them hex, so the hex rule never reads a run of it
@@ -575,7 +583,11 @@ def _generated(rng: random.Random) -> tuple[str, list[str]]:
         kind = rng.randrange(9)
         if kind < 3:
             values.append(value)
-            pieces += name, separator, value + rng.choice(("", "_b", "-c", "/d.e"))
+            quote = rng.choice(("", "", '"', "'", '\\"'))
+            if quote:  # only on one line
+                separator = separator.split("\n")[0].strip("\r")
+            pieces += name, separator, quote
+            pieces += value + rng.choice(("", "_b", "-c", "/d.e")), quote
         else:
             pieces += rng.choice(
                 (
@@ -661,6 +673,437 @@ def test_a_long_name_takes_no_more_than_seconds(backslashes: str, end: str) -> N
     assert time.monotonic() - start < 10
 
 
+# --- a value in quotes behind its name ----------------------------------------------------------------
+
+_SECOND = "Lemon42Violet"
+_IN_QUOTES = (
+    f'db_password="{_VALUE}" next',
+    f"db_password='{_VALUE}' next",
+    f'"db_password": "{_VALUE}"',
+    f"{{'db_password': '{_VALUE}', 'user': 'me'}}",
+    f'user: me\n  db_password: "{_VALUE}"\n  port: 1',
+    f'os.environ["DB_PASSWORD"] = b"{_VALUE}"',
+    f"'db_password' => '{_VALUE}'",
+    f'db_password := "{_VALUE}"',
+    f"DB_PWD='{_VALUE}'",
+    f'"db_password"\t:\t"{_VALUE}"',
+    f'"stripe_key": "{_VALUE}{_SECOND}"',
+    # two side by side, and one that an unquoted name before it takes for its own value
+    f'{{"db_password": "{_VALUE}","client_secret":"{_SECOND}", "port": 1}}',
+    f"DB_PASSWORD='{_VALUE}' API_KEY=\"{_SECOND}\" ./run",
+    f'my_secret="{_VALUE}",access_token="{_SECOND}"',
+    f'x_dirs:\n  db_password="{_VALUE}"',
+)
+# What stands between the quotes, with a value at each end.
+_WHOLE_VALUES = (
+    '"{} and {}"',
+    '" {}, {}"',
+    '",{};{}"',
+    '"{}\\"{}"',
+    '"{}\\\\{}\\\\"',
+    "'{}\\'{}'",
+    "'{}''{}'",
+    "'{}'\\''{}'",
+    '"{}\'{}"',
+    '"""{} {}"""',
+    '"<{}> <{}>"',
+    '"<{}&{}>"',
+    '"${{{}}}{}"',
+    '"{{{}&{}}}"',
+    '"$({})({})"',
+    '"$({}) {}"',
+    '"{{7{}{}}}"',
+)
+# What may stand in quotes instead of a value, each only as all that stands there.
+_PLACEHOLDERS = (
+    "<password>",
+    "<the password of the test user>",
+    "${DB_PASSWORD}",
+    "${DB_PASSWORD:-}",
+    "$DB_PASSWORD",
+    "$(read-it --from store)",
+    "$(read-it --at $(where (it) is) --quiet)",
+    "{{ password }}",
+    "{password}",
+    "***",
+    "********",
+    "...",
+    "\u2026",
+    "[REDACTED]",
+    "[REDACTED_KEY]",
+)
+# How a shell writes a single quote inside a command that stands in single quotes itself.
+_SHELL_QUOTES = ("'\\''", "'\"'\"'")
+# Commands with a password in single quotes, before a shell puts single quotes around them.
+_INNER_COMMANDS = (
+    "mysql -u root --password='{}' -e 'select 1'",
+    "PGPASSWORD='{}' psql -c 'select 1'",
+    "mysql -u root --password='{}'",
+    "export DB_PASSWORD='{}'; run",
+    "python3 -c \"connect(password='{}', port=1)\"",
+    "node -e \"go({{'user': 'me', 'password': '{}', 'port': 1}})\"",
+)
+# Every sign a password can begin with.
+_FIRST_SIGNS = string.punctuation + " "
+# Where a password stands, with a quote in the text before it that may or may not begin a string.
+_PLACES = (
+    'password="{}"',
+    '"password": "{}"',
+    "it's my password='{}'",
+    "the users' password: '{}'",
+    'a 5" disk, password="{}"',
+    'say "yes", password="{}"',
+    'x"${{H}}" password="{}"',
+    'curl x"${{H}}" --password="{}"',
+    "the '90s password='{}'",
+    'an "open one password="{}"',
+    '"?password="{}"',
+    'API_KEY="{}"',
+    '"token": "{}"',
+)
+# Nothing here is a secret, and people need to read it.
+_NO_SECRET_IN_QUOTES = (
+    'password=""',
+    '"password": ""',
+    '"max_tokens": "4096"',
+    '"max_output_tokens":"128000"',
+    'token: str = "a type hint, 1"',
+    '"key": "Enter"',
+    '"sort_key": "created_at"',
+    '"cache_key": "notes-of-2026-12-26"',
+    '"Key": "uploads/2026/12/photo1.png"',
+    '"tokenizer": "words-100k-base"',
+    '"token": "color.primary"',
+    '"credit": "Photo by a friend"',
+    'fetch(url, { credentials: "include" })',
+    '{"credentials": "same-origin"}',
+    "credentials: 'omit'",
+    "Now type the password:",
+    'Now type the password:\n"Next" goes on.',
+    '{"label":"password:","next":"other"}',
+)
+
+
+def _in_json(text: str, times: int) -> str:
+    """`text` as a string of JSON holds it, which stands in a string of JSON itself when `times` is 2."""
+    for _ in range(times):
+        text = json.dumps(text)[1:-1]
+    return text
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("text", _IN_QUOTES)
+def test_a_value_in_quotes_is_masked_and_its_name_and_quotes_stay(
+    text: str, backslashes: str, times: int
+) -> None:
+    text = _in_json(_escaped(text, backslashes), times)
+    out = _redact(text)
+    for value in (_VALUE + _SECOND, _VALUE, _SECOND):
+        text = text.replace(value, "[REDACTED]")
+    assert out == text
+    assert _redact(out) == out
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("start", ("password=", '"password": ', "password: "))
+@pytest.mark.parametrize("value", _WHOLE_VALUES)
+def test_a_value_in_quotes_is_masked_to_its_end(
+    value: str, start: str, times: int
+) -> None:
+    text = f"{start}{value.format(_VALUE, _SECOND)}"
+    out = _redact(_in_json(f"{text}, more", times))
+    assert _VALUE not in out and _SECOND not in out, out
+    assert out.startswith(_in_json(start, times)) and out.endswith(", more"), out
+
+
+def _in_single_quotes(command: str, quotes: tuple[str, ...]) -> str:
+    """`command` in single quotes, and what comes of it in them again, once for each of `quotes`."""
+    for quote in quotes:
+        command = "'" + command.replace("'", quote) + "'"
+    return command
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize(
+    "quotes",
+    (
+        *itertools.product(_SHELL_QUOTES),
+        *itertools.product(_SHELL_QUOTES, repeat=2),
+        *((quote,) * 3 for quote in _SHELL_QUOTES),
+    ),
+)
+@pytest.mark.parametrize("command", _INNER_COMMANDS)
+def test_a_value_in_single_quotes_is_masked_in_a_command_in_single_quotes(
+    command: str, quotes: tuple[str, ...], backslashes: str, times: int
+) -> None:
+    before, behind = command.format("\n").split("\n")
+    for value in (_VALUE, f"{_VALUE} {_SECOND}", f' ,;{_VALUE}\\"&$( {_SECOND}|!'):
+        text = f"ssh h {_in_single_quotes(command.format(value), quotes)} && next"
+        out = _redact(_in_json(_escaped(text, backslashes), times))
+        assert _VALUE not in out and _SECOND not in out, out
+        for part in (f"ssh h {before}", f"{behind} && next"):  # its words stay
+            words = re.findall(r"[a-z0-9]+", part)
+            assert [word for word in words if word not in out] == [], out
+
+
+@pytest.mark.parametrize("outer", _SHELL_QUOTES)
+@pytest.mark.parametrize("behind", ("", " -e 1", "; echo 'it'", ')"'))
+@pytest.mark.parametrize("value", (_VALUE, f"{_VALUE} {_SECOND}", f"{_VALUE}'\\''s 1"))
+def test_a_value_in_a_command_in_single_quotes_ends_at_its_own_quote(
+    value: str, behind: str, outer: str
+) -> None:
+    command = _in_single_quotes(f"mysql --password='<>'{behind}", (outer,))
+    text = f"ssh h {command} 'x'"
+    inner = value.replace("'", outer)
+    assert _redact(text.replace("<>", inner)) == text.replace("<>", "[REDACTED]")
+
+
+@pytest.mark.parametrize("quote", _SHELL_QUOTES)
+def test_a_value_is_not_masked_beyond_the_command_it_stands_in(quote: str) -> None:
+    """A quote that ends a string looks like one that opens a value, and the next one can be far away."""
+    behind = f" $w' && echo 'so it goes' && echo 'it{quote}s'"
+    text = f"ssh h 'echo {quote}the password:{quote}"
+    assert _redact(f"{text}{_VALUE}{behind}") == f"{text}[REDACTED]{behind}"
+
+
+@pytest.mark.parametrize("quotes", [*itertools.product(_SHELL_QUOTES, repeat=2)])
+def test_a_value_is_masked_in_a_command_that_a_program_shows_in_single_quotes(
+    quotes: tuple[str, ...],
+) -> None:
+    """Python puts single quotes around a text with both kinds, and a backslash before each in it."""
+    for times in (1, 2):
+        command = f"mysql --password='{_VALUE} {_SECOND}' -e \"select 1\""
+        command = f"Command {_in_single_quotes(command, quotes[:times])!r} failed"
+        assert "\\'" in command
+        for text in (command, json.dumps(command), repr(command)):
+            out = _redact(text)
+            assert _VALUE not in out and _SECOND not in out, out
+
+
+@pytest.mark.parametrize("quote", _SHELL_QUOTES)
+@pytest.mark.parametrize(
+    "command",
+    (
+        "echo 'it is the {} day'; awk '{{print $2}}'",
+        "mysql --password='$DB_PASSWORD' -e 'select {}'",
+        "mysql --password='<password>' -e 'select {}'",
+        "run --max-tokens='4096' --name='{}'",
+        "jq '.password' '{}.json'",
+        "grep -c 'password' '{}'",
+    ),
+)
+def test_a_command_in_single_quotes_with_no_secret_is_left_alone(
+    command: str, quote: str
+) -> None:
+    text = f"ssh h {_in_single_quotes(command.format(_VALUE), (quote,))}"
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize(
+    "before",
+    (
+        '5" wide, "password": ',
+        'see "this, "password-": ',  # a string that never ends
+        f'"{"w" * 3000} ", password=',  # one longer than what is looked through
+    ),
+)
+def test_an_odd_quote_before_a_name_does_not_hide_its_value(before: str) -> None:
+    assert _redact(f'{before}", {_VALUE}"') == f'{before}"[REDACTED]"'
+
+
+def test_the_words_of_a_browser_stay_only_after_credentials() -> None:
+    for name, value in (
+        ("credentials", f"include{_VALUE}"),
+        ("credentials", "includes"),
+        ("db_credentials", "include"),
+        ("password", "same-origin"),
+    ):
+        assert _redact(f'{name}: "{value}"') == f'{name}: "[REDACTED]"'
+
+
+@pytest.mark.parametrize("before", ("b", "rb", "f", "U", "$", "@", "$@"))
+@pytest.mark.parametrize("quote", ('"', "'"))
+def test_what_a_language_writes_before_a_quote_does_not_hide_the_value(
+    before: str, quote: str
+) -> None:
+    for start in ("password=", "password: ", '"password": '):
+        text = f"{start}{before}{quote}{{}}{quote};"
+        assert _redact(text.format(_VALUE)) == text.format("[REDACTED]")
+        text = _in_json(text, 1)
+        assert _redact(text.format(_VALUE)) == text.format("[REDACTED]")
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("sign", _FIRST_SIGNS)
+def test_a_value_is_masked_whatever_sign_it_begins_with(sign: str, place: str) -> None:
+    if sign in (place[-1], "\\"):
+        sign = f"\\{sign}"
+    for value in (sign + _VALUE, sign * 2 + _VALUE, f"{sign}{_VALUE}{sign}!"):
+        out = _redact(place.format(value))
+        assert out == place.format("[REDACTED]"), out
+
+
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("placeholder", _PLACEHOLDERS)
+def test_a_placeholder_stays_only_as_the_whole_value(
+    placeholder: str, place: str, backslashes: str
+) -> None:
+    text = _escaped(place.format(placeholder), backslashes)
+    assert _redact(text) == text
+    for value in (
+        *(placeholder + _VALUE, _VALUE + placeholder, f"{placeholder} {_VALUE}"),
+        *(f"{placeholder[:-1]}{_VALUE}", f"{placeholder}{_VALUE}{placeholder}"),
+    ):
+        out = _redact(_escaped(place.format(value), backslashes))
+        assert _VALUE not in out, out
+
+
+@pytest.mark.parametrize(
+    ("name", "least"),
+    (
+        *(("password", 4), ("DB_PWD", 4), ("my_secret", 4), ("aws_cred", 4)),
+        *(("credentials", 4), ("token", 8), ("API_KEY", 8), ("access-key", 8)),
+        *(("authKey", 8), ("PRIVATE_KEY", 8), ("stripe_key", 16), ("key", 16)),
+    ),
+)
+def test_a_name_says_from_which_length_its_value_is_masked(
+    name: str, least: int
+) -> None:
+    value = f"a7B!{'c?' * 20}"
+    for quote in ('"', "'"):
+        text = f"{name}={quote}{value[:least]}{quote}"
+        assert _redact(text) == f"{name}={quote}[REDACTED]{quote}"
+        short = f"{name}={quote}{value[: least - 1]}{quote}"
+        assert _redact(short) == short
+
+
+@pytest.mark.parametrize(
+    ("name", "values"),
+    (
+        ("token", ("abcdefgh-ijklmnop", "12345678.90")),
+        ("api_key", ("abcdefgh-ijklmnop", "1234567890")),
+        ("key", ("abcdefghijklmnop12", "ABCDEFGHIJKLMNOP12", "abcdefghijkLMNOPqr")),
+    ),
+)
+def test_after_key_and_token_a_value_with_no_look_of_a_key_stays(
+    name: str, values: tuple[str, ...]
+) -> None:
+    for value in values:
+        text = f'"{name}": "{value}"'
+        assert _redact(text) == text
+
+
+@pytest.mark.parametrize("quote", ('"', "'"))
+@pytest.mark.parametrize("first", ("", "a", "abc ", "a b ", " "))
+def test_a_value_whose_quote_is_cut_off_is_masked_to_a_blank(
+    first: str, quote: str
+) -> None:
+    """Nobody knows where it ends, so it is masked to the first blank after its fourth sign."""
+    value = f"{first}{_VALUE},;{_SECOND}"
+    text = f"password={quote}{value} and more\nthe next line"
+    assert _redact(text) == text.replace(value, "[REDACTED]")
+    assert _redact(f"password={quote}ab1c") == f"password={quote}[REDACTED]"
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize(
+    "text",
+    (
+        "password='{}\\' --user=me",  # a shell: the backslash is a sign like any other
+        "password = '{}\\\\'; next()",  # Python and JavaScript: it stands for one
+        "password=$'{}\\\\' run",
+        "ssh h 'mysql --password='\\''{}\\'\\'' -e 1'",
+        '$env:DB_PASSWORD = "{}\\"; run',  # PowerShell
+    ),
+)
+def test_a_value_that_ends_in_a_backslash_is_masked_to_its_end(
+    text: str, times: int
+) -> None:
+    before, behind = text.split("{}")
+    quote = "'\\''" if text.startswith("ssh") else "'"
+    for value in (f"{_VALUE} {_SECOND}", f"a b c {_VALUE}\\{quote} {_SECOND}"):
+        out = _redact(_in_json(text.format(value), times))
+        assert _VALUE not in out and _SECOND not in out, out
+        # JSON's backslashes can be masked too
+        assert out.startswith(_in_json(before, times).rstrip("\\\"'")), out
+        assert out.endswith(_in_json(behind, times).lstrip("\\\"'")), out
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+def test_a_value_with_no_end_is_not_masked_into_the_next_line(times: int) -> None:
+    """In JSON the lines of a text are one line, with `\\n` between them."""
+    behind = _in_json(' cd\nsay \\"it\\" and go on', times)
+    out = _redact(_in_json(f'password="{_VALUE}', times) + behind)
+    assert _VALUE not in out and out.endswith(f"[REDACTED]{behind}"), out
+
+
+@pytest.mark.parametrize("backslashes", (31, 32, 200))
+def test_a_value_behind_many_backslashes_is_masked(backslashes: int) -> None:
+    """JSON in JSON, five times over, has 31. Behind more of them the rest of the line is masked."""
+    quote = "\\" * backslashes + '"'
+    out = _redact(f"password={quote}{_VALUE} {_SECOND}{quote} and more\nthe next line")
+    assert _VALUE not in out and _SECOND not in out, out
+    assert (" and more" in out) == (backslashes == 31)
+    assert out.endswith("\nthe next line")
+    assert _redact(f"password={quote}\nnext").endswith('"\nnext')
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    (
+        ('u = "?password=" + word + "&next=" + more', " + word + "),
+        ('label = f("password:", first, "second")', ", first, "),
+        ('found = ("password=") or "nothing"', ") or "),
+        ('grep "password:" notes.md "other notes.md"', " notes.md "),
+        # the text it takes can hold the next name, whose value is masked all the same
+        ("'password=' + \"db_password='ab1c'", ' + "db_password='),
+    ),
+)
+def test_a_quote_behind_a_name_opens_a_value_though_it_may_end_a_string(
+    text: str, masked: str
+) -> None:
+    """Nobody can tell the two apart in half a line, and a password is worth more than such text."""
+    masked_text = text.replace(masked, "[REDACTED]").replace("ab1c", "[REDACTED]")
+    assert _redact(text) == masked_text
+
+
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize("text", _NO_SECRET_IN_QUOTES)
+def test_what_is_no_secret_in_quotes_is_left_alone(text: str, backslashes: str) -> None:
+    text = _escaped(text, backslashes)
+    assert _redact(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        'password=", ' * 20_000,
+        'password="' + '\\"' * 50_000,
+        "password=" + "\\" * 200_000 + '"' + "\\" * 200_000 + "x",
+        "password-" * 40_000 + '="',
+        ('"x" ' * 400 + 'password=", y"\n') * 200,
+        'password="$(' + "(" * 200_000,
+        "password" + "\\t" * 100_000,
+        "password='\\''" * 25_000,
+        "password=" + "'\\" * 100_000 + "'" * 200_000,
+        "password='\\''" + "\\" * 400_000 + "'",
+        "".join("password=" + "\\" * n + "'" for n in range(600)) + "a" * 400_000,
+    ),
+    ids=(
+        *("quotes", "escaped quotes", "backslashes", "name", "strings", "open", "tabs"),
+        *("a shell's quotes", "a shell's quotes in one another", "a shell's quote"),
+        "runs of backslashes",
+    ),
+)
+def test_a_long_line_of_names_and_quotes_takes_no_more_than_seconds(text: str) -> None:
+    start = time.monotonic()
+    _redact(text)
+    assert time.monotonic() - start < 10
+
+
 def _planted_session(folder: Path, key: str) -> str:
     """A session with `key` in what the person, the agent, its tools and a helper wrote."""
     session = "aaaaaaaa-1111-2222-3333-444444444444"
@@ -740,6 +1183,116 @@ def test_no_file_of_a_run_holds_a_key_with_escaped_underscores(
         assert _MARK in text, path.name
         kept = text.count(_run(36))
         assert kept == 0, f"{path.name} holds the key {kept} time(s)"
+
+
+@pytest.mark.parametrize(
+    "text",
+    (
+        f'password="{_VALUE}"',
+        f'"password": "{_VALUE}"',
+        f'\\"password\\": \\"{_VALUE}\\"',
+        f"db\\_password: '{_VALUE}'",
+        f'password\t=\t"{_VALUE}"',
+        f'"token": "1|{_VALUE}"',
+        f"ssh h 'mysql --password='\\''{_VALUE}'\\'' -e 1'",
+        f"ssh h 'mysql --password='\"'\"'{_VALUE}'\"'\"' -e 1'",
+    ),
+)
+def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
+    text: str, tmp_path: Path
+) -> None:
+    source = tmp_path / "source"
+    session = _planted_session(source, text)
+    done = subprocess.run(
+        [
+            *(sys.executable, "-B", "-E", str(_EXTRACTOR), str(source), "out"),
+            *("--session", session, "--digest", "--self-check"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    written = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    held = {path.name: path.read_text(encoding="utf-8") for path in written}
+    assert len(held) == 4
+    assert {name: text.count(_VALUE) for name, text in held.items()} == dict.fromkeys(
+        held, 0
+    )
+    assert all("[REDACTED]" in text for text in held.values())
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        f'args=(\n  --password="{_VALUE}"\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --password={_VALUE}\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --api-key="ab1/{_VALUE}"\n)',
+        f"args=(\n  --api-key=ab1/{_VALUE}\n)",
+        f'args=(\n  --api-key-prod="{_VALUE}"\n)',
+        f'args=(\n  --api-key-prod="ab1/{_VALUE}"\n)',
+        f'\'"password": "ab1/{_VALUE}\' run',
+        f'"x\n--password=ab/{_VALUE}" run',
+        f'my-secret="a,{_VALUE}" run',
+        f'db.password="{_VALUE}"',
+        f"db.password:{_VALUE}",
+    ),
+)
+def test_a_password_that_begins_a_command_is_no_name_of_a_program(
+    command: str, tmp_path: Path
+) -> None:
+    """The first word of a command names a program in the aggregate, with no quotes around it."""
+    record = {
+        "type": "assistant",
+        "timestamp": "2026-06-20T10:00:00Z",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "t1",
+                    "name": "Bash",
+                    "input": {"command": command},
+                }
+            ]
+        },
+    }
+    prompt = {
+        "type": "user",
+        "timestamp": "2026-06-20T09:59:00Z",
+        "message": {"content": [{"type": "text", "text": "run it"}]},
+    }
+    session = "aaaaaaaa-1111-2222-3333-444444444444"
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / f"{session}.jsonl").write_text(
+        "".join(f"{json.dumps(line)}\n" for line in (prompt, record)), encoding="utf-8"
+    )
+    done = subprocess.run(
+        [
+            *(sys.executable, "-B", "-E", str(_EXTRACTOR), str(source), "out"),
+            *("--session", session, "--digest", "--self-check"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    files = [path for path in (tmp_path / "out").rglob("*") if path.is_file()]
+    held = {path.name: path.read_text(encoding="utf-8") for path in files}
+    usage = json.loads(held["aggregate.json"])["sessions"][0]["kitUsage"]
+    assert usage["programs"]["_other"]["main"] == 1, usage["programs"]
+    assert [name for name, text in held.items() if _VALUE in text] == []
+
+
+@pytest.mark.parametrize("target", (f"password={_VALUE}", f"my-secret:{_VALUE}"))
+def test_a_password_in_the_target_of_a_lint_is_no_key(target: str) -> None:
+    uses, _ = _shell_uses(f"python -m lemmi_ai_kit lint {target}")
+    assert uses == [("command", "lint", target)]
+    assert _kit_key(target) == "_other"
 
 
 @pytest.mark.parametrize(
