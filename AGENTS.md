@@ -32,8 +32,8 @@ uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 # .pyc. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
 # `!= 0`: 2 means the answer is unknown, not good.
 # Run in a fresh clone of the tip, it is the push gate: it sees only what git holds.
-# Run in the real checkout, it is the install gate: an install copies the working
-# tree, so the check also sees untracked, ignored and modified files in the payload.
+# Run in the real checkout, it is the install gate: an install from a local folder copies the
+# working tree, so the check also sees untracked, ignored and modified files in the payload.
 uv run python -B -m lemmi_ai_kit publish-check
 
 # This repository's own ledgers under .ai/, with the exit codes above. An ERROR you
@@ -420,8 +420,11 @@ cost attached is the first one dropped.
 - **Two independent instruments must agree before a count decides that work is done.**
   Every wrong count here came from one instrument trusted alone.
 - **A transcript shows the plugin build it ran, and that build is not this checkout.** The Skill
-  tool, the hooks and the commands they run load the installed plugin cache, and an install copies
-  the working tree, so a skill or hook edited here changes nothing until it is installed again. The
+  tool, the hooks and the commands they run load the installed plugin cache, so a skill or hook
+  edited here changes nothing until it is installed again. Claude Code fills that cache from where
+  the marketplace was added: a local folder's working tree, or, for one added from GitHub, `main`
+  or the tag it was pinned to ([adoption guide](docs/adoption-guide.md#stay-on-a-numbered-release)),
+  so there the edit must be merged first, and for a pin released under a new tag. The
   2026-11-08 audit first blamed the current design for low lesson capture, while the transcripts it
   measured cited the 2026-09-14 Core build's cache path 490 times and the 2026-11-04 build's 3
   times. Count which build the transcripts cite and compare it with HEAD before attributing
