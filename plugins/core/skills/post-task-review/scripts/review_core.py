@@ -47,18 +47,22 @@ USAGE (from anywhere inside the repository)
                      is forbidden. One form alone forbids: a label of its own (`Files NOT to modify:`,
                      `Do not touch:`), with the paths right behind it, else with the items directly
                      below it that begin with a path. The items are of one kind (`-`, `1.`, `- [ ]`,
-                     table rows, lines without a bullet), none further left than the label, and blank
-                     lines can stand between bullets. The label needs no colon as a heading, or where
-                     a line without a bullet or a table's cell holds no more; in a table's first row
-                     it forbids its column. Any other wording decides nothing: a remark (`src/b.py`
-                     (read only)), a sentence, a path with a word right behind it (`src/b.py` stays),
-                     words where the paths should stand, an `except` or a `but`. The file counts as if
-                     the words were not there, and so does one that stands behind such a list. A NOTE
-                     names it with the plan's line to check, unless a line without such words plans it.
-                     A heading, `Files to modify:` and the plan's next field (`Files:`, `Tests:`,
-                     `Changes:`, `Steps:`, `Tasks:`) end the list, and no NOTE tells of what stands
-                     behind them, so put no such line into the list. `none` or a dash behind the label
-                     opens no list.
+                     table rows, lines without a bullet), none further left than the label. Blank
+                     lines can stand between bullets, and a line that is only a comment (`<!-- -->`)
+                     anywhere. The label needs no colon as a heading, or where a line without a bullet
+                     or a table's cell holds no more; in a table's first row it forbids its column.
+                     `# Do not touch` with one `#` is read as a comment, `# Files NOT to modify` as a
+                     heading. Any other wording decides nothing: a remark (`src/b.py` (read only)), a
+                     sentence, a path with a word right behind it (`src/b.py` stays), words where the
+                     paths should stand, an `except` or a `but`, a label that only ends with such
+                     words (`Existing files NOT to modify:`). The file counts as if the words were not
+                     there, and so does one that stands behind such a list. A NOTE names it with the
+                     plan's line to check, unless a line without such words plans the same path; words
+                     about a folder (`src/`) are told for each changed file in it.
+                     A heading, `Files to modify:` and, on a line without a bullet, the plan's next
+                     field (`Files:`, `Tests:`, `Changes:`, `Steps:`, `Tasks:`) end the list, and no
+                     NOTE tells of what stands behind them, so put no such line into the list. `none`
+                     or a dash behind the label opens no list.
                      A readable plan limits every section to the changed paths it covers, plus the
                      git-ignored files it covers (listed as `!` and read as new files); every other
                      changed path is printed as one count, so another session's work in a shared
@@ -328,9 +332,10 @@ _MAY_FORBID = re.compile(
     r"(?<![^\W_])(?:read[ -]?only|unchanged|untouched|unmodified|as[ -]is|frozen|off[ -]limits|leave\s+alone"
     r"|(?:out\s+of|not\s+in)\s+scope|no\s+(?:changes?|edits?)|for\s+reference|reference\s+only"
     rf"|(?:not|never|cannot|(?:do|does|must|should|wo|ca)n['’]t){_GAP}(?:to{_GAP})?"
-    rf"(?:{_VERB}|be{_GAP}{_DONE}|{_DONE}))(?![^\W_])[*_\s]*",
+    rf"(?:{_VERB}|be{_GAP}{_DONE}|{_DONE}))(?![^\W_])[:*_\s]*",
     re.IGNORECASE,
 )
+_FILES = re.compile(r"\b(?:files?|folders?|paths?|modules?|code)\b", re.IGNORECASE)
 _LETTER = re.compile(r"[^\W_]")
 # A label of any name, and one that begins what the plan does change. `src/a.py: ...` is a path with a note.
 _LABELLED = re.compile(rf"(?:{_SIGN}\s*)*(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
@@ -753,9 +758,18 @@ def _label_end(text: str) -> int | None:
 
 
 def _may_be_label(text: str) -> bool:
-    """Whether a line or a heading begins with words that may forbid what stands below it."""
+    """Whether a line or a heading begins with words that may forbid what stands below it, or is a label
+    for files that ends with them, as in `Existing files NOT to modify:`."""
     words = _LINE_START.sub("", text).lstrip("#*_ ")
-    return bool(_NOT_THESE.match(text) or _MAY_FORBID.match(words))
+    if _NOT_THESE.match(text) or _MAY_FORBID.match(words):
+        return True
+    field = _NEXT_FIELD.match(words)
+    label = words.partition(":")[0].rstrip("#*_) ")
+    return bool(
+        _FILES.search(label)
+        and not (field and field["change"])  # `Files to modify (tests unchanged):`
+        and any(it.end() == len(label) for it in _MAY_FORBID.finditer(label))
+    )
 
 
 class _PlanLine(NamedTuple):
@@ -819,7 +833,8 @@ class _ForbiddenList:
     def start(
         self, clear: bool, indent: int = 0, item: bool = False, alone: bool = True
     ) -> None:
-        if item and (self.open or self.doubt) and indent >= self.floor:
+        inside = self.open or (self.doubt and not clear)
+        if item and inside and indent >= self.floor:
             self.end()  # a label inside the list
             return
         self.open, self.doubt, self.item = clear, not clear, item
@@ -851,9 +866,11 @@ class _ForbiddenList:
         if line.says_none():
             self.stop()
             return
-        alone = line.ends is not None and not _LETTER.search(line.text, line.ends)
+        end = line.text.rfind(":") + 1 if line.ends is None else line.ends
+        alone = not _LETTER.search(line.text, end)
         clear = (
-            alone
+            line.ends is not None
+            and alone
             and not _BUT.search(line.text)
             and (":" in line.text[: line.ends] or not line.kind)
         )
@@ -889,6 +906,7 @@ class _ForbiddenList:
             if self.item and line.indent > self.floor:
                 self.floor += 1  # the items beside the label are none of its list then
             self.kind, self.indent = line.kind, line.indent
+            self.floor = min(self.floor, line.indent)
         elif line.kind in ("", "|"):
             goes_on = (
                 line.kind == self.kind and not gap and (begins or line.kind == "|")
@@ -909,8 +927,14 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
     columns: set[int] | None = None
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
-    for number, raw in enumerate(lines, start=1):
+    text = path.read_text(encoding="utf-8-sig")
+    # Numbered as an editor does, which goes on in one line behind a form feed or a U+2028.
+    lines = [
+        (number, part)
+        for number, whole in enumerate(text.split("\n"), start=1)
+        for part in whole.splitlines() or [""]
+    ]
+    for number, raw in lines:
         line = raw.strip()
         if not line.startswith("|"):
             columns = None
@@ -924,12 +948,16 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
             continue
         read = _PlanLine.of(raw)
         named = reader.line(line)
-        if read.ends is not None and "`" not in line and not read.says_none():
-            named += reader.list_at(line, read.ends, loose=True)
+        if read.ends is not None and not read.says_none():
+            behind = reader.list_at(line, read.ends, loose=True)
+            at = {it.start for it in behind}
+            named = behind + [it for it in named if it.start not in at]
         first = next((it.head for it in named if read.begins_with(it)), None)
         may = _MAY_FORBID.search(line)
         heads: set[int | None] = set()
-        if read.ends is not None:
+        if line.startswith("<!--") and line.find("-->") == len(line) - 3:
+            pass  # a comment between the label and its list, as in the kit's `design.md`
+        elif read.ends is not None:
             files.label(read)
             heads.add(first)
         elif may and not named and _may_be_label(line):

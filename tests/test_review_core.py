@@ -2017,6 +2017,27 @@ def _line_of(lines: list[str], above: int = 0) -> int:
             "## Approach",
         ],
         ["Files NOT to modify:", "- [ ] `src/user.py`", "- [x] `src/app.py`"],
+        # A list for the whole plan, then one of a task's own.
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "**Task 1**",
+            "- Never edit:",
+            "  - src/app.py",
+        ],
+        [
+            "### Files NOT to Modify",
+            "",
+            "<!-- They are shared. -->",
+            "",
+            "| File |",
+            "|---|",
+            "| src/app.py |",
+        ],
+        ["Do not touch:", "<!-- Files not to modify: shared -->", "- src/app.py"],
+        ["**Files NOT to modify:** src/user.py and `src/app.py`"],
+        ["Do not touch: src/app.py, `src/user.py`"],
     ],
 )
 def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
@@ -2148,6 +2169,7 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["- **Files NOT to modify**:", "  - src/user.py", "", "1. src/app.py"],
         ["- `src/app.py`: used by CI", "- `src/user.py`: read-only"],
         ["## Files NOT to modify: none", "- src/app.py"],
+        ["**Files to modify (tests unchanged):**", "- src/app.py"],
     ],
 )
 def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
@@ -2282,6 +2304,18 @@ def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
         ["Files NOT to modify:", "- src/user.py", "\t- src/app.py"],
         ["- **Files NOT to modify**", "- src/app.py"],
         ["- **Do not touch**", "", "1. src/user.py", "2. src/app.py: it stays"],
+        ["**Existing files NOT to modify:**", "- src/app.py: shared"],
+        ["## File NOT to modify", "", "| File |", "|---|", "| src/app.py |"],
+        ["- **Files (read-only):**", "- src/app.py"],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "The rest:",
+            "- never edit the page",
+            "- src/app.py",
+        ],
+        ["   Files NOT to modify:", "- src/user.py: CI", "- src/app.py: CI"],
     ],
 )
 def test_words_that_may_forbid_a_changed_file_decide_nothing_and_are_told(
@@ -2330,6 +2364,7 @@ def test_a_heading_a_field_or_a_line_that_plans_the_file_leaves_nothing_to_tell(
         ["- `src/user.py` as in `src/app.py` (for reference)"],
         ["- Do **not** touch: the public API, and never edit src/app.py"],
         ["| Files NOT to modify |", "|---|", "| the reader `src/app.py` |"],
+        ["**Modules NOT to modify:** src/app.py"],
     ],
 )
 def test_a_path_that_a_sentence_forbids_is_no_work_and_is_told(
@@ -2342,6 +2377,19 @@ def test_a_path_that_a_sentence_forbids_is_no_work_and_is_told(
     assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
     told = f"{_TOLD}src/app.py (line {_line_of(lines)} "
     assert [x for x in run.lines if x.startswith(told)], run.lines
+
+
+@pytest.mark.parametrize("sign", ["\u2028", "\x0c", "\x0b", "\x85"])
+def test_the_number_of_a_plans_line_is_the_one_an_editor_shows(
+    tmp_path: Path, sign: str
+) -> None:
+    """Python ends a line at such a sign too, so each one made the number too high by one."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    lines = [f"Read the page{sign}- src/user.py", "Do not touch:", "- src/app.py"]
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, *lines)))
+    assert f"{_FORBIDDEN}src/app.py (line 3)" in run.lines, run.lines
+    assert "src/user.py" in "".join(run.lines), run.lines
 
 
 def test_one_note_tells_each_changed_file_with_its_line(tmp_path: Path) -> None:
