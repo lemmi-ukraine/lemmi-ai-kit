@@ -12,6 +12,76 @@
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: `team-project preflight` finds a password, a token or a secret in the query of an address, and a key whose underscores JSON writes as `\\_`
+- **What:**
+  - `preflight` refuses a value behind `?password=`, `?pwd=`, `?token=` or `?secret=`, or behind `&` and one of these names, in any letter case. It looks in a file, in a commit's message, in a text that goes out beside the push, and in the name of a file or a branch. It also reads an address inside another address, in XML and in JSON;
+  - where the program prints such a line, the name stands in brackets in the place of the value;
+  - a placeholder passes: nothing, `<your token>`, `${TOKEN}`, `$TOKEN`, `{token}`, `%s`, stars or dots only. So does a regular expression that reads or removes a token, with its flags: `/\?token=[^&]*/g`;
+  - a key whose underscores have two or more backslashes before them, as a notebook or another JSON file stores Markdown, is found, and is taken out of a printed file name. Only the spelling with one backslash was found before;
+  - brackets with a single colon, as in `[ab:cd]`, are no IPv6 address any more, so a user and a password of that shape are refused again.
+- **Why:** an address with a token in its query passed, and so did a key in a cell of a notebook. The first push would have sent either.
+- **Limits:**
+  - only these four names are looked for, and a name behind a `;` or a `#` is not found;
+  - a password passes when it reads as a variable (`$NAME`) or begins like a regular expression (`.+`, `[a-z]*`);
+  - a made-up value stops the push too, since nobody can tell it from a real one, and so do a dotted variable such as `$user.token` (write `${user.token}`), a shortened token such as `eyJ...`, a badge link with a token in it, a group of `sed` in the place of the value, and a C++ reference named `token` with no space around its `&` and `=`;
+  - the field `private_key` in a cell of a notebook is still not found, because JSON writes its quotes as `\"`. Where the field has its plain name, two backslashes before a `_` in its value are read as those of a Windows path.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `plugins/core/src/lemmi_ai_kit/secret_forms.py`, `plugins/core/skills/kit-setup/references/team-project.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py` (new), `tests/test_leak_check_dev_addresses.py`, `tests/test_secret_forms.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup` when it publishes and shares a team project; `team-project preflight`
+
+### SKILL-MODIFIED: the session report files every refusal of the shell hook under `environment`, and counts a service's own reads as the project's
+- **What:**
+  - the extractor of `session-retrospective` knows each refusal of the kit's shell-prefix hook by the opening of its text, and adds a shape for each to `environmentShapes`: `shadow-denial`, `assign-denial`, `modifier-denial`, `status-denial` and `pipestatus-denial`, beside `cd-denial`;
+  - the home reads of a session that started above the project are measured against the repository the run was started in, when the kit project is a specs repository beside it. A linked worktree inside its checkout counts as the checkout;
+  - `schemaVersion` goes from 15 to 16.
+- **Why:** the hook's text on `$?` after a pipe says "failed", so that refusal counted as a failed test run, and the other four counted as runtime errors. For a run from a service of a specs layout, or from a worktree inside the checkout, the project's own README reads counted as outside.
+- **Limits:**
+  - a worktree outside its checkout is the root itself when the session started above it, and reads in the main checkout then count as outside. The same holds for a worktree's copy of a project that is one folder of its repository;
+  - a run started in a submodule of a worktree inside the checkout is still measured against the worktree.
+- **Files:** `plugins/core/skills/session-retrospective/` (`SKILL.md`, `scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/report-template.md`), `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests the same script writes
+
+### SKILL-MODIFIED: the session report masks a key that Markdown wrote with `\_`, and a key in a session's title
+- **What:**
+  - the extractor of `session-retrospective` masks a key whose `_` is written `\_`, as Markdown can write it, or `\\_`, as a JSON text holds such Markdown, in every file it writes. `--self-check` and `--check-file` find such a key too and stop. Only the key is masked: a backslash in a path or in quoted code stays as it is;
+  - a session's title is masked in `aggregate.json`, as the schema page says.
+- **Why:** such a key stayed readable in the session pages, in `aggregate.json` and in the digest, and `--self-check` passed. A key in a title was not masked at all, so the whole run failed its self-check.
+- **Limits:**
+  - a name with `key` or `token` in it loses its value in this spelling too, as it always did in the plain one: `max\_tokens\_total: 4096`;
+  - names of branches, tools, skills, models and commands are not masked. A key in one of them stops the run with exit 3, in this spelling too;
+  - `--check-file` reads only the lines that hold a `\_` in this way, so it misses a `private_key` field whose name and value stand on two lines.
+- **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `references/extractor-output-schema.md`), `plugins/core/src/lemmi_ai_kit/secret_forms.py` (comments), `tests/test_extractor_token_redaction.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests the same script writes
+
+### INFRA-MODIFIED: the lints and the drain audit no longer wait on a pipe that they find by themselves, and a yes says when `GIT_DIR` was left out
+- **What:**
+  - `lint` and `drain_audit.py` do not open a named pipe, a socket or a device, or a link to one, in the place of a file that they find by themselves. They answer as for any other file they cannot read, in most places with the path and exit 2. A link to a regular file is read as before, and a link to the null device is an empty file;
+  - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same paths, a yes of that checkout now says `GIT_DIR is set and is not used`: in `buffer_table.py`, `validate_register.py` (a line of its own), `verify_no_code_change.py`, `lint handoffs --resolve-anchors`, `cite-check --at`, `lint instructions`, `lint body` and `publish-check`. `drain_audit.py` prints a NOTE that also names the way out. No verdict and no exit code changes.
+- **Why:** git carries a link to `/dev/stdin` into every clone. With one in the place of `AGENTS.md`, `lint instructions` never ended where the caller holds its input open. And a no named the unused variable while a yes did not: a lesson that the project never committed read as committed, and code that the project's own commit holds in another form read as `identical=1  changed=0`.
+- **Limits:**
+  - the answer itself still comes from the checkout around the project; only a `.git` file changes that;
+  - the note also stands where the answer is right: in another repository's linked-worktree hook that asks about a project below the top of its own checkout, and in a hook that got a relative `GIT_DIR` (as with `core.worktree`) and went into a subfolder;
+  - `usage lessons` and the usage share still write without that word, and `check_report.py` does not say it;
+  - `lint body` still waits when the list of names in the git folder is itself a pipe.
+- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `body_lint.py`, `publish.py`, and `usage_commands.py` for a comment), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `tests/test_checks.py`, `tests/test_drain_audit.py`, `tests/test_git_hook_environment.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `learning-consolidator`, `consolidation-critic`, `flow-mapping`, `plan-critic`, `branch-diff-review`, `agent-delegate`, `kit-setup` (`lint instructions`), the check of a pull request's text, and `publish-check`
+
+### SKILL-MODIFIED: Prior Art keeps a cut private key out of the copy, and its checkers read a run mark and a plan's lines more strictly
+- **What:**
+  - `practice-inventory`'s copy step leaves out a text file that holds only the lower part of a private key: the END line of an SSH2 key, or the `Private-Lines`, `Private-MAC` or `Private-Hash` line of a PuTTY key with its number or code;
+  - `practice-fit`'s checker no longer takes `ran: <...>`, `ran: not run`, `ran: n/a`, `ran: none`, `ran: nothing` or `ran: nothing was run` for a run. `ran: none of the hooks fired, exit 0` is still one;
+  - in a plan, a further line behind a citation in a form the checker does not read is a problem of its own: `scaffold.py:414, 425`, `scaffold.py:414-L425`. A range with either of two more hyphens (U+2010, U+2011) is read.
+- **Why:** a key that a page shows in two parts was copied for the agents. A row that nobody ran counted as run. A plan passed though only the first of its lines had been looked up.
+- **Limits:** a larger number in prose behind a citation, as in `scaffold.py:414, 500 ms`, reads as a further line. The message says what to do: put the citation alone in backticks. `a.py:3; 12` and `a.py:3 and 12` are still read as line 3 only.
+- **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), `plugins/prior-art/skills/practice-fit/` (`scripts/check_catalogue.py`, `scripts/test_check_catalogue.py`, `references/catalogue-format.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `practice-inventory`, `practice-fit`, and `prior-art-review`, which runs them
+
+### SKILL-MODIFIED: a close line that a person writes into a hand-off is never a yes
+- **What:** when `close_state.py` still cannot measure after a refused path was corrected, the hand-off template takes only `no - close state unknown: <first line of its error>`. It let the person write `yes - ` or `no - ` with the script's reason.
+- **Why:** the seeded `AGENTS.md` forbids to call work safe to close without the script's own line, and the template allowed it. A `yes` written so passed `lint handoffs`, which cannot tell it from a measured one.
+- **Limits:** `lint handoffs` still takes a hand-written `yes`: the form of the line is the same.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every hand-off whose close line could not be measured
+
 ### SKILL-MODIFIED: the close line looks at files that git status is told to skip, and SIGQUIT ends its git too
 - **What:** in `post-task-review`'s `close_state.py`,
   - a file marked `--skip-worktree` or `--assume-unchanged` that was edited or deleted is a `no` that names it, with "(git is told to skip it)" behind the name, because `git status` shows nothing for it. So is a deleted submodule that `ignoreSubmodules` hides. The setting `core.ignoreStat`, with which git marks files by itself, changes none of this;
@@ -333,9 +403,9 @@
 - **Affected workflows:** `prior-art-review` (every mode, and `--resume`), `practice-inventory`, `practice-fit`, `extension-plan`
 
 ### SKILL-MODIFIED: `practice-inventory` keeps SSH2 and PuTTY private keys out of its copy
-- **What:** `acquire_local.py` also knows the first line of an SSH2 private key and of a PuTTY private key of any version. A Markdown or text file that holds one stays out of the copy and is listed with the reason "holds a private key" and the line. A public SSH2 key is still copied, and so is a text about key files that quotes no such first line.
+- **What:** `acquire_local.py` also knows the first line of an SSH2 private key and of a PuTTY private key of any version. A Markdown or text file that holds one stays out of the copy and is listed with the reason "holds a private key" and the line. A public SSH2 key is still copied, and so is a text about key files that quotes none of a private key's lines.
 - **Why:** the content check knew PEM, OpenSSH and PGP keys only, and a PuTTY key was refused only by the file ending `.ppk`. Either key pasted into a Markdown file was copied for the agents of the run to read. Core's leak check already knew both shapes.
-- **Limits:** only the first line of such a key is known, so a file that holds just the lower part of one is copied. A text that quotes the first line stays out too, as it does with a PEM key.
+- **Limits:** a text that quotes the first line stays out too, as it does with a PEM key.
 - **Files:** `plugins/prior-art/skills/practice-inventory/` (`scripts/acquire_local.py`, `scripts/test_acquire_local.py`, `references/source-kinds.md`), Prior Art's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `practice-inventory`, and `prior-art-review`, which runs it
 
@@ -353,9 +423,7 @@
   - the pages on forked sessions say that a copied record counts in the session that made it;
   - `schemaVersion` goes from 14 to 15.
 - **Why:** a skill followed from its file is loaded by no `Skill` call, so it read as unused: in one retrospective two skills with no load had their files read in 10 sessions each. A session started in a folder with two repositories counted the READMEs of both as inside the project.
-- **Limits:**
-  - a worktree or a clone of the project that lies outside its folder counts as outside, and a shell read there is not counted;
-  - the project of the run can be another folder than the one the work was in, and that folder's own reads then count as outside: the specs repository, for a run from a service in the specs layout and a session started in the team folder; the worktree, for a run from a linked worktree inside the checkout and a session started in the checkout.
+- **Limits:** a worktree or a clone of the project that lies outside its folder counts as outside, and a shell read there is not counted.
 - **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/report-template.md`, `references/run-design.md`), `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `session-retrospective`; `task-learnings`, whose digests print the new line
 
@@ -368,7 +436,7 @@
 
 ### INFRA-MODIFIED: more scripts judge the repository they are given when a git hook starts them, and several no longer wait on a named pipe
 - **What:**
-  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR`, and all but `drain_audit.py` (next point) without `GIT_INDEX_FILE` too. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` and `drain_audit.py` do not say it;
+  - `buffer_table.py` and `drain_audit.py` of `learning-consolidator`, `check_report.py` and `memory_routing_join.py` of `session-retrospective`, `validate_register.py` and `verify_no_code_change.py` of `flow-mapping`, the usage ledger and the usage share start git without `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR`, and all but `drain_audit.py` (next point) without `GIT_INDEX_FILE` too. Where `GIT_DIR` was set and may be the reason for a negative answer, the text ends with `GIT_DIR is set and is not used`; `check_report.py` does not say it;
   - `drain_audit.py` keeps `GIT_INDEX_FILE`, but for an index in the git folder of another repository or of another working tree of the project. So in a hook of that project, and with an index that the caller made, it reads what the commit carries: a new home of a lesson that `git commit -- <paths>` leaves behind is a loss;
   - the probes of the flow validators do the same, so they no longer write into the repository whose hook started them;
   - `pre_switch_backup.py` of `branch-switch` still obeys these variables, on purpose: the checkout that follows in the same shell obeys them too;
@@ -377,9 +445,8 @@
 - **Limits:**
   - `git commit -- <paths>` can leave behind an edit of a tracked home, and the drain audit still counts that edit as landed, as before, because it reads the file from the working tree: look at `git status` after such a commit;
   - `review_core.py` and `audit_cleanup_targets.py evidence` still obey `GIT_DIR`;
-  - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same path, that checkout is asked. `buffer_table.py` then says `yes` for a lesson that the project never committed, and `validate_register.py` passes a path that the project does not track. Release 1.4.0 said no, and nothing says that `GIT_DIR` is not used;
-  - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2;
-  - `lint learnings`, `lint all`, `lint handoffs` and `drain_audit.py` still wait on a named pipe in the place of a file they read.
+  - when only `GIT_DIR` names the project's git folder, and the project lies inside another checkout that holds the same path, that checkout is asked. `buffer_table.py` then says `yes` for a lesson that the project never committed, and `validate_register.py` passes a path that the project does not track. Release 1.4.0 said no. The answer says that `GIT_DIR` is not used;
+  - a `pre-receive` hook also hands over `GIT_OBJECT_DIRECTORY`, which these scripts pass on. There `buffer_table.py`, `check_report.py`, `validate_register.py` and `verify_no_code_change.py` can answer wrongly, and `drain_audit.py` stops with exit 2.
 - **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `validate_register.py`, `verify_no_code_change.py`), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/session-retrospective/scripts/` (`check_report.py`, `memory_routing_join.py`, `test_memory_routing_join.py`), `plugins/core/src/lemmi_ai_kit/` (`usage_commands.py`, `usage_ledger.py`, `usage_report.py`, `usage_share.py`, `usage_sweep.py`), `tests/test_git_hook_environment.py` (new), `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_check_report_workers.py`, `tests/test_drain_audit.py`, `tests/test_flow_mapping.py`, `tests/test_usage_ledger.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `flow-mapping`, `learning-consolidator`, `consolidation-critic`, `session-retrospective`, `branch-switch` (a comment and a test only), and the `usage` commands
 
@@ -416,8 +483,8 @@
 - **Limits:** four shapes of a password that `preflight` refused before pass now, because each reads as one of these addresses. It is no proof that a file holds no password of these shapes:
   - a password that begins with `$` and has such an ending before a `/`, `?` or `#`, behind a user that is a whole variable: `$SUPPORT` behind `$USER`. Behind a plain user name such as `app` it stays refused;
   - behind any user, one that begins with digits and a comma and goes on as a host, a `/` and an option: `u:12,ab/c?d=e@`;
-  - one that reads, together with its user, as an IPv6 address in brackets: `[ab:cd]/ef@`;
-  - one in the query, behind a host and a port in variables: `$HOST:$PORT/db?password=ab@cd`. Behind a host that is written out it passed before too.
+  - one that reads, together with its user, as an IPv6 address in brackets with two colons or more: `[ab:cd:ef]/gh@`;
+  - one in the query under another name than `password`, `pwd`, `token` and `secret`, or behind a `;`, after a host and a port in variables: `$HOST:$PORT/db?pass=ab@cd`. Behind a host that is written out it passed before too.
 - **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `tests/test_leak_check_dev_addresses.py` (new), Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `kit-setup` when it publishes and shares a team project; `team-project preflight`
 
