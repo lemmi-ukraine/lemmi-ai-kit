@@ -1,6 +1,6 @@
 """A link of a repository that this checkout holds as a small text file.
 
-Where `core.symlinks` is false, as in a clone made on Windows with its defaults, git writes a link
+Where `core.symlinks` is false, as in a clone that Git for Windows can make, git writes a link
 as a plain file that holds nothing but the link's text. A reader that opens it reads the name of
 another file for the file itself. `to_open` gives the file such a one leads to, so a reader answers
 as in a checkout with links, and `is_link` lets a reader that refuses a link refuse this one too.

@@ -336,7 +336,7 @@ reads.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
   the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
   that `CLAUDE.md`: make each a file of its own to take the block. A link that git wrote as a small text
-  file, as on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
+  file, as it can on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
   also once somebody has saved the file or deleted it without a commit. Making it a plain file takes two
   commits: note the path that the text holds, delete the file and commit that; then write what stands at
   that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),
@@ -841,7 +841,7 @@ It visits every folder of each child, skipping dot-folders, `node_modules`, `ven
 as a source below, each through a check that refuses a path resolving outside the workspace. A child
 of the workspace that is itself a link is never entered, wherever it leads, and stops no run: it is
 listed under `child links not entered`, and a service behind one shows in spec-check as a team-map
-row without a folder. A link that git holds as a small text file, as on Windows, is read as the file it
+row without a folder. A link that git holds as a small text file, as it can on Windows, is read as the file it
 leads to, within its own repository. A `.ai/team-map.md` of that kind is not: `team-map` then says that
 the file holds no `team-map` block.
 

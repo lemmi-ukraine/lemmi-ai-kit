@@ -17,7 +17,7 @@ guard and only when it is a regular file: one that resolves outside the workspac
 `path-outside-workspace` and never opened, one that is no regular file (a named pipe, a device,
 a link to nothing) is reported as `it is not a regular file; not opened` and never opened, and
 nothing in a repository is ever run, imported or executed. A link that this checkout holds as a small
-text file, as git writes one on Windows, is read as the link it is for git, but only within its
+text file, as git can write one on Windows, is read as the link it is for git, but only within its
 repository (`link_text`).
 
 **The values**, each from its declared sources only:
