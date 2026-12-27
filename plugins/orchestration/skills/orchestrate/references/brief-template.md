@@ -134,7 +134,7 @@ an agent stopped before it returns loses only the work since.
   status, because a code span between double quotes runs as a command, and no apostrophe in it,
   which would end the quote; a quoted heredoc writes `$(date)` as text, and in a shared file the
   slug says whose line it is). Section 3 of the worker preamble says what the checkpoint holds and
-  how a stopped worker is resumed from it.
+  how a stopped worker is resumed from it. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,

@@ -436,7 +436,7 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 A worker's summary is a claim, not verification. For every returned result: check the actual output (the files; for a commit in a worktree, the bounded commands of §1b, with a fresh reviewer on the diff), run the brief's
 definition-of-done check yourself (or have fast-worker run it), and reconcile against the plan. If something's off,
 **rewrite the brief and spin another worker** — don't silently patch over it yourself unless the fix is trivial. Prove no path
-outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)).
+outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)). For a change that stands alone (no other patch can still change it), start the fresh reviewer on its diff (or `pr-review-concise`, if its pull request is open) at the `committed` line of the builder's checkpoint, not at its return, ahead of its close on purpose (`post-task-review`, `references/fix-rounds.md`, section 3): a later `committed` line gets the reader of a fix round, the reviewer gets the hand-off when it comes, and the push and the merge wait for the return.
 **A verifier is an instrument too.** Give it one to three controls: real claims with one fact changed, planted unmarked by the
 dispatcher or invented by the pass. Trust its confirmations only if it rejected every control; a return without control
 results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder), and have a workflow's script drop the findings about
