@@ -442,3 +442,75 @@ def test_the_changing_page_names_only_what_the_kit_has() -> None:
 
     wrong = page.replace("-core:release-readiness", "-research:release-readiness")
     assert _full_names(wrong)[1] == ["lemmi-ai-kit-research:release-readiness"]
+
+
+# --- the README ------------------------------------------------------------------------------
+
+
+def _readme_faults(readme: str) -> tuple[int, int, list[str]]:
+    """The skills read from the table of "How it works", the boxes read from the picture above
+    it, and where either differs from the registry."""
+    records = read_records()
+    phase_of = {skill.name: skill.phase for skill in records.skills}
+    known = {phase.id for phase in records.phases}
+    section = readme.split("\n## How it works\n", 1)[1].split("\n## ", 1)[0]
+    picture = section.split("```mermaid\n", 1)[1].split("\n```", 1)[0]
+    table = section.split("| Phase | What happens | Skills |\n", 1)[1]
+    boxes = [label.split("<br/>")[0] for label in re.findall(r'\["([^"]*)"\]', picture)]
+    faults = [
+        f"the picture's box {box!r} has the name of no phase"
+        for box in boxes
+        if box.lower() not in known
+    ]
+    read = 0
+    for row in table.split("\n\n", 1)[0].split("\n")[1:]:
+        cells = [cell.strip() for cell in row.strip("|").split("|")]
+        phase = cells[0].lower()
+        if phase not in known:
+            faults.append(f"the row {cells[0]!r} has the name of no phase")
+        for name in re.findall(r"`([a-z0-9-]+)`", cells[-1]):
+            if name in phase_of:
+                read += 1
+                if phase_of[name] != phase:
+                    faults.append(
+                        f"the row {cells[0]!r} names `{name}`, "
+                        f"whose phase is {phase_of[name]}"
+                    )
+    return read, len(boxes), faults
+
+
+def test_the_readme_and_the_registry_agree() -> None:
+    readme = (repository_root() / "README.md").read_text(encoding="utf-8")
+
+    read, boxes, faults = _readme_faults(readme)
+
+    assert faults == []
+    assert read >= 10
+    assert boxes >= 6
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "named"),
+    [
+        pytest.param(
+            "with your approval | `learning-consolidator` |",
+            "with your approval | `learning-consolidator`, `task-learnings` |",
+            "`task-learnings`",
+            id="a skill in the row of another phase",
+        ),
+        pytest.param(
+            'review["Review<br/>',
+            'review["Check<br/>',
+            "'Check'",
+            id="a box with the name of no phase",
+        ),
+    ],
+)
+def test_a_readme_that_differs_is_named(old: str, new: str, named: str) -> None:
+    readme = (repository_root() / "README.md").read_text(encoding="utf-8")
+    assert readme.count(old) == 1
+
+    faults = _readme_faults(readme.replace(old, new))[2]
+
+    assert len(faults) == 1, faults
+    assert named in faults[0]

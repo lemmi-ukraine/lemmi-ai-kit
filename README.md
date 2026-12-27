@@ -222,30 +222,33 @@ Ask for a change of medium size:
 
 ## How it works
 
-The work moves through five stages. You start a stage's skill, or the agent loads it when
-the stage comes up ([in Codex, name it yourself](#in-codex-name-the-skill-you-want)); a small change
+The work moves through phases. You start a phase's skill, or the agent loads it when
+the phase comes up ([in Codex, name it yourself](#in-codex-name-the-skill-you-want)); a small change
 skips the spec and is built when you ask for the change.
 
 ```mermaid
 flowchart LR
-    shape["1 · Shape<br/>the idea"] --> plan["2 · Plan<br/>spec and test plan"]
-    plan -- "you approve" --> build["3 · Build"]
-    build --> review["4 · Review<br/>the result"]
-    review --> learn["5 · Learn<br/>lessons become rules"]
+    shape["Shape<br/>the idea"] --> plan["Plan<br/>spec and test plan"]
+    plan -- "you approve" --> build["Build<br/>code and tests"]
+    build --> review["Review<br/>a branch or pull request"]
+    review --> close["Close<br/>check it, save its lessons"]
+    close --> learn["Learn<br/>lessons become rules"]
     learn -. "the next task starts with them" .-> plan
 ```
 
-| Stage | What happens | Skills |
+| Phase | What happens | Skills |
 |---|---|---|
-| 1 · Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
-| 2 · Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
-| 3 · Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of Core and Python |
-| 4 · Review | Check your own finished work, a branch, or a pull request | `post-task-review`; `branch-diff-review` and `pr-review-concise` with Orchestration |
-| 5 · Learn | Save each task's lessons, then promote them into project rules with your approval | `task-learnings`, `learning-consolidator` |
+| Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
+| Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
+| Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of Core and Python |
+| Review | Check a branch or a pull request | `branch-diff-review` and `pr-review-concise` with Orchestration |
+| Close | Check your own finished work, update the docs it affects and save its lessons | `post-task-review`, `task-learnings` |
+| Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
 
 Release sits outside the loop: when a candidate is ready, `release-readiness` decides whether it
-may go out. The [workflow cards below](#choose-a-workflow) cover every workflow, including the
+may go out. The [process map](docs/process-map.md) shows every phase and every skill, and what the kit
+does not have. The [workflow cards below](#choose-a-workflow) cover every workflow, including the
 ones this table leaves out.
 
 The skills stay in the plugin, and what they write stays in your repository:
@@ -1058,6 +1061,8 @@ the practice on its own merits rather than on ours.
 |---|---|
 | Put this into a repository, especially one that already has conventions | [Adoption guide](docs/adoption-guide.md) — install, the seam, four worked situations, and an explicit list of what is not built yet |
 | A short answer to one question | [FAQ](docs/faq.md) |
+| See all phases, workflows and skills on one page, and what the kit does not have | [Process map](docs/process-map.md) |
+| Switch a pack or a skill off, add a step of your own, or change one | [Switch off, add or change a step](docs/changing-steps.md) — for you or for the team, on both hosts, and what does not work yet |
 | Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, what to protect before a second person can push, tasks, the progress page and shared docs, the commit, close and push per repository, moving the team release, and what the kit never does |
 | Share rules and skills among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) — the company's own plugin repository, its base plugin, updates, and what was not run here |
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
