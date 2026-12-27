@@ -925,7 +925,10 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   value after another name, such as `pass` or `passwd`; one after KEY or TOKEN that is shorter or has no
   digit; one whose quotes are doubled, as CSV writes them (`password=""…""`). Of a value over several
   lines, or whose closing quote is cut off or doubled, what follows the first blank after its fourth
-  character stays.
+  character stays; of one over several lines all stays when the first line has fewer than 4 characters.
+  What a shell joins to a value behind its closing quote stays too (`password='…'"'"'…'`). Without
+  quotes around it a value ends at its first blank, comma, semicolon or quote, and what follows stays;
+  all of it stays behind a name that goes on after a hyphen (`--api-key-prod=…`).
 - Masked though it is no secret: other text of that length after such a name, such as a sentence in
   quotes after `password:`, a word that holds one of the names (`secretary: "…"`), or the code between
   two strings when the first ends in such a name (`"?password=" + word + "&next="`).

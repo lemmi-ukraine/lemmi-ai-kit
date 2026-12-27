@@ -1085,6 +1085,7 @@ def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
         f'args=(\n  --api-key-prod="{_VALUE}"\n)',
         f'args=(\n  --api-key-prod="ab1/{_VALUE}"\n)',
         f'\'"password": "ab1/{_VALUE}\' run',
+        f'"x\n--password=ab/{_VALUE}" run',
         f'my-secret="a,{_VALUE}" run',
         f'db.password="{_VALUE}"',
         f"db.password:{_VALUE}",
