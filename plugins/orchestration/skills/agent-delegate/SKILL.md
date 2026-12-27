@@ -97,8 +97,8 @@ The Process above changes in three places:
      declared disjoint file set in either case. Never dispatch parallel peers that share writable paths.
    - **A layer pin, when the slice is a stacked-PR layer**: the branch, its base, the
      `parallel-session-safety` §10 base-verification preconditions, and the forbidden operations —
-     stack surgery and outward actions (`gh stack sync`/`rebase`/`modify`/`merge`/`submit`, any
-     push) stay user-authorized at session boundaries. **Paste the layer's whole row from
+     stack surgery and outward actions (`gh stack sync`/`rebase`/`modify`/`merge`/`submit`/`link`/
+     `unstack`, any push) stay user-authorized at session boundaries. **Paste the layer's whole row from
      `.specs/{initiative}/topology.md`** (branch, base, deliverable, risk class, lane, review
      audience) — a delegate that has to infer where its work belongs picks the checked-out branch,
      which is how 28 commits of 7 commit types landed in one PR. If no topology exists yet, the

@@ -424,8 +424,8 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 - **Stack layers are pinned; surgery is boundary-only.** A brief dispatching a stacked-PR layer
   names the branch and its base and carries the base-verification preconditions from
   `parallel-session-safety` §10. Delegates never run stack surgery or outward actions
-  (`gh stack sync`/`rebase`/`modify`/`merge`/`submit`, any push) — those are user-authorized at
-  session boundaries, where layer PRs open as drafts.
+  (`gh stack sync`/`rebase`/`modify`/`merge`/`submit`/`link`/`unstack`, any push) — those are
+  user-authorized at session boundaries, where layer PRs open as drafts.
 - **The first step finds a duplicate.** The first write is the hand-off stub at the return path, made
   only if the path is absent: that is the done check (the return note exists; `git log -1` on its own
   paths). A live-peer check follows it (the host's live-session list, else files changed in 30 minutes
