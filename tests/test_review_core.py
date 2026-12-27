@@ -565,6 +565,65 @@ def test_a_reader_is_found_when_git_is_set_to_colour_everything(tmp_path: Path) 
     assert listed == ["  UNKNOWN\tsrc/user.py\t2 hit(s)"]
 
 
+@pytest.mark.parametrize(
+    "setting", ["diff.external", "diff.x.command", "diff.x.textconv"]
+)
+def test_a_diff_tool_of_the_users_own_hides_no_changed_name(
+    tmp_path: Path, setting: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "tests" / "test_app.py", "def test_a():\n    assert alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "task")
+    _write(repo / "src" / "app.py", "def alpha(z):\n    return z\n")
+    _write(repo / "tests" / "test_app.py", "def test_a():\n    assert alpha(2)\n")
+    plain = _run(repo).result
+    assert "\nalpha (signature changed): " in plain.stdout, plain.stdout
+    _git(repo, "config", setting, "echo")
+    _write(repo / ".git" / "info" / "attributes", "*.py diff=x\n")
+    assert "+def alpha" not in _git(repo, "diff", "HEAD"), "control: the tool is used"
+    set_up = _run(repo).result
+    assert (set_up.returncode, set_up.stdout) == (plain.returncode, plain.stdout)
+
+
+@pytest.mark.parametrize("setting", ["diff.interHunkContext", "GIT_DIFF_OPTS"])
+def test_context_lines_that_the_user_asks_for_hide_no_changed_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "src" / "app.py",
+        "def alpha(\n    x,\n    y,\n):\n    return x\n\n\nBETA = 1\n",
+    )
+    _write(repo / "src" / "user.py", "alpha(1, BETA)\n")
+    checks = "def test_a():\n    assert alpha(1)\n    x = 1\n    assert BETA\n"
+    _write(repo / "tests" / "test_app.py", checks)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "long signature")
+    _write(repo / "tests" / "test_app.py", checks.replace("assert", "assert not"))
+    _write(
+        repo / "src" / "app.py",
+        "def alpha(\n    x,\n    z,\n):\n    return x\n\n\nBETA = 2\n",
+    )
+    plain = _run(repo).result
+    for said in (
+        "\nalpha (signature changed): ",
+        "\nBETA (body or value changed): ",
+        "\nrows: 2 ",
+    ):
+        assert said in plain.stdout, plain.stdout
+    if setting.startswith("GIT_"):
+        monkeypatch.setenv(setting, "-u5")
+    else:
+        _git(repo, "config", setting, "9")
+    assert "\n return x" in _git(repo, "diff", "-U0", "HEAD").replace("     ", " "), (
+        "control"
+    )
+    set_up = _run(repo).result
+    assert (set_up.returncode, set_up.stdout) == (plain.returncode, plain.stdout)
+
+
 def test_a_reader_in_a_file_with_an_upper_case_extension_is_listed(
     tmp_path: Path,
 ) -> None:

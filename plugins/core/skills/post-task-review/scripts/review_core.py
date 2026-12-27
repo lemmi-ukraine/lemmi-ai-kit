@@ -237,12 +237,12 @@ _CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
 # What git lists as local to one repository (`git rev-parse --local-env-vars`) and what changes how it
 # reads a path, as `_GIT_REDIRECTING` in the support CLI's checks.py has them. A git hook sets some, and
-# they win over the folder git runs in, so no git here gets one. The `GIT_CONFIG...` ones are kept: a
-# container may mark its checkout as safe with them.
+# they win over the folder git runs in, so no git here gets one, nor GIT_DIFF_OPTS, which wins over -U0.
+# The `GIT_CONFIG...` ones are kept: a container may mark its checkout as safe with them.
 _REDIRECTING = re.compile(
     r"GIT_(?:DIR|WORK_TREE|IMPLICIT_WORK_TREE|PREFIX|COMMON_DIR|INDEX_FILE|OBJECT_DIRECTORY"
     r"|ALTERNATE_OBJECT_DIRECTORIES|SHALLOW_FILE|GRAFT_FILE|NO_REPLACE_OBJECTS|REPLACE_REF_BASE"
-    r"|NAMESPACE|(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS)"
+    r"|NAMESPACE|(?:LITERAL|GLOB|NOGLOB|ICASE)_PATHSPECS|DIFF_OPTS)"
 )
 
 
@@ -677,13 +677,17 @@ def _derive_symbols(
         else:
             seen.setdefault(name, set()).add(side)
 
+    # No diff tool, text conversion or context lines of the user's own: they hide changed definitions.
     # Fixed prefixes, so that `current` is the path itself under diff.mnemonicPrefix or
     # diff.noprefix and the `keep` test below compares like with like.
     diff = _git(
         root,
         "diff",
         "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
         "-U0",
+        "--inter-hunk-context=0",
         "--no-color",
         "--src-prefix=a/",
         "--dst-prefix=b/",
@@ -1156,8 +1160,10 @@ def _test_changes(
             "diff",
             "--no-renames",
             "--no-ext-diff",
+            "--no-textconv",
             "--text",
             "-U0",
+            "--inter-hunk-context=0",
             "--no-color",
             "--src-prefix=a/",
             "--dst-prefix=b/",
