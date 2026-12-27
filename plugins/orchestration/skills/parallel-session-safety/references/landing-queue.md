@@ -50,8 +50,7 @@ LOCK FREE 15:31 session-b: nothing is being landed; real HEAD <new id>, status =
   changed, read the diff before going on. A hand-off another session amended to name a new base was
   noticed late: nothing in it marked the change except its modified time, and the build had run on
   the old base (observed once: one gate run repeated on the new base, two deviations recorded
-  late). A session that amends another session's hand-off puts a dated line directly under its
-  title, where a resuming reader looks first, and leaves line 1's contract label in place.
+  late).
 - **Read the status before every write, not only at the start.** A session found the checkout's
   status unchanged by a second writer only because it read the status before every write
   (observed, 2026-11-04).
@@ -129,8 +128,18 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   the owner's runbook, say what each of the owner's signals (a push, a merge, the word "pushed")
   unblocks in other sessions.
 - **Before acting on a hand-off, list every note of its slug and follow the newest,** then check the
-  live sessions and the mtimes in the task's spec folders for a session already on the next step. A
-  digest failure on a hand-off is a cue to look for a newer note, not to repair the old one.
+  live sessions and the mtimes in the task's spec folders for a session already on the next step (12l
+  says how to find the one that holds a task). A digest failure on a hand-off is a cue to look for a
+  newer note, not to repair the old one.
+- **Before you edit a hand-off or a prompt, look for a successor that has started from it:** the
+  successor stub the note names, a newer note whose `Digest:` line names this file, a live session whose
+  transcript names it (12l). Once there is one, your edit makes the sha256 it pinned false under its reader: put the changed
+  facts in your own note and in a message (one prompt was edited about 18 minutes after its successor
+  had started). For an edit with no successor yet, or one you cannot avoid, put a dated line directly
+  under the title, where a resuming reader looks first, leave line 1's contract label in place, and
+  keep the (old, new) pairs: a restored file must hash to the recorded digest. A prompt written ahead
+  of a gate says which of its statements that gate will change, or names the command instead of its
+  output: one said that nothing was pushed, 38 minutes before the push.
 - **Read a rebase's conflict from the index stages** (`git show :1:`, `:2:` and `:3:` of the file),
   not from the markers, whose sides swap in a rebase; resolve ledger and one-line-note conflicts with
   a helper that refuses every shape it was not built for, and check each auto-merged ledger hunk's

@@ -45,8 +45,29 @@ existing discussion: every comment surface, as `pr-comment-resolver`'s "Getting 
 paragraph lists them, every author, each comment with its anchor and its resolved state. A remark
 already raised is dropped before it becomes a finding, on every run and not only on a re-review.
 
+**A clone you may not write to takes no fetch.** When it holds a local twin of the pushed head (another
+commit id, the same content), prove the twin by its tree: `git rev-parse "<twin>^{tree}"` prints what
+`gh api repos/{owner}/{repo}/commits/<headRefOid> --jq .commit.tree.sha` prints. Do the same for the base,
+then read the files with `git show <twin>:<path>`. Posted text cites the pull request's head id; the twin's
+id stays in the evidence.
+
 An author's self-check before any pull request exists is not this skill's input: a committed branch
 measured against a base is `branch-diff-review`'s, and uncommitted work is `post-task-review`'s.
+
+## On a re-review: what changed since the reviewed head
+
+When the layer has merged the layer below since then, `git diff <reviewed> <tip>` also prints everything
+that came in from below: 110 files in one case, where the pull request's own diff had 22. Read the branch's
+own line instead (measured on git 2.55):
+
+```bash
+git log --first-parent --oneline <reviewed>..<tip>    # its own commits and its merges, nothing from below
+git show --remerge-diff --format= <merge>             # what was resolved by hand; no output for a clean merge
+# a layer that was rebuilt; without the option the comparison leaves its merges out
+git range-diff --diff-merges=remerge <old-base>..<reviewed> <new-base>..<tip>
+```
+
+Name the commits you read in the coverage line.
 
 ## The review-rules register, and what outranks what
 
@@ -99,6 +120,23 @@ Blocker or Major whose fix is one trivial change (step 2), posted as `todo (bloc
    `git show <headRefOid>:<path>`. Never check the branch out in a shared tree, and never read a
    moving branch name in place of the pinned id. A file too long to read whole is read at every hunk
    and at the code each hunk reaches, and the coverage line names it as not read whole.
+
+### A claim about a check is settled by the job's log
+
+"Red on purpose" or "the suite passed" in a description stays a claim until you have read the log. First
+group the head's check runs (`repos/{owner}/{repo}/commits/<headRefOid>/check-runs`) by the run id in their
+`details_url`: an edit to the pull request can start a second run that skips the tests and shows the gate
+failed beside a real run that passed.
+
+```bash
+gh api repos/{owner}/{repo}/actions/runs/{run_id}/jobs > jobs.json                          # the job ids
+gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/{job_id}/logs > job.log   # refused without the flag
+```
+
+Strip the colour codes and quote the test runner's summary line: `2 failed, 322 passed, 17 skipped`, with
+the two tests named, made one "red on purpose" an observed fact. A quiet log names no test file, so a file
+name that is not found proves nothing: quote each shard's counts and the job that checks that every test
+was collected, for a middle layer of a stack those of the top layer, which contains it.
 
 ## Scope: what the change causes or worsens
 

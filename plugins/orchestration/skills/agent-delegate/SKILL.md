@@ -103,6 +103,17 @@ The Process above changes in three places:
      audience) — a delegate that has to infer where its work belongs picks the checked-out branch,
      which is how 28 commits of 7 commit types landed in one PR. If no topology exists yet, the
      dispatch is premature: run `stacked-pr-planner` first.
+
+   **Have the dispatch brief, or a successor prompt, read cold, once, before you hand it over.** Give
+   it to one read-only agent that has none of the conversation, with the repository and the documents
+   it names, and ask for its first actions, what it would have to guess, statements that the files
+   contradict, conflicts with the spec or the project's rules, risks, and exit criteria it cannot
+   meet; plant a few true and a few false quotes as controls, and apply or answer every item. One pass
+   over a prompt of about 190 lines gave 30 corrections, 7 of them to false or stale statements and
+   none a blocker (observed once). Your own re-read does not replace it, because you hold the facts
+   that the prompt leaves out. It costs what a cold read or a fresh read of a document costs
+   ([fan-out budget](../orchestrate/references/fan-out-budget.md), section 3: 160K to 480K tokens, 6 to
+   37 minutes), so for a brief of a screen or less run its commands and open its paths yourself instead.
 3. **Verify → run the hand-off's own commands.** When the hand-off appears, execute its
    `## Verification` block and check that `## Durable anchors` resolve in git. The support CLI
    does that for the one hand-off you were handed, and only `--resolve-anchors` makes it look at
@@ -140,10 +151,14 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   report, the write set) and list the files newer than the notes' last write
   (`find <folder> -type f -newer <notes file>`). Name where the notes stop by a command the worker
   can run (`tail -n 5 <notes file>`), never by a step number copied from a status line, and say that
-  where its files and this message disagree about what is done, its files win.
+  where its files and this message disagree about what is done, its files win. After a restart of the
+  session a resumed worker can be refused a Write of its own earlier file until it has opened it with
+  the Read tool, so allow that Read in the message and in any check of its calls: a writer told that
+  only the Write was left came to five calls where its brief gave three (observed once).
 - **After a usage limit.** A sub-agent that a usage limit stopped can be resumed with `SendMessage`
-  once requests are accepted again. Say what you measured and what is left, and re-read the state by
-  command first: its last words can predate its last write. Small sub-agents resumed more than an
+  once requests are accepted again; for one with a long history start a fresh worker on its files
+  instead ("Near the context window" below). Say what you measured and what is left, and re-read
+  the state by command first: its last words can predate its last write. Small sub-agents resumed more than an
   hour after the stop finished normally (observed once), and a sub-agent that had already finished
   re-sent its old report when messaged (observed once). A worker that wrote checkpoints is resumed from its latest one ([worker preamble](assets/worker-preamble.md), section 3).
 - **Before you resume or finish a stopped worker's work.** Read the end of the checkpoint of a
@@ -166,22 +181,29 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   tests" is kept in the spec folder, not in scratch.
 - **After a stop you made.** A sub-agent you stopped yourself (for memory or pace) is resumed the
   same way, in place with `SendMessage` after you re-read its files by command. Launch a fresh copy
-  only when that resume is refused or the worker ended near its window (next bullet), and give the
+  only when that resume is refused or the next bullet speaks against it, and give the
   copy its own output path and name the predecessor's files as claims to re-check: in a consumer
   project, four of six stopped workers told to continue from ledgers they had never written
   started over, and a successor rewrote its predecessor's return note.
-- **Near the context window.** Do not resume a session that ended near its window: the resume
-  compacts almost at once, and past the prompt-cache lifetime it first re-reads the whole context
-  uncached (reasoned, not tried). Resume only a session well under its window and within that
-  lifetime; otherwise start a fresh session whose brief points at the return note of the first.
+- **Near the context window, or with a long history.** Do not resume a worker that ended near its
+  window: the resume compacts almost at once. Past the prompt cache's life (on one machine five
+  minutes for sub-agents and an hour for main sessions: `cache_creation` in the transcripts) a resume
+  also pays for the whole history again: after 152 minutes one sub-agent took nothing from the cache
+  and wrote 646K tokens anew, and another came to 532K for 9 calls that only closed its work, while
+  two fresh workers on the files of stopped ones came to 469K and 556K and did the work that was left
+  (each observed once). So resume a worker that stopped within that life, one whose history is not
+  much longer than a fresh worker's start cost (next bullet), or one whose files do not hold its
+  state; else start a fresh one whose brief points at the first one's files and return note and is cut
+  to what is left.
 - **A small follow-up after a long, finished lane.** A resume carries the worker's whole history
   into its context, and a finished sub-agent once re-sent its old report when messaged (the "After
   a usage limit" bullet). For a small follow-up fix after a long lane, a fresh worker briefed with
   the lane's report (a claim to re-check, as the "After a stop you made" bullet says) and the fix
-  can cost less, when the lane's history is much larger than a fresh worker's start cost (about 54K
+  can cost less, when the lane's history is much larger than a fresh worker's start cost (54K to 100K
   tokens: [limit recovery](../orchestrate/references/limit-recovery.md)). Reasoned from recorded
   costs of 650,000 to 960,000 tokens over 20 to 35 calls for resumed long lanes, not compared with a
-  fresh worker. Resuming stays the default for a worker stopped in the middle of its task.
+  fresh worker. Resuming stays the default for a worker with a short history that was stopped in the
+  middle of its task.
 - **After a refusal by the platform.** A sub-agent can be refused mid-run by an organization-policy
   error (an HTTP 403 whose text says the organization has disabled the access it used) while its
   parent session keeps working. Read it as a permission decision, not a tool failure, and do not

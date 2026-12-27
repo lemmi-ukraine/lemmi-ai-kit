@@ -78,6 +78,18 @@ and read it again. If it is still low, tell the operator, with the reading and y
 (`du -sk <scratch area>/*`), and do not start the wave. A worker's own stop floor stays the one its
 brief names.
 
+**A database dropped in Docker gives the host no disk back.** Docker Desktop on Windows keeps its data
+in one virtual disk (`AppData/Local/Docker/wsl/disk/docker_data.vhdx`), which grew by 13 GB in about an
+hour under synthetic databases of 2 to 4.6 GB each and kept its size when one was dropped, while the
+host's free space fell from 22 GB to under 1 GB in that session (observed once). So the brief of a
+worker that builds large data states says: never copy a large table or its database (a
+`CREATE DATABASE ... TEMPLATE` copy costs the host its size); measure inside a transaction that is
+rolled back, and turn one state into the next in place; read the free space of the drive that holds
+that file before each build, export or smaller copy, and stop below the brief's floor (start with
+2 GB); remove the container with `docker rm -f -v`, or its anonymous volume stays (1.4 GB here). What
+gives the space back is a compaction with Docker and WSL stopped, and that is the operator's call,
+never a worker's.
+
 ## 5. The delete itself
 
 - Delete by a literal path written out in the command; a folder that

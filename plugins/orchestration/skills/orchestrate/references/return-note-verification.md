@@ -55,6 +55,14 @@ A census that finds nothing missing has not yet shown that it can see. Plant one
 disposition in a copy and show that the checker reports it, with the probe script of
 `post-task-review` (`probe_checker.py`); only then trust a clean result.
 
+Controls that come out right say that the instrument works, not how much it checked. A script that
+ran the evidence commands of workers' returns again got all four controls of each group right, yet
+matched only 29 of 163 claims: 85 were skipped, because it split commands at a `|`, `;` or `&&` inside
+quotes before it held them against its list of allowed ones, and 49 differed, because it compared
+output of several lines as one string (observed once). Beside the controls' result print how many of
+all claims matched, differed and were skipped; split a command with a quote-aware parser (`shlex` in
+Python) and compare output as a set of lines.
+
 ## 8. Verifying a patch is not the completion review
 
 A coordinator's check of a builder's patch (its own cut, a red run on the base, the gates, a

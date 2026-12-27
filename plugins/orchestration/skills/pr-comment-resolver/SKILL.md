@@ -83,6 +83,9 @@ Rules:
 - **Cite by symbol, not by a remembered line number.** Re-grep at write time — comment anchors drift
   ±1 even when the quote is perfect, and a line number recalled from an earlier Read is a fabrication
   risk.
+- **Name the ref each fact was read at.** In a stack, check a configuration fact (a setting, a default, a flag
+  on the settings class) at the owning layer and at the first layer that deploys it: a flag missing at two layers
+  came in with the deploy files one layer up, and a verdict that named no ref nearly added a needless validator.
 - **A comment you cannot reproduce is `OPERATOR-DECISION`, not `INVALID`.** Report UNKNOWN and name
   what would settle it.
 - **Fix by CLASS, not by instance.** A reviewer names the instance they happened to see; the defect
@@ -96,7 +99,7 @@ Rules:
   in this codebase". A reviewer flagging one of those gets an `INVALID` with the anchor, not a change.
 
 **Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), go on if `gh pr view <n or link> --json url` answers, with the host of that url, else ask before you stop or suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api` and `gh auth` call below: without it, `gh api` goes to github.com when the user is signed in to both. On GitHub, `gh` must be authenticated first — probe
-`gh auth status`; if it fails, **report UNKNOWN and ask the operator for `gh auth login`** rather than
+`gh auth status`; if it fails and no token the operator gave for this task works with `gh api` (auth note below), **report UNKNOWN and ask the operator to run `gh auth login`** rather than
 inferring PR state from local refs. **Then, before the first read, compare the link's host, owner and repository**, as `gh pr view <n or link> --json url` prints them (a renamed repository's current name), with the checkout's, which `gh repo view --json url` prints: `gh` fills `{owner}/{repo}`, and looks a bare number up, in the checkout's repository (in `GH_REPO`'s, when that is set), where the same number can be another pull request. When they differ, that call fails, or `GH_REPO` is set, tell the operator, add `--hostname <host>` to every `gh api` call, replies included, with the link's owner and repository in place of `{owner}/{repo}`, give every `gh pr` call the link, never the number, and start Step 1 only in a clone of the link's repository or of a fork of it. **In a fork's clone `origin` is the fork**, whose copy of the base branch is often old, so a layer that is behind reads as up to date. Wherever this skill, `parallel-session-safety` §10 or the workflow doc names `origin` or `dev`, fetch and read the base branch (`dev`) from the remote of the link's repository, as `git remote -v` shows it, and a layer from the remote that holds its head branch. With no remote for the link's repository, run `git fetch --no-tags <its url> +refs/heads/dev:refs/link/<run>/dev` and read `refs/link/<run>/dev`, and run it again at every later fetch, because a fetch of `origin` does not renew it. `<run>` is one word of this run's own, the same each time, such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees of a clone share these refs, and under one name the run that ends first removes the ref another still reads. Remove yours before the report (Step 7), with `git update-ref -d refs/link/<run>/dev`: left behind, it holds a commit that `dev` later drops, and `cite-check` passes a citation of it. Never read `FETCH_HEAD`: the next fetch overwrites it. The GraphQL query's `<owner>` and `<repo>` are always the link's.
 
 ```bash
@@ -123,11 +126,13 @@ is not new work, and an unresolved thread may already carry a reply (resolution 
 "unresolved" never means "unanswered"). Split the work list into *unanswered* / *answered-but-open*
 and say which is which.
 
-**Auth note:** `gh auth login --with-token` rejects a token lacking `read:org`, but `gh api` run with a `GH_TOKEN`
-environment variable (on an Enterprise Server host, `GH_ENTERPRISE_TOKEN` with `GH_HOST`) works for both REST and GraphQL. A failed `gh auth login` is therefore **not** evidence that
-PR state is unreachable — try the API before reporting UNKNOWN.
+**Auth note:** `gh auth login` is the operator's own step: never run it with a token you were given. A token lacking
+`read:org` is refused there (`gh auth login --with-token`) and by `gh pr edit` (the edit's GraphQL query needs it). Held only in
+the child process's `GH_TOKEN` environment variable (on an Enterprise Server host, `GH_ENTERPRISE_TOKEN` with `GH_HOST`), it still serves
+`gh api` (REST and GraphQL), `gh pr create`, `gh pr checks`, `gh stack link` and `gh stack unstack`, and `gh api -X PATCH repos/{owner}/{repo}/pulls/{n}`
+edits a title, a body, or a base no stack has locked. A failed `gh auth login` is therefore **not** evidence that PR state is unreachable — try the API before reporting UNKNOWN.
 
-**Remote PR state is part of the definition of done, not context the operator supplies.** Measured: **5 of 14** operator messages carried state the session had credentials to fetch itself — a corrected PR count, two PRs' failing checks, one merge conflict, two PRs' review contents. It had an authenticated `gh` throughout and used it for *posting*, never polling; it reported "ready to merge" **three times** before CI state or mergeability had been checked once. Before claiming any PR ready, check `mergeable`, the check-run conclusion **against the current head SHA**, and unanswered threads. A completion claim scoped to local commits is not a completion claim about a PR.
+**Remote PR state is part of the definition of done, not context the operator supplies.** Measured: **5 of 14** operator messages carried state the session had credentials to fetch itself — a corrected PR count, two PRs' failing checks, one merge conflict, two PRs' review contents. It had an authenticated `gh` throughout and used it for *posting*, never polling; it reported "ready to merge" **three times** before CI state or mergeability had been checked once. Before claiming any PR ready, check `mergeable`, the check-run conclusion **against the current head SHA** (per check name, the check run with the highest `id`, because a run it replaced can stay listed as cancelled or failed; group them by run first where an edit of the pull request started a later run that skips the tests ([reading-the-change](../pr-review-concise/references/reading-the-change.md#a-claim-about-a-check-is-settled-by-the-jobs-log)); say which you read), and unanswered threads. A completion claim scoped to local commits is not a completion claim about a PR.
 
 ## Step 2 — Locate the layer that OWNS each commented line
 
@@ -197,11 +202,9 @@ off `dev` and name it in the reply. Do **not** graft it onto an unrelated open l
 
 ### Gate 2A — emit the ownership table BEFORE the first edit, then assert it after
 
-The "never collect fixes into a new branch" rule is stated five times in this skill, in prose. **Prose
-of exactly this kind has already failed in this repo at scale** — the `cd`-prefix rule was carried in
-`AGENTS.md`, in `.cursor/rules/`, and as a standing user preference, and the retrospective still
-counted 577 violations, 298 of them in the single session that started *after* the rule was written.
-A rule holds when something checks it. So:
+The "never collect fixes into a new branch" rule is stated five times in this skill, in prose, and **prose of this
+kind has failed at scale**: a `cd`-prefix rule carried in three places was still broken 577 times, 298 of them in
+the single session that started *after* it was written. A rule holds when something checks it. So:
 
 **Before touching a file**, emit this table — one row per `VALID` comment, no edits until it exists:
 
@@ -229,10 +232,6 @@ git branch --contains "<fix-sha>^{commit}"
 distinct layers own comments, then `k` branches carry fix commits. **One branch carrying all of them
 means every fix went to the wrong place**, no matter how clean the diff looks.
 
-The pull toward one branch is real and it is *locally* rational — it is why this happened twice
-(T1, T2, both before this skill existed). The gate exists because the reasoning that produces the
-mistake is sound reasoning about cost, and cannot be argued away in the moment.
-
 ## Step 3 — Group by layer and work bottom-to-top, one layer at a time
 
 Order the `VALID` fixes by layer depth, lowest first. **After committing at layer N, cascade upward
@@ -243,7 +242,10 @@ a git warning) are in `.ai/git-stacked-pr-workflow.md` § *Work the layers in ON
 there; do not re-derive it.
 
 Run the fast suite after the **first** layer of a stacked change, not after the last — the same doc
-records why.
+records why. **Before you report fixes in several layers as ready, run the suite once on all of them merged onto the
+top of the stack** (`.ai/git-stacked-pr-workflow.md` § *Prove the composition, not only the merge*, in Core's packaged
+copy where an older one lacks it) and record that ref and result beside the per-branch runs. A clean `git merge-tree` proves
+only that the text merges; a test or a code path in a layer above can still break (one run: five fix branches, 241 tests, 9 minutes).
 
 ## Step 4 — Before any cascade: back up, then stop
 
@@ -290,7 +292,10 @@ wants the branch back.
 **Hand back with commands, not prose** (`parallel-session-safety` §9): every precondition the operator
 or the next session runs, with its expected result, plus the expected base and head OIDs — a brief
 without OIDs cannot be verified at pickup, because ancestry alone passes on a chain someone else
-rewrote.
+rewrote. **List every push and every pull request to open, each with a `covered by` cell: the operator's
+answer that allows it.** "Open all seven" covers the seven branches it was said about; in one run the next
+fix round added five pull requests, one of them covered by no answer. An empty cell is one plain question
+before the push.
 
 ## Step 5 — After the cascade: verify the chain link by link
 
@@ -324,19 +329,13 @@ the L1→top stack, every comment on both sides:
 | the human reviewer | 48 | **176** | 216 | — |
 | us (inline) | 24 | **2,404** | 3,237 | 18 |
 
-**22 of the 25 things we posted were replies** — 21 inline (median 2,424) plus one 4,032-char reply
-to a review summary on the PR conversation, our single longest artifact. So the reply is ~88 % of
-everything we post, and it was the least specified thing in this skill: one inherited sentence
-pointing at another skill's budget. Structure across the inline 21: **21/21 used `**` bold, 11/21
-embedded code fences, 8/21 bullet lists.** Multi-paragraph documents opening `**VALID — confirmed…**`.
+**22 of the 25 things we posted (~88 %) were replies** — 21 inline (median 2,424) plus one 4,032-char
+reply to a review summary on the PR conversation, our single longest artifact. Structure across the
+inline 21: **21/21 used `**` bold, 11/21 embedded code fences, 8/21 bullet lists.** Multi-paragraph
+documents opening `**VALID — confirmed…**`.
 
 *(Our four review **summary bodies**, 2,278–3,172 chars, are excluded — `pr-review-concise` makes
 that surface deliberately unbudgeted. Length there is correct; length in a reply is not.)*
-
-**The cause is the same obedience failure `pr-review-concise` diagnosed one skill over.** Step 1 of
-this skill demands a verdict "with evidence — the anchor: `file:line` + the quoted code". It never
-said *where* the evidence goes, so the session posted it on the thread. **Step 1's verdict table is
-operator-report material. It is not a reply.**
 
 **Two surfaces, two budgets:**
 
@@ -357,8 +356,12 @@ told you. Confirmation is `Fixed.` — the diff carries the argument.
 | `VALID`, fixed, non-obvious *what* | `Fixed in <sha> — <one clause>.` | ≤120 |
 | `INVALID` | the single disqualifying fact, one sentence, no preamble | ≤250 |
 | `OUT-OF-SCOPE` | `Out of scope here — tracked in <task file / PR #N>.` | ≤120 |
-| `OPERATOR-DECISION` | `With the operator — <the call in ≤8 words>.` | ≤120 |
+| `OPERATOR-DECISION` | `With the operator — <the call in ≤8 words>.` On a review posted from the operator's own account: `Hold for now: we are deciding <the call>.` | ≤120 |
 | `STALE-ANCHOR` | `Anchor moved to <symbol>; re-verdicted there: <one clause>.` | ≤160 |
+
+**First check whose account posted the review.** If it was the operator's own, the reply goes out under the
+same name and the author of the change reads it: the hold notice tells them not to change the code yet, and
+a fix reply names the pull request that brings the fix into this layer.
 
 A worked `INVALID`, at 108 chars — one fact, no verdict label, no build-up:
 
@@ -435,6 +438,7 @@ did not reply to.
 |---|---|---|---|---|---|
 
 **Cascade:** <ran / handed back and why> · backup tags: <list>
+**To push or open:** <each branch or pull request and its base> · covered by: <the operator's answer, or empty: ask first>
 **Chain verified:** <adjacent pairs checked, after `git fetch --prune origin`> · `refs/link/<run>/dev`: <removed / never made>
 **Not done:** <OPERATOR-DECISION items, OUT-OF-SCOPE destinations>
 ```
@@ -468,9 +472,7 @@ no second review surface.
 | Anti-pattern | Why it seems right | What actually happens |
 |---|---|---|
 | Collect fixes into a new top PR | A cascade is 10 branches and 8 force-pushes | Silent merge-train dependency; a piecemeal merge drops the fix |
-| Prove the verdict on the thread | Evidence is what makes a reply credible | 2,404-char median vs the reviewer's 176 — they wrote the finding; they already believe it |
-| Open with `**VALID — confirmed…**` | It signals the finding was taken seriously | 21/21 of our replies did this; it is a document-shaped tell, not a courtesy |
-| Paste the Step 1 verdict row as the reply | The skill asked for a verdict with evidence | The evidence column is report material; Step 6 is the only reply spec |
+| Prove the verdict on the thread, or open with `**VALID — confirmed…**` | The skill asked for a verdict with evidence, and evidence looks credible | 2,404-char median vs the reviewer's 176 — they wrote the finding; they already believe it. The evidence column is report material; Step 6 is the only reply spec |
 | Fix silently what you think is wrong | Faster than arguing | The reviewer cannot disagree, and reads it as agreement |
 | Cascade from below after committing above | The rebase looks like it worked | Commit lost or ref stranded; no git warning either way |
 | Trust the push report | It said everything was pushed | A rejected `--force-with-lease` leaves the old SHA silently |
@@ -485,11 +487,9 @@ Secrets, durable-vs-ephemeral artifacts, authorization scope, branch hygiene (ne
 to switch branches), own-hunks staging in a shared checkout, and gate-verdict discipline are shared —
 see [stacked-pr-planner](../stacked-pr-planner/SKILL.md) § Cross-cutting rules.
 
-Two that bind hardest here: **`git status` + `git stash list` before trusting any file** (three
-sessions share this checkout, and a parallel session once deleted the initiative's branch mid-work,
-silently unstaging the staged set), and **stage only your own hunks** — with 7 files carrying mixed
-edits, build the index line-by-line (`git hash-object -w` + `git update-index --cacheinfo`) so the
-working tree stays byte-identical, verified by checksum before and after.
+Two that bind hardest here: **`git status` + `git stash list` before trusting any file** (a parallel
+session once deleted the initiative's branch mid-work, silently unstaging the staged set), and **stage
+only your own hunks**, line by line as that section says.
 
 ## Related
 

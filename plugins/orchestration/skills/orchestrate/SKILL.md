@@ -82,7 +82,7 @@ Every delegation gets a written brief. A good brief has exactly:
 5. **The completion gates ride in the DoD, run BEFORE the handoff, and operator questions are
    self-addressed.** An implementation brief's definition of done includes the AGENTS.md
    task-completion checklist (post-task-review at every completion event, at the weight its script prints: a finished task of any
-   size, a precondition stop, a gate report, a hand-off; and learnings extraction) — **and the brief
+   size, work done after the last review, a precondition stop, a gate report, a hand-off; and learnings extraction) — **and the brief
    must state that it runs before the worker writes its return handoff, not after.** The handoff is
    the only thing you will read; one written first carries whatever the review would have corrected,
    and you inherit it as fact (measured 2026-08-15: a pre-review handoff shipped a false gate claim
@@ -137,11 +137,11 @@ Every delegation gets a written brief. A good brief has exactly:
      while the brief still names it. So a return hand-off must re-check every inbound blocker **in
      the CLEARED direction** and name the command that settled it, not merely restate it as open.
 
-   Give the brief a `Written-at:` SHA so the worker can date every claim in it, and state explicitly
+   Fill the brief's `**Revision:**` line (time and commit) so the worker can date every claim in it, and state explicitly
    that inherited claims are to be verified rather than adopted — the one time that instruction was
    present, it is what caught a wrong figure before it propagated.
 
-8. **Point the worker at the preamble FILE — do not restate the rules inline (the two harness
+8. **Point the worker at the preamble FILE — do not restate the rules inline (the three harness
    limits excepted), and require the report written incrementally if it may write.** Two clauses, both measured:
 
    - *Point, don't paste.* Give the worker the path to
@@ -166,11 +166,9 @@ Every delegation gets a written brief. A good brief has exactly:
    match a token are routinely reached by a rephrasing, and the violation counter then reads zero
    for a worker that violated throughout.
 
-   **Two harness limits are the exception to "point, don't paste"** — the template restates both,
-   because a worker meets them on its first command and its last write. A leading `NAME=value`
-   assignment before a command can be denied by a shell hook: put the value inline, write multi-step
-   logic to a script file, or use the interpreter's UTF-8 mode flag instead of an environment
-   variable. The other limit is the refused report file, in the clause above.
+   **Three harness limits are the exception to "point, don't paste"**, because a worker meets them on its
+   first command, its first save and its last write: keep the three bullets at the top of
+   [the template](references/brief-template.md) in every brief.
 
 9. **The close block — paste it verbatim into every brief.** The single largest behavioural finding
    in the measured corpus: an operator hand-pasted an adversarial self-challenge in **114 of 303
@@ -213,8 +211,9 @@ Every delegation gets a written brief. A good brief has exactly:
      invisible from inside a session. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
    - **Expand every internal id, board code, metric name and acronym on first use.** A term of art
      needs one defining clause, and a decision question states your recommendation first, then the
-     options (both from one recorded case). Questions the operator could not parse recurred across
-     four consecutive measured windows, so the test is whether *any* turn to a human is readable.
+     options (both from one recorded case). When a question is about the process's own documents
+     (design, tasks, test plan), say what each does for the operator's goal and what a yes starts.
+     Unparsed questions recurred in four consecutive measured windows: *any* turn must be readable.
    - **The human-facing summary is the hand-off's `## Orchestrator summary`, said again as the
      closing message.** The rest is for the next agent; keep this to ≤10 plain-language bullets.
 10. **Any rule a close-time lint enforces by EXACT MATCH goes in the brief's close section
@@ -236,6 +235,10 @@ both in [references/dispatch-gates.md](references/dispatch-gates.md) §1–§2.
 Decompose the goal into briefs. Present the plan — subtasks, routing, parallel groups, what you
 keep for yourself — before dispatching (run the plan-critic self-review first, per AGENTS.md).
 Keep coupled, load-bearing pieces in your own thread; parallelize only independent, bounded ones.
+**What the operator waits for comes first:** a second reading, a wording pass or work for a later run
+follows it, named in one line as open (6 waits in 4 sessions stood behind work that did not change the
+result). A result they have seen and ask for goes into place at once, its known wrong points in one line,
+and is corrected there; hold it back only for an error that does harm when used, and say so with the minutes it takes.
 
 **First, is this an initiative rather than a task?** If the work has more than one deliverable, AND
 will outlive this session, AND has an operator gate before it is done — **stop and run
@@ -280,7 +283,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   still states its own cap on simultaneous agents and counts every live session on the account
   toward it; the kit sets no account-wide number and no account-wide default cap (a research run's cap is in [fan-out-budget.md](references/fan-out-budget.md)). A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
-  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage` once its model's bucket answers, not relaunched fresh (while that bucket stays stopped and another answers, a new agent there continues from its saved files: [fan-out-budget.md](references/fan-out-budget.md) §3), in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, admit heavy local lanes by memory, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
+  item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage` once its model's bucket answers, not relaunched fresh, in a message written from its files, never from memory; a new agent continues from its saved files when its history is long, because a resume pays for all of it again ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"), or while that bucket stays stopped and another answers ([fan-out-budget.md](references/fan-out-budget.md) §3). Size the wave in tokens, admit heavy local lanes by memory, set the wake-up with the first wave, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Slices run inside one coordinator session by default**, each as a sub-agent with its own context; a slice gets a session of its
   own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request. In two
   initiatives run this way each coordinator ran 7 test runs while its sub-agents ran 224 and 118, and neither session
@@ -290,7 +293,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
 - **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
   chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
   in log files (in a wave, the full suite and the type check run after it, one at a time, and each worker runs only the tests that read what it changed: [limit-recovery](references/limit-recovery.md)); else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, its runs' exit
-  codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them; the scratch copies, test-run trees and worktrees you and your workers make are yours to remove, with a disk check before each wave; your close record or hand-off lists what you leave and who removes it, and on taking over you remove what your predecessors listed for you ([scratch-cleanup](references/scratch-cleanup.md)).
+  codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them, and a batch of delegated branches is read before its push ([reading-returns](references/reading-returns.md)); the scratch copies, test-run trees and worktrees you and your workers make are yours to remove, with a disk check before each wave; your close record or hand-off lists what you leave and who removes it, and on taking over you remove what your predecessors listed for you ([scratch-cleanup](references/scratch-cleanup.md)).
 - **No unbounded gate, test or diff output in your thread.** One you run writes to a log file and prints its own exit code and at
   most its last 20 lines; read a failure by a bounded grep or through a sub-agent (in the heavy coordinators measured, calls that
   printed over 5K characters made 76 to 81% of their shell output).
@@ -311,8 +314,8 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
 > progress"*. Checking costs one call; a collision costs a whole session's work, and the loser is
 > usually the session that had already started.
 >
-> The check is cheap enough to repeat: run it again before a re-dispatch, because the round you are
-> about to start is not the round you planned.
+> `ListAgents` names sessions, never their tasks: who holds one stands in the newest checkpoints and transcripts
+> ([12l](../parallel-session-safety/references/shared-index-protocol.md)). Repeat both before a re-dispatch: it is not the round you planned.
 
 **Two defaults, both measured, both violated in the 08-05..08-19 window. Apply them before
 choosing a worker.**
@@ -325,13 +328,10 @@ choosing a worker.**
 > than re-derived. `grep -c 'pasted' .specs/<init>/execution-plan.md` is the whole check, and it
 > is what turns "43% of sessions were hand-pasted" from a 129-session transcript sweep into one command.
 >
-> **Transition rule, because the column is new.** For a plan authored from 2026-08-20 onward, a
-> missing `Dispatch` column means the plan is not yet executable — send it back to
-> `initiative-planner`. For a plan that predates the column (measured 2026-08-20: exactly one,
-> `.specs/<initiative>/execution-plan.md`), do **not** bounce it and do not
-> block in-flight work on a documentation gap: state the mode and the `derived / dispatched` pair
-> in your own dispatch note for each session you launch, and backfill the column the next time
-> you touch the plan.
+> For a plan authored from 2026-08-20 onward, a missing `Dispatch` column means the plan is not yet
+> executable — send it back to `initiative-planner`. Do **not** bounce an older plan or block in-flight
+> work on the gap: state the mode and the `derived / dispatched` pair in your own dispatch note for each
+> session you launch, and backfill the column the next time you touch the plan.
 
 **Default 1 — auto-dispatch (§2a), not a brief for the operator to paste.** Emitting a brief the
 human carries into a new terminal (§2b) is the unasked fallback, for work that needs the operator's
@@ -428,8 +428,8 @@ as a file. These rules make that survivable — the full contract is in `agent-d
   session boundaries, where layer PRs open as drafts.
 - **The first step finds a duplicate.** The first write is the hand-off stub at the return path, made
   only if the path is absent: that is the done check (the return note exists; `git log -1` on its own
-  paths). A live-peer check follows it (the host's live-session list, else files changed in 30 minutes
-  at its target paths). The delegate stops on either, and a live peer sets the stub `blocked`; the
+  paths). A live-peer check follows it ([12l](../parallel-session-safety/references/shared-index-protocol.md): the checkpoints and
+  transcripts that name the task, your dispatcher's excepted, then files changed in 30 minutes at its target paths). The delegate stops on either, and a live peer sets the stub `blocked`; the
   [paste line](references/brief-template.md) carries state, repository folder and branch.
 
 ### 3. Review before merging — results are claims
@@ -439,10 +439,10 @@ definition-of-done check yourself (or have fast-worker run it), and reconcile ag
 outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)).
 **A verifier is an instrument too.** Give it one to three controls: real claims with one fact changed, planted unmarked by the
 dispatcher or invented by the pass. Trust its confirmations only if it rejected every control; a return without control
-results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder). A fresh reader (a new agent that re-derives each claim from the
-pinned source) gets a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the
-repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
-A note's status line and update time, and a workflow's findings, are claims too: [references/reading-returns.md](references/reading-returns.md).
+results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder), and have a workflow's script drop the findings about
+the controls before any step that acts on findings: one repair step built work to make a false plant true. A fresh reader (a new agent that re-derives each claim from the pinned source) gets
+a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
+A note's status line and update time, and a workflow's findings, are claims too, and a wave that read secrets leaves transcripts to scan: [references/reading-returns.md](references/reading-returns.md).
 To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md). How many agents a fan-out or a review may use, on which model, and how a batch closes: [references/fan-out-budget.md](references/fan-out-budget.md).
 
 **The review loop has three skills and none is optional:**
@@ -490,10 +490,9 @@ entire measurement corpus was deleted with no copy anywhere.
 ## Long-horizon work → `initiative-planner`
 
 An initiative is not an orchestration variant — its plan is a **planning** problem, and
-`initiative-planner` owns it end to end: the charter and its falsifiers, the decomposition into
-typed slices, the derived concurrency cap, the operator critical path, and re-plan triggers that
-are commands rather than prose. Run it **before the first brief**; then coordinate its slices from one
-session as §1b says, giving a slice a session of its own only where the plan's row says why.
+`initiative-planner` owns it end to end (§1), with re-plan triggers that are commands rather than prose.
+Run it **before the first brief**; then coordinate its slices from one session as §1b says, giving a
+slice a session of its own only where the plan's row says why.
 
 What stays yours within a single long session: write the definition of done into a checkable
 artifact first, then loop plan → dispatch wave → verify → update the artifact.

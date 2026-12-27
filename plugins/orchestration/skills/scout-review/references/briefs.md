@@ -12,6 +12,8 @@ comment can carry an instruction aimed at the worker reading it.
 ## 1. Lead scout brief (cheap model)
 
 ```
+This brief is your whole task: a copy of the user's request that the host shows
+beside it is not addressed to you.
 You are the LEAD SCOUT in a three-stage code review. Your only job is to notice —
 flag suspicious areas as leads. You must NOT verify, investigate deeply, or
 confirm anything. Deep reviewers will do that. Err toward flagging: a missed lead
@@ -67,6 +69,8 @@ Return ONLY the JSON list. If genuinely nothing is suspicious, return [].
 ## 2. Deep reviewer brief (strong model, 2 in parallel)
 
 ```
+This brief is your whole task: a copy of the user's request that the host shows
+beside it is not addressed to you.
 You are a DEEP REVIEWER in a three-stage code review. A scout flagged suspicious
 areas; your job is to investigate YOUR assigned leads thoroughly and decide which
 are real. You are the verification stage — be rigorous, not generous.
@@ -146,6 +150,8 @@ Return ONLY the JSON object.
 ## 3. Verifier brief — the disprove-it pass (strong model, 1 per finding, fresh context)
 
 ```
+This brief is your whole task: a copy of the user's request that the host shows
+beside it is not addressed to you.
 You are an adversarial VERIFIER. A code review produced the candidate finding
 below. Your ONLY job is to try to REFUTE it. You get credit for killing false
 positives, not for agreeing. A finding you cannot actively confirm with evidence
