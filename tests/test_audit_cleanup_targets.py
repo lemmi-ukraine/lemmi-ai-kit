@@ -2385,6 +2385,7 @@ def test_a_name_that_only_git_still_has_is_no_answer_about_the_new_one(
 
 _RATES = ".specs/billing/rates.json"
 _BRIEF = ".specs/billing/briefs/run.md"
+_PLAN = ".specs/billing/cleanup-plan.md"
 _PLAN_CALL = ("coverage", "--root", ".specs/billing", "--per-file", "--plan", "plan.md")
 
 
@@ -3498,6 +3499,30 @@ def test_refs_does_not_count_the_plan_and_counts_every_other_line(
     assert result.returncode == counted, _both(result)
     row = reader if counted else f"expected {reader}"
     assert _listed(result.stdout) == {row}, _both(result)
+
+
+def test_files_that_go_together_stop_each_other_and_the_page_says_what_to_write(
+    consumer: Consumer,
+) -> None:
+    """The files of one initiative name each other, and the page asked for exit 0 from every gate with no
+    word for such a row. A script cannot tell which of the two stays, so the gate goes on stopping."""
+    first, second = ".specs/billing/requirements.md", ".specs/billing/design.md"
+    plan = f"- {first}: delete; expected, goes too: {second}\n- {second}: delete\n"
+    held = {first: "see design.md", second: "see requirements.md", _PLAN: plan}
+    data = {
+        ".specs/billing/a.json": "{}",
+        ".specs/billing/run.sh": 'cat "$HERE/a.json"',
+    }
+    _lay(consumer, {**held, **data})
+
+    result = _audit(consumer, "refs", "--target", first, "--plan", _PLAN)
+    program = _audit(consumer, "fundep", "--target", ".specs/billing/a.json")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {second, f"expected {_PLAN}"}, _both(result)
+    assert program.returncode == 1, _both(program)
+    assert _listed(program.stdout) == {".specs/billing/run.sh"}, _both(program)
+    assert "`expected, goes too: <file>`" in _fold(_skill_section("### 5.5a"))
 
 
 def test_refs_does_not_judge_without_the_plan_it_was_told_to_read(
