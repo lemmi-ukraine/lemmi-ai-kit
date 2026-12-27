@@ -1008,6 +1008,38 @@ def test_a_value_whose_quote_is_cut_off_is_masked_to_a_blank(
     assert _redact(f"password={quote}ab1c") == f"password={quote}[REDACTED]"
 
 
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize(
+    "text",
+    (
+        "password='{}\\' --user=me",  # a shell: the backslash is a sign like any other
+        "password = '{}\\\\'; next()",  # Python and JavaScript: it stands for one
+        "password=$'{}\\\\' run",
+        "ssh h 'mysql --password='\\''{}\\'\\'' -e 1'",
+        '$env:DB_PASSWORD = "{}\\"; run',  # PowerShell
+    ),
+)
+def test_a_value_that_ends_in_a_backslash_is_masked_to_its_end(
+    text: str, times: int
+) -> None:
+    before, behind = text.split("{}")
+    quote = "'\\''" if text.startswith("ssh") else "'"
+    for value in (f"{_VALUE} {_SECOND}", f"a b c {_VALUE}\\{quote} {_SECOND}"):
+        out = _redact(_in_json(text.format(value), times))
+        assert _VALUE not in out and _SECOND not in out, out
+        # JSON's backslashes can be masked too
+        assert out.startswith(_in_json(before, times).rstrip("\\\"'")), out
+        assert out.endswith(_in_json(behind, times).lstrip("\\\"'")), out
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+def test_a_value_with_no_end_is_not_masked_into_the_next_line(times: int) -> None:
+    """In JSON the lines of a text are one line, with `\\n` between them."""
+    behind = _in_json(' cd\nsay \\"it\\" and go on', times)
+    out = _redact(_in_json(f'password="{_VALUE}', times) + behind)
+    assert _VALUE not in out and out.endswith(f"[REDACTED]{behind}"), out
+
+
 @pytest.mark.parametrize(
     ("text", "masked"),
     (

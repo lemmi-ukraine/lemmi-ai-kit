@@ -659,8 +659,13 @@ def _quoted_values(text, depth=_SHELL_DEPTH):
     while match := QUOTED_VALUE_RE.search(text, at):
         at = match.start("value")
         value = match["value"]
-        if not match["end"]:  # cut off, so nobody knows its end: to the first blank after 4 characters
-            value = re.match(r"(?:.{4}\S*)?", value)[0]
+        if not match["end"]:
+            # Cut off, so nobody knows its end: to the first blank after 4 characters, and on to the last
+            # `\'` or `\"` if there is one, which can be a backslash and the end: `'<value>\'` in a shell.
+            # But not beyond a `\n`, which ends a line of a text in JSON.
+            value = re.match(
+                rf"(?:.{{4}}\S*)?(?:(?:(?!\\n).)*\\(?={match['quote']}))?", value
+            )[0]
         secret = next(
             secret for name, secret in _SECRETS_IN_QUOTES if name.search(match["name"])
         )
