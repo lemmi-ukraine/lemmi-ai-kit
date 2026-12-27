@@ -5002,6 +5002,19 @@ def audit_skills(
             )
             continue
         text = read_text(skill_dir / "SKILL.md")
+        # Lines are counted as `wc -l` counts them, newline characters only, so the figure
+        # a finding prints is the one an author measures, and a SKILL.md of exactly the cap
+        # passes. Characters are those of the text as read, with no byte-order mark and no
+        # CR of a CRLF ending, so one page has one figure on every machine. Both go out
+        # before the frontmatter is parsed: a page whose header is broken has a size too.
+        line_count = text.count("\n")
+        findings.append(
+            AuditFinding(
+                "INFO",
+                name,
+                f"SKILL.md: {line_count} lines by wc -l, {len(text)} characters",
+            )
+        )
         fields, error = parse_frontmatter(text)
         if fields is None:
             findings.append(
@@ -5098,9 +5111,6 @@ def audit_skills(
                 )
             )
 
-        # Counted as `wc -l` counts, newline characters only, so the figure a finding
-        # prints is the one an author measures, and a SKILL.md of exactly the cap passes.
-        line_count = text.count("\n")
         if line_count > MAX_SKILL_LINES:
             findings.append(
                 AuditFinding(
