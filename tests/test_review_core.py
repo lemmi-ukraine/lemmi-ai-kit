@@ -2029,6 +2029,16 @@ _FORBIDDEN = "changed, though the plan says not to modify: "
         ["Shared files NOT to modify:", "- src/app.py: CI reads it"],
         ["Must not change:", "- src/app.py: CI reads it"],
         ['"Files NOT to modify":', "- src/app.py: CI reads it"],
+        # A remark right behind the path, with nothing more in it.
+        ["- `src/user.py`, `src/app.py` (read only)"],
+        ["- src/user.py, src/app.py (read-only)"],
+        ["- `src/user.py`: a name, and `src/app.py`: do not touch"],
+        ["- src/app.py: do not touch, CI reads it"],
+        ["1. **src/app.py** \u2014 *unchanged*"],
+        ["- `src/app.py` must not be changed."],
+        ["- src/app.py is read only"],
+        ["| `src/app.py` | do not edit |"],
+        ["- `src/user.py` as in `src/app.py` (for reference)"],
         # A comment, a remark and a field that says `none` end no list.
         ["Files NOT to modify:", "- src/user.py", "# readers", "- src/app.py: no"],
         ["Files NOT to modify:", "- New files: none", "- src/app.py: no"],
@@ -2113,6 +2123,12 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
             "\u2705 Files to modify:",
             "src/app.py",
         ],
+        # A remark that says more is about something in the file, or about another one.
+        ["- src/app.py: do not touch the public API"],
+        ["- `src/app.py` (read only the first part, then change it)"],
+        ["- `src/app.py`: API unchanged"],
+        ["- `src/app.py` (do not touch `src/user.py`)"],
+        ["- `src/user.py` (read only), `src/app.py`"],
         # A field that names no file: the planned files below the next one were called forbidden.
         ["**Files NOT to modify:** \u2014", "", "**Tests:**", "- src/app.py"],
         ["**Files NOT to modify:** -", "", "**Files:**", "- src/app.py"],

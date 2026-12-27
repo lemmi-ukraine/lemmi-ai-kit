@@ -41,17 +41,17 @@ USAGE (from anywhere inside the repository)
                      nothing, and one output line counts those lines and shows the first ones.
                      A line is about its first path and the list that goes on from it. One that it
                      names further on (modify `src/a.py`, not `src/b.py`) is reviewed too, but it is
-                     no sign that the plan's work was done. A remark behind a path of the list is
-                     not read: in `src/a.py`, `src/b.py` (read only), a change of `src/b.py` alone
-                     counts as the plan's work. A file that the plan forbids is no such sign either:
-                     behind a label that begins its line, `Files NOT to modify` or `Do not touch:`,
-                     and in the list below it; in the section of such a heading (`##`, or one `#`
-                     with the word `files`); in the column of such a cell in a table's first row;
-                     right behind `do not touch` or `never edit`. Not so what stands behind `anything
-                     but` or `outside`. Emphasis on a word (`Files **NOT** to modify`) and a sign
-                     before the label change nothing, and `Do not touch` needs no colon on a line that
-                     holds no more. Other wording (`Leave alone:`, `Out of scope:`) forbids nothing.
-                     One output line names each changed file that is forbidden, itself or by a folder
+                     no sign that the plan's work was done. A file that the plan forbids is no such
+                     sign either: behind a label that begins its line, `Files NOT to modify` or `Do
+                     not touch:`, and in the list below it; in the section of such a heading (`##`,
+                     or one `#` with the word `files`); in the column of such a cell in a table's
+                     first row; right behind `do not touch` or `never edit`; right before a remark
+                     that says no more than that (`src/b.py` (read only), `src/b.py`: do not touch),
+                     the last path before it alone. Not so what stands behind `anything but` or
+                     `outside`. Emphasis on a word (`Files **NOT** to modify`) and a sign before the
+                     label change nothing, and `Do not touch` needs no colon on a line that holds no
+                     more. Other wording (`Leave alone:`, `Out of scope:`) forbids nothing. One
+                     output line names each changed file that is forbidden, itself or by a folder
                      above it, also when another line plans it. A plan that covers no other change
                      exits 2.
                      Such a list goes on behind a blank line with an item of its kind (`-`, `1.`, `- [ ]`)
@@ -333,6 +333,14 @@ _NEVER = re.compile(
     re.IGNORECASE,
 )
 _BUT = re.compile(r"\b(?:but|except|outside|other\s+than)\b", re.IGNORECASE)
+# Right behind a path, and nothing more: `(read only)`, `: do not touch`, but not `: do not touch its API`.
+_KEPT = re.compile(
+    r"[*_\s:,;(\[|\u2013\u2014-]*(?:(?:is|are|stays?|remains?)\s+)?"
+    r"(?:read[ -]only|unchanged|untouched|as\s+is|no\s+changes?|(?:for\s+)?reference(?:\s+only)?"
+    rf"|(?:(?:do|must|should|may|will)\s+not|don['\u2019]t|never|not(?:\s+to)?)\s+(?:{_VERB}|(?:be\s+)?{_DONE}))"
+    r"[*_]*\s*(?:$|[)\],;.|])",
+    re.IGNORECASE,
+)
 # The next label ends a list (`**Tests:** ...`); `src/a.py: ...` is a path with a note.
 _LABELLED = re.compile(rf"(?:{_SIGN}\s*)*(?:\*\*|__|[A-Z])[^`:/.()]*:(?:\W|$)")
 # A remark on the list ends nothing, wherever it stands: `NOTE: CI reads them`, `**Why:** ...`.
@@ -736,7 +744,11 @@ class _PlanReader:
             named = named or self.list_at(text, 0, loose=not row and "`" not in line)
             shift = behind + len(cell.rstrip()) - len(text)
             found += [
-                path._replace(start=path.start + shift, head=path.head + shift)
+                path._replace(
+                    start=path.start + shift,
+                    head=path.head + shift,
+                    end=path.end + shift,
+                )
                 for path in named
             ]
             behind += len(cell) + 1
@@ -976,6 +988,7 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
             it
             for it in named
             if it.head in never
+            or _KEPT.match(line, it.end)
             or (
                 (
                     below
