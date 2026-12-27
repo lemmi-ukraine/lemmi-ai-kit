@@ -1139,7 +1139,9 @@ lemmi-ai-kit-core@lemmi --scope project` refreshed Core in the 2026-09-14
 check. Use the original installation scope; `claude plugin install` alone
 reported that the existing pack was already installed. On Codex,
 `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core. Native plugin
-controls also manage each pack's enabled state.
+controls also manage each pack's enabled state. On Claude Code one update command
+moves one install of one pack: to bring every install up to date, ask a session to
+"update the kit" ([the steps](../plugins/core/skills/kit-setup/references/updating-plugins.md)).
 
 **Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python
 that runs Core's hooks, its file-search server and the skills' scripts; item 5

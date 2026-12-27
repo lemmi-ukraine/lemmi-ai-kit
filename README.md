@@ -489,7 +489,7 @@ remain subject to your authorization.
 
 #### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict
+- **When:** Work at any completion event: a finished task of any size, work done after the last review, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict
 - **Skill:** Core · [post-task-review](plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
@@ -505,12 +505,12 @@ flowchart TB
     b --> c["documentation impact, with doc updates"]
     c --> d["learnings into .ai/learnings/"]
     d --> e["close self-challenge"]
-    e --> f["report"]
-    f --> g["Safe to close line from git"]
+    e --> g["Safe to close line from git"]
+    g --> f["report, close state first"]
 ```
 
-It runs through without stopping for your approval. You read the report's step inventory first,
-and its last line is printed by a script that reads git, pasted as printed.
+It runs through without stopping for your approval. The report opens with a line printed by a
+script that reads git, pasted as printed, and the step inventory under it.
 
 </details>
 

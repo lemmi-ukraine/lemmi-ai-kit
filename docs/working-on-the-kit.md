@@ -1322,9 +1322,11 @@ installs in `claude plugin list`). `claude plugin update <id> -s project` update
 whose path equals the working directory as the process received it, so the answer proves
 only the path it names; measured 2026-12-02, ten updates aimed at lowercase paths all gave
 it for rows already updated while 8 lowercase rows stayed on old stamps. After an update,
-compare every row's version with the manifests', and reach a lowercase-drive row with a
-launcher that passes the directory string untouched (`System.Diagnostics.ProcessStartInfo`
-did; PowerShell's `Start-Process -WorkingDirectory` rewrote the drive letter).
+compare every row's version with the manifests' (kit-setup's
+[updating-plugins.md](../plugins/core/skills/kit-setup/references/updating-plugins.md) has a script
+for that), and reach a lowercase-drive row with a launcher that passes the directory string
+untouched (`System.Diagnostics.ProcessStartInfo` did; PowerShell's `Start-Process -WorkingDirectory`
+rewrote the drive letter).
 
 A third reason, seen on a Mac with Claude Code 2.1.341, is a pack installed at two scopes: without
 `--scope` the command updates the most specific one, while the host loads the first matching install row,

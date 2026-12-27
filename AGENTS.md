@@ -165,7 +165,7 @@ are in their own sections below.
 
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
-1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, a script of the `post-task-review` skill: load that skill when the task begins, and start the script with the command in its `references/effort-weights.md`) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. See the `post-task-review` skill.
+1. **Post-task review** (every completion event: a finished task of any size, work done after the last review, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, a script of the `post-task-review` skill: load that skill when the task begins, and start the script with the command in its `references/effort-weights.md`) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. See the `post-task-review` skill.
 2. **Learnings extraction** (all tasks) — Extract project-level findings into `.ai/learnings/`. See the `task-learnings` skill.
 3. **Documentation updates** — If any modified files affect docs (per the project's own code-to-docs matrix, else the sample in `references/doc-impact-matrix.md` in the `post-task-review` skill), update the affected documentation.
 4. **Rebuild/restart** — not needed. This repository runs no long-lived services; it ships a plugin and a support CLI, both of which take effect on the next invocation.
@@ -227,7 +227,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 
 ### Post-task review
 Uses: post-task-review (workflow), task-learnings (task), commit-message (task)
-- Run the post-task review at every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off. A close with no changed files still runs every step at the task's close, reading the report's claims where there is no diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only (`review_weight.py`, see `references/effort-weights.md` of the `post-task-review` skill). Inside a workflow skill, run it as its own top-level step after that workflow ends (a workflow skill is never invoked from inside another).
+- Run the post-task review at every completion event of the checklist above. A close with no changed files still runs every step at the task's close, reading the report's claims where there is no diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only (`review_weight.py`, see `references/effort-weights.md` of the `post-task-review` skill). Inside a workflow skill, run it as its own top-level step after that workflow ends (a workflow skill is never invoked from inside another).
 - Step 0: dependency and blast radius — list the dependents of every changed symbol and mark each checked or unknown, before the code review (see the `post-task-review` skill).
 - Steps 1–6: code review and convention compliance (see the `post-task-review` skill).
 - Step 7: documentation impact analysis — check and update affected docs.
@@ -254,8 +254,8 @@ Uses: orchestrate (workflow), agent-delegate (task)
   each other's answers, then synthesize.
 - A session or worker that may write files, on a task that may outlive its turn, its context or its usage window (a
   wave, a delegated task, a hand-off), writes a checkpoint to the file its brief or hand-off names, else to a notes
-  file it creates: a sub-agent from its first three tool calls on, a session at each milestone and at the latest every
-  hour (starting values, uncalibrated). It says what is done, what is left, where the results are, and the next wake
+  file it creates: a sub-agent once it has read its brief, after each finished item and before a long step; a session
+  at each milestone and at least hourly. It says what is done, what is left, where the results are, and the next wake
   condition. One stopped by a usage limit, a network error or a crash resumes from its latest checkpoint, re-checked
   by command, and loses only the work since (Orchestration pack: `agent-delegate` worker preamble, section 3).
 - Pass an explicit `model` on every sub-agent call, because a call that names none inherits its
@@ -481,8 +481,8 @@ paths and nothing else" above is about sessions that write here.
   test that pins its wording: see Testing model); the gates need a clone with its own `uv sync --dev`
   venv, because an export has no git and fails tests on both sides (7 of 103 and 23 of 869 existing
   tests did).
-- **Read the usage window before a wave, and have every worker and session save a checkpoint to a
-  file at each milestone and at the latest every hour, a worker from its first three tool calls on.**
+- **Read the usage window before a wave, and have every worker save a checkpoint to a file once it
+  has read its brief, after each finished item and before a long step, a session at least hourly.**
   Two of three workers died to usage-limit and access errors mid-wave, a worker that dies returns
   exactly what one that found nothing returns, and usage limits stopped 311 of 978 sub-agents
   (2026-12-03 window). With no usage reading, start one pilot and grow the wave as agents return
