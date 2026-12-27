@@ -1253,6 +1253,16 @@ def _fetch_and_switch(config: Path) -> str:
     )
 
 
+def _has_packs(store: Path) -> bool:
+    """Whether the git folder `store` holds a pack, or the part of one that a killed fetch left. A folder
+    that may not be listed raises the system's error, which stops the run: `Path.glob` gives nothing for
+    it, on some versions of Python below a closed folder too, and the clone would be called ready."""
+    try:
+        return any("pack" in name for name in os.listdir(store / "objects" / "pack"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
 def _unfinished(folder: Path) -> str:
     """The way out of a clone in `folder` that git did not finish, or "" for one it did, read from its
     `.git` with no git run. git writes its list of files, `index`, at the end of a checkout, so a clone
@@ -1302,7 +1312,7 @@ def _unfinished(folder: Path) -> str:
         )
     # git gives `HEAD` this name while a clone fetches; an older git leaves only what it fetched.
     fetching = branch == b"refs/heads/.invalid"
-    if refs or fetching or any((store / "objects" / "pack").glob("*pack*")):
+    if refs or fetching or _has_packs(store):
         return (
             "git stopped before it checked a branch out; wait while a git clone still runs in the "
             "folder, then "
