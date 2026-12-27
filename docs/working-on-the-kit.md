@@ -748,9 +748,9 @@ three flow-mapping scripts, the same 32 before a linting round and after it.
 
 Before a branch is frozen, compare the changed files (`git diff --name-only --no-renames <base>`) with
 the three lists, check each one that a list names by its path at the base and at the tip,
-as above, and plant one error to show that the comparison can see it. Read the matrix in
-`.github/workflows/ci.yaml` too, for a Python that the local gates do not run (3.15 today,
-in a cell that blocks nothing), and run the changed files' tests on it. One branch's green
+as above, and plant one error to show that the comparison can see it. Run the changed files'
+tests on the newest Python too, with the last command of the list in `AGENTS.md`: CI's job
+`newest-python` blocks, and the other local gates run the pinned Python. One branch's green
 gates were read as the whole of CI until the last review step: 6 of its 39 Python files
 stood on a list, and one held 28 new type findings.
 
@@ -906,19 +906,22 @@ Windows. The suite still carries Windows branches.
 
 ## The portability report
 
-CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
-`.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
-request and every push to `main`. A third cell runs it on Linux with the newest Python, `3.15`, a
-literal raised by hand: it changes only its Python from `checks`. That cell starts in the second row
-of the table below: the eight tests that failed on 3.15 count as its own failures, fixed by the
-change that added it, so after 10 counted runs in a row with no failure a pull request may make it a
-gate. The job carries `continue-on-error`, so nothing it finds fails a run, though GitHub can still
-show a red mark beside a cell. Each uv command in the job names the cell's Python with `--python`,
-never with `UV_PYTHON`: a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the
-suite's own nested `uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also
-fails when the flag moves from the job to a step, where the cell would show green while its suite
-fails, and when a cell changes both its system and its Python from `checks`, or neither: a cell that
-changes one of the two names its cause when it turns red.
+CI's gates run on Linux: the job `checks` with the Python that `.python-version` pins, and the job
+`newest-python` with the newest one, `3.15`, a literal raised by hand. The second was a cell of this
+report until it met the second row of the table below. `tests/test_ci_workflow_policy.py` fails when
+a run could pass over it: `continue-on-error` or an `if:`, on the job or on a step, or a
+command that names no Python or the pinned one. A newer Python than the job's starts as a cell of the
+report, with no counted runs.
+
+The `portability` job in `.github/workflows/ci.yaml` runs the same suite on Windows and macOS with the
+pinned Python, on every pull request and every push to `main`. The job carries `continue-on-error`, so
+nothing it finds fails a run, though GitHub can still show a red mark beside a cell. Each uv command in
+the job names the cell's Python with `--python`, never with `UV_PYTHON`: a bare `uv run` goes back to
+the pinned Python, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.
+`tests/test_ci_workflow_policy.py` fails on either slip. It also fails when the flag moves from the job
+to a step, where the cell would show green while its suite fails, and when a cell changes both its
+system and its Python from `checks`, or neither: a cell that changes one of the two names its cause
+when it turns red.
 
 Before the suite, each cell runs `tests/test_interpreter_traps.py` as a step of its own, `Interpreter
 trap test`, with a 10-minute limit. That test starts the hooks, the search server, the form the skills
@@ -926,7 +929,7 @@ print for their scripts and the flow check's helper in front of files a project 
 the Python that runs the kit's own code, and the last two also with a `PYTHONPATH` set that names a
 module. Inside the suite its result would be easy to miss, since the Windows suite has known failures
 and a long log, so it gets its own step; the suite step still runs after it, whatever it shows, with
-a limit of 120 minutes. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
+a limit of 180 minutes. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
 the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
 server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
 `scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
@@ -959,7 +962,7 @@ inside itself, which reads as one more failure of the cell.
 While the run is still going, the first command already shows each finished job's result, and the same
 JSON holds every step's (`.jobs[].steps`). The second, like the API's log address, answers "still in
 progress; logs will be available when it is complete" until the whole run ends, also for a cell that
-failed long ago: plan the log read after the slowest cell, Windows, at about 45 minutes (2026-12-22).
+failed long ago: plan the log read after the slowest cell, Windows, at about two hours (2026-12-26).
 To save a log through `gh api`, pass `--allow-escape-sequences`.
 
 To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
@@ -992,7 +995,8 @@ Each cell is judged alone:
 
 A cell whose system or Python changes starts its count again. A cell that becomes a gate moves to a
 job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
-to name its command.
+to name its command. Tell whoever merges the new job's name: a merge that waits for `checks` alone
+does not wait for the new gate.
 
 ## Git refs and clones
 

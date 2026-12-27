@@ -45,6 +45,19 @@
 - **Files:** `plugins/orchestration/skills/branch-diff-review/SKILL.md` and its `references/findings-report-format.md`, `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `plugins/orchestration/skills/stacked-pr-planner/references/layer-mechanics.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `tests/test_fork_clone_pages.py`, `tests/test_pr_comment_resolver_fork_fetch.py`, `docs/upstream-sync.toml`, Core's and Orchestration's `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `branch-diff-review`, `pr-comment-resolver`, `stacked-pr-planner` and stacked pull request work in a clone of a fork; every hand-off
 
+### INFRA-MODIFIED: a test that fails only on Python 3.15 now fails CI
+- **What:**
+  - the Linux cell with Python 3.15 leaves the `portability` report and becomes a job of its own, `newest-python`, with no `continue-on-error`. The Windows and macOS cells stay a report that blocks nothing;
+  - `tests/test_ci_workflow_policy.py` fails when that job, or a step of it, carries `continue-on-error` or an `if:`, and when it runs on another system than `checks`, or names no Python or the pinned one;
+  - the trap test has no step of its own in the new job: it runs inside the suite, as in `checks`;
+  - `AGENTS.md` and `CONTRIBUTING.md` list the new command and say how to run it without rebuilding `.venv`;
+  - `.github/dependabot.yml` sets `labels: []` for both ecosystems: it asked for a label `dependencies` that the repository does not have, and Dependabot said so in a comment on each of its 12 pull requests;
+  - in the `portability` report the suite's step may take 180 minutes, not 120. The old limit cut 20 of the 64 Windows runs of 2026-12-26, the worst at 88% of its tests. By their progress, the cut runs needed up to about 136 minutes.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, and a change that broke only the newest one passed CI. The rule in `docs/working-on-the-kit.md`, "The portability report", asks for 10 clean runs in a row on `main`. By the evening of 2026-12-26 the cell had finished 91 times there, each time with success. With the flag put on the new job by hand, every earlier policy test still passed, so a rule of its own holds it.
+- **Limits:** a merge that waits for `checks` alone does not wait for the new job, so whoever merges reads both. The new job is the slower one: over 60 finished runs on `main` since 2026-12-25 the cell took 29 minutes on average, and `checks` 22.
+- **Files:** `.github/workflows/ci.yaml`, `.github/dependabot.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/syncing-from-upstream.md`, `tests/test_ci_workflow_policy.py`, `tests/test_ci_gates_documented.py`
+- **Affected workflows:** every CI run of this repository; nothing an adopter installs
+
 ### SKILL-MODIFIED: the run status of the team change page covers `gh pr create`, and the sync record holds two missing notes
 - **What:** `team-progress/references/sharing-a-change.md` and the "Not verified" line of `docs/adoption-guide.md` say that the `gh pr create` of step 7 ran on GitHub as printed, on 2026-12-26. The `parallel-deep-research` row of `docs/upstream-sync.toml` gains a note for each of two changes to its Phase 1 step 5.
 - **Why:** both pages said the command had run only in another form, and without the notes the next sync from upstream would have dropped the two changes: no gate reads the notes.
