@@ -1165,6 +1165,11 @@ def test_a_clone_killed_in_its_fetch_is_finished_by_the_printed_commands(
     run = cli(capsys, "status", project)
     line = service_line(run)
     assert line.startswith("orders: present, without its files: "), run.out
+    # A clone that is still fetching looks the same. The words name no command, so none is taken for one.
+    assert (
+        "wait while a git clone still runs in the folder, then run in that folder"
+        in line
+    )
     assert run.code == 1
     commands = printed_git(line)
     assert commands == [

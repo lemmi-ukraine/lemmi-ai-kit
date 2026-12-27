@@ -1137,7 +1137,9 @@ def _never_written(
     never wrote: their entries hold no time, which git notes when it writes a file or finds it. A file
     that was deleted keeps its time until the deletion is staged and taken back. And whether these are
     all the files of the list that belong in the folder. Not read, and then no file is named: a list in
-    git's version 4, which a setting asks for, and one that is damaged."""
+    git's version 4, which a setting asks for, and one that is damaged. With `core.splitIndex` a part of
+    the list lies in a second file, which is not read: files there are missed, and whether all are
+    missing is told of the rest alone."""
     found: list[str] = []
     every = True
     if index[:4] != b"DIRC" or int.from_bytes(index[4:8]) not in (2, 3):
@@ -1206,7 +1208,8 @@ def _plain_settings(config: Path) -> dict[tuple[str, str], str]:
 def _since_clone(store: Path) -> tuple[bool, bool]:
     """By git's own log of `HEAD`: whether nothing touched `HEAD` since `git clone`, and whether it is
     still at the commit that was cloned, as after `git reset` or a new branch. After a commit, a pull
-    or a stash, a file that git's list holds with no time is mostly one a member deleted."""
+    or a plain `git stash`, a file that git's list holds with no time is mostly one a member deleted.
+    git notes no stash by path there, and in a clone made with `-b <tag>` none at all."""
     log = (_read(store / "logs" / "HEAD") or b"").splitlines()
     if not log or b"\tclone: from " not in log[0]:
         return False, False
@@ -1260,7 +1263,9 @@ def _unfinished(folder: Path) -> str:
     A clone of a repository with no commit lacks no file. Not seen: a clone without the list whose
     branches git keeps in `reftable`; one that lacks a part of its files after `git add`, `git reset`,
     `git stash`, a forced checkout or a new branch, or whose log of `HEAD` is switched off or has
-    expired; a file that was cut off; and what `_never_written` does not read."""
+    expired; a file that was cut off; and what `_never_written` does not read. A finished new clone is
+    taken for such a one after a deletion that was staged, or stashed where git does not note it
+    (`_since_clone`), and taken back; the text names that cause."""
     store = folder / ".git"
     settings = _plain_settings(store / "config")
     if settings.get(("extensions", "worktreeconfig")) == "true":
@@ -1299,7 +1304,8 @@ def _unfinished(folder: Path) -> str:
     fetching = branch == b"refs/heads/.invalid"
     if refs or fetching or any((store / "objects" / "pack").glob("*pack*")):
         return (
-            "git stopped before it checked a branch out; "
+            "git stopped before it checked a branch out; wait while a git clone still runs in the "
+            "folder, then "
             f"{_fetch_and_switch(store / 'config')}{busy}"
         )
     return ""

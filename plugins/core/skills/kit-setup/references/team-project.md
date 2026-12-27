@@ -651,12 +651,14 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
      deleted them, leave it so: the line goes with their next commit. Else run its commands in that folder on
      their yes, in the order of the line. They leave a file that is there as it is, and `checkout-index` then
      ends with 1. Take them and not the one git proposes, which leaves every file marked as deleted. In a clone
-     made with `--sparse` they write every file.
+     made with `--sparse` they write every file. In one made with `--filter`, `checkout-index` fetches the files
+     one by one, which can take long.
   2. An `error:` or `fatal:` line of any of them names what still stops git, and why. Show it, word for word,
      take the cause away and run the commands again from the one that printed it.
   3. `git status` must name nothing but what the member changed. A file it calls modified that nobody changed
      was cut off when git stopped: on the member's yes, `git restore -- <file>` writes it anew.
-  4. Run `status` again. The clone is done when it says `present` and step 3 found nothing more.
+  4. Run `status` again. The clone is done when it says `present`, or for the team project itself when its line
+     is gone, and step 3 found nothing more.
 
   The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
   `git restore` with `--staged` and `--worktree` finished one such clone.
