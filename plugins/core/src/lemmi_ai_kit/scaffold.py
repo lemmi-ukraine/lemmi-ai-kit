@@ -520,11 +520,16 @@ def plan(
 
 def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
     """The docs home `given` on the command line, checked as the team kit file's is. Raises
-    `ValueError` when it cannot be used, or when that file stays and names another one."""
+    `ValueError` when it cannot be used, or when that file stays and names another one or cannot be
+    looked at, as behind a link that loops."""
     home, refused = _checked_docs_home(target, given)
     if home is None:
         raise ValueError(refused)
-    other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    try:
+        other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    except CouldNotMeasure as problem:
+        where = shown(problem.path, target)
+        raise ValueError(f"{where}: {problem.what}") from None
     if other:
         raise ValueError(other)
     return home

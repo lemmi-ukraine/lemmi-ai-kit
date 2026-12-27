@@ -471,6 +471,22 @@ def test_a_link_that_keeps_the_team_kit_file_away_is_to_be_repaired_first(
         assert team_project.read_team_kit(project).docs_home == "docs"
 
 
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=" ".join)
+def test_a_link_loop_on_the_way_to_the_team_kit_file_ends_the_run_with_one_line(
+    root: Path, capsys: pytest.CaptureFixture[str], dry: Sequence[str]
+) -> None:
+    """Nobody can tell whether that file names another docs home, so nothing is written."""
+    project = new_project(root, "parent")
+    (project / ".ai").symlink_to(".ai")
+    before = sorted(os.listdir(project))
+    run = scaffolded(capsys, project, "--docs-home", "docs", *dry)
+    assert (run.code, run.err) == (2, ""), run.out + run.err
+    (line,) = run.lines
+    assert line.startswith("error: could not measure: .ai/team-kit.toml: "), line
+    assert line.endswith("; nothing written"), line
+    assert sorted(os.listdir(project)) == before
+
+
 def _a_file(project: Path) -> None:
     write(project / "docs", "not a folder\n")
 
