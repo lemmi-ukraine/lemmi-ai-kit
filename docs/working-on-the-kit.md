@@ -1596,10 +1596,33 @@ far.
 A patch to a skill whose `direction` in `docs/upstream-sync.toml` is `upstream-origin`
 adds a dated `Local override, <date>:` note to that skill's row in the same commit,
 saying what changed and ending with `Re-apply on the next sync`; without it the next sync
-silently drops the patch. No test enforces the note, and only the session that lands the
-patch can write it, because a patch built in an export of the skill files does not hold
-`docs/upstream-sync.toml`. Write it as the upstream-sync record step of the
-[integration order](#landing-a-batch-of-patches): after the fixes, before the stamp.
+silently drops the patch. Only the session that lands the patch can write it, because a
+patch built in an export of the skill files does not hold `docs/upstream-sync.toml`.
+Write it as the upstream-sync record step of the
+[integration order](#landing-a-batch-of-patches): after the fixes, before the stamp, and
+re-read each note there beside the final diff.
+
+`tests/test_upstream_sync_notes.py` checks the note by ancestry, not by date: it fails when a
+commit changes a file in an `upstream-origin` skill's folder and no commit that changes that
+skill's row is the same commit or a descendant of it. A row changes when it differs from the
+row in every parent, so a merge that keeps one side's row covers nothing. A note that only
+changes form, a string turned into a list of the same words, is no change, and an empty `base`
+reads as the pin, so a sync that moves the pin changes every row without a `base` of its own.
+A commit that only moves the folder from another `skills/` folder, every file unchanged, is
+not judged. The test needs the full history and fails on a shallow clone, never skips; run it
+alone with `uv run pytest -q --basetemp <scratch>/pt tests/test_upstream_sync_notes.py`. It
+cannot see whether a later entry describes the change, which is why the re-read above stays:
+an entry about another change covers it too. Nor does it see uncommitted work, the changelog
+(still checked by hand), history before a folder took its current path, whether a sync carried
+a patch (a pin move covers every earlier commit of each row without a `base`), or whether a
+commit was a kit patch or a carry; and a row change on a side branch whose merge kept the
+other side's record goes unread, which can only raise a false alarm. Its message names both
+remedies, each one dated entry in the skill's note: `Local override, <date>:` for a kit patch,
+in a commit after the listed one, and `Carried <date>: <upstream ref>` for upstream text
+carried by hand while the pin stays put, as
+[section 6 of the sync guide](syncing-from-upstream.md#6-known-outstanding-debt) says. A branch
+that forked before main's later note for that skill reports it until it is joined with main.
+
 A note for a change that replaces guidance an older override added names the override it replaces,
 by its date, or a sync that re-applies every note brings the deleted guidance back. A plan's landing
 step lists the integration order's items one by one, the upstream-sync record included, instead of
