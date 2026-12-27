@@ -3594,6 +3594,267 @@ def test_a_worktree_in_a_folder_that_cannot_be_opened_is_named(
     }, _both(result)
 
 
+# Up to Python 3.13 `is_dir()` and its like of a Path raise an error for what lies in a folder that this user may
+# not enter; from 3.14 on they say False, as for a path that is not there. Each row: the call, the closed folder with
+# its mode, what the answer has to hold, and a link that leads into the folder beside the project.
+_DENIED = "[Errno 13] Permission denied"
+_UNSEEN = "could not measure RATES: 1 file(s) or folder(s) could not be opened"
+_ASIDE = "../aside"
+_CLOSED: dict[str, tuple[str, str, int, str, tuple[str, str] | None]] = {
+    "census, the root": (
+        "census --root .specs/billing",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "census, the root in a shut folder": (
+        "census --root .specs/billing",
+        ".specs",
+        0,
+        _DENIED,
+        None,
+    ),
+    "census, a repository below": (
+        "census --root .specs",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/mail/.git", "clone/.git"),
+    ),
+    "kinds, the root": ("kinds --root .specs/mail", ".specs", 0o444, _DENIED, None),
+    "kinds, a folder below": (
+        "kinds --root .specs",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "kinds, its own list": (
+        "kinds --root .specs/billing",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/billing/cleanup-kinds.txt", "kinds.txt"),
+    ),
+    "kinds, its own list beside a named one": (
+        "kinds --root .specs/billing --manifest kinds.txt",
+        _ASIDE,
+        0,
+        _DENIED,
+        (".specs/billing/cleanup-kinds.txt", "kinds.txt"),
+    ),
+    "coverage, the folders": (
+        "coverage --root .specs --plan plan.md",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "coverage, the root": (
+        "coverage --root .specs/billing --plan plan.md",
+        ".specs",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "coverage, the plan": (
+        "coverage --root .specs --plan way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+    "coverage by file, a folder below": (
+        "coverage --per-file --root .specs --plan plan.md",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "evidence, the specs": (
+        "evidence --symbol RATES",
+        ".specs",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, a spec": (
+        "evidence --symbol RATES",
+        ".specs/billing/briefs",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, a folder in a spec": (
+        "evidence --symbol RATES",
+        ".specs/mail/deep",
+        0o444,
+        _UNSEEN,
+        None,
+    ),
+    "evidence, the folder of the specs": (
+        "evidence --symbol RATES --spec-root way",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way", "specs"),
+    ),
+    "refs, a folder below": (
+        f"refs --target {_BRIEF}",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "refs, a target in a folder of it": (
+        "refs --target .specs/mail/deep/note.md",
+        ".specs/mail",
+        0,
+        f"Git gave no answer: {_DENIED}",
+        None,
+    ),
+    "refs, the plan": (
+        f"refs --target {_BRIEF} --plan way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+    "refs, the folder to search": (
+        f"refs --target {_BRIEF} --within .specs/mail/deep",
+        ".specs/mail",
+        0,
+        _DENIED,
+        None,
+    ),
+    "extraction, a folder below": (
+        f"extraction --target {_BRIEF}",
+        ".specs/mail",
+        0o444,
+        _DENIED,
+        None,
+    ),
+    "extraction, the target": (
+        "extraction --target way.md",
+        _ASIDE,
+        0,
+        _DENIED,
+        ("way.md", "plan.md"),
+    ),
+}
+
+
+def _beside_a_closed_folder(consumer: Consumer) -> Path:
+    """A project whose gates pass or find something, and the folder beside it that links lead into."""
+    aside = consumer.repo / _ASIDE
+    _repository(aside / "clone")
+    for name in ("plan.md", "kinds.txt", "specs/mail/spec.md"):
+        _write(aside, name, "x\n")
+    return _lay(
+        consumer,
+        {
+            _BRIEF: "do it",
+            ".specs/billing/topology.md": "- briefs/run.md: D-3",
+            ".specs/mail/deep/note.md": "nothing",
+            "src/a.py": "RATES = {}",
+            "plan.md": ".specs/billing and .specs/mail go",
+            "kinds.txt": "result: *.odd",
+        },
+    )
+
+
+@_modes_hold
+@pytest.mark.parametrize(
+    ("call", "closed", "mode", "says", "link"),
+    list(_CLOSED.values()),
+    ids=list(_CLOSED),
+)
+def test_a_gate_says_what_it_may_not_look_at(
+    consumer: Consumer,
+    call: str,
+    closed: str,
+    mode: int,
+    says: str,
+    link: tuple[str, str] | None,
+) -> None:
+    """On Python 3.14 and later most of these passed, or said that a path that is there is not."""
+    repo = _beside_a_closed_folder(consumer)
+    if link is not None:
+        (repo / link[0]).symlink_to((repo / _ASIDE).resolve() / link[1])
+
+    free = _audit(consumer, *call.split())
+    (repo / closed).chmod(mode)
+    try:
+        result = _audit(consumer, *call.split())
+    finally:
+        (repo / closed).chmod(0o755)
+
+    assert result.returncode == 2 and says in result.stdout, _both(result)
+    assert not result.stderr and says not in _both(free), _both(result) + _both(free)
+
+
+@_modes_hold
+def test_a_repository_around_whose_git_folder_is_closed_is_searched(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    """Its record calls the brief open. On Python 3.14 and later that repository was none, and the
+    brief was SPENT."""
+    repo = _beside_a_closed_folder(consumer)
+    _write(tmp_path, "roadmap.md", f"{repo.name}/{_BRIEF} is still open\n")
+    (tmp_path / ".git").symlink_to(tmp_path / "aside/clone/.git")
+    (tmp_path / "aside").chmod(0)
+    try:
+        result = _audit(consumer, "extraction", "--target", _BRIEF)
+    finally:
+        (tmp_path / "aside").chmod(0o755)
+
+    assert result.returncode == 1 and "STOP" in result.stdout, _both(result)
+    assert "roadmap.md:1: " in result.stdout, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("way", ["the shell's folder", "the project's .specs"])
+def test_a_way_to_the_working_folder_that_may_not_be_looked_at_stops_the_gate(
+    consumer: Consumer, tmp_path: Path, way: str
+) -> None:
+    """Such a way may show the project around it. On Python 3.14 and later the gate passed without it."""
+    repo = _beside_a_closed_folder(consumer)
+    script, env = consumer.script, {"PWD": repo.as_posix()}
+    if way == "the shell's folder":
+        (tmp_path / "aside/way").symlink_to(repo)
+        env = {"PWD": (tmp_path / "aside/way").as_posix()}
+    else:
+        _write(repo, "tools/audit.py", _script_text(consumer))
+        shutil.rmtree(repo / ".specs")
+        (repo / ".specs").symlink_to(tmp_path / "aside/specs")
+        script = repo / "tools/audit.py"
+    (tmp_path / "aside").chmod(0)
+    try:
+        result = _audit(
+            Consumer(script, repo), "evidence", "--symbol", "RATES", env=env
+        )
+    finally:
+        (tmp_path / "aside").chmod(0o755)
+
+    assert result.returncode == 2 and _DENIED in result.stdout, _both(result)
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows says of such a name that it is none"
+)
+def test_a_list_whose_name_is_too_long_is_no_missing_list(consumer: Consumer) -> None:
+    """On Python 3.14 and later the gate passed by its own rules, as if no list had been named."""
+    _beside_a_closed_folder(consumer)
+    call = ("kinds", "--root", ".specs/billing", "--manifest", "n" * 300)
+
+    result = _audit(consumer, *call)
+
+    assert result.returncode == 2 and "could not measure" in result.stdout, _both(
+        result
+    )
+
+
 def test_an_answer_says_that_git_gave_no_list_of_worktrees(consumer: Consumer) -> None:
     """Git may refuse a repository that belongs to another user, and the answer named no worktree at all."""
     repo = _lay(consumer, {_BRIEF: "x"})
