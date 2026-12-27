@@ -913,12 +913,15 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
 - Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`. The quote
   after the name and its sign always opens the value, and the next same quote that is not escaped (`\"`,
-  `""`) ends it, whatever other signs stand between and whatever quotes stand before the name. After
-  SECRET, PASSWORD, PWD and CRED a value needs 4 characters; after TOKEN and API_KEY, ACCESS_KEY,
-  AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter; after another KEY 16, with a digit, a small and
-  a capital letter. Two things stay, each only as the whole value: a placeholder (`<password>`,
-  `${NAME}`, `$NAME`, `$(command)`, `{{ name }}`, `{name}`, `***`, `...`), and after the name
-  `credentials` the words `include`, `same-origin` and `omit`, which a browser's `fetch` takes there.
+  `""`) ends it, whatever other signs stand between and whatever quotes stand before the name. In a
+  command that stands in single quotes itself, a shell writes a single quote as `'\''` or `'"'"'`: each of
+  these opens and ends a value too, as in `ssh h 'mysql --password='\''…'\'''`, and so it does in a command
+  inside that command, and in one inside that. After SECRET, PASSWORD, PWD and CRED a value needs 4
+  characters; after TOKEN and API_KEY, ACCESS_KEY, AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter;
+  after another KEY 16, with a digit, a small and a capital letter. Two things stay, each only as the whole
+  value: a placeholder (`<password>`, `${NAME}`, `$NAME`, `$(command)`, `{{ name }}`, `{name}`, `***`,
+  `...`), and after the name `credentials` the words `include`, `same-origin` and `omit`, which a browser's
+  `fetch` takes there.
 - Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
   something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
   `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`); a number or a list in JSON; a

@@ -401,6 +401,16 @@ QUOTED_VALUE_RE = re.compile(
     r"|(?!\\*+(?P=quote))(?:\\++|[^\\\r\n]))*+)(?P<end>(?P=slashes)(?P=quote))?"
 )
 _QUOTED_MARK = "[REDACTED]"
+# A command in single quotes holds a single quote as `'\''` or `'"'"'`: the shell ends the quotes, takes
+# one quote, and begins them again. So a password in single quotes in such a command begins and ends with
+# that: `ssh h 'mysql --password='\''<value>'\'''`. In a command inside that command each of these quotes is
+# written so once more; _SHELL_DEPTH says how many such commands are looked into. In a string of a program
+# backslashes can stand before each of the signs, as in `\'"\'"\'`; read from each of a run of them, more
+# than a few would take minutes.
+_SHELL_QUOTE_RE = re.compile(
+    r"(?P<quote>\\{0,7}')(?:\\+(?P=quote)|(?P<sign>\\*\")(?P=quote)(?P=sign))(?P=quote)"
+)
+_SHELL_DEPTH = 3
 # Which value is a secret, by its name: the first name that fits says how a value has to look. In
 # quotes KEY and TOKEN stand before much that is none (`"key": "Enter"`, `"max_tokens": "4096"`), so
 # there it needs a length, a digit and a letter. Any sign may stand in it. `credentials` is also a
@@ -563,18 +573,18 @@ DOC_EXAMPLE_ALLOWLIST = frozenset(
 # below targets true secret shapes only, not the home username.
 
 
-def _second_reading(text):
-    """`text` with a plain `_` for each escaped one (_ESCAPED_UNDERSCORE_RE), and the function that
-    gives for a place in that reading the same place in `text`."""
+def _reading(text, pattern, sign):
+    """`text` with `sign`, one character, for each match of `pattern`, and the function that gives for a
+    place in that reading the same place in `text`."""
     spots, left_out = [], [0]
-    for run in _ESCAPED_UNDERSCORE_RE.finditer(text):
+    for run in pattern.finditer(text):
         spots.append(run.start() - left_out[-1])
         left_out.append(left_out[-1] + len(run[0]) - 1)
 
     def place_in_text(place):
         return place + left_out[bisect_left(spots, place)]
 
-    return _ESCAPED_UNDERSCORE_RE.sub("_", text), place_in_text
+    return pattern.sub(sign, text), place_in_text
 
 
 def _shown(text, places):
@@ -639,11 +649,12 @@ def _named_values(text):
     return places
 
 
-def _quoted_values(text):
+def _quoted_values(text, depth=_SHELL_DEPTH):
     """The places of all secrets in quotes after a name (QUOTED_VALUE_RE, _SECRETS_IN_QUOTES). The
     quote after a name always opens a value, though it can end a string, as in `"password=" + word`:
     the two look alike, and a rule that tells them apart leaves some password readable. The search
-    goes on inside a value, which can hold the next name."""
+    goes on inside a value, which can hold the next name. Then the places in the command inside the
+    command, where each _SHELL_QUOTE_RE is one quote. They only add to those of the text as it is."""
     places, at = [], 0
     while match := QUOTED_VALUE_RE.search(text, at):
         at = match.start("value")
@@ -655,6 +666,15 @@ def _quoted_values(text):
         )
         if secret.fullmatch(value) and not _PLACEHOLDER_RE.fullmatch(value):
             places.append((at, at + len(value), _QUOTED_MARK))
+    if depth and _SHELL_QUOTE_RE.search(text):
+        inner, place_in_text = _reading(text, _SHELL_QUOTE_RE, "\0")
+        # Any other single quote is one around the command, which begins or ends there: as a line does,
+        # so that no value goes beyond it.
+        inner = inner.replace("'", "\n").replace("\0", "'")
+        places += [
+            (place_in_text(start), place_in_text(end), mark)
+            for start, end, mark in _quoted_values(inner, depth - 1)
+        ]
     return places
 
 
@@ -687,7 +707,7 @@ def redact(text):
     if "\\_" in text:
         # Both readings are of the text as it came in. One after the other, the first could take the
         # name of a password for a secret, and the second would not find the password.
-        reading, place_in_text = _second_reading(text)
+        reading, place_in_text = _reading(text, _ESCAPED_UNDERSCORE_RE, "_")
         places = _joined(
             places
             + [

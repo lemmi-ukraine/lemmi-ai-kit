@@ -24,6 +24,7 @@ quotes behind its name.
 
 import base64
 import importlib.util
+import itertools
 import json
 import random
 import re
@@ -731,6 +732,17 @@ _PLACEHOLDERS = (
     "[REDACTED]",
     "[REDACTED_KEY]",
 )
+# How a shell writes a single quote inside a command that stands in single quotes itself.
+_SHELL_QUOTES = ("'\\''", "'\"'\"'")
+# Commands with a password in single quotes, before a shell puts single quotes around them.
+_INNER_COMMANDS = (
+    "mysql -u root --password='{}' -e 'select 1'",
+    "PGPASSWORD='{}' psql -c 'select 1'",
+    "mysql -u root --password='{}'",
+    "export DB_PASSWORD='{}'; run",
+    "python3 -c \"connect(password='{}', port=1)\"",
+    "node -e \"go({{'user': 'me', 'password': '{}', 'port': 1}})\"",
+)
 # Every sign a password can begin with.
 _FIRST_SIGNS = string.punctuation + " "
 # Where a password stands, with a quote in the text before it that may or may not begin a string.
@@ -803,6 +815,90 @@ def test_a_value_in_quotes_is_masked_to_its_end(
     out = _redact(_in_json(f"{text}, more", times))
     assert _VALUE not in out and _SECOND not in out, out
     assert out.startswith(_in_json(start, times)) and out.endswith(", more"), out
+
+
+def _in_single_quotes(command: str, quotes: tuple[str, ...]) -> str:
+    """`command` in single quotes, and what comes of it in them again, once for each of `quotes`."""
+    for quote in quotes:
+        command = "'" + command.replace("'", quote) + "'"
+    return command
+
+
+@pytest.mark.parametrize("times", (0, 1, 2))
+@pytest.mark.parametrize("backslashes", _SPELLINGS)
+@pytest.mark.parametrize(
+    "quotes",
+    (
+        *itertools.product(_SHELL_QUOTES),
+        *itertools.product(_SHELL_QUOTES, repeat=2),
+        *((quote,) * 3 for quote in _SHELL_QUOTES),
+    ),
+)
+@pytest.mark.parametrize("command", _INNER_COMMANDS)
+def test_a_value_in_single_quotes_is_masked_in_a_command_in_single_quotes(
+    command: str, quotes: tuple[str, ...], backslashes: str, times: int
+) -> None:
+    before, behind = command.format("\n").split("\n")
+    for value in (_VALUE, f"{_VALUE} {_SECOND}", f' ,;{_VALUE}\\"&$( {_SECOND}|!'):
+        text = f"ssh h {_in_single_quotes(command.format(value), quotes)} && next"
+        out = _redact(_in_json(_escaped(text, backslashes), times))
+        assert _VALUE not in out and _SECOND not in out, out
+        for part in (f"ssh h {before}", f"{behind} && next"):  # its words stay
+            words = re.findall(r"[a-z0-9]+", part)
+            assert [word for word in words if word not in out] == [], out
+
+
+@pytest.mark.parametrize("outer", _SHELL_QUOTES)
+@pytest.mark.parametrize("behind", ("", " -e 1", "; echo 'it'", ')"'))
+@pytest.mark.parametrize("value", (_VALUE, f"{_VALUE} {_SECOND}", f"{_VALUE}'\\''s 1"))
+def test_a_value_in_a_command_in_single_quotes_ends_at_its_own_quote(
+    value: str, behind: str, outer: str
+) -> None:
+    command = _in_single_quotes(f"mysql --password='<>'{behind}", (outer,))
+    text = f"ssh h {command} 'x'"
+    inner = value.replace("'", outer)
+    assert _redact(text.replace("<>", inner)) == text.replace("<>", "[REDACTED]")
+
+
+@pytest.mark.parametrize("quote", _SHELL_QUOTES)
+def test_a_value_is_not_masked_beyond_the_command_it_stands_in(quote: str) -> None:
+    """A quote that ends a string looks like one that opens a value, and the next one can be far away."""
+    behind = f" $w' && echo 'so it goes' && echo 'it{quote}s'"
+    text = f"ssh h 'echo {quote}the password:{quote}"
+    assert _redact(f"{text}{_VALUE}{behind}") == f"{text}[REDACTED]{behind}"
+
+
+@pytest.mark.parametrize("quotes", [*itertools.product(_SHELL_QUOTES, repeat=2)])
+def test_a_value_is_masked_in_a_command_that_a_program_shows_in_single_quotes(
+    quotes: tuple[str, ...],
+) -> None:
+    """Python puts single quotes around a text with both kinds, and a backslash before each in it."""
+    for times in (1, 2):
+        command = f"mysql --password='{_VALUE} {_SECOND}' -e \"select 1\""
+        command = f"Command {_in_single_quotes(command, quotes[:times])!r} failed"
+        assert "\\'" in command
+        for text in (command, json.dumps(command), repr(command)):
+            out = _redact(text)
+            assert _VALUE not in out and _SECOND not in out, out
+
+
+@pytest.mark.parametrize("quote", _SHELL_QUOTES)
+@pytest.mark.parametrize(
+    "command",
+    (
+        "echo 'it is the {} day'; awk '{{print $2}}'",
+        "mysql --password='$DB_PASSWORD' -e 'select {}'",
+        "mysql --password='<password>' -e 'select {}'",
+        "run --max-tokens='4096' --name='{}'",
+        "jq '.password' '{}.json'",
+        "grep -c 'password' '{}'",
+    ),
+)
+def test_a_command_in_single_quotes_with_no_secret_is_left_alone(
+    command: str, quote: str
+) -> None:
+    text = f"ssh h {_in_single_quotes(command.format(_VALUE), (quote,))}"
+    assert _redact(text) == text
 
 
 @pytest.mark.parametrize(
@@ -948,8 +1044,14 @@ def test_what_is_no_secret_in_quotes_is_left_alone(text: str, backslashes: str) 
         ('"x" ' * 400 + 'password=", y"\n') * 200,
         'password="$(' + "(" * 200_000,
         "password" + "\\t" * 100_000,
+        "password='\\''" * 25_000,
+        "password=" + "'\\" * 100_000 + "'" * 200_000,
+        "password='\\''" + "\\" * 400_000 + "'",
     ),
-    ids=("quotes", "escaped quotes", "backslashes", "name", "strings", "open", "tabs"),
+    ids=(
+        *("quotes", "escaped quotes", "backslashes", "name", "strings", "open", "tabs"),
+        *("a shell's quotes", "a shell's quotes in one another", "a shell's quote"),
+    ),
 )
 def test_a_long_line_of_names_and_quotes_takes_no_more_than_seconds(text: str) -> None:
     start = time.monotonic()
@@ -1047,6 +1149,8 @@ def test_no_file_of_a_run_holds_a_key_with_escaped_underscores(
         f"db\\_password: '{_VALUE}'",
         f'password\t=\t"{_VALUE}"',
         f'"token": "1|{_VALUE}"',
+        f"ssh h 'mysql --password='\\''{_VALUE}'\\'' -e 1'",
+        f"ssh h 'mysql --password='\"'\"'{_VALUE}'\"'\"' -e 1'",
     ),
 )
 def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
