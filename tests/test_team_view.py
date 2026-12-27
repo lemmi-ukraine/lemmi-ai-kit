@@ -876,8 +876,9 @@ def test_a_map_in_another_file_on_the_shared_branch_is_compared_too(
 def test_a_copy_that_cannot_be_compared_is_not_called_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-services-view#TC-40: no default branch is known, then no commit is shared; with no
-    `origin`, and in a folder that is no repository, there is nothing to be behind of."""
+    """team-services-view#TC-40: no default branch is known, then no commit is shared, which hides no
+    damage of the team's map; with no `origin`, and in a folder that is no repository, there is
+    nothing to be behind of."""
     both = shared_map(tmp_path, capsys)
     git(both.mine.project, "remote", "set-head", "origin", "--delete")
     (line,) = both.said
@@ -892,6 +893,13 @@ def test_a_copy_that_cannot_be_compared_is_not_called_current(
     (line,) = both.said
     assert "not known" in line and "origin/main" in line and "git " not in line
     assert both.read.endswith("holds it (last fetched: 2026-12-01)")
+    damaged = conflicted(both.theirs.map.read_text(encoding="utf-8"))
+    both.theirs.map.write_text(damaged, encoding="utf-8", newline="\n")
+    both.theirs.commit("2026-11-13")
+    git(both.theirs.project, "push", "-q", "origin", "again:main")
+    both.fetch()
+    (line,) = both.said
+    assert "as origin/main holds it (.ai/team-map.md:" in line
     git(both.mine.project, "remote", "remove", "origin")
     assert both.said == [] and both.read.endswith("holds it")
     (both.mine.project / ".git").rename(tmp_path / "history")
@@ -1106,6 +1114,10 @@ def marks_without(at: int) -> Callable[[str], str]:
     return damaged
 
 
+def without_digest(line: str) -> str:
+    return re.sub(r" sha256:[0-9a-f]+", "", line)
+
+
 DAMAGES: dict[str, tuple[Callable[[str], str], str]] = {
     "no opening mark": (marks_without(0), "a row after the end of the table"),
     "no middle mark": (marks_without(1), "a git merge conflict, lines "),
@@ -1120,6 +1132,10 @@ DAMAGES: dict[str, tuple[Callable[[str], str], str]] = {
     "a record of another kit": (
         lambda held: recorded(held, "billing", lambda line: f"{line}sum 1\n"),
         "an unknown record or column",
+    ),
+    "a record with no digest": (
+        lambda held: recorded(held, "billing", without_digest),
+        "a read file with no digest",
     ),
     "another encoding": (lambda held: f"{held}\0", "is not UTF-8 text"),
 }
@@ -1196,6 +1212,88 @@ def test_a_damaged_record_on_the_disk_is_not_called_whole(
     assert "as your last commit holds it" in line and "is whole" not in line
     assert "origin/main (last fetched: 2026-12-01) holds a whole one: pull" in line
     git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    assert both.said == []
+
+
+def test_a_record_on_the_disk_that_no_service_can_be_read_from_is_not_called_whole(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each line of it is one of the record's, but a file that is read has no digest there."""
+    both = shared_map(tmp_path, capsys)
+    whole = both.mine.map.read_text(encoding="utf-8")
+    both.theirs.map.write_text(conflicted(whole), encoding="utf-8", newline="\n")
+    both.push("2026-11-12")
+    both.fetch()
+    damaged = recorded(whole, "billing", without_digest)
+    both.mine.map.write_text(damaged, encoding="utf-8", newline="\n")
+    (line,) = both.said
+    assert "nor is the record in the file on your disk whole (.ai/team-map.md:" in line
+    assert "is whole" not in line and "a pull would" not in line
+
+
+@pytest.mark.parametrize("name", ["a record with no end", "a record with no digest"])
+def test_a_repair_that_the_last_commit_holds_is_to_be_shared_and_not_waited_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The member has mended the map that a teammate damaged and has committed it. A pull keeps that
+    repair, also after a teammate has pushed another file and another row, so the damage that the
+    team waits to see mended is mended in the member's own commit."""
+    change, _ = DAMAGES[name]
+    both = shared_map(tmp_path, capsys)
+    whole = both.mine.map.read_text(encoding="utf-8")
+    both.theirs.map.write_text(change(whole), encoding="utf-8", newline="\n")
+    both.push("2026-11-12")
+    both.fetch()
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    both.mine.map.write_text(whole, encoding="utf-8", newline="\n")
+    (line,) = both.said
+    assert "commit it and share it" in line
+    both.mine.commit("2026-11-13")
+    for more in ("nothing", "a file", "a row"):
+        if more == "a file":
+            put(both.theirs.project, {"notes.md": "Notes\n"})
+        elif more == "a row":
+            both.theirs.fill("billing", Owner="Team Red")
+        if more != "nothing":
+            both.push("2026-11-14")
+            both.fetch()
+        (line,) = both.said
+        assert "as origin/main holds it (.ai/team-map.md:" in line, more
+        assert "is whole, and so is your last commit: share that commit" in line, more
+        assert "wait" not in line and "a pull would" not in line, more
+    git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
+    assert both.said == [line]
+    git(both.mine.project, "push", "-q", "origin", "HEAD:main")
+    both.fetch()
+    assert both.said == []
+
+
+def test_damage_that_only_the_last_commit_holds_is_not_repaired_by_a_pull(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The member committed a record with no end, which no other commit holds. A merge keeps it, so
+    the line asks for the map to be written again, and that settles it."""
+    both = shared_map(tmp_path, capsys)
+    whole = both.mine.map.read_text(encoding="utf-8")
+    both.mine.map.write_text(without_the_end(whole), encoding="utf-8", newline="\n")
+    both.mine.commit("2026-11-12")
+    (line,) = both.said
+    assert "as your last commit holds it (.ai/team-map.md:" in line
+    assert "write the map again and commit it" in line and "pull" not in line
+    both.theirs.fill("billing", Owner="Team Red")
+    both.push("2026-11-13")
+    both.fetch()
+    assert both.said == [line]
+    git(both.mine.project, *IDENTITY, "merge", "-q", "origin/main")
+    assert both.said == [line]
+    begun = "<!-- lemmi-ai-kit:begin workspace-provenance"
+    held, found, _ = both.mine.map.read_text(encoding="utf-8").partition(begun)
+    assert found
+    both.mine.map.write_text(held, encoding="utf-8", newline="\n")
+    where = ("--workspace", str(both.mine.folder))
+    assert main(["service-index", *where, "--write"]) == 0
+    capsys.readouterr()
+    both.mine.commit("2026-11-14")
     assert both.said == []
 
 

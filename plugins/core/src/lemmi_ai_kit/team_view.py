@@ -37,6 +37,9 @@ from lemmi_ai_kit.git_objects import (
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
     _tree_entries,  # pyright: ignore[reportPrivateUsage]
 )
+from lemmi_ai_kit.service_index import (
+    _disagreeing,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.shared_branch import without_absolute_paths
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, TeamMapRow
 from lemmi_ai_kit.workspace import (
@@ -88,9 +91,13 @@ COMMON_COMMIT = "the last commit you both hold"
 DISK_IS_WHOLE = "the file on your disk is whole"
 WAIT = ", and a pull would put that copy over it: wait until a later fetch shows it repaired"
 SHARE_IT = ": commit it and share it, which repairs that copy too"
+SHARE_COMMIT = (
+    ", and so is your last commit: share that commit, which repairs that copy too"
+)
 COMMIT_IT = ": commit it, then look again"
 DISK_IS_NOT = "nor is the record in the file on your disk whole ({fault}): "
 WRITE_AGAIN = "delete that whole record, write the map again and share it"
+WRITE_AND_COMMIT = "delete that whole record, write the map again and commit it"
 PULL_IT = "{branch} (last fetched: {day}) holds a whole one: pull, or merge it into your branch"
 MERGE_IT = "pull, or merge {branch} into your branch, then look again"
 AT_THE_MAIN = (
@@ -358,13 +365,18 @@ def _with_the_shared(
 ) -> tuple[str, bool]:
     """`_compared` with a branch that git holds here. Its copy is read as a reader would read it
     after a pull (`_Copy.fault`). The two other commits are only compared, so there a slip in a row
-    is no fault that would hide a change of the team."""
+    is no fault that would hide a change of the team. A merge keeps what one side alone changed, so
+    whether a pull brings damage, or takes it away, is read from the last commit both hold."""
     top = block.tracked_location
     named = {"branch": shared.name, "day": shared.fetched or NOT_NOTED}
 
     def copy_of(commit: str, name: str) -> _Copy:
         files = {entry.path: entry for entry in _tree_entries(top, commit)}
         return _Copy.of(replace(shared, name=name, files=files))
+
+    def common() -> _Copy:
+        commit = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
+        return copy_of(commit.decode("ascii", "replace").strip(), COMMON_COMMIT)
 
     def not_read(where: str, fault: str, repair: str) -> str:
         reason = MAP_NOT_READ.format(where=where, fault=fault, repair=repair)
@@ -375,23 +387,28 @@ def _with_the_shared(
     if fault := there.fault():
         if disk:
             repair = DISK_IS_NOT.format(fault=disk) + WRITE_AGAIN
+        elif last.fault():
+            repair = DISK_IS_WHOLE + SHARE_IT
         else:
-            repair = DISK_IS_WHOLE + (SHARE_IT if last.fault() else WAIT)
+            try:
+                mended = bool(common().fault())
+            except (_GitFailed, shared_branch.NotWhole):
+                mended = False
+            repair = DISK_IS_WHOLE + (SHARE_COMMIT if mended else WAIT)
         return not_read(f"{shared.name} holds it", fault, repair), True
     theirs, _ = there.lines()
     mine, fault = last.lines()
     if fault and theirs:
-        repair = (
-            DISK_IS_NOT.format(fault=disk) + PULL_IT.format(**named)
-            if disk
-            else DISK_IS_WHOLE + COMMIT_IT
-        )
+        if not disk:
+            repair = DISK_IS_WHOLE + COMMIT_IT
+        else:
+            _, older = common().lines()
+            settled = PULL_IT.format(**named) if older else WRITE_AND_COMMIT
+            repair = DISK_IS_NOT.format(fault=disk) + settled
         return not_read(f"{LAST_COMMIT} holds it", fault, repair), False
     if theirs == mine and not fault:
         return "", False
-    commit = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
-    both = copy_of(commit.decode("ascii", "replace").strip(), COMMON_COMMIT)
-    before, fault = both.lines()
+    before, fault = common().lines()
     if not theirs:
         gone = bool(before or fault)
         return MAP_GONE.format(**named) if gone else "", gone
@@ -414,7 +431,7 @@ def _disk_fault(folder: Path, block: workspace.MarkedBlock) -> str:
     a caller has read the table."""
     try:
         if block.in_map_file:
-            provenance.read(folder, block.path)
+            _disagreeing(block.path, provenance.read(folder, block.path) or {})
     except CouldNotMeasure as problem:
         return _cause(problem, folder)
     return ""
@@ -505,7 +522,7 @@ class _Copy:
                 raise CouldNotMeasure(table.path, table.begin_line, what)
             if table.in_map_file:
                 record = self._blocks(workspace.MAP_FILE, workspace.PROVENANCE)
-                provenance.entries_in(record)
+                _disagreeing(table.path, provenance.entries_in(record) or {})
         except CouldNotMeasure as problem:
             return _cause(problem, self.top)
         return ""
