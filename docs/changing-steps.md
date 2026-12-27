@@ -13,7 +13,7 @@ source of 0.180.0; only the lines that switch one skill off were run, with a tes
 | I want to | For me | For the team | How strong |
 |---|---|---|---|
 | switch a whole pack off | one command; on Codex two lines in a file | the same, then commit | the host does it |
-| switch one skill off | one line in your settings; on Codex three | the same line in the team's settings; not on Codex | Claude cannot start it; a person who types it still can |
+| switch one skill off | one line in your settings; on Codex three | the same line in the team's settings; not on Codex | Claude cannot start it; a person who types it still can, except a skill that only Claude starts |
 | add a step of my own | two files | two files (one repository), then commit | a sentence |
 | add something to a kit step | one sentence | one sentence, then commit | a sentence |
 | put my own skill in place of a kit skill | a skill, a sentence and the "off" line | the same, then commit | the kit's skill is stopped (for a team: not on Codex); that yours runs is a sentence |
@@ -29,7 +29,9 @@ Sentences go here:
 
 ## Switch a pack off
 
-Core cannot go alone: Orchestration, Skill Authoring and Prior Art need it and do not load without it.
+Core cannot go alone: Orchestration, Skill Authoring and Prior Art need it and do not load without it. Switching Core off also switches
+off its hooks and its file search, so nothing stops an agent from removing entries from your lesson files any more
+([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
 
 **Claude Code**
 
@@ -37,6 +39,10 @@ Core cannot go alone: Orchestration, Skill Authoring and Prior Art need it and d
 claude plugin disable lemmi-ai-kit-research@lemmi --scope local     # me, this project
 claude plugin disable lemmi-ai-kit-research@lemmi --scope project   # the team: commit .claude/settings.json
 ```
+
+If you installed the pack with `--scope local`, the team's line stops with an error: write
+`"enabledPlugins": { "lemmi-ai-kit-research@lemmi": false }` into `.claude/settings.json` yourself, which is what the line writes, and
+use the `local` line for you.
 
 `enable` in place of `disable` switches it on again. Your own file for the project (`local`) wins over the team's file, and the team's file
 wins over your general settings. The team sees it on that person's computer: in `claude plugin list --json` a pack that the team's file switches
@@ -62,7 +68,8 @@ in this project, `~/.claude/settings.json` for you everywhere.
 { "permissions": { "deny": ["Skill(lemmi-ai-kit-research:parallel-deep-research)"] } }
 ```
 
-- Claude can no longer start the skill. A person can still type it, and it stays in the list of skills.
+- Claude can no longer start the skill. A person can still type it, and it stays in the list of skills. Not so for a skill that only
+  Claude starts, with `user-invocable: false` in its `SKILL.md`, such as `plan-critic`: with the line set, nobody can start it.
 - No other settings file lifts the line. If the team sets it, it holds for everybody: this is the nearest thing to a lock today.
 - A line with a full name that does not exist does nothing, and nobody tells you. When a skill moves to another pack, keep the old line and add one
   with the new name: which name is right can depend on the versions a person has.
@@ -124,8 +131,8 @@ Below them stand the steps in plain sentences:
 **Add to it.** One sentence that names the skill and what is different, for example: "In `post-task-review`, also check that each new screen
 has a German text." If it contradicts a rule of the kit, say which one it replaces.
 
-**Put your own in its place.** Write your skill as above, with a name of its own. Then add the sentence "Use `our-plan-review`
-in place of `plan-critic`", and switch the kit's skill off as shown. Nobody has measured how often Claude then runs yours. On Codex each person
+**Put your own in its place.** Write your skill as above, with a name of its own. Then add the sentence "Use `our-requirements-review`
+in place of `requirements-review`", and switch the kit's skill off as shown. Nobody has measured how often Claude then runs yours. On Codex each person
 switches the kit's skill off for themselves; a team has only the sentence.
 
 **Put a whole pack in place of the kit's.** Switch the kit's pack off and your own plugin on.

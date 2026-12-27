@@ -517,7 +517,7 @@ until = "Draw the screens with your design tool and your own skill, and link the
 [[gaps]]
 id = "architecture-record"
 phase = "plan"
-until = "Keep each lasting decision in a page of its own, for example in docs/adr/. In a team project, team-docs writes such pages."
+until = "initiative-planner writes one for a technical initiative, as its charter. For any other lasting decision keep a page of its own, for example in docs/adr/; in a team project, team-docs writes such pages."
 
 [[gaps]]
 id = "code-conventions"

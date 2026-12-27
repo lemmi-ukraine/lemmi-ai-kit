@@ -12,7 +12,7 @@ All skills of the kit, by the part of the work they serve: the phases, the skill
 - **You switch packs.** The page [Switch off, add or change a step](changing-steps.md) says how, and how to put a step of your own beside these.
 - **`MISSING`** names a step that many teams have and the kit has not. The last table says what a team does until then.
 - **This is the map of the kit on this branch.** What you have installed is in `claude plugin list` or `codex plugin list`. For another
-  release, open this page at that release's tag.
+  release, open this page at that release's tag; a release older than this page does not have it.
 - The overview in a project's `AGENTS.md` is not this map. It shows some of the skills, in the order in which a task meets them.
 
 **Change this map.** Nobody edits the part below by hand. The phase of a skill is the field `phase` in its row of
@@ -182,7 +182,7 @@ kit-setup                ─▶ no other skill of the kit
 | Phase | Missing step | What a team does until then |
 |---|---|---|
 | plan | ui-design | Draw the screens with your design tool and your own skill, and link them in the spec. product-brief writes the words on the screen, nothing else. |
-| plan | architecture-record | Keep each lasting decision in a page of its own, for example in docs/adr/. In a team project, team-docs writes such pages. |
+| plan | architecture-record | initiative-planner writes one for a technical initiative, as its charter. For any other lasting decision keep a page of its own, for example in docs/adr/; in a team project, team-docs writes such pages. |
 | build | code-conventions | Only Python has a pack. For another language, write the rules under Project rules in AGENTS.md. |
 | review | code-security | Run a security check of the finished code yourself: your pipeline's scanner, or Claude Code's /security-review (not tried with the kit). plan-critic asks about security in the plan only. |
 | release | ci-build | Your own pipeline builds and tests. The kit leaves this to you on purpose. |

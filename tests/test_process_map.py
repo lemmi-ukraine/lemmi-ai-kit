@@ -24,6 +24,7 @@ from process_map import (
     write,
 )
 
+from lemmi_ai_kit import cli
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, load_manifest, repository_root
 
 pytestmark = pytest.mark.whole_surface
@@ -277,9 +278,14 @@ def test_the_printed_command_writes_no_bytecode() -> None:
     # The renderer imports the package, whose folder is inside the Core pack: without -B the
     # command that the pages give leaves bytecode there, and bytecode ships.
     assert "-B" in COMMAND.split()
-    for page in (PAGE, "CONTRIBUTING.md"):
+    for page in (PAGE, "CONTRIBUTING.md", "docs/authoring-a-pack.md"):
         text = (repository_root() / page).read_text(encoding="utf-8")
         assert f"`{COMMAND}`" in text, page
+    # What `new-pack` prints names it too; the call builds a list and writes nothing.
+    steps = cli._registration_steps(  # pyright: ignore[reportPrivateUsage]
+        repository_root(), "zz-probe", "lemmi-ai-kit-zz-probe"
+    )
+    assert any(f"`{COMMAND}`" in what for _, what in steps)
 
 
 # --- the page --------------------------------------------------------------------------------
@@ -421,6 +427,62 @@ def test_the_text_names_each_skill_and_missing_step_once() -> None:
     assert max(len(line) for line in lines) <= 80
 
 
+def _section(page: str, heading: str) -> list[str]:
+    """The lines of one section of the page, up to the next heading or the end marker."""
+    lines = page.split(f"\n## {heading}\n", 1)[1].split("\n")
+    end = next(i for i, line in enumerate(lines) if line.startswith(("## ", "<!-- ")))
+    return lines[:end]
+
+
+def _table(lines: Sequence[str]) -> list[list[str]]:
+    """The cells of each row of the first table in `lines`, below its head and rule."""
+    rows = [line for line in lines if line.startswith("| ")][1:]
+    return [
+        [cell.strip() for cell in re.split(r"(?<!\\)\|", row)[1:-1]] for row in rows
+    ]
+
+
+def _workflow_runs(lines: Sequence[str]) -> dict[str, list[str]]:
+    """Workflow -> the skills its lines in "The workflows" name. A line that begins with a
+    space goes on with the names of the line above it."""
+    runs: dict[str, list[str]] = {}
+    name = ""
+    for line in lines:
+        names = line
+        if not line.startswith(" "):
+            name, _, names = line.partition("─▶")
+            name = name.strip()
+            runs[name] = []
+        names = names.strip()
+        if names and names != "no other skill of the kit":
+            runs[name] += [part.strip() for part in names.rstrip(",").split(",")]
+    return runs
+
+
+def test_the_other_sections_show_what_the_records_say() -> None:
+    # Read from the page as it stands, so a fault of the renderer shows even when the page
+    # was written by that renderer and the test above finds it up to date.
+    records = read_records()
+    page = _real_page()
+
+    flows = _workflow_runs(_block(page, "The workflows"))
+    assert flows == {s.name: list(s.runs or ()) for s in records.skills if s.workflow}
+
+    shown = [
+        (*row[:4], row[4].replace("\\|", "|"))
+        for row in _table(_section(page, "Every skill"))
+    ]
+    assert sorted(shown) == sorted(
+        (s.phase, f"[{s.name}]({s.link})", s.kind, s.pack, s.summary)
+        for s in records.skills
+    )
+
+    missing = [
+        tuple(row) for row in _table(_section(page, "What the kit does not have"))
+    ]
+    assert sorted(missing) == sorted((g.phase, g.id, g.until) for g in records.gaps)
+
+
 @pytest.mark.parametrize(
     ("phases", "skills", "limit"),
     [
@@ -445,7 +507,7 @@ def test_the_text_names_each_skill_and_missing_step_once() -> None:
         pytest.param(
             _PHASES,
             (*_SKILLS, _skill("y", pack="x" * 16)),
-            "the limit is 15",
+            "the limit is 15: choose a shorter pack name, or raise _LABEL_WIDTH",
             id="a pack name that leaves no gap before the skills",
         ),
     ],

@@ -374,7 +374,8 @@ def _box(
         if len(label) >= _LABEL_WIDTH:
             raise ValueError(
                 f"the pack name {label!r} has {len(label)} letters; "
-                f"the limit is {_LABEL_WIDTH - 1}"
+                f"the limit is {_LABEL_WIDTH - 1}: choose a shorter pack name, or raise "
+                "_LABEL_WIDTH in tests/process_map.py, which widens that column in every box"
             )
         for index, part in enumerate(_wrap(names, _NAMES_WIDTH)):
             left = label if index == 0 else ""
