@@ -2443,16 +2443,19 @@ def _learnings_root(given: Path) -> tuple[Path, str, str]:
 def _passed_over_line(found: workspace.KitProject) -> str:
     """What `learnings-file` says on stderr when the kit project's rules passed over a `.ai/` that
     holds only working files (`workspace.WORKING_FOLDERS`), before the lesson is written: that
-    folder and its names, where the lesson goes, and the lessons folder that keeps lessons in
-    place from then on. "" when nothing was passed over."""
+    folder and its names, where the lesson goes, the lessons folder that keeps lessons in place
+    from then on, and that a lesson already written moves to the file a second run names, since
+    the person may ask to keep it in place only after it was written. "" when nothing was passed
+    over."""
     if found.passed_over is None or found.keep is None or found.path is None:
         return ""
     kit = found.passed_over / workspace.KIT_FOLDER
     keep = found.keep.joinpath(*checks.LEARNINGS_STORE_DIR.split("/"))
     return (
         f"passed over: {kit} holds only {', '.join(found.working)}; this lesson goes to "
-        f"{found.path}: say so in your reply. To keep lessons here, make {keep}/; if the file "
-        "named below is empty, delete it; then ask again"
+        f"{found.path}: say so in your reply. To keep lessons here, make {keep}/ and ask again; "
+        "then move any lesson this session wrote in the file named below to the new file, and "
+        "delete the file named below if that leaves it empty"
     )
 
 
@@ -2479,7 +2482,7 @@ def _cmd_learnings_file(args: argparse.Namespace) -> int:
     when the kit project is that root, else the absolute path, which a relative one would not
     name. The `kit project:` note goes to stderr first, so a pick that fails is read against the
     folder it was made in; a `passed over:` line follows it once a file was picked, so the session
-    can pass on where the lesson goes, or keep it in place before it writes."""
+    can pass on where the lesson goes, or keep lessons in place and move one it already wrote."""
     stem = _learnings_stem(args.task, args.topic, date.today())
     root, note, passed = _learnings_root(_project_root(args.project))
     if note:
