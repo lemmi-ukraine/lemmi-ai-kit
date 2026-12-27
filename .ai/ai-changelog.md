@@ -12,6 +12,26 @@
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: the team map and the set-up know a link that git wrote as a small text file, as it can on Windows
+- **What:** in a clone with `core.symlinks=false`, which Git for Windows can set, git writes a committed link as a small file with the link's text.
+  - `service-index` and `team-map` took that text for the file. They now read the file the link leads to, within its own repository, and refuse such a file where they refuse a link;
+  - no write goes into such a file, whatever it holds by now: the link's text, that text with a line end from an editor, a text of somebody's own, nothing, or no file because it was deleted without a commit. That holds too where git has the link under a name in other letters that the disk takes for the same file. A `CLAUDE.md` of this kind is left alone and named, an `AGENTS.md` or a `.ai/team-map.md` stops the run before anything is written, `team-project parent-claude` refuses it, and `scaffold` lists it with the links it does not write through. A `.ai/team-rules.md` that still holds the link's text stops the run too;
+  - the message names a way out that holds in every git client: delete the file and commit that, then write it as a file of its own and commit again;
+  - `scaffold` names that way out in place of its advice to add the import to a `CLAUDE.md`, or the kit's sections to an `AGENTS.md`, that is held as text, and `kit-setup` offers no line for one;
+  - on Windows, `scaffold` lists the files under a folder's link that leads to a file, where it ended with the system's error, and a link that leads to itself as a loop.
+- **Why:** an `AGENTS.md` that nobody had edited read `(edited)`, a map written from such a clone lost the Test command, and a contract behind a link could not be read. A write put the team block into the link's text, and the set-up's advice put a line there by hand. Once that was committed, a colleague's clone ended with "File name too long", or got a link to nowhere.
+- **Limits:**
+  - no Windows machine ran it: the clones were made with `core.symlinks=false`, and the errors that only Windows gives were stood in for. Only a real Windows can show what Git for Windows sets there and how it treats junctions and names in other letters;
+  - where git gives no answer (not on the path, an index that is missing or damaged, a folder whose owner it calls dubious), a write still goes into such a file. A deletion that is staged and not committed counts as done, though some ways to commit bring the link back;
+  - `spec-check --write-baseline` and `brief-check --write-baseline` do not ask this: where `accepted-findings.json`, beside the `AGENTS.md` that holds the team map or its pointer, is such a file and was deleted without a commit, they write into it, as before;
+  - a `.ai/team-rules.md` of this kind that an editor saved with a line end is read as it stands: the team block then holds the link's path in place of the rules, as before;
+  - `scaffold` says nothing of a `CLAUDE.md` of this kind once it holds the import; `--reseed` does;
+  - a `.ai/team-map.md` that is itself such a file is not read: `team-map` and `service-index` end with exit 2 and say that the file beside the pointer holds no `team-map` block, without the way out;
+  - a reader takes a file that no longer looks like a link's text as it stands: `(edited)` for an `AGENTS.md`. Where `AGENTS.md` leads to a plain `CLAUDE.md`, the set-up still advises the import for `CLAUDE.md`, and `--reseed` replaces it, as before;
+  - a link to another service of the workspace is not followed from its text, and a link to a folder that has a contract's name, such as `openapi.yaml`, is listed there with exit 2, as before.
+- **Files:** `plugins/core/src/lemmi_ai_kit/link_text.py` (new), `service_index.py`, `scaffold.py`, `team_project.py` and `cli.py` there, `plugins/core/skills/kit-setup/SKILL.md` and `references/workspace-mode.md` there, `tests/test_link_text.py` (new), `tests/test_scaffold_links.py`, `tests/test_shared_branch.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `kit-setup`, its workspace mode and a team project, for a member whose git writes links as text
+
 ### INFRA-MODIFIED: the line on a team map that is behind or damaged says what helps, an extra checkout finds the services, and `learnings-file` sees a change behind a link
 - **What:**
   - `team-map --view`, and the lookup of a service with no row, say "behind" also when two services hold the same file and the team accepted a change of one of them, and when the team only took a file out of the map's record;
