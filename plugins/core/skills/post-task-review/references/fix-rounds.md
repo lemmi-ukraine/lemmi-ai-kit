@@ -86,9 +86,9 @@ list the constants that changed. It settles the whole file, where planted cases 
 A fresh reader's brief asks for more than the claims. These asks are not claims, so the cap on real
 claims stands.
 
-- **A contradiction and pointer sweep over the files the change did not edit.** The reader greps
-  the old claim, not the new one, in every skill, reference, README and rule file that cites the
-  changed place. A fix round's contradictions sit in text the diff does not show, so a reader given
+- **A contradiction and pointer sweep over the files the change did not edit.** The reader searches
+  every skill, reference, README and rule file that cites the changed place for the old claim, as
+  [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says. A fix round's contradictions sit in text the diff does not show, so a reader given
   only the diff cannot find them (observed once: a review found blocking contradictions in skills
   that the change had not edited).
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
