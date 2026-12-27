@@ -32,7 +32,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # A value holding one of these is never printed: the line says only where it is.
@@ -485,6 +485,47 @@ def _is_shown_row(line: SourceLine) -> bool:
     )
 
 
+def without_comments(document: Document) -> tuple[SourceLine, ...]:
+    """The lines of `document`, those of an HTML comment marked as a fenced block's are, since a page
+    shows no table in either. A comment is one that opens its line; it ends with the line that holds
+    its closing mark, a line of a block of code inside it too, as `A --> B` is.
+
+    Could not measure at a comment, or at a block below one, that is never closed: a page hides or
+    shows as code every line below it."""
+    lines: list[SourceLine] = []
+    comment = block = (
+        0  # the first line of the open comment and of the open block, 0 for none
+    )
+    run = ""  # the open block's fence
+    for line in document.lines:
+        fence = _fence_line(line.text)
+        hidden = True
+        if comment:
+            pass
+        elif block:
+            if fence is not None and _reaches(fence[0], run) and not fence[1]:
+                block = 0
+        elif fence is not None:
+            block, run = line.number, fence[0]
+        elif line.text.lstrip().startswith("<!--"):
+            comment = line.number
+        else:
+            hidden = False
+        if comment and "-->" in line.text:
+            comment = 0
+        lines.append(replace(line, fenced=hidden))
+    if comment:
+        what = "a comment that is never closed, so a page hides every line below it"
+        raise CouldNotMeasure(document.path, comment, what)
+    if block:
+        what = (
+            "a code block that is never closed: the comment above it ended inside a block, at a line "
+            "that holds -->"
+        )
+        raise CouldNotMeasure(document.path, block, what)
+    return tuple(lines)
+
+
 @dataclass(frozen=True)
 class CountedRow:
     line: int
@@ -511,6 +552,25 @@ def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
             index += 1
         tables.append(rows)
     return tables
+
+
+def loose_rows(
+    lines: Sequence[SourceLine], tables: Sequence[Sequence[CountedRow]]
+) -> list[tuple[int, int]]:
+    """Each run of lines that start with a pipe and are in none of `tables`, which `counted_rows`
+    found among `lines`: its first line, and how many it has. A page shows them as text."""
+    held = {row.line for table in tables for row in table}
+    held |= {table[0].line - 1 for table in tables}  # the header row
+    runs: list[tuple[int, int]] = []
+    for line in lines:
+        if line.fenced or line.number in held or not _leads_with_a_pipe(line):
+            continue
+        first, count = runs[-1] if runs else (0, 0)
+        if first + count == line.number:
+            runs[-1] = (first, count + 1)
+        else:
+            runs.append((line.number, 1))
+    return runs
 
 
 def read_table(

@@ -1,4 +1,5 @@
-"""`lint overview FILE`: the rows of a spec overview whose cells are not as many as the header's.
+"""`lint overview FILE`: the rows of a spec overview whose cells are not as many as the header's, and
+the rows that are in no table.
 
 Real files in a temporary folder, the real CLI. A case reads the lines it planted, the two
 counts, the exit code and the last line's verdict, never a sentence.
@@ -86,6 +87,83 @@ def test_a_row_with_another_number_of_cells_is_named_and_fails_nothing(
     assert code == 0 and out[-1].startswith(BROKEN), out
 
 
+def loose(lines: list[str]) -> list[tuple[int, int]]:
+    """Each run of lines in no table that is reported: its first line, and how many lines it has."""
+    found = (
+        re.match(r"overview\.md:(\d+): NOTE: (\d+) line\(s\) in no table", line)
+        for line in lines
+    )
+    return [(int(m[1]), int(m[2])) for m in found if m]
+
+
+@pytest.mark.parametrize(
+    ("lines", "runs", "rows"),
+    [
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", DOUBLED], [(5, 1)], [], id="below-a-blank-line"
+        ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", QUESTIONS[0], ANSWERED, DOUBLED],
+            [(5, 3)],
+            [],
+            id="no-delimiter-row",
+        ),
+        pytest.param(
+            [*QUESTIONS, "<!-- a note -->", ANSWERED, "", "  " + DOUBLED],
+            [(4, 1), (6, 1)],
+            [],
+            id="below-a-comment-and-indented",
+        ),
+        pytest.param(
+            ["| Questions |", *QUESTIONS, DOUBLED],
+            [(1, 1)],
+            [(4, 7, 6)],
+            id="right-above-the-header",
+        ),
+        pytest.param(
+            [DOUBLED, "", *QUESTIONS, DOUBLED, "", DOUBLED],
+            [(1, 1), (7, 1)],
+            [(5, 7, 6)],
+            id="around-a-table",
+        ),
+    ],
+)
+def test_a_line_that_starts_with_a_pipe_in_no_table_is_named(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    lines: list[str],
+    runs: list[tuple[int, int]],
+    rows: list[tuple[int, int, int]],
+) -> None:
+    """A page shows it as text, and an answer in it is no answer of a table. The findings stand in the
+    order of their lines."""
+    code, out = run(tmp_path, capsys, lines)
+    assert (loose(out), noted(out)) == (runs, rows), out
+    assert code == 0 and out[-1].startswith(f"{BROKEN}: {len(runs + rows)} "), out
+    numbers = [int(line.split(":")[1]) for line in out[:-1]]
+    assert numbers == sorted(numbers), out
+
+
+@pytest.mark.parametrize(
+    ("comment", "line"),
+    [
+        pytest.param(["<!-- later", ""], 5, id="never-closed"),
+        # The arrow closes the comment, so the block's closing fence opens one, down to the end.
+        pytest.param(
+            ["<!--", "```mermaid", "a --> b", "```", "-->"], 8, id="closed-by-an-arrow"
+        ),
+    ],
+)
+def test_a_comment_that_hides_the_lines_below_it_is_not_read_past(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], comment: list[str], line: int
+) -> None:
+    """A page shows none of the tables there."""
+    lines = [*QUESTIONS, ANSWERED, "", *comment, "", *QUESTIONS, ANSWERED]
+    code, out = run(tmp_path, capsys, lines)
+    assert code == 2 and len(out) == 1, out
+    assert out[0].startswith(f"{NOT_CHECKED}: overview.md:{line}: "), out
+
+
 @pytest.mark.parametrize(
     "lines",
     [
@@ -96,6 +174,18 @@ def test_a_row_with_another_number_of_cells_is_named_and_fails_nothing(
         pytest.param(["| A | B |", "|---|---|", r"| 1 | `x\|y` |"], id="escaped-pipe"),
         pytest.param(
             [*QUESTIONS, ANSWERED, "", "```", *QUESTIONS, DOUBLED, "```"], id="fenced"
+        ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", "<!--", *QUESTIONS, DOUBLED, "", DOUBLED, "-->"],
+            id="commented-out",
+        ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "<!-- old:", DOUBLED, "| x --> | y |"],
+            id="commented-out-right-below",
+        ),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "", "```", "<!--", "```", "", *QUESTIONS, ANSWERED],
+            id="comment-in-code",
         ),
         pytest.param(
             [*QUESTIONS, ANSWERED, "", "The shell reads `a || b`."], id="prose"

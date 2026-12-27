@@ -43,9 +43,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
   Its `overview` target, `lint overview FILE`, never part of `lint all`, names each table row of a
   spec's overview whose cells are not as many as its header's, with both counts: a page drops a
-  cell past the last column, so an answer or an approval in it is not seen. It writes nothing and
+  cell past the last column, so an answer or an approval in it is not seen. It names each run of
+  lines that start with a pipe and are in no table too: a row below a blank line, or a table that
+  lost its delimiter row. The lines of a comment are none of a table's. It writes nothing and
   is report-only: its last line is `OVERVIEW OK` or `OVERVIEW BROKEN` with exit 0, or
-  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read or that holds no table. It
+  `OVERVIEW NOT CHECKED` with exit 2 for a file that it cannot read, that holds no table or whose
+  comment is never closed. It
   takes no other option than `--project`.
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
@@ -442,7 +445,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'overview' target, never part of 'all', names the table rows of a "
-            "spec's overview with more or fewer cells than their header. "
+            "spec's overview with more or fewer cells than their header, or in no table. "
             "The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget; in a folder of a repository, such "
@@ -2014,7 +2017,8 @@ def _refuse_lint_options(args: argparse.Namespace, target: str) -> None:
 
 
 def _lint_overview(root: Path, args: argparse.Namespace) -> int:
-    """`lint overview FILE`: each table row whose cells are not as many as its header's.
+    """`lint overview FILE`: each table row whose cells are not as many as its header's, and each run
+    of lines that start with a pipe and are in no table.
 
     Report-only, with a verdict of its own for the reason `_lint_blocks` gives. A file with no
     table is not a pass: every overview has some, so it is another file or its tables are broken."""
@@ -2025,34 +2029,37 @@ def _lint_overview(root: Path, args: argparse.Namespace) -> int:
     # An absolute FILE replaces `root` in this join.
     path = root / named
     try:
-        tables = spec_tables.counted_rows(spec_tables.read_document(path).lines)
+        lines = spec_tables.without_comments(spec_tables.read_document(path))
+        tables = spec_tables.counted_rows(lines)
         if not tables:
             raise spec_tables.CouldNotMeasure(path, None, "it holds no table")
     except spec_tables.CouldNotMeasure as error:
         print(_printable(f"OVERVIEW NOT CHECKED: {error.render(root)}"))
         return 2
     where = checks.display_path(path, root)
-    broken = 0
+    found = {
+        first: f"{count} line(s) in no table, though each starts with a pipe: a page shows them as "
+        "text; a table ends at a blank line and needs a delimiter row under its header"
+        for first, count in spec_tables.loose_rows(lines, tables)
+    }
     for table in tables:
         for row in table:
             if row.cells == row.columns:
                 continue
-            broken += 1
             if row is table[0]:
                 shows = "no table, because this is the line under the header"
             elif row.cells > row.columns:
                 shows = f"only the first {row.columns}"
             else:
                 shows = "the missing ones empty"
-            print(
-                _printable(
-                    f"{where}:{row.line}: NOTE: {row.cells} cell(s), its header "
-                    f"{row.columns}: a page shows {shows}"
-                )
+            found[row.line] = (
+                f"{row.cells} cell(s), its header {row.columns}: a page shows {shows}"
             )
+    for line, what in sorted(found.items()):
+        print(_printable(f"{where}:{line}: NOTE: {what}"))
     rows = sum(len(table) - 1 for table in tables)
     print(
-        f"OVERVIEW {'BROKEN' if broken else 'OK'}: {broken} finding(s), {rows} row(s) in "
+        f"OVERVIEW {'BROKEN' if found else 'OK'}: {len(found)} finding(s), {rows} row(s) in "
         f"{len(tables)} table(s)"
     )
     return 0
