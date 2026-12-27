@@ -47,11 +47,13 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/pre_swit
 ```
 
 It writes a new folder under the git directory and prints its path as the last line; a non-zero
-exit means there is no backup, so do not switch. It saves the tracked and staged diffs, the
-untracked file names, the stash list and HEAD, and says what it does not: untracked file contents
-(Step 2's stash takes those for a handful of files or fewer, with `--include-untracked`; past that
-they stay in the tree) and ignored files. Then **report the backup path to the user before
-switching.** A backup nobody knows about is not a backup.
+exit means there is no backup, so do not switch. It saves the tracked and staged diffs, one patch of
+both against `HEAD`, the untracked file names, the stash list and HEAD, and says what it does not:
+untracked file contents (Step 2's stash takes those for a handful of files or fewer, with
+`--include-untracked`; past that they stay in the tree), ignored files and changes inside a
+submodule. After an `UNMERGED` line (a merge stopped at a conflict) only the patch against `HEAD`
+restores the files it names, on the commit in `head-at-backup.txt`. Then **report the backup path,
+and that line, to the user before switching.** A backup nobody knows about is not a backup.
 
 Three refusals that are absolute for a model-initiated switch — stop and hand back to the user:
 

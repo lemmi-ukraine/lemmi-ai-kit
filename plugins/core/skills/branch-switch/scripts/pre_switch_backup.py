@@ -19,14 +19,21 @@ Each file holds the output of one git command, byte for byte:
     stash-list.txt            git stash list
     head-at-backup.txt        git rev-parse HEAD
     branch-at-backup.txt      git rev-parse --abbrev-ref HEAD    (`HEAD` when detached)
+    tracked-against-head.patch  git diff --binary HEAD
 
 `--binary` is deliberate: without it a changed binary file is backed up as the words "Binary
-files differ", which restores nothing. Both patches are written as git itself writes them, whatever
+files differ", which restores nothing. The patches are written as git itself writes them, whatever
 diff tool, colour or path prefix the user has set for reading diffs, so `git apply` can restore them.
+
+The last patch holds the staged and the unstaged changes in one, against HEAD. While a merge, a
+rebase or a cherry-pick is stopped at a conflict, it is the one to restore from, on the commit that
+head-at-backup.txt names: git writes an unmerged file into the other two in a form that `git apply`
+passes over without a word. The script names those files on a line that starts with UNMERGED.
 
 NOT saved, and the script says so on every run: the CONTENTS of untracked files (the inventory
 holds names only; the stash a switch takes with `git stash push --include-untracked` keeps them
-for a handful of files or fewer, and past that they stay in the tree) and ignored files.
+for a handful of files or fewer, and past that they stay in the tree), ignored files, and changes
+inside a submodule (the commit it stands at is saved).
 
 The folder is made with a `mkdir` that fails when it exists, so a second run with the same stamp
 can never overwrite the first backup.
@@ -74,6 +81,7 @@ _PATCH = (
     "--src-prefix=a/",
     "--dst-prefix=b/",
     "--submodule=short",
+    "--ignore-submodules=dirty",
     "-U3",
 )
 
@@ -85,6 +93,7 @@ SNAPSHOTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("stash-list.txt", ("stash", "list")),
     ("head-at-backup.txt", ("rev-parse", "HEAD")),
     ("branch-at-backup.txt", ("rev-parse", "--abbrev-ref", "HEAD")),
+    ("tracked-against-head.patch", (*_PATCH, "HEAD")),
 )
 
 
@@ -168,6 +177,15 @@ def take_backup(target_branch: str, stamp: str) -> Path:
     return folder
 
 
+def unmerged_files() -> list[str]:
+    """The files a stopped merge left unmerged, from the top of the repository."""
+    listed = _git(
+        *("-c", "diff.relative=false", "diff", "--name-only", "--diff-filter=U", "-z")
+    )
+    names = listed.decode("utf-8", errors="replace").split("\0")
+    return sorted({name for name in names if name})
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(Exception):
@@ -183,6 +201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stamp = args.stamp or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     try:
         folder = take_backup(args.target_branch, stamp)
+        unmerged = unmerged_files()
     except RuntimeError as error:
         print(f"pre_switch_backup: {error}", file=sys.stderr)
         return 1
@@ -193,8 +212,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         "NOT saved: the CONTENTS of untracked files (the stash taken with "
         "`git stash push --include-untracked` keeps them for a handful of files or fewer; "
-        "past that they stay in the tree) and ignored files."
+        "past that they stay in the tree), ignored files, and changes inside a submodule."
     )
+    if unmerged:
+        print(
+            f"UNMERGED: {len(unmerged)} file(s): {', '.join(unmerged)}. The first two patches may "
+            "lack them, and `git apply` does not say so. To restore them, `git apply` "
+            "tracked-against-head.patch alone, on the commit in head-at-backup.txt (after "
+            "`git merge --abort` you are on it)."
+        )
     print(folder)
     return 0
 
