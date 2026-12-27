@@ -5,7 +5,7 @@ nobody has to write a line for it. What CI does not run, run once yourself befor
 A rule of the project or of the person that asks for more or for less wins.
 
 This page is about tests only: lint, types and build run as the project's rules say. A whole suite known to end within a minute may simply run.
-A suite that Step 6 of the review does not let you start without a person stays not run, and the report says so.
+A suite that Step 6 of `post-task-review` does not let you start without a person stays not run, and the report says so.
 
 ## 1. The area
 
@@ -14,11 +14,12 @@ A suite that Step 6 of the review does not let you start without a person stays 
    library's public function. Search by name: `git grep -lF --untracked -e "<name>"`. A tool of the project ([section 4](#4-the-command)) does this step for you.
 3. **At an edge search by its address:** the route's path, the command, the page's URL, the job's name. A test that comes from outside names no
    function, and a tool that follows imports can miss it. Leave out files that only list the edges, such as the app's start file: through them you reach everything.
-4. **The area** is every test you reached, those that `AGENTS.md` names for a changed path, and those that read the whole repository.
+4. **The area** is every test you reached, those that `AGENTS.md` names for a changed path, and those that read the whole repository, such as a check that scans every file.
 
 **The area never shrinks silently.** Not sure whether a test belongs to it: take it. Not sure which tests reach a file, no test does, or more
-than about 30 files on the way: go one step wider, from the file's tests to its folder or feature, to its package or service, to everything. The
-report names the step, the reason, and each changed file that no test reaches.
+than about 30 files on the way: go one step wider, from the file's tests to its folder or feature, to its package or service, to everything,
+until the step holds every test you reached and what the table below asks for. The report names the step, the reason, and each changed file
+that no test reaches.
 
 **Only text changed that no program and no test reads, such as a README:** nothing runs, with CI or without, and the report says so.
 
