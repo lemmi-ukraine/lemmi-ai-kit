@@ -795,16 +795,21 @@ def test_no_store_at_all_is_not_found_under_all_and_a_usage_error_when_named(
     assert not [line for line in out if "not found" in line]
 
 
+@pytest.mark.parametrize(
+    ("at_ai", "why"),
+    [("a file", "NotADirectoryError"), ("a dead link", "FileNotFoundError")],
+)
 def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], at_ai: str, why: str
 ) -> None:
     """G-3 as written, by the coordinator's ruling of 2026-12-14: a file standing at `.ai` makes
     reading the legacy buffer and listing `.ai/learnings/` raise an `OSError`
     (`NotADirectoryError` on POSIX), so the lint, the inventory and `lint all` each name both
     parts NOT CHECKED and exit 2, never "not found" nor the missing-file usage error. `lint all`
-    says the same of the changelog and the hypotheses ledger, which cannot be read either. A project
-    with no `.ai` at all is the positive that tells the two apart: not found under `all`, the
-    usage error when named."""
+    says the same of the changelog and the hypotheses ledger, which cannot be read either. So it is
+    with a link at `.ai` that points nowhere, as in a clone without the folder it leads to. A project
+    with no `.ai` at all is the positive that tells them apart: not found under `all`, the usage
+    error when named."""
     none = tmp_path / "none"
     none.mkdir()
 
@@ -819,7 +824,14 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
         assert out[0].startswith("error: no such file: .ai/learnings.md"), (argv, out)
 
     root = tmp_path / "file"
-    write_files(root, {".ai": "a file stands where the folder .ai would be\n"})
+    root.mkdir()
+    if at_ai == "a file":
+        write_files(root, {".ai": "a file stands where the folder .ai would be\n"})
+    else:
+        try:
+            (root / ".ai").symlink_to(tmp_path / "nowhere")
+        except OSError:  # Windows, for a user without that right
+            pytest.skip("making a link needs a right the user may lack")
     parts = [_LEGACY, ".ai/learnings/"]
 
     for argv, verdict in (
@@ -834,9 +846,7 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
         logs = [".ai/ai-changelog.md", ".ai/improvement-hypotheses.md"]
         named = parts + (logs if argv == ("all",) else [])
         assert [line.split(" ", 3)[2] for line in held] == named, (argv, out)
-        assert all(
-            line.endswith(" cannot be read (NotADirectoryError)") for line in held
-        )
+        assert all(line.endswith(f" cannot be read ({why})") for line in held)
         assert not [
             line
             for line in out
