@@ -771,7 +771,7 @@ def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
         "until it is resolved. Keep the version the team pushed: "
-        f"`git checkout origin/<default branch> -- {name}`; "
+        f'`git checkout "origin/<default branch>" -- {name}`; '
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )

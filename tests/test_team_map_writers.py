@@ -228,7 +228,7 @@ def printed(run: Run, pattern: str) -> str:
     return found[0]
 
 
-PUSHED_VERSION = r"`(git checkout origin/<default branch> -- [^`]+)`"
+PUSHED_VERSION = r'`(git checkout "origin/<default branch>" -- [^`]+)`'
 
 
 def run_printed(ws: Path, command: str) -> None:

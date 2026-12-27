@@ -3172,7 +3172,7 @@ def test_the_lookup_names_a_merge_conflict_in_the_table_and_its_recovery(
         f"lines {first} to {last}; "
     ), line
     order = [
-        "`git checkout origin/<default branch> -- .ai/team-map.md`",
+        '`git checkout "origin/<default branch>" -- .ai/team-map.md`',
         "run the team-map write again",
         "`git add .ai/team-map.md`",
     ]
