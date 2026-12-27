@@ -692,6 +692,31 @@ def test_a_link_to_what_the_caller_holds_open_is_a_no(
         assert re.search(r"\d+ lesson", line) is None, (given, line)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("form", ["alone", "groups"])
+@pytest.mark.parametrize("buffer", ["a folder", "a dead link"])
+def test_an_unreadable_buffer_hides_no_pipe_in_the_tasks_own_file(
+    tmp_path: Path, buffer: str, form: str
+) -> None:
+    """The first file that could not be read ended the count, so nobody looked at the next. Control:
+    without the pipe the buffer is named and the line is a `yes`, as before."""
+    root = _s10_close(tmp_path)
+    group = ["--repo", "."] if form == "groups" else ["--no-fetch"]
+    (root / ".ai" / "learnings.md").unlink()
+    if buffer == "a folder":
+        (root / ".ai" / "learnings.md").mkdir()
+    else:
+        (root / ".ai" / "learnings.md").symlink_to("gone.md")
+    done = _run(root, *group, "--paths", "task.py", slug=_TASK)
+    _assert_unknown(done, _TASK, "cannot read .ai/learnings.md (")
+
+    os.mkfifo(root / ".ai" / "learnings" / f"{_TASK}--7.md")
+    done = _run(root, *group, "--paths", "task.py", slug=_TASK)
+    why = f"cannot read .ai/learnings/{_TASK}--7.md (not a regular file)"
+    assert done.stdout.startswith(f"Safe to close: no - {why}"), done
+    assert re.search(r"\d+ lesson", done.stdout) is None, done
+
+
 def test_a_dead_link_at_ai_is_a_store_that_cannot_be_read(tmp_path: Path) -> None:
     """Under such a link every system raises `FileNotFoundError`, as for a missing file, so the
     count was 0. Control: a link at `.ai` to a folder with no store in it counts 0."""
@@ -1418,6 +1443,11 @@ def test_a_pipe_in_the_team_projects_store_is_a_no_in_a_listed_service(
         done = _run(orders, *form, "--paths", "AGENTS.md", slug="demo-task")
         assert done.stdout.startswith(f"Safe to close: no - {why}{team}; "), done
         assert f"lesson count for demo-task unknown: {why}{team}" in done.stdout, done
+
+    # A store of the service that cannot be read hides no pipe in the team project's.
+    (orders / ".ai").write_text("not a folder\n", encoding="utf-8", newline="\n")
+    done = _run(orders, "--no-fetch", "--paths", "AGENTS.md", slug="demo-task")
+    assert done.stdout.startswith(f"Safe to close: no - {why}{team}; "), done
 
 
 @pytest.mark.usefixtures("isolated_git")

@@ -136,7 +136,7 @@ file is missing (`nothing_at`).
 
 A pipe, a socket or a device in the place of the buffer or of one of the task's files, or a link that
 leads to one, is not opened, because a read of it can wait for ever. The count is unknown then, and
-the line is `no`, naming it. A link to
+the line is `no`, naming it, also when another of these files could not be read either. A link to
 `/dev/stdin`, `/dev/fd/<n>` or `/proc/<n>/fd/<n>`, by further links too, counts as one also when the
 null device or a file stands behind it. A link to the null device itself is an empty file.
 
@@ -626,18 +626,39 @@ def task_files(root: Path, slug: str) -> list[str]:
 
 def lessons_for(root: Path, slug: str) -> int:
     """The task's lessons: the legacy buffer's entries whose Context opens with the slug, quoted
-    or not, and every entry of the task's own store files. Unreadable when any of them is."""
+    or not, and every entry of the task's own store files. When any of them is Unreadable the others
+    are still looked at, and `told` says which one is raised."""
     opens = re.compile(rf"- \*\*Context\*\*:\s*[`'\"(\[]?{re.escape(slug)}(?![\w-])")
     count = 0
-    for entry in entries(read_text(root, LEGACY, missing_ok=True)):
-        context = next(
-            (line for line in entry if line.startswith("- **Context**:")), ""
-        )
-        if opens.match(context) is not None:
-            count += 1
-    for relative in task_files(root, slug):
-        count += len(entries(read_text(root, relative)))
+    failed: list[Unreadable] = []
+    try:
+        for entry in entries(read_text(root, LEGACY, missing_ok=True)):
+            context = next(
+                (line for line in entry if line.startswith("- **Context**:")), ""
+            )
+            if opens.match(context) is not None:
+                count += 1
+    except Unreadable as exc:
+        failed.append(exc)
+    try:
+        own = task_files(root, slug)
+    except Unreadable as exc:
+        own = []
+        failed.append(exc)
+    for relative in own:
+        try:
+            count += len(entries(read_text(root, relative)))
+        except Unreadable as exc:
+            failed.append(exc)
+    if failed:
+        raise told(failed)
     return count
+
+
+def told(failed: Sequence[Unreadable]) -> Unreadable:
+    """The failure that the line names: the first that makes it a `no` (NotARegularFile), else the
+    first of all."""
+    return next((each for each in failed if isinstance(each, NotARegularFile)), failed[0])
 
 
 # --- kit project: begin ---------------------------------------------------------------------------
@@ -1283,9 +1304,15 @@ def lessons_note(
 ) -> tuple[str, str | None]:
     """The lessons note, and a reason for `no` (`no_regular_file`). The note names the store, and
     never gives a number it could not count."""
-    try:
-        count = lessons_for(root, slug) + (0 if kit is None else kit_lessons(kit, slug))
-    except Unreadable as exc:
+    count = 0
+    failed: list[Unreadable] = []
+    for counted, store in ((lessons_for, root), (kit_lessons, kit)):
+        try:
+            count += 0 if store is None else counted(store, slug)
+        except Unreadable as exc:
+            failed.append(exc)
+    if failed:
+        exc = told(failed)
         return f"lesson count for {slug} unknown: {exc}", no_regular_file(exc)
     where = "" if kit is None else f", here and in the kit project {kit}"
     return f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/{where}", None
