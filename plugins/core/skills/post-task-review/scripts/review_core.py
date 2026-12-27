@@ -1236,8 +1236,8 @@ def _test_changes(
             more = f" and {len(unread) - 5} more" if len(unread) > 5 else ""
             report.fail(
                 f"test changes: {len(unread)} changed test file(s) lost lines in the diff stat but "
-                f"git printed no hunk for them, so they were not read (a diff driver or a text "
-                f"conversion may be in the way): {', '.join(unread[:5])}{more}"
+                f"git printed no hunk for them, so they were not read (they may have changed while "
+                f"this ran; run it again): {', '.join(unread[:5])}{more}"
             )
         counted = sorted((path, count) for path, count in other.items() if count)
         for path, count in counted:
