@@ -71,8 +71,11 @@ repository does not hold yet into one new file there, under `.ai/team-usage/<YYY
 the run's project, or the workspace folder or the specs repository that its team map names, whichever holds
 `share = true`. A file holds copies of ledger lines, byte for byte: the session and lesson records whose `at`
 falls in this UTC month or the month before, with no person field, no message text and no path but a skill
-script's own name. The commit that adds the file names its author. After its own lines, the run prints one
-line per team repository, named relative to the project:
+script's own name. A program's name in them can be a password, when somebody typed one where a command stands
+in a form the masking does not know (**Keys** in [extractor-output-schema.md](extractor-output-schema.md)
+names them), so look over the names under `programs` in the ledger before the first share. The commit that
+adds the file names its author. After its own lines, the run prints one line per team repository, named
+relative to the project:
 
 ```text
 usage share: <folder>: wrote <N> record(s) to .ai/team-usage/<YYYY-MM>/<file>.jsonl, to be committed there
