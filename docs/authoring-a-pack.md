@@ -212,7 +212,7 @@ same job for a whole session.
 
 Measured 2026-08-24 by generating `plugins/rust` and registering it in a throwaway
 clone. Two of them failed **by construction** — no correct third pack could satisfy
-either — and a third failed more quietly. All three were fixed in `386a507`, so
+either — and a third failed more quietly. All three were fixed in `671ee40b`, so
 **you should not need to touch them.** They are kept here because the shape recurs
 and the next one will look just like them:
 
