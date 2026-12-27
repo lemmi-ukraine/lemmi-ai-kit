@@ -108,8 +108,10 @@ from no value recorded as the kit's. A new repository gets a new row, all of it 
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
 row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
 part of the table, its heading or its one Spec location line, as the kit writes them, is the team's,
-and so is text in the pointer that no release of the kit writes there. A write composes both anew:
-the run stops at such a line, its dry run too, for the team to move it out of the block.
+and so is text in the pointer that no release of the kit writes there, a second line in the form of
+one of the kit's included. A write composes both anew: the run stops at such a line, its dry run
+too, for the team to move it out of the block. A name that somebody added to the kit's `Services:`
+or `Team kit:` line is not told from an older one and goes with the write.
 
 **Several writers.** Each member writes the map from their own clones, so a write never takes
 a clone's state for the team's. A service whose clone's stamp (its source files and digests)
@@ -309,7 +311,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import load_manifest
+from lemmi_ai_kit.manifest import PACKS, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -4136,7 +4138,8 @@ def map_location(workspace_folder: Path, tracked: Path) -> str:
 
 
 # The pointer's texts with a value in them that another run or release may have given, in full: its
-# sentence, whose specs repository may have another name since, and each line `team_kit_line` writes.
+# sentence, whose specs repository may have another name since, and each line `team_kit_line` writes
+# (`TEAM_KIT`).
 _MAP_LOCATION = (
     rf"`{re.escape(workspace.MAP_FILE)}` in (?:the workspace folder|the specs repository "
     rf"`([^`]+)`, `\1/{re.escape(workspace.MAP_FILE)}` from the workspace folder)"
@@ -4146,8 +4149,10 @@ _PACKS = rf"{_PACK}(?:, {_PACK})*"
 POINTER_FORMS = (
     re.escape(POINTER_SENTENCE).replace(re.escape("{map_location}"), _MAP_LOCATION),
     *map(re.escape, OLDER_POINTER_SENTENCES),
+)
+TEAM_KIT = (
     rf"Team kit: [^\s,]+, packs {_PACKS}(?:, other plugins {_PACKS})?"
-    r"(?:, and a value that is no pack name)?",
+    r"(?:, and a value that is no pack name)?"
 )
 
 
@@ -5325,9 +5330,11 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         if block is None:
             continue
         if block is found.pointer:
-            services = {row.service for row in rows} | {*recorded}
-            services |= {repository.name for repository in scan.repositories}
-            line, part = _text_in_pointer(block, location, services), "the pointer"
+            services = [row.service for row in rows]
+            named = {*recorded, *(repository.name for repository in scan.repositories)}
+            kit_line = team_kit_line(team_project.read_team_kit(tracked)) or ""
+            line = _text_in_pointer(block, location, services, named, kit_line)
+            part = "the pointer"
         else:
             line, part = _text_beside_table(block, location), "its table"
         if line is None:
@@ -5373,20 +5380,51 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _Once:
+    """A line that a `team-map` block holds once: its form, and how far the text of one is from what
+    this run writes there. Of several in that form the nearest is the kit's, of equally near ones the
+    first, and each other one is the team's. A wrong choice costs the team its line: whoever moves
+    the kit's out as the stop says leaves the other one to the next write."""
+
+    form: str
+    apart: Callable[[str], tuple[int, ...]]
+
+
+def _at_the_place(location: str) -> _Once:
+    """The Spec location line: the one that says `location`, this run's, else the first, as after a
+    rename of the specs repository."""
+    return _Once(SPEC_LOCATION, lambda text: (text != location,))
+
+
+def _with_the_values(form: str, written: str, known: Iterable[str]) -> _Once:
+    """A line that lists values: the one with the fewest that are neither in `written`, this run's
+    line, nor in `known`, then the one that shares most with `written`, since some may have changed
+    after the last write."""
+
+    def values(text: str) -> set[str]:
+        return {*re.findall(r"[^\s,]+", text)}
+
+    today = values(written)
+    sure = today | values(" ".join(known))
+    return _Once(
+        form, lambda text: (len(values(text) - sure), len(values(text) ^ today))
+    )
+
+
 def _team_line(
-    lines: Sequence[SourceLine], location: str, forms: Sequence[str] = ()
+    lines: Sequence[SourceLine], once: Sequence[_Once], forms: Sequence[str] = ()
 ) -> int | None:
     """The number of the first of `lines`, of a `team-map` block, that holds text the team wrote and
     a write would drop; None when none does. The kit's are blank lines, the heading, each text in one
-    of `forms`, and one Spec location: the one that says `location`, this run's, else the first in
-    the kit's form, as after a rename of the specs repository. Another one, such as one that names a
+    of `forms`, and one of each of `once`. Another one, such as a Spec location line that names a
     second specs repository, is the team's.
 
     A paragraph is read as one text, because a formatter that breaks long lines breaks the kit's
     too, and that is nobody's edit."""
-    place = _whole(SPEC_LOCATION)
-    kit = [place, *(_whole(form) for form in forms)]
-    places: list[tuple[int, str]] = []
+    single = [(_whole(line.form), line.apart) for line in once]
+    kit = [*(form for form, _ in single), *(_whole(form) for form in forms)]
+    stands: dict[re.Pattern[str], list[tuple[int, str]]] = {}
     theirs: list[int] = []
     for empty, group in itertools.groupby(
         lines, lambda line: line.text.strip() in ("", TEAM_MAP_HEADING)
@@ -5398,18 +5436,18 @@ def _team_line(
         while at < len(text):
             number = said[bisect.bisect_right(starts, at) - 1][0]
             match = next(
-                (found for form in kit if (found := form.match(text, at))), None
+                (whole for form in kit if (whole := form.match(text, at))), None
             )
             if match is None:
                 theirs.append(number)
                 break
-            if match.re is place:
-                places.append((number, match.group().strip()))
+            stands.setdefault(match.re, []).append((number, match.group().strip()))
             at = match.end()
-    if places:
-        said_there = [text for _, text in places]
-        del places[said_there.index(location) if location in said_there else 0]
-    return min((*theirs, *(number for number, _ in places)), default=None)
+    for form, apart in single:
+        if several := stands.get(form):
+            several.remove(min(several, key=lambda line: apart(line[1])))
+            theirs += [number for number, _ in several]
+    return min(theirs, default=None)
 
 
 def _whole(form: str) -> re.Pattern[str]:
@@ -5425,25 +5463,34 @@ def _text_beside_table(block: workspace.MarkedBlock, location: str) -> int | Non
     )
     inside = range(table.line, table.line + 2 + len(table.rows))
     beside = [line for line in block.body if line.number not in inside]
-    return _team_line(beside, location)
+    return _team_line(beside, [_at_the_place(location)])
 
 
 def _text_in_pointer(
-    block: workspace.MarkedBlock, location: str, services: Collection[str]
+    block: workspace.MarkedBlock,
+    location: str,
+    services: Sequence[str],
+    named: Collection[str],
+    kit_line: str,
 ) -> int | None:
     """`_team_line` of the pointer `block`. Its sentence and `Team kit:` line may be of any release,
-    and its `Services:` line names `services` and older ones: a name that is none of `services` and
-    holds a blank, markup or an address, or ends as a sentence does, counts as text of the team's,
-    since nothing else tells the two apart. The line names none, and the next one may be the
-    `Team kit:` line, when no folder had a name that goes into a table."""
+    and its `Services:` line names `services`, those of the map's rows, `named` and older ones: a
+    name that is none of these two and holds a blank, markup or an address, or ends as a sentence
+    does, counts as text of the team's, since nothing else tells the two apart. The line names none,
+    and the next one may be a line of the kit's, when no folder had a name that goes into a table."""
     known = [
         rf"{re.escape(name)}(?=[\s,]|\Z)"
-        for name in sorted(services, key=len, reverse=True)
+        for name in sorted({*services, *named}, key=len, reverse=True)
     ]
-    name = "|".join([*known, r"(?!Team kit: )[^\s,*`:<>()\[\]]+(?<![.;!?])"])
+    name = "|".join([*known, r"(?!Team kit: |Services:)[^\s,*`:<>()\[\]]+(?<![.;!?])"])
     # Nothing is tried twice in it (`(?>`), so a long line takes no longer for each name it holds.
     listed = rf"Services:(?> (?:{name})(?:, (?:{name}))*)?"
-    return _team_line(block.body, location, (listed, *POINTER_FORMS))
+    once = [
+        _at_the_place(location),
+        _with_the_values(listed, services_line(services), named),
+        _with_the_values(TEAM_KIT, kit_line, PACKS),
+    ]
+    return _team_line(block.body, once, POINTER_FORMS)
 
 
 def _team_text(folder: Path, map_file: Path) -> int | None:

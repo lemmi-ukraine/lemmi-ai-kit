@@ -345,7 +345,9 @@ reads.
   Join, step 7).
 
 A write composes the overview and the team block anew and does not stop at text in them, so a team
-keeps its own text outside these blocks.
+keeps its own text outside these blocks. Nor does it stop at a one-word name that somebody added to
+the pointer's `Services:` or `Team kit:` line, or at a value changed there: it composes these lines
+from the map and `.ai/team-kit.toml`, so such an edit is lost.
 
 The run refuses a block with broken markers in either file, a table it cannot read, the team's own
 text in the pointer or beside the table (it names the line; move the text below the block, or a write

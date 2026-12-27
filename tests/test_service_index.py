@@ -6421,6 +6421,9 @@ def test_a_line_the_team_wrote_stops_a_run_also_where_the_move_stopped_halfway(
     assert "|" not in "".join(pointer_lines(written(path)))
 
 
+# Lines of the team's own in the form of the kit's.
+OLD_SERVICES = "Services: retired-billing, retired-orders"
+OWN_KIT = "Team kit: 9.9.9, packs ours"
 # A line of the team's own in the pointer, by where it stands: the line of the pointer it goes with,
 # and what that line becomes.
 IN_THE_POINTER: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -6440,6 +6443,14 @@ IN_THE_POINTER: dict[str, tuple[str, tuple[str, ...]]] = {
     "after the sentence": ("Their team map", (f"{{line}} {TEAM_NOTE}",)),
     "a second Spec location": ("Spec location: ", ("{line}", MOBILE_LOCATION)),
     "a Spec location above the kit's": ("Spec location: ", (MOBILE_LOCATION, "{line}")),
+    "a second Services line": ("Services: ", ("{line}", OLD_SERVICES)),
+    "a Services line above the kit's": ("Services: ", (OLD_SERVICES, "{line}")),
+    "a Services line in a paragraph of its own": (
+        "Their team map",
+        ("{line}", "", OLD_SERVICES),
+    ),
+    "a second Team kit line": ("Team kit: ", ("{line}", OWN_KIT)),
+    "a Team kit line above the kit's": ("Team kit: ", (OWN_KIT, "{line}")),
 }
 
 
@@ -6485,6 +6496,34 @@ def test_a_line_the_team_wrote_in_the_pointer_stops_a_run_and_is_never_dropped(
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
     assert written(path).count(TEAM_NOTE) == 1
+
+
+@pytest.mark.parametrize("option", [(), ("--write",), (IN_AGENTS_MD,)])
+@pytest.mark.parametrize(
+    "line", [OLD_SERVICES, "Services: billing, portal, shipping, legacy", OWN_KIT]
+)
+def test_of_two_lines_of_one_form_a_stop_names_the_teams_after_the_map_or_the_kit_file_changed(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    option: tuple[str, ...],
+) -> None:
+    """A row went and the team moved to another release since the last write, so no line of the
+    pointer is the one that this run writes. Whoever moved the line that the stop named, had it been
+    the kit's, would lose the team's line to the next write."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    kit = tracked / team_project.TEAM_KIT_FILE
+    write(kit, 'release = "1.4.0"\npacks = ["core", "python"]\n')
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    edit(map_of(ws), f"{table_row(map_of(ws), 'orders')}\n", "")
+    edit(kit, "1.4.0", "1.4.1")
+    path = ws / "AGENTS.md"
+    start = line[: line.index(":") + 1]
+    edit(path, f"\n{start}", f"\n{line}\n{start}")
+    run = si(capsys, ws, *option)
+    assert run.code == 2, run.out
+    assert f"AGENTS.md:{line_of(path, line)} holds text inside" in stop_line(run)
 
 
 # The pointer's lines below its Spec location line as each release from 1.1.0 on writes them: made
@@ -6542,6 +6581,10 @@ UNEDITED: dict[str, Callable[[str], str]] = {
     "with the older name of the specs repository": lambda text: text.replace(
         "`specs", "`old-specs"
     ),
+    # Its row was deleted, and the team kit file names another release and packs since.
+    "with the lines of an older map and kit file": lambda text: text.replace(
+        "Services: billing", "Services: audit"
+    ).replace("Team kit: 1.4.0, packs core, python", "Team kit: 1.3.0, packs core"),
     # No folder had a name that goes into a table cell, so the kit named no service.
     "with no service named": lambda text: text.replace(
         "Services: billing, orders", "Services: "

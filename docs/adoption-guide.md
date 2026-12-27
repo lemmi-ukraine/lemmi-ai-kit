@@ -764,8 +764,10 @@ The markers exist so that re-running setup can find a generated block and update
 still plain markdown you may edit, except in four blocks of workspace mode. In
 `team-map` you may edit the table's cells; text of your own beside the table or
 in the pointer stops the next write, which names the line, until you move it
-below the block. A write composes `workspace-overview` and `team-block` anew, so
-an edit there is lost. Only `service-index` writes `workspace-provenance`: a hand
+below the block. The kit composes the pointer's `Services:` and `Team kit:`
+lines from the map and `.ai/team-kit.toml`, so a one-word name added there, or a
+value changed, is lost and stops nothing. A write composes `workspace-overview`
+and `team-block` anew too, so an edit there is lost. Only `service-index` writes `workspace-provenance`: a hand
 edit there can make every service's freshness `unknown` and stop the next write
 until the block is deleted. Content **outside** every block is never touched by a
 refresh.
