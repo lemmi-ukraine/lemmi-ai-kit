@@ -35,6 +35,18 @@ blocks.
 
 ---
 
+## 2026-12-27
+
+### INFRA-MODIFIED: on Windows, the worker watch reads each file's time from the disk, and the compaction card finds the main worktree behind a folder link
+- **What:**
+  - `watch_workers.py`, the script of `orchestrate` that reports how old each worker's last change is, asks the disk for a file's time. On Windows it took the time that the folder listing gave;
+  - `reorient_after_compact`, the hook that prints the compaction card, resolves the project folder before it follows a relative path in the worktree's `.git` file.
+- **Why:** a listing's time on Windows can be behind, and a file deleted a moment later still has one. The report named such a file as the newest, and a worker that had just saved its file could read as LATE or STALLED. Windows also takes a `..` and the name before it out of a path as text. So a linked worktree with a relative path in `.git` (git's `worktree.useRelativePaths`, off by default), opened through a link to its folder, got no card after a compaction.
+- **Limits:** on a Windows computer where long paths are off, a file whose path is longer than 259 characters is now left out of the worker report, as a folder that deep was before. This is from Microsoft's documentation, not from a run.
+- **Files:** `plugins/orchestration/skills/orchestrate/scripts/watch_workers.py`, `plugins/core/hooks/reorient_after_compact.py`, `tests/test_watch_workers.py`, `tests/test_reorient_after_compact.py`
+- **Affected workflows:** `orchestrate`, when it checks on running workers; a Claude Code session after a compaction, where the card is on
+- **Adopter action:** none
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service
