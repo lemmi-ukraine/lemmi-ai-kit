@@ -720,8 +720,13 @@ def test_two_branches_that_each_carry_their_note_pass_in_either_merge_order(
     assert result.gaps == ()
 
 
+@pytest.mark.parametrize(
+    "main_notes_beta",
+    [False, True],
+    ids=["record-kept-on-main", "record-changed-on-both-sides"],
+)
 def test_a_note_on_a_side_branch_does_not_cover_a_main_line_fix_it_never_saw(
-    tmp_path: Path,
+    tmp_path: Path, main_notes_beta: bool
 ) -> None:
     repo = _start(tmp_path)
     _ = _git(repo, "switch", "-q", "-c", "side")
@@ -732,7 +737,24 @@ def test_a_note_on_a_side_branch_does_not_cover_a_main_line_fix_it_never_saw(
     )
     _ = _git(repo, "switch", "-q", "main")
     fix = _commit(repo, "fix alpha on main", {f"{_ALPHA}/SKILL.md": "alpha v2\n"})
-    _ = _merge(repo, "side")
+    both = _two_rows(alpha=f"{_FIRST} {_SECOND}", beta=f"{_FIRST} {_SECOND}")
+    if main_notes_beta:
+        # Main changes the record too, as most merges of the kit's main do, and the merge
+        # keeps both notes: its record differs from each parent, so git lists the merge and
+        # the check judges it. Alpha's row in it is the side's, a change against the first
+        # parent only, which a first-parent rule would read as a note after the fix.
+        _ = _commit(
+            repo,
+            "note beta on main",
+            {_RECORD: _record_text(_two_rows(beta=f"{_FIRST} {_SECOND}"))},
+        )
+        merge = _merge(repo, "side", {_RECORD: _record_text(both)})
+    else:
+        merge = _merge(repo, "side")
+    # Without main's own record change, the merge equals the side on the record, git's
+    # history simplification leaves it out, and the every-parent rule is never reached.
+    judged = _git(repo, "rev-list", "HEAD", "--", _RECORD).split()
+    assert (merge in judged) == main_notes_beta
     result = note_gaps(repo, "HEAD", _FOLDERS)
     assert _found(result) == [("alpha", fix)]
     assert note not in {gap.commit for gap in result.gaps}
@@ -785,6 +807,40 @@ def test_a_merge_that_keeps_one_parents_row_covers_nothing(
     assert _found(result) == [("alpha", fix)]
 
 
+def test_a_merge_that_loses_one_sides_note_is_itself_a_gap(tmp_path: Path) -> None:
+    """Both sides patch alpha, each with its own note; the merge keeps both patches and
+    main's note only. Each side's patch is covered by its own note, so the merge, which is
+    never judged as a move, is the one place that shows the side's note was lost."""
+    repo = _start(tmp_path)
+    _ = _git(repo, "switch", "-q", "-c", "side")
+    _ = _commit(
+        repo,
+        "patch alpha on the side, with a note",
+        {
+            f"{_ALPHA}/steps.md": "side step\n",
+            # Beta's note too, so the merge's record differs from each parent and is read.
+            _RECORD: _record_text(_two_rows(alpha=f"{_FIRST} side.", beta=_SECOND)),
+        },
+    )
+    _ = _git(repo, "switch", "-q", "main")
+    _ = _commit(
+        repo,
+        "patch alpha on main, with a note",
+        {
+            f"{_ALPHA}/SKILL.md": "alpha v2\n",
+            _RECORD: _record_text(_two_rows(alpha=f"{_FIRST} main.")),
+        },
+    )
+    _ = _git(repo, "merge", "-q", "--no-ff", "-X", "ours", "-m", "merge side", "side")
+    merge = _git(repo, "rev-parse", "HEAD")
+    assert _git(repo, "show", f"{merge}:{_ALPHA}/steps.md") == "side step"
+    assert _git(repo, "show", f"{merge}:{_ALPHA}/SKILL.md") == "alpha v2"
+    record = _git(repo, "show", f"{merge}:{_RECORD}")
+    assert "side." not in record and "main." in record and _SECOND in record
+    result = note_gaps(repo, "HEAD", _FOLDERS)
+    assert _found(result) == [("alpha", merge)]
+
+
 @pytest.mark.parametrize("form", ["string", "list"])
 def test_both_note_forms_are_read(tmp_path: Path, form: str) -> None:
     before: str | tuple[str, ...] = _FIRST if form == "string" else (_FIRST,)
@@ -833,6 +889,33 @@ def test_a_change_of_form_that_also_changes_a_word_is_a_row_change(
                 _two_rows(alpha=(_FIRST, _SECOND.replace("command", "commands")))
             )
         },
+    )
+    result = note_gaps(repo, "HEAD", _FOLDERS)
+    _assert_seen(result, "alpha")
+    assert result.gaps == ()
+
+
+def test_a_note_written_in_a_block_that_does_not_parse_covers_its_patch(
+    tmp_path: Path,
+) -> None:
+    """A block that does not parse is compared by its text, so a note added while it is
+    broken still counts: read as the same row, it would leave the patch a gap for good."""
+
+    def broken(rows: Sequence[_Row]) -> str:
+        # An unclosed string on a line of alpha's block: the block no longer parses.
+        return _record_text(rows).replace(
+            'name = "alpha"\n', 'name = "alpha"\nsource = "skills/alpha\n', 1
+        )
+
+    repo = _start(tmp_path)
+    _ = _commit(repo, "a typo in alpha's row", {_RECORD: broken(_two_rows())})
+    patched = broken(_two_rows(alpha=f"{_FIRST} {_SECOND}"))
+    with pytest.raises(tomllib.TOMLDecodeError):
+        _ = tomllib.loads(patched)
+    _ = _commit(
+        repo,
+        "patch alpha with its note, the row still broken",
+        {f"{_ALPHA}/SKILL.md": "alpha v2\n", _RECORD: patched},
     )
     result = note_gaps(repo, "HEAD", _FOLDERS)
     _assert_seen(result, "alpha")
@@ -899,14 +982,16 @@ def test_a_carry_with_its_carried_entry_passes(tmp_path: Path) -> None:
     assert result.gaps == ()
 
 
-def _start_in_another_pack(tmp_path: Path) -> tuple[Path, str]:
+def _start_with_alpha_in(
+    tmp_path: Path, old: str = "plugins/other/skills/alpha"
+) -> tuple[Path, str]:
+    """A repository whose first commit holds alpha's files in `old`, not in its folder."""
     repo = tmp_path / "kit"
     repo.mkdir()
     _ = _git(repo, "init", "-q")
-    old = "plugins/other/skills/alpha"
     _ = _commit(
         repo,
-        "start, alpha in another pack",
+        f"start, alpha in {old}",
         {
             f"{old}/SKILL.md": "alpha v1\n",
             f"{old}/references/steps.md": "steps v1\n",
@@ -920,7 +1005,7 @@ def _start_in_another_pack(tmp_path: Path) -> tuple[Path, str]:
 def test_a_pure_move_of_a_skill_folder_is_dropped_and_kept_in_the_result(
     tmp_path: Path,
 ) -> None:
-    repo, old = _start_in_another_pack(tmp_path)
+    repo, old = _start_with_alpha_in(tmp_path)
     _ = _git(repo, "mv", old, _ALPHA)
     _ = _git(repo, "commit", "-q", "-m", "move alpha into core")
     move = _git(repo, "rev-parse", "HEAD")
@@ -930,11 +1015,25 @@ def test_a_pure_move_of_a_skill_folder_is_dropped_and_kept_in_the_result(
 
 
 def test_a_move_that_also_edits_a_file_is_a_patch(tmp_path: Path) -> None:
-    repo, old = _start_in_another_pack(tmp_path)
+    repo, old = _start_with_alpha_in(tmp_path)
     _ = _git(repo, "mv", old, _ALPHA)
     move = _commit(
         repo, "move alpha into core and edit it", {f"{_ALPHA}/SKILL.md": "alpha v2\n"}
     )
+    result = note_gaps(repo, "HEAD", _FOLDERS)
+    assert _found(result) == [("alpha", move)]
+    assert result.dropped_moves == {}
+
+
+def test_a_move_from_a_folder_that_is_no_skill_folder_is_a_patch(
+    tmp_path: Path,
+) -> None:
+    # Only a move from another `skills/<skill>/` folder brings a skill's own history along;
+    # files brought in from anywhere else are new text in the skill.
+    repo, old = _start_with_alpha_in(tmp_path, "drafts/alpha")
+    _ = _git(repo, "mv", old, _ALPHA)
+    _ = _git(repo, "commit", "-q", "-m", "bring a draft in as alpha")
+    move = _git(repo, "rev-parse", "HEAD")
     result = note_gaps(repo, "HEAD", _FOLDERS)
     assert _found(result) == [("alpha", move)]
     assert result.dropped_moves == {}
