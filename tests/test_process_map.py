@@ -24,7 +24,7 @@ from process_map import (
     write,
 )
 
-from lemmi_ai_kit.manifest import load_manifest, repository_root
+from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, load_manifest, repository_root
 
 pytestmark = pytest.mark.whole_surface
 
@@ -420,3 +420,25 @@ def test_a_skill_that_moves_is_shown_under_its_new_pack_and_folder() -> None:
         "close"
     ] == ["end-task", "deployment"]
     assert f"| close | [end-task]({link}) | task | learning |" in after
+
+
+# --- the page on changing steps --------------------------------------------------------------
+
+
+def _full_names(text: str) -> tuple[list[str], list[str]]:
+    """Every full skill name and install name in a text, and those of them the kit lacks."""
+    real = {f"{skill.plugin_name}:{skill.name}" for skill in load_manifest().skills}
+    real |= {f"{plugin}@lemmi" for plugin in PACK_PLUGIN_NAMES.values()}
+    read = re.findall(r"lemmi-ai-kit-[a-z-]+(?::[a-z0-9-]+|@lemmi)", text)
+    return read, [name for name in read if name not in real]
+
+
+def test_the_changing_page_names_only_what_the_kit_has() -> None:
+    page = (repository_root() / "docs/changing-steps.md").read_text(encoding="utf-8")
+
+    read, unknown = _full_names(page)
+    assert len(read) >= 4
+    assert unknown == []
+
+    wrong = page.replace("-core:release-readiness", "-research:release-readiness")
+    assert _full_names(wrong)[1] == ["lemmi-ai-kit-research:release-readiness"]

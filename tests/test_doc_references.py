@@ -230,6 +230,8 @@ _CONTEXT_GUARDED_DOCS: tuple[str, ...] = (
     "docs/migrating-from-0.1.0.md",
     "docs/migrating-to-0.2.0.md",
     "docs/syncing-from-upstream.md",
+    "docs/process-map.md",
+    "docs/changing-steps.md",
 )
 
 _ALL_SCANNED_DOCS: tuple[str, ...] = _GUARDED_DOCS + _CONTEXT_GUARDED_DOCS
@@ -974,12 +976,12 @@ def test_the_scan_surface_is_what_it_claims() -> None:
     each was examined.
     """
     scans = _scan_guarded_docs()
-    assert len(_GUARDED_DOCS) == 3 and len(_CONTEXT_GUARDED_DOCS) == 7, (
-        "the scanned set is no longer the three adopter-facing documents plus the seven "
+    assert len(_GUARDED_DOCS) == 3 and len(_CONTEXT_GUARDED_DOCS) == 9, (
+        "the scanned set is no longer the three adopter-facing documents plus the nine "
         "contributor-facing ones this module claims to cover"
     )
-    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 10, (
-        f"ten documents are claimed and {len(scans)} were scanned"
+    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 12, (
+        f"twelve documents are claimed and {len(scans)} were scanned"
     )
     assert not set(_GUARDED_DOCS) & set(_CONTEXT_GUARDED_DOCS), (
         "a document is in both rule sets, so its coverage depends on dict ordering"
