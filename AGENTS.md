@@ -546,8 +546,8 @@ paths and nothing else" above is about sessions that write here.
   at other companies and the exchange is private, not public. The operator ruled on 2026-12-02
   that all stay anonymous, after three ledger lines had credited one source by role; they were
   reworded throughout the unpushed history, which was rebuilt so that no commit carries them.
-  Write "the initiative's analysis" or nothing, and scan the added lines for role and
-  relationship words, not only for names, before a commit.
+  Write "the initiative's analysis" or nothing ("a consumer project" names nobody and may stay),
+  and scan the added lines for role and relationship words, not only for names, before a commit.
 
 #### Documents
 
