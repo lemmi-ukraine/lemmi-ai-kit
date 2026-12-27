@@ -398,7 +398,7 @@ RECORD = 'write docs-home = "{home}" into .ai/team-kit.toml'
         (NO_LINE, ("--team-pack", "core"), RECORD),
         (NO_LINE, ("--team-pack", "core", "--reseed"), ""),
         (NO_LINE + 'docs-home = "{home}"\n', (), ""),
-        (None, (), "--team-pack"),
+        (None, (), "not recorded: run this again with --team-pack"),
         (None, ("--team-pack", "core"), ""),
     ],
     ids=["no line", "packs", "made again", "recorded", "no file", "new file"],
