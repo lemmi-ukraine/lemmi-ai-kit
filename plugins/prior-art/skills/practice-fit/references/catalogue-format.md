@@ -385,8 +385,9 @@ where the two differ plan-format.md is right and the script is the one to fix.
 
 - Whether a cited line says what its row claims. A citation that resolves proves only that the line
   exists; the claim check reads the lines of every load-bearing claim.
-- Whether the run that a `ran:` names took place. `ran: n/a, <why>`, `ran: none, <why>`,
-  `ran: nothing was run, <why>` and `ran: not run - <why>` count as a run too: write `not run`.
+- Whether the run that a `ran:` names took place. `ran: n/a, <why>`, `ran: none, <why>` and
+  `ran: nothing was run, <why>` count as a run too, and so does `ran: not run` with a word behind it
+  other than because, since, yet, here or at all: write `not run`.
 - Whether a coverage clause's surface is the source practice's surface, or the only target surface
   that does the job: the checker holds the clause's form, the claim check reads `<kit citation>
   covers <surface>`, and the reader's search for the source's tokens finds what the clause leaves

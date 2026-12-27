@@ -262,11 +262,13 @@ Each member writes the map from their own clones, so the map must not follow one
   it read, and that your clone may be at another commit or hold edits. Run the lookup that the dry
   run names first, and take its steps: when it says that only your clone differs, and your whole
   team merges into the branch it names, accept nothing. In every other case accept only if your
-  clone stands on the branch your whole team merges into, pulled, with no commit of your own, and
-  `git status --ignored` there shows neither a file named above nor a folder that holds one; else
-  accept nothing. In a monorepo the map goes to the team on your branch, with the change, so accept
-  there what the branch is to bring. For a service with no git remote and no Clone URL in the map,
-  accept nothing if your team shares it; else look at the files and accept what the map is to say.
+  clone stands on the branch your whole team merges into, pulled, checked out whole, with no commit
+  of your own, and `git status --ignored` there shows neither a file named above nor a folder that
+  holds one; else accept nothing. In a monorepo the map goes to the team on your branch, with the
+  change: accept only when each file named above is as your branch brings it or as the branch your
+  whole team merges into has it, since accepting takes them all; else set the other edits aside
+  first. For a service with no git remote and no Clone URL in the map, accept nothing if your team
+  shares it; else accept only when the map is to say what each file named above holds.
   With any other clone you would put an old or a private value over the team's. To apply the values,
   write again with `--accept "<service>"`, which names a service, never a column. A changed clone
   URL never makes a service held, since the last write's record does not cover it: the cell is the
@@ -356,8 +358,9 @@ start with a clone that holds what the shared branch holds:
 
 1. In the service, with no edits of your own: `git switch "<default branch>"`, then `git pull`. The
    command without `--view` names that branch, such as `main` in `origin/main`.
-2. `git status --ignored` there must say that the branch is up to date with `origin`'s, and show no
-   edit and no untracked or ignored file that the kit would read, such as a generated `openapi.yaml`.
+2. `git status --ignored` there must say that the branch is up to date with `origin`'s, name no sparse
+   checkout, and show no edit and no untracked or ignored file that the kit would read, such as a
+   generated `openapi.yaml`.
    The kit writes what this clone holds into the whole team's map. Move such a file away first; with a
    commit of your own that is not pushed, leave the update to a teammate.
 3. Commit any other edit of the map first, so that this write can be taken back alone. Then write the
@@ -373,17 +376,20 @@ start with a clone that holds what the shared branch holds:
 
 A monorepo, and a service your team does not share, with no git remote and no Clone URL in the map,
 have no shared branch to compare with. There `unchanged` and `changed` speak of the files on your
-machine: skip the fetch, look at the files, then write. In any other clone without a remote named
-`origin` the words speak of your files too, but the team shares a branch: write only when that clone
-stands on the branch your whole team merges into, pulled. In a fork, and in a team that works on
-another branch than the default one, `changed` can stay although the row is right: look at your team's
-own branch, and do not write the map for that word alone.
+machine: skip the fetch, look at each file that the dry run of the write names, since `--accept` takes
+them all, then write. In any other clone without a remote named `origin` the words speak of your files
+too, but the team shares a branch: write only when that clone stands on the branch your whole team
+merges into, pulled, checked out whole. In a fork, and in a team that works on another branch than the
+default one, `changed` can stay although the row is right: look at your team's own branch, and do not
+write the map for that word alone.
 
 **What the view cannot see.** A change your machine has not fetched, however old the fetch is. A change
 in a file the kit does not read, the code included. Whether a typed value is still true. Whether an
 owner is still the owner. Whether a clone under the right name is the right repository: `team-project
-status` compares the addresses. What your teammates have cloned. It gives no score, and it compares no
-people.
+status` compares the addresses. What your teammates have cloned. That the team took a value of yours
+back, once your branch was merged as one new commit (a squash merge): while you stay on that branch,
+your copy keeps the value and no line says that it is behind, so go on from the shared branch after such
+a merge. It gives no score, and it compares no people.
 
 ## Tasks, the progress page and shared docs
 

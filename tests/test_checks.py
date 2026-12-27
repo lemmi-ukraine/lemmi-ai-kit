@@ -5435,7 +5435,9 @@ _DATA_FILES = {
         ("a link to a pipe", "NotARegularFile"),
         ("a folder", ""),
         ("a link to nothing", "FileNotFoundError"),
+        ("in a folder that links to nothing", "FileNotFoundError"),
         ("nothing", None),
+        ("nothing in a folder that is a link", None),
     ],
 )
 def test_only_a_missing_log_is_skipped(
@@ -5466,6 +5468,10 @@ def test_only_a_missing_log_is_skipped(
         (root / where).mkdir()
     elif shape == "a link to nothing":
         (root / where).symlink_to(tmp_path / "nowhere")
+    elif "in a folder that" in shape:
+        (root / ".ai").rename(tmp_path / "elsewhere")
+        there = "nowhere" if "links to nothing" in shape else "elsewhere"
+        (root / ".ai").symlink_to(tmp_path / there)
     capsys.readouterr()
 
     codes = [main(whole)]
@@ -5476,7 +5482,7 @@ def test_only_a_missing_log_is_skipped(
 
     if why is None:
         assert codes == [0, 2, 2]
-        assert f"{where}: not found, skipped" in out[0]
+        assert f"{_DATA_FILES[target]}: not found, skipped" in out[0]
         assert "NOT CHECKED" not in "".join(out)
         return
     assert codes == [2, 2, 2], out

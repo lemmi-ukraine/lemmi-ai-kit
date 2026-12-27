@@ -28,6 +28,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -6324,6 +6325,10 @@ def assert_stops_at_the_teams_line(
         assert snapshot(tmp_path) == before
 
 
+# The kit's own form of the line, for a second specs repository that the team wrote down by hand.
+MOBILE_LOCATION = (
+    "Spec location: the specs repository `mobile-specs`, `mobile-specs/.specs/`"
+)
 # A line of the team's own in the block that holds the table, by where it stands: the line it stands
 # before, or None for the block's end marker, and the lines planted there.
 IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
@@ -6335,6 +6340,12 @@ IN_THE_BLOCK: dict[str, tuple[str | None, tuple[str, ...]]] = {
         HEADER_ROW.removesuffix(" |"),
         (f"{PARENT_LOCATION} {TEAM_NOTE}", ""),
     ),
+    "a second Spec location": (
+        HEADER_ROW.removesuffix(" |"),
+        (MOBILE_LOCATION, ""),
+    ),
+    "another Spec location above the kit's": (PARENT_LOCATION, (MOBILE_LOCATION,)),
+    "the kit's Spec location again": (None, ("", PARENT_LOCATION)),
 }
 
 
@@ -6386,6 +6397,266 @@ def test_a_line_the_team_wrote_in_the_maps_block_stops_a_run_and_is_never_droppe
     run = si(capsys, ws, *option, "--write")
     assert run.code == 0, run.out
     assert written(kept).count(TEAM_NOTE) == 1
+
+
+def test_a_line_the_team_wrote_stops_a_run_also_where_the_move_stopped_halfway(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The table still stands in `AGENTS.md` beside a map file that holds every row of it: the next
+    write puts the pointer in its place, so the team's line in it would go."""
+    ws = first_write(tmp_path, capsys)
+    path = ws / "AGENTS.md"
+    write(path, old_layout().replace(TEAM_MAP_END, f"\n{TEAM_NOTE}\n{TEAM_MAP_END}"))
+    held = snapshot(tmp_path)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *flags)
+        assert run.code == 2, run.out
+        said = (
+            f"AGENTS.md:{line_of(path, TEAM_NOTE)} holds text inside the team-map block"
+        )
+        assert said in stop_line(run), run.out
+        assert snapshot(tmp_path) == held
+    write(path, old_layout())
+    assert si(capsys, ws, "--write").code == 0
+    assert "|" not in "".join(pointer_lines(written(path)))
+
+
+# Lines of the team's own in the form of the kit's.
+OLD_SERVICES = "Services: retired-billing, retired-orders"
+OWN_KIT = "Team kit: 9.9.9, packs ours"
+# A line of the team's own in the pointer, by where it stands: the line of the pointer it goes with,
+# and what that line becomes.
+IN_THE_POINTER: dict[str, tuple[str, tuple[str, ...]]] = {
+    "above the heading": ("## Team map", (TEAM_NOTE, "", "## Team map")),
+    "right below the services": ("Services: ", ("{line}", TEAM_NOTE)),
+    "below the sentence": ("Their team map", ("{line}", "", TEAM_NOTE)),
+    "in a comment": ("Their team map", ("{line}", "", f"<!-- {TEAM_NOTE} -->")),
+    "in a code block": ("Their team map", ("{line}", "```text", TEAM_NOTE, "```")),
+    "after the services": ("Services: ", (f"{{line}}. {TEAM_NOTE}",)),
+    "after a service": ("Services: ", ("{line} (the team of the shop)",)),
+    "around a service": (
+        "Services: ",
+        ("Services: [billing](https://example.test/billing), orders",),
+    ),
+    "a full stop after the services": ("Services: ", ("{line}.",)),
+    "after the team kit": ("Team kit: ", (f"{{line}}. {TEAM_NOTE}",)),
+    "after the sentence": ("Their team map", (f"{{line}} {TEAM_NOTE}",)),
+    "a second Spec location": ("Spec location: ", ("{line}", MOBILE_LOCATION)),
+    "a Spec location above the kit's": ("Spec location: ", (MOBILE_LOCATION, "{line}")),
+    "a second Services line": ("Services: ", ("{line}", OLD_SERVICES)),
+    "a Services line above the kit's": ("Services: ", (OLD_SERVICES, "{line}")),
+    "a Services line in a paragraph of its own": (
+        "Their team map",
+        ("{line}", "", OLD_SERVICES),
+    ),
+    "a second Team kit line": ("Team kit: ", ("{line}", OWN_KIT)),
+    "a Team kit line above the kit's": ("Team kit: ", (OWN_KIT, "{line}")),
+}
+
+
+@pytest.mark.parametrize(
+    ("layout", "place"),
+    [
+        *(("parent", place) for place in IN_THE_POINTER),
+        ("specs", "after the sentence"),
+        ("specs", "a second Spec location"),
+    ],
+)
+def test_a_line_the_team_wrote_in_the_pointer_stops_a_run_and_is_never_dropped(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, place: str
+) -> None:
+    """A write composes the pointer anew too, and the way back puts the table in its place, so a
+    line of the team's own in it would be gone. Each run stops with exit 2 at that line and writes
+    nothing. The line moved as the stop says, the write goes through and the line stays."""
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    kit = 'release = "1.4.0"\npacks = ["core", "python"]\n'
+    write(tracked / team_project.TEAM_KIT_FILE, kit)
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    path = tracked / "AGENTS.md"
+    whole = written(path)
+    start, planted = IN_THE_POINTER[place]
+    lines = whole.split("\n")
+    (at,) = [at for at, line in enumerate(lines) if line.startswith(start)]
+    becomes = [text.replace("{line}", lines[at]) for text in planted]
+    write(path, "\n".join([*lines[:at], *becomes, *lines[at + 1 :]]))
+    first = at + 1 + next(n for n, text in enumerate(becomes) if text not in lines)
+    held = snapshot(tmp_path)
+    for option in ((), ("--write",), (IN_AGENTS_MD,), (IN_AGENTS_MD, "--write")):
+        run = si(capsys, ws, *option)
+        assert run.code == 2, run.out
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert stop_line(run) == (
+            f"could not measure: {path.relative_to(ws).as_posix()}:{first} holds text inside the "
+            "team-map block that is no part of the pointer, which a write would remove. Where the "
+            "pointer holds two `Services:` or two `Team kit:` lines, look at both first: this one may "
+            "be the kit's, and the other one your team's. Move your team's text below the block's end "
+            "marker, delete an older line of the kit's, such as one that a merge kept, then run again"
+        )
+        assert snapshot(tmp_path) == held
+    write(path, whole.replace(TEAM_MAP_END, f"{TEAM_MAP_END}\n\n{TEAM_NOTE}"))
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert written(path).count(TEAM_NOTE) == 1
+
+
+@pytest.mark.parametrize("option", [(), ("--write",), (IN_AGENTS_MD,)])
+@pytest.mark.parametrize(
+    "line", [OLD_SERVICES, "Services: billing, portal, shipping, legacy", OWN_KIT]
+)
+def test_of_two_lines_of_one_form_a_stop_names_the_teams_after_the_map_or_the_kit_file_changed(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    option: tuple[str, ...],
+) -> None:
+    """A row went and the team moved to another release since the last write, so no line of the
+    pointer is the one that this run writes. Whoever moved the line that the stop named, had it been
+    the kit's, would lose the team's line to the next write."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    kit = tracked / team_project.TEAM_KIT_FILE
+    write(kit, 'release = "1.4.0"\npacks = ["core", "python"]\n')
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    edit(map_of(ws), f"{table_row(map_of(ws), 'orders')}\n", "")
+    edit(kit, "1.4.0", "1.4.1")
+    path = ws / "AGENTS.md"
+    start = line[: line.index(":") + 1]
+    edit(path, f"\n{start}", f"\n{line}\n{start}")
+    run = si(capsys, ws, *option)
+    assert run.code == 2, run.out
+    assert f"AGENTS.md:{line_of(path, line)} holds text inside" in stop_line(run)
+
+
+# The pointer's lines below its Spec location line as each release from 1.1.0 on writes them: made
+# with `service-index --write` from an export of each release's tag, never typed from memory. 1.1.0
+# and 1.2.0 name the map file in one way, 1.3.0 and 1.4.0 in another, by layout; 1.5.0 adds the team
+# kit. A release that rewords one adds its text here and keeps these.
+POINTERS_IN_USE: dict[str, tuple[str, ...]] = {
+    "1.1.0 and 1.2.0": (
+        "Services: billing, orders",
+        "",
+        "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+        "or plan a task under the workspace, read the whole table there, or print it with the kit's "
+        "`team-map` command.",
+    ),
+    "1.3.0 and 1.4.0, parent": (
+        "Services: billing, orders",
+        "",
+        "Their team map, which no instruction file loads, is `.ai/team-map.md` in the workspace "
+        "folder: before you classify or plan a task under the workspace, read the whole table "
+        "there, or print it with the kit's `team-map` command.",
+    ),
+    "1.3.0 and 1.4.0, specs": (
+        "Services: billing, orders",
+        "",
+        "Their team map, which no instruction file loads, is `.ai/team-map.md` in the specs "
+        "repository `specs`, `specs/.ai/team-map.md` from the workspace folder: before you classify "
+        "or plan a task under the workspace, read the whole table there, or print it with the kit's "
+        "`team-map` command.",
+    ),
+    "1.5.0, parent": (
+        "Services: billing, orders",
+        "Team kit: 1.4.0, packs core, python, other plugins acme-tools, and a value that is no pack "
+        "name",
+        "",
+        "Their team map, which no instruction file loads, is `.ai/team-map.md` in the workspace "
+        "folder: before you classify or plan a task under the workspace, read the whole table "
+        "there, or print it with the kit's `team-map` command.",
+    ),
+}
+# What happens to a pointer that nobody edits by hand.
+UNEDITED: dict[str, Callable[[str], str]] = {
+    "as written": lambda text: text,
+    "with CRLF": lambda text: text.replace("\n", "\r\n"),
+    # A formatter that breaks long lines of text does it again after each write.
+    "with long lines broken": lambda text: "\n".join(
+        line
+        if line.startswith("<!--")
+        else textwrap.fill(line, 60, break_on_hyphens=False)
+        for line in text.split("\n")
+    ),
+    # Its row was deleted from the map, or the specs repository has another name since.
+    "with a service of old": lambda text: text.replace(
+        "Services: billing", "Services: audit, billing"
+    ),
+    "with the older name of the specs repository": lambda text: text.replace(
+        "`specs", "`old-specs"
+    ),
+    # Its row was deleted, and the team kit file names another release and packs since.
+    "with the lines of an older map and kit file": lambda text: text.replace(
+        "Services: billing", "Services: audit"
+    ).replace("Team kit: 1.4.0, packs core, python", "Team kit: 1.3.0, packs core"),
+    # No folder had a name that goes into a table cell, so the kit named no service.
+    "with no service named": lambda text: text.replace(
+        "Services: billing, orders", "Services: "
+    ),
+}
+
+
+@pytest.mark.parametrize("release", list(POINTERS_IN_USE))
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_no_run_stops_at_a_pointer_that_only_the_kit_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, release: str
+) -> None:
+    """The pointer of each release, unedited, in either layout, since a team can move from one to
+    the other: every run goes on, and the write brings today's pointer."""
+    ws, tracked = fl_with_map_folder(tmp_path, layout)
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    path = tracked / "AGENTS.md"
+    today = written(path)
+    location = PARENT_LOCATION if layout == "parent" else SPECS_LOCATION
+    begin, end = today.index(location), today.index(TEAM_MAP_END)
+    older = "\n".join((location, "", *POINTERS_IN_USE[release], ""))
+    for state, left in UNEDITED.items():
+        write(path, left(f"{today[:begin]}{older}{today[end:]}").encode())
+        for option in ((), (IN_AGENTS_MD,), ("--write",)):
+            run = si(capsys, ws, *option)
+            assert run.code == 0, (state, run.out)
+        assert written(path).split() == today.split(), state
+
+
+def test_a_service_whose_name_holds_a_blank_is_no_text_of_the_teams(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The pointer names it while it has a row, and still does once the row is deleted: then the
+    map's record of the last write tells that the name is no text the team added."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    plant_repository(ws, "old shop", {"go.mod": "module example.test/shop\n"})
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    assert "old shop" in services_named(pointer_lines(written(ws / "AGENTS.md")))
+    assert si(capsys, ws).code == 0
+    _remove_tree(ws / "old shop")
+    edit(map_of(ws), f"{table_row(map_of(ws), 'old shop')}\n", "")
+    for option in ((), ("--write",)):
+        run = si(capsys, ws, *option)
+        assert run.code == 0, run.out
+    assert "old shop" not in written(ws / "AGENTS.md")
+
+
+@pytest.mark.parametrize("left", ["row", "folder"])
+def test_a_name_with_a_blank_is_known_by_its_row_or_its_folder_where_the_map_holds_no_record(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], left: str
+) -> None:
+    """A map of 1.1.0 or 1.2.0 holds no record of a write. The kit's line in the pointer then stops
+    no run while the service has its row, though nobody cloned it here, or its folder, though its
+    row was deleted."""
+    ws, tracked = fl_with_map_folder(tmp_path)
+    plant_repository(ws, "old shop", {"go.mod": "module example.test/shop\n"})
+    flags = ("--tracked-location", str(tracked), "--write")
+    assert si(capsys, ws, *flags).code == 0
+    text = written(map_of(ws))
+    write(map_of(ws), text[: text.index(provenance.BEGIN)])
+    if left == "row":
+        _remove_tree(ws / "old shop")
+    else:
+        edit(map_of(ws), f"{table_row(map_of(ws), 'old shop')}\n", "")
+    assert "old shop" in services_named(pointer_lines(written(ws / "AGENTS.md")))
+    for option in ((), (IN_AGENTS_MD,)):
+        run = si(capsys, ws, *option)
+        assert run.code == 0, run.out
 
 
 @pytest.mark.parametrize("gap", ["a blank line", "no blank line"])
@@ -13049,6 +13320,61 @@ def test_a_refusal_of_the_map_file_that_names_no_line_leaves_verdicts(
             target.chmod(saved)
 
 
+def extra_checkout(tracked: Path, place: Path) -> workspace.MarkedBlock:
+    """Everything of the team project `tracked` committed and checked out once more at `place`, a
+    linked worktree, in which no service is cloned; the map's block there."""
+    git_done(tracked, "add", "-A")
+    assert git_exit(tracked, *FIRST_COMMIT) == 0
+    git_done(tracked, "worktree", "add", "-q", "-b", "second", str(place))
+    return workspace.marked_blocks(place, map_of(place), workspace.TEAM_MAP)[0]
+
+
+@pytest.mark.parametrize("place", ["inside the project", "outside it"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_the_map_of_an_extra_checkout_is_judged_with_the_services_of_the_main_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, place: str
+) -> None:
+    """`verdicts` with `map_folder`: the map file is read in the folder of its own, a worktree of
+    the team project, and the services are looked for where the main checkout has them. Without it
+    a map outside the services' folder is refused, as before. What proves that this copy of the map
+    is the one read: orders' entry taken out of it alone, and a damaged line of its block, which is
+    named from its own folder."""
+    ws = w2_before_its_write(tmp_path)
+    tracked = ws
+    if layout == "specs":
+        for name in (".git", ".ai"):
+            _remove_tree(ws / name)
+        tracked = specs_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(tracked), "--write")
+    assert run.code == 0, run.out
+    extra = tmp_path / "second"
+    if place == "inside the project":
+        extra = tracked / ".worktrees" / "second"
+    block = extra_checkout(tracked, extra)
+    scan = service_index.service_scan(ws, tracked)
+
+    def seen() -> dict[str, str]:
+        return texts(
+            service_index.verdicts(ws, block, W2_SERVICES, scan, map_folder=extra)
+        )
+
+    if place == "outside it":
+        with pytest.raises(spec_tables.CouldNotMeasure, match="outside the workspace"):
+            judged(ws, scan=scan, block=block)
+    else:
+        assert texts(judged(ws, scan=scan, block=block)) == seen()
+    assert seen() == dict.fromkeys(W2_SERVICES, "unchanged")
+    p_edit(ws)
+    assert "orders/openapi.yaml (edited)" in seen()["orders"]
+    entry_removed(extra, "orders")
+    assert seen()["orders"] != texts(judged(ws))["orders"]
+    assert seen()["billing"] == "unchanged"
+    number = line_of(map_of(extra), "service billing")
+    edit(map_of(extra), "service billing", "servise billing")
+    refused = block_refused(number, provenance.UNKNOWN_RECORD)
+    assert seen() == dict.fromkeys(W2_SERVICES, refused)
+
+
 def test_a_source_file_named_outside_ascii_or_with_a_line_break_is_compared_by_its_name(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -13425,6 +13751,8 @@ def test_release_1_3_0s_parser_reads_a_map_this_release_wrote(
     old = importlib.util.module_from_spec(spec)
     # Process state: a dataclass reads its module from `sys.modules` while it is made.
     monkeypatch.setitem(sys.modules, spec.name, old)
+    # A `__pycache__` beside the fixture would be a file more to each later run over it.
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     spec.loader.exec_module(old)
     document = old.parse_document(path, written(path))
     texts = [line.text for line in document.lines]
@@ -14278,8 +14606,9 @@ NOT_IN_MAP = "not in the team map"
 # `test_writer_advice.py` holds the text for a service with one.
 APPLY_ORDERS = (
     "orders: its `.git/config` names no remote, so this clone has no shared branch to compare or pull: "
-    "if your team shares this service, accept nothing here; else look at the files named above and "
-    "accept only what the map is to say, and no file in your clone that git ignores or does not track. "
+    "if your team shares this service, accept nothing here; else look at the files named above. "
+    "Accepting takes them all, so accept only when the map is to say what each of them holds, and none "
+    "is a file in your clone that git ignores or does not track. "
     'To apply this and record your clone\'s stamp, write again with --accept "orders"'
 )
 
@@ -14727,7 +15056,7 @@ def test_a_merge_conflict_in_the_map_file_stops_every_write(
         f"{MAP_FILE.as_posix()}:{first}: could not measure: a git merge conflict, "
         f"lines {first} to {last}; "
     ), stop
-    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in stop, stop
+    assert '`git checkout "origin/<default branch>" -- .ai/team-map.md`' in stop, stop
     assert "`git add .ai/team-map.md`" in stop, stop
     assert snapshot(ws) == before
 

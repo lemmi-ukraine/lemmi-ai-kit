@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -814,32 +815,156 @@ def test_scaffold_prints_a_path_with_a_byte_that_is_not_utf8(
     assert done.stdout == said.encode(errors="surrogateescape")
 
 
+def _skip_where_no_mode_holds() -> None:
+    if sys.platform == "win32" or os.geteuid() == 0:
+        pytest.skip("no file mode keeps this user out: counted, never a pass")
+
+
 @pytest.mark.parametrize(
     ("command", "under"),
     [(("scaffold",), ""), (("audit-skills", "--project"), "missing")],
-    ids=["a file that cannot be read", "a folder that is not there"],
+    ids=["a folder that cannot be made", "a folder that is not there"],
 )
 def test_an_error_that_names_a_path_is_printed_whatever_the_console_can_write(
     tmp_path: Path, command: tuple[str, ...], under: str
 ) -> None:
     """The errors that several commands leave to one place, exit 2: with a traceback the exit code is
     1, which means findings."""
+    if command == ("scaffold",):
+        _skip_where_no_mode_holds()
     project = tmp_path / "\u041f\u0440\u043e\u0454\u043a\u0442"
-    (project / "AGENTS.md").mkdir(parents=True)
+    project.mkdir(mode=0o500)
     env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
 
-    done = subprocess.run(
-        [sys.executable, "-B", "-m", "lemmi_ai_kit", *command, str(project / under)],
-        capture_output=True,
-        cwd=tmp_path,
-        env=env,
-        check=False,
-        timeout=120,
-    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "lemmi_ai_kit", *command, project / under],
+            capture_output=True,
+            cwd=tmp_path,
+            env=env,
+            check=False,
+            timeout=120,
+        )
+    finally:
+        project.chmod(0o700)
 
     assert (done.returncode, done.stderr) == (2, b""), done.stdout + done.stderr
     (line,) = done.stdout.decode("utf-8").splitlines()
     assert line.startswith("error: ") and project.name in line, line
+
+
+def _a_folder(path: Path) -> None:
+    path.mkdir()
+
+
+def _a_named_pipe(path: Path) -> None:
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("no named pipes here: counted, never a pass")
+    os.mkfifo(path)
+
+
+def _a_file(path: Path) -> None:
+    path.write_bytes(b"mine\n")
+
+
+def _a_file_nobody_may_read(path: Path) -> None:
+    _skip_where_no_mode_holds()
+    _a_file(path)
+    path.chmod(0)
+
+
+def _a_folder_nobody_may_enter(path: Path) -> None:
+    _skip_where_no_mode_holds()
+    path.mkdir(mode=0)
+
+
+# Said of a file in the place of a folder. It gives no advice to move or delete it: where git wrote a
+# link as a text file, that would take the link away for everybody once it is committed.
+A_FOLDER_IS_NEEDED = (
+    "a folder is needed here. Look at this file before you change it, because git writes a link "
+    "as a small text file in some clones; nothing written"
+)
+# What stands in the way of a file the run plans, where it stands, and what the stop says of it.
+IN_THE_WAY: dict[str, tuple[str, Callable[[Path], None], str]] = {
+    **{
+        f"{plant.__name__} at {relative}": (relative, plant, "it is no plain file")
+        for relative in ("AGENTS.md", "CLAUDE.md", ".ai/templates/design.md")
+        for plant in (_a_named_pipe, _a_folder)
+    },
+    **{
+        f"{plant.__name__} at {folder}": (folder, plant, A_FOLDER_IS_NEEDED)
+        for folder in (".ai", ".ai/templates", ".ai/learnings")
+        for plant in (_a_named_pipe, _a_file)
+    },
+    **{
+        f"_a_file_nobody_may_read at {relative}": (
+            relative,
+            _a_file_nobody_may_read,
+            "it cannot be read",
+        )
+        for relative in ("AGENTS.md", "CLAUDE.md", ".ai/templates/design.md")
+    },
+    **{
+        f"_a_folder_nobody_may_enter at {folder}": (
+            folder,
+            _a_folder_nobody_may_enter,
+            "it cannot be read",
+        )
+        for folder in (".ai", ".ai/templates")
+    },
+}
+
+
+@pytest.mark.parametrize("flags", [("--dry-run",), (), ("--force", "--reseed")])
+@pytest.mark.parametrize("case", list(IN_THE_WAY))
+def test_what_stands_in_the_way_of_a_planned_file_stops_the_run_before_its_first_write(
+    tmp_path: Path, case: str, flags: tuple[str, ...]
+) -> None:
+    """A read of a named pipe with no writer never returns, so the run is a process of its own with a
+    limit. At the others the run stopped too, once it had written every file planned before, and the
+    dry run said of a file in the place of a folder that all would be written."""
+    relative, plant, said = IN_THE_WAY[case]
+    path = tmp_path / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    plant(path)
+    before = sorted(tmp_path.rglob("*"))
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(tmp_path), *flags],
+        capture_output=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        check=False,
+        timeout=60,
+    )
+
+    assert (done.returncode, done.stderr) == (2, ""), done.stdout + done.stderr
+    (line,) = done.stdout.splitlines()
+    named, _, what = line.removeprefix("error: could not measure: ").partition(": ")
+    # In a folder that nobody may enter it is the first file planned there.
+    assert named == relative or named.startswith(f"{relative}/"), line
+    assert what.startswith(said) and what.endswith("; nothing written"), line
+    path.chmod(0o700)
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize("flags", [("--dry-run",), ()])
+@pytest.mark.parametrize("folder", [".ai", ".ai/templates"])
+def test_a_file_in_the_place_of_a_folder_stops_a_team_setup_too(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+    flags: tuple[str, ...],
+) -> None:
+    """With `--docs-home` the run asks the team kit file first, which lies in `.ai/`."""
+    (tmp_path / folder).parent.mkdir(exist_ok=True)
+    _a_file(tmp_path / folder)
+    before = sorted(tmp_path.rglob("*"))
+    setup = ("--team-pack", "core", "--docs-home", "docs")
+    assert main(["scaffold", str(tmp_path), *setup, *flags]) == 2
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line == f"error: could not measure: {folder}: {A_FOLDER_IS_NEEDED}"
+    assert sorted(tmp_path.rglob("*")) == before
 
 
 @pytest.mark.skipif(

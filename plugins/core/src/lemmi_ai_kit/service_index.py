@@ -107,9 +107,11 @@ the merge is fill-only for every service, and called without the block's records
 from no value recorded as the kit's. A new repository gets a new row, all of it the kit's,
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
 row no cell of which changed keeps its line byte for byte. A line in the table's block that is no
-part of the table, its heading or its Spec location line, as the kit writes them, is the team's,
-and a write composes the block anew: the run stops at it, its dry run too, for the team to move
-it out of the block.
+part of the table, its heading or its one Spec location line, as the kit writes them, is the team's,
+and so is text in the pointer that no release of the kit writes there, a second line in the form of
+one of the kit's included. A write composes both anew: the run stops at such a line, its dry run
+too, for the team to move it out of the block. A name that somebody added to the kit's `Services:`
+or `Team kit:` line is not told from an older one and goes with the write.
 
 **Several writers.** Each member writes the map from their own clones, so a write never takes
 a clone's state for the team's. A service whose clone's stamp (its source files and digests)
@@ -309,7 +311,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import load_manifest
+from lemmi_ai_kit.manifest import PACKS, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -488,6 +490,13 @@ POINTER_SENTENCE = (
     "Their team map, which no instruction file loads, is {map_location}: before you classify "
     "or plan a task under the workspace, read the whole table there, or print it with the "
     "kit's `team-map` command."
+)
+# The sentence as 1.1.0 and 1.2.0 wrote it. A run stops at text of the team's in the pointer, so
+# rewording the sentence means to add the text it had here, or each pointer in use reads as that.
+OLDER_POINTER_SENTENCES = (
+    "Their team map is `.ai/team-map.md`, which no instruction file loads: before you classify "
+    "or plan a task under the workspace, read the whole table there, or print it with the "
+    "kit's `team-map` command.",
 )
 OVERVIEW_BEGIN = (
     "<!-- lemmi-ai-kit:begin workspace-overview (generated from the team map by "
@@ -2096,12 +2105,19 @@ def verdicts(
     block: workspace.MarkedBlock,
     services: Sequence[str],
     scan: workspace.WorkspaceScan | None = None,
+    *,
+    map_folder: Path | None = None,
 ) -> dict[str, provenance.Judged]:
     """The freshness of each of `services`, keyed in the order given and once each, judged from
     the provenance block of the file that holds the team map's `block`, from the files on disk now
     and from the service's shared branch as this machine last fetched it. `scan` is the
     workspace's scan when the caller already holds one; else the workspace is scanned with
     `block`'s tracked location, so the specs repository is never a service.
+
+    `map_folder` is for a map in an extra checkout of the team project, which has no service in it
+    or beside it: the map file is read, and named, within that folder, and the services are those of
+    `workspace_folder`, where the main checkout has them. Such a caller gives `scan` too, made with
+    the main checkout, since `block`'s tracked location is the extra one.
 
     What holds for the whole map is decided first, the same for every service: `block` stands in
     `AGENTS.md` (the old layout); the map file holds no provenance block; or the block cannot be
@@ -2133,7 +2149,7 @@ def verdicts(
     line, a folder the walk cannot list, and a file whose digest cannot be taken now. Any other
     exception leaves this function, a refusal of the map file with no line and a workspace that
     cannot be scanned included, so no defect of the kit reads as a verdict."""
-    whole_map, entries = _whole_map(workspace_folder, block)
+    whole_map, entries = _whole_map(map_folder or workspace_folder, block)
     folders: dict[str, workspace.Repository] = {}
     if whole_map is None and services:
         if scan is None:
@@ -2255,22 +2271,23 @@ def _branch_facts(
 
 
 def _whole_map(
-    workspace_folder: Path, block: workspace.MarkedBlock
+    map_folder: Path, block: workspace.MarkedBlock
 ) -> tuple[provenance.Facts | None, Mapping[str, provenance.Entry]]:
     """The facts every service shares when a reason holds for the whole map, else None and the
-    block's entries by service. A refusal of the block names the map file as the run shows it
-    and the line; one that names no line is no reason of the list and is raised again."""
+    block's entries by service. The map file is opened only within `map_folder`. A refusal of the
+    block names the map file as the run shows it and the line; one that names no line is no reason
+    of the list and is raised again."""
     if not block.in_map_file:
         return provenance.Facts(whole_map=provenance.Reason.OLD_LAYOUT), {}
     try:
-        entries = provenance.read(workspace_folder, block.path)
+        entries = provenance.read(map_folder, block.path)
         if entries is None:
             return provenance.Facts(whole_map=provenance.Reason.NO_BLOCK), {}
         _disagreeing(block.path, entries)
     except CouldNotMeasure as refused:
         if refused.line is None:
             raise
-        where = shown(refused.path, workspace_folder)
+        where = shown(refused.path, map_folder)
         defect = provenance.BlockDefect(where, refused.line, refused.what)
         return provenance.Facts(whole_map=defect), {}
     return None, entries
@@ -4092,9 +4109,9 @@ def to_fill(row: MapRow) -> tuple[str, ...]:
 
 
 # Every line `spec_location` can write, in full: with more on it, the rest is the team's.
-SPEC_LOCATION_RE = re.compile(
+SPEC_LOCATION = (
     r"Spec location: the (?:workspace folder, `\.specs/`"
-    r"|specs repository `(.+)`, `\1/\.specs/`)"
+    r"|specs repository `([^`]+)`, `\1/\.specs/`)"
 )
 
 
@@ -4118,6 +4135,25 @@ def map_location(workspace_folder: Path, tracked: Path) -> str:
         f"`{workspace.MAP_FILE}` in the specs repository `{name}`, "
         f"`{name}/{workspace.MAP_FILE}` from the workspace folder"
     )
+
+
+# The pointer's texts with a value in them that another run or release may have given, in full: its
+# sentence, whose specs repository may have another name since, and each line `team_kit_line` writes
+# (`TEAM_KIT`).
+_MAP_LOCATION = (
+    rf"`{re.escape(workspace.MAP_FILE)}` in (?:the workspace folder|the specs repository "
+    rf"`([^`]+)`, `\1/{re.escape(workspace.MAP_FILE)}` from the workspace folder)"
+)
+_PACK = r"(?!other plugins |and a value )[^\s,]+"
+_PACKS = rf"{_PACK}(?:, {_PACK})*"
+POINTER_FORMS = (
+    re.escape(POINTER_SENTENCE).replace(re.escape("{map_location}"), _MAP_LOCATION),
+    *map(re.escape, OLDER_POINTER_SENTENCES),
+)
+TEAM_KIT = (
+    rf"Team kit: [^\s,]+, packs {_PACKS}(?:, other plugins {_PACKS})?"
+    r"(?:, and a value that is no pack name)?"
+)
 
 
 def team_map_block(
@@ -5289,17 +5325,37 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
-    for block in (found.map_file, found.old_table):
-        if block is None or (line := _text_beside_table(block)) is None:
+    location = spec_location(folder, tracked)
+    for block in (found.map_file, found.old_table, found.pointer):
+        if block is None:
             continue
+        if block is found.pointer:
+            services = [row.service for row in rows]
+            named = {*recorded, *(repository.name for repository in scan.repositories)}
+            kit_line = team_kit_line(team_project.read_team_kit(tracked)) or ""
+            line = _text_in_pointer(block, location, services, named, kit_line)
+            part = "the pointer"
+        else:
+            line, part = _text_beside_table(block, location), "its table"
+        if line is None:
+            continue
+        what = (
+            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
+            f"block that is no part of {part}, which a write would remove"
+        )
+        if block is found.pointer:
+            # A merge of `AGENTS.md` can keep two of the kit's own lines, and the one named here is
+            # the kit's when the team's looks more like what this run writes.
+            raise _Stop(
+                f"{what}. Where the pointer holds two `Services:` or two `Team kit:` lines, look "
+                "at both first: this one may be the kit's, and the other one your team's. Move "
+                "your team's text below the block's end marker, delete an older line of the "
+                "kit's, such as one that a merge kept, then run again"
+            )
         # The way back removes the map file, so below the block the text would go with it.
         goes = in_agents_md and block.in_map_file
         where = "out of the map file" if goes else "below the block's end marker"
-        raise _Stop(
-            f"{shown(block.path, folder)}:{line} holds text inside the {workspace.TEAM_MAP} "
-            "block that is no part of its table, which a write would remove; move that text "
-            f"{where}, then run again"
-        )
+        raise _Stop(f"{what}; move that text {where}, then run again")
     if not scan.repositories:
         raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(
@@ -5333,25 +5389,117 @@ def _held_pipe(prepared: _Prepared, service: str) -> str:
     )
 
 
-def _text_beside_table(block: workspace.MarkedBlock) -> int | None:
-    """The number of the first line of the `team-map` block `block` that the team wrote beside the
-    table, which a write would drop: none of the lines the kit has ever put there, a blank one, the
-    heading, the Spec location line and the table's. None when there is none."""
+@dataclass(frozen=True)
+class _Once:
+    """A line that a `team-map` block holds once: its form, and how far the text of one is from what
+    this run writes there. Of several in that form the nearest is the kit's, of equally near ones the
+    first, and each other one is the team's. A wrong choice costs the team its line: whoever moves
+    the kit's out as the stop says leaves the other one to the next write."""
+
+    form: str
+    apart: Callable[[str], tuple[int, ...]]
+
+
+def _at_the_place(location: str) -> _Once:
+    """The Spec location line: the one that says `location`, this run's, else the first, as after a
+    rename of the specs repository."""
+    return _Once(SPEC_LOCATION, lambda text: (text != location,))
+
+
+def _with_the_values(form: str, written: str, known: Iterable[str]) -> _Once:
+    """A line that lists values: the one with the fewest that are neither in `written`, this run's
+    line, nor in `known`, then the one that shares most with `written`, since some may have changed
+    after the last write."""
+
+    def values(text: str) -> set[str]:
+        return {*re.findall(r"[^\s,]+", text)}
+
+    today = values(written)
+    sure = today | values(" ".join(known))
+    return _Once(
+        form, lambda text: (len(values(text) - sure), len(values(text) ^ today))
+    )
+
+
+def _team_line(
+    lines: Sequence[SourceLine], once: Sequence[_Once], forms: Sequence[str] = ()
+) -> int | None:
+    """The number of the first of `lines`, of a `team-map` block, that holds text the team wrote and
+    a write would drop; None when none does. The kit's are blank lines, the heading, each text in one
+    of `forms`, and one of each of `once`. Another one, such as a Spec location line that names a
+    second specs repository, is the team's.
+
+    A paragraph is read as one text, because a formatter that breaks long lines breaks the kit's
+    too, and that is nobody's edit."""
+    single = [(_whole(line.form), line.apart) for line in once]
+    kit = [*(form for form, _ in single), *(_whole(form) for form in forms)]
+    stands: dict[re.Pattern[str], list[tuple[int, str]]] = {}
+    theirs: list[int] = []
+    for empty, group in itertools.groupby(
+        lines, lambda line: line.text.strip() in ("", TEAM_MAP_HEADING)
+    ):
+        said = [] if empty else [(line.number, line.text.strip()) for line in group]
+        text = " ".join(line for _, line in said)
+        starts = [*itertools.accumulate((len(line) + 1 for _, line in said), initial=0)]
+        at = 0
+        while at < len(text):
+            number = said[bisect.bisect_right(starts, at) - 1][0]
+            match = next(
+                (whole for form in kit if (whole := form.match(text, at))), None
+            )
+            if match is None:
+                theirs.append(number)
+                break
+            stands.setdefault(match.re, []).append((number, match.group().strip()))
+            at = match.end()
+    for form, apart in single:
+        if several := stands.get(form):
+            several.remove(min(several, key=lambda line: apart(line[1])))
+            theirs += [number for number, _ in several]
+    return min(theirs, default=None)
+
+
+def _whole(form: str) -> re.Pattern[str]:
+    """`form` as a pattern that never takes half a word."""
+    return re.compile(rf"(?:{form})(?:\s|\Z)")
+
+
+def _text_beside_table(block: workspace.MarkedBlock, location: str) -> int | None:
+    """`_team_line` of the `team-map` block `block` that holds the table, less the table's lines."""
     where = f"the {workspace.TEAM_MAP} block"
     table = read_table(
         block.path, where, block.begin_line, block.body, TEAM_MAP_COLUMNS
     )
     inside = range(table.line, table.line + 2 + len(table.rows))
-    return next(
-        (
-            line.number
-            for line in block.body
-            if line.number not in inside
-            and (text := line.text.strip()) not in ("", TEAM_MAP_HEADING)
-            and (line.fenced or not SPEC_LOCATION_RE.fullmatch(text))
-        ),
-        None,
-    )
+    beside = [line for line in block.body if line.number not in inside]
+    return _team_line(beside, [_at_the_place(location)])
+
+
+def _text_in_pointer(
+    block: workspace.MarkedBlock,
+    location: str,
+    services: Sequence[str],
+    named: Collection[str],
+    kit_line: str,
+) -> int | None:
+    """`_team_line` of the pointer `block`. Its sentence and `Team kit:` line may be of any release,
+    and its `Services:` line names `services`, those of the map's rows, `named` and older ones: a
+    name that is none of these two and holds a blank, markup or an address, or ends as a sentence
+    does, counts as text of the team's, since nothing else tells the two apart. The line names none,
+    and the next one may be a line of the kit's, when no folder had a name that goes into a table."""
+    known = [
+        rf"{re.escape(name)}(?=[\s,]|\Z)"
+        for name in sorted({*services, *named}, key=len, reverse=True)
+    ]
+    name = "|".join([*known, r"(?!Team kit: |Services:)[^\s,*`:<>()\[\]]+(?<![.;!?])"])
+    # Nothing is tried twice in it (`(?>`), so a long line takes no longer for each name it holds.
+    listed = rf"Services:(?> (?:{name})(?:, (?:{name}))*)?"
+    once = [
+        _at_the_place(location),
+        _with_the_values(listed, services_line(services), named),
+        _with_the_values(TEAM_KIT, kit_line, PACKS),
+    ]
+    return _team_line(block.body, once, POINTER_FORMS)
 
 
 def _team_text(folder: Path, map_file: Path) -> int | None:
@@ -5726,19 +5874,20 @@ def _changed_file(service: str, path: str, change: str) -> str:
     return f"{service}/{name} ({change})"
 
 
-# Who may accept a held service. No condition alone is enough: a clone that checks out a part of the
-# files meets the second sentence, and only the lookup knows that the shared branch matches the map.
+# Who may accept a held service. The lookup comes first, since only it knows whether the shared branch
+# matches the map. The rule names a clone that checks out a part of the files, which git calls clean.
 WHO_MAY_ACCEPT = (
     "first run the kit's `team-map` with {flag}, and take the steps it names: when it says that "
     "only your clone differs, and your whole team merges into the branch it names, accept nothing. "
     "In every other case accept only if your clone stands on the branch your whole team merges "
-    "into, pulled, with no commit of your own, and `git status --ignored` there shows neither a "
-    "file named above nor a folder that holds one; else accept nothing."
+    "into, pulled, checked out whole, with no commit of your own, and `git status --ignored` there "
+    "shows neither a file named above nor a folder that holds one; else accept nothing."
 )
 IN_A_MONOREPO = (
-    "in a monorepo the map goes to the team on your branch, with the change: look at the files "
-    "named above and accept only what your branch is to bring to the team, and no file git ignores "
-    "in your clone."
+    "in a monorepo the map goes to the team on your branch, with the change. Accepting takes every "
+    "file named above, so accept only when each of them is as your branch brings it or as the "
+    "branch your whole team merges into has it, and none is a file git ignores in your clone; else "
+    "set the other edits and files aside first."
 )
 # In a clone with no remote every commit is the member's own and nothing can be pulled, so the rule
 # above would let nobody accept. Where the map holds a Clone URL the team shares the service, and
@@ -5746,9 +5895,9 @@ IN_A_MONOREPO = (
 # does not say whether the team shares it, so the text asks that first.
 WITH_NO_REMOTE = (
     "its `.git/config` names no remote, so this clone has no shared branch to compare or pull: if "
-    "your team shares this service, accept nothing here; else look at the files named above and "
-    "accept only what the map is to say, and no file in your clone that git ignores or does not "
-    "track."
+    "your team shares this service, accept nothing here; else look at the files named above. "
+    "Accepting takes them all, so accept only when the map is to say what each of them holds, and "
+    "none is a file in your clone that git ignores or does not track."
 )
 KEEPS_ITS_FORM = (
     'a document that must keep its form: "What the indexer reads" in kit-setup\'s '
@@ -6377,13 +6526,29 @@ def _kit_texts(prepared: _Prepared) -> list[str]:
     return lines
 
 
+def _skills_indexes(tracked: Path) -> set[str]:
+    """The skills index of the installed kit in each form a team may rightly hold: with the packs
+    that lie beside this copy, which are all in a whole checkout; with Core alone, as an installed
+    Core prints it; and with Core and the packs of the team's kit file."""
+    manifest = load_manifest()
+    beside = {entry.pack for entry in manifest.skills}
+    teams = team_project.read_team_kit(tracked).packs or ()
+    indexes: set[str] = set()
+    for packs in (beside, {"core"}, {"core", *teams}):
+        skills = tuple(e for e in manifest.registry.skills if e.pack in packs)
+        text = scaffold.render_claude_md(replace(manifest, skills=skills))
+        indexes.add(scaffold.skills_section(text))
+    return indexes
+
+
 def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     """How the `CLAUDE.md` at `path` differs from the skills index of the installed kit; empty when it
-    holds that index, in the marked block or, as the scaffold seeds it, without markers, and when there
-    is no such file, which the scaffold names, or it is one file with `AGENTS.md`, where kit-setup
-    offers no index. A link to another file is read, through the guard, as a file of its own is. The
-    text between the markers is compared and not the version in the first, as a refresh does it;
-    whether another text is an older one is not known, so it is not said."""
+    holds that index in one of its forms (`_skills_indexes`), in the marked block or, as the scaffold
+    seeds it, without markers, and when there is no such file, which the scaffold names, or it is one
+    file with `AGENTS.md`, where kit-setup offers no index. A link to another file is read, through
+    the guard, as a file of its own is. The text between the markers is compared and not the version
+    in the first, as a refresh does it; whether another text is an older one is not known, so it is
+    not said."""
     if _same_folder(str(path), tracked / RULES_FILE):
         return ""
     data = _current(root, path)
@@ -6394,9 +6559,9 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     except UnicodeDecodeError:
         raise CouldNotMeasure(path, None, "it is not UTF-8 text") from None
     document = parse_document(path, text)
-    index = scaffold.skills_section(scaffold.render_claude_md(load_manifest()))
+    indexes = _skills_indexes(tracked)
     blocks = workspace.blocks_in(document, scaffold.SKILLS_INDEX)
-    if any("\n".join(line.text for line in block.body) == index for block in blocks):
+    if any("\n".join(line.text for line in block.body) in indexes for block in blocks):
         return ""
     if blocks:
         return (
@@ -6404,7 +6569,7 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
             "kit-setup's refresh shows the difference"
         )
     whole = "\n".join(("", *(line.text for line in document.lines), ""))
-    if f"\n{index}\n" in whole:
+    if any(f"\n{index}\n" in whole for index in indexes):
         return ""
     return (
         f"no {scaffold.SKILLS_INDEX} block, and not the skills index of the installed kit; "
