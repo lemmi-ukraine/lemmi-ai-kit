@@ -48,17 +48,20 @@ USAGE (from anywhere inside the repository)
                      `Do not touch:`), with the paths right behind it, else with the items directly
                      below it that begin with a path. The items are of one kind (`-`, `1.`, `- [ ]`,
                      table rows, lines without a bullet), none further left than the label. Blank
-                     lines can stand between bullets, and a line that is only a comment (`<!-- -->`)
-                     anywhere. The label needs no colon as a heading, or where a line without a bullet
-                     or a table's cell holds no more; in a table's first row it forbids its column.
+                     lines can stand between bullets, an item's reason can go on below it, further
+                     right, and a line that is only a comment (`<!-- -->`) can stand between the label
+                     and its list. The label needs no colon as a heading, or where a line without a
+                     bullet or a table's cell holds no more; in a table's first row it forbids its
+                     column.
                      `# Do not touch` with one `#` is read as a comment, `# Files NOT to modify` as a
                      heading. Any other wording decides nothing: a remark (`src/b.py` (read only)), a
                      sentence, a path with a word right behind it (`src/b.py` stays), words where the
-                     paths should stand, an `except` or a `but`, a label that only ends with such
-                     words (`Existing files NOT to modify:`). The file counts as if the words were not
-                     there, and so does one that stands behind such a list. A NOTE names it with the
-                     plan's line to check, unless a line without such words plans the same path; words
-                     about a folder (`src/`) are told for each changed file in it.
+                     paths should stand, an `except` or a `but`, a label for files, folders, paths,
+                     modules or code that ends with such words (`Existing files NOT to modify:`). The
+                     file counts as if the words were not there, and so does one that stands behind
+                     such a list. A NOTE names it with the plan's line to check, unless a line without
+                     such words plans the same path; words about a folder (`src/`) are told for each
+                     changed file in it.
                      A heading, `Files to modify:` and, on a line without a bullet, the plan's next
                      field (`Files:`, `Tests:`, `Changes:`, `Steps:`, `Tasks:`) end the list, and no
                      NOTE tells of what stands behind them, so put no such line into the list. `none`
@@ -757,16 +760,18 @@ def _label_end(text: str) -> int | None:
     return label.end() if alone else None
 
 
-def _may_be_label(text: str) -> bool:
+def _may_be_label(text: str, inside: bool = False) -> bool:
     """Whether a line or a heading begins with words that may forbid what stands below it, or is a label
-    for files that ends with them, as in `Existing files NOT to modify:`."""
+    for files that ends with them, as in `Existing files NOT to modify:`. `inside` an open list such a
+    line is an item: `the code of the reader stays as is`."""
     words = _LINE_START.sub("", text).lstrip("#*_ ")
     if _NOT_THESE.match(text) or _MAY_FORBID.match(words):
         return True
     field = _NEXT_FIELD.match(words)
     label = words.partition(":")[0].rstrip("#*_) ")
     return bool(
-        _FILES.search(label)
+        not inside
+        and _FILES.search(label)
         and not (field and field["change"])  # `Files to modify (tests unchanged):`
         and any(it.end() == len(label) for it in _MAY_FORBID.finditer(label))
     )
@@ -861,21 +866,34 @@ class _ForbiddenList:
         else:
             self.end()
 
-    def label(self, line: _PlanLine) -> None:
-        """Begins at a line with such a label, or with other words that may be one."""
+    def label(self, line: _PlanLine, names: bool) -> None:
+        """Begins at a line with such a label, or with other words that may be one. Below an item and
+        further right, only a clear label begins a list: the rest is that item's reason, which goes on
+        in a second line or a sub-bullet, such as `code must stay unchanged`."""
         if line.says_none():
             self.stop()
             return
         end = line.text.rfind(":") + 1 if line.ends is None else line.ends
         alone = not _LETTER.search(line.text, end)
+        colon = ":" in line.text[: line.ends]
         clear = (
             line.ends is not None
             and alone
             and not _BUT.search(line.text)
-            and (":" in line.text[: line.ends] or not line.kind)
+            and (colon or not line.kind)
         )
+        sure = clear and (colon or not line.bare[0].islower())
+        if self.says_more(line) and not names and not sure:
+            return
         self.start(clear, line.indent, bool(line.kind), alone)
         self.bold = bool(line.kind) and line.bare.startswith("**")
+
+    def has_items(self) -> bool:
+        return self.open and self.kind is not None
+
+    def says_more(self, line: _PlanLine) -> bool:
+        """Whether a line stands further right than the open list's items: it is about the one above."""
+        return self.has_items() and line.indent > self.indent + 1
 
     def takes(self, line: _PlanLine, begins: bool) -> bool:
         """Whether a line without such a label is an item that forbids the path it `begins` with."""
@@ -883,8 +901,8 @@ class _ForbiddenList:
         first = self.kind is None
         if not (self.open or self.doubt):
             return False
-        if self.open and not first and line.indent > self.indent + 1:
-            return False  # it says something about the item above
+        if self.says_more(line):
+            return False
         if line.indent < self.floor and (self.item or self.doubt or not first):
             # Without a bullet it can be a remark between the label and its list.
             self.stop() if line.kind else self.end()
@@ -955,13 +973,14 @@ def _read_plan(path: Path, root: Path, held: set[str]) -> _Plan:
         first = next((it.head for it in named if read.begins_with(it)), None)
         may = _MAY_FORBID.search(line)
         heads: set[int | None] = set()
-        if line.startswith("<!--") and line.find("-->") == len(line) - 3:
-            pass  # a comment between the label and its list, as in the kit's `design.md`
+        comment = line.startswith("<!--") and line.find("-->") == len(line) - 3
+        if comment and not files.has_items():
+            pass  # between the label and its list, as in the kit's `design.md`; behind an item it parts two
         elif read.ends is not None:
-            files.label(read)
+            files.label(read, bool(named))
             heads.add(first)
-        elif may and not named and _may_be_label(line):
-            files.label(read)
+        elif may and not named and _may_be_label(line, files.open):
+            files.label(read, False)
         elif files.takes(read, first is not None):
             heads.add(first)
         below = {it for it in named if line.count("|", 0, it.start) in (columns or ())}

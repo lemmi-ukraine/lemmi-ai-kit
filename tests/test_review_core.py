@@ -2038,6 +2038,47 @@ def _line_of(lines: list[str], above: int = 0) -> int:
         ["Do not touch:", "<!-- Files not to modify: shared -->", "- src/app.py"],
         ["**Files NOT to modify:** src/user.py and `src/app.py`"],
         ["Do not touch: src/app.py, `src/user.py`"],
+        # An item's reason, in a second line or in a sub-bullet, is no label that ends the list.
+        [
+            "**Files NOT to modify:**",
+            "- `src/user.py`: shared, the public",
+            "  code must stay unchanged",
+            "- `src/app.py`",
+        ],
+        [
+            "Files NOT to modify:",
+            "1. src/user.py: we only call it, the code itself stays",
+            "   unchanged.",
+            "2. src/app.py: shared",
+        ],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: CI",
+            "- the code of the reader stays as is",
+            "- src/app.py: CI",
+        ],
+        [
+            "Files NOT to modify:",
+            "- src/user.py: shared, please",
+            "  do not change",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "  - the file is frozen", "- src/app.py"],
+        [
+            "- **Files NOT to modify:**",
+            "  - `src/user.py`",
+            "    - must not be changed: CI reads it",
+            "    - Read-only",
+            "",
+            "  - `src/app.py`",
+        ],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "- **Task 1**",
+            "  **Files NOT to modify**",
+            "  - src/app.py",
+        ],
     ],
 )
 def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
@@ -2170,6 +2211,13 @@ def test_a_changed_file_that_the_plan_says_not_to_modify_is_reviewed_and_named(
         ["- `src/app.py`: used by CI", "- `src/user.py`: read-only"],
         ["## Files NOT to modify: none", "- src/app.py"],
         ["**Files to modify (tests unchanged):**", "- src/app.py"],
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "- **Task 1**",
+            "  - Do not touch: src/user.py",
+            "  - Files to modify: `src/app.py`",
+        ],
     ],
 )
 def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
@@ -2316,6 +2364,17 @@ def test_a_changed_file_that_no_word_of_the_plan_forbids_is_its_work(
             "- src/app.py",
         ],
         ["   Files NOT to modify:", "- src/user.py: CI", "- src/app.py: CI"],
+        ["Do not touch:", "- src/user.py", "  - frozen files:", "    - src/app.py"],
+        # A second label that is not clear, and a comment, end a list that has items.
+        [
+            "Do not touch:",
+            "- src/user.py",
+            "",
+            "Existing files NOT to modify:",
+            "- src/app.py",
+        ],
+        ["Do not touch:", "- src/user.py", "", "<!-- The work -->", "- src/app.py"],
+        ["Do not touch:", "- src/user.py", "", "<!-- -->", "", "- src/app.py"],
     ],
 )
 def test_words_that_may_forbid_a_changed_file_decide_nothing_and_are_told(
