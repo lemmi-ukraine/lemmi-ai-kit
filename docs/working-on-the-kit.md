@@ -1628,3 +1628,15 @@ by its date, or a sync that re-applies every note brings the deleted guidance ba
 step lists the integration order's items one by one, the upstream-sync record included, instead of
 citing the order: one build followed its plan's list, not the order it cited, and patched three
 upstream-origin skills with no note while every gate was green.
+
+The note is a list of dated entries, one entry a line: write a patch's entry as one more line at the
+end of the row's `note` list, never into another entry. Two branches that each add an entry to one
+note then conflict on their two added lines only, and the merge keeps both, ours then theirs.
+`tests/test_upstream_sync.py` fails on a list note laid out otherwise, `note = ["a", "b"]` among
+them, because two such branches would conflict on that whole line again. A branch from before the
+list form adds a sentence to a one-line string, which still loads: when it joins main, keep main's
+list and append the sentence as one entry. `uv run python tests/upstream_sync_note_entries.py`
+turns every string note into a list, cutting it before each `Local override, <date>` and
+`Carried <date>:` that starts a sentence, and writes only after it has checked that each note's
+entries, joined, hold its old words and that no other line changed; with `--check` it writes
+nothing and exits 1 while a note is still a string or laid out otherwise.

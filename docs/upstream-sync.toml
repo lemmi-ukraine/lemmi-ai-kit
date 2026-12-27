@@ -1,10 +1,12 @@
 # Recorded upstream sync point for the skill pack.
 #
-# Two branches that each append a sentence to one skill's note conflict on the whole line: resolve
-# by re-applying each side's own sentences with exact-once checks, each dated override once and in
-# date order, never by taking a side; then compare words, so that the result only adds words to the
-# lower line and differs from the upper line only by those replacements, print both checks, and
-# parse this file before committing.
+# Each skill's `note` is a list of dated entries, one entry a line: `Local override, <date>: ...` for
+# a kit patch, `Carried <date>: <upstream ref>` for upstream text carried by hand. Add to a note by
+# appending one entry at the end of its list. Two branches that each append to one note conflict on
+# their added lines only: keep both, ours then theirs. A branch from before the list form adds a
+# sentence to a one-line string instead: keep the list and append that sentence as one entry. Then
+# run `uv run python tests/upstream_sync_note_entries.py --check`, which exits 0 when every note is a
+# list laid out one entry a line, and run `tests/test_upstream_sync.py` before committing.
 #
 # The pack was extracted from a private source project once and refreshed once. This
 # file is the machine-readable record of *what it was refreshed from*, so that "how far

@@ -37,6 +37,14 @@ blocks.
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: each note of the upstream-sync record is a list of dated entries, one entry a line
+- **What:** `docs/upstream-sync.toml` holds each skill's `note` as a list of strings, one dated entry a line, in place of one string. The loader in `tests/upstream_sync.py` reads both forms: `SkillRow.note` is the entries joined by one space, as the one string was, and `SkillRow.note_entries` gives the entries; an empty, blank or non-string entry is refused, naming the skill. `tests/test_upstream_sync.py` fails on a list note laid out otherwise. `tests/upstream_sync_note_entries.py` makes the conversion: it cuts each string note before every `Local override, <date>` and `Carried <date>:` that starts a sentence, and writes only after checking that each note's entries, joined by one space, equal its old words, and that no other line changed. The record's header comment and `docs/working-on-the-kit.md` say how to add an entry and how to merge two.
+- **Why:** two branches that each appended a sentence to one note conflicted on the whole line, rebuilt by hand at each join; the longest note held 34,007 characters. Two branches that each append an entry now conflict on those two lines, and keeping both, ours then theirs, is the merge. The longest entry holds 4,743 characters.
+- **Limits:** a branch from before the list form still adds to a one-line string: its join with main conflicts once on the whole note, and is resolved by appending its sentence as one entry. A sentence that names a dated override inside an entry is not cut there, and no order of dates is checked: entries keep the order they were written in.
+- **Files:** `docs/upstream-sync.toml`, `tests/upstream_sync.py`, `tests/test_upstream_sync.py`, `tests/upstream_sync_note_entries.py` (new), `tests/test_upstream_sync_note_entries.py` (new), `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** syncing from upstream, and landing a patch to an upstream-origin skill; nothing that ships in a pack
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: `refs` of the clean-up counts a single file that a page names by its path from an initiative it names
 - **What:** in the script of `initiative-cleanup`,
   - `refs` with a file such as `.specs/billing/briefs/T4.md` as the target counts `briefs/T4.md` in a file elsewhere that names the initiative: as a whole word of its text ("Spec: `.specs/billing/`"), or in its own path (`tasks/BUG-billing.md`, `.ai/handoffs/<date>-billing.md`, `docs/billing/a.md`). The path may stand behind a name in capitals or in angle brackets that stands for the folder: `S/briefs/T4.md`, `<spec folder>/briefs/T4.md`. The plain path does not count where it leads to something else from a folder around that file, such as the page's own `briefs/T4.md`; behind such a name it counts there too;
