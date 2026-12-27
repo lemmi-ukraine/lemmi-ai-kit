@@ -4,6 +4,9 @@
 
 Present this, then wait. Nothing is removed before it returns.
 
+Under `inbound refs (4b)` write how many there are and why they are expected (Step 5.5a), without the name of a
+page or of another file: `coverage` takes each name in the plan for a row of that file.
+
 ```markdown
 ## Cleanup plan — <initiative>
 
