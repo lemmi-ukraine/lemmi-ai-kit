@@ -188,6 +188,7 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    link_text,
     plan_board,
     progress_page,
     provenance,
@@ -2756,6 +2757,7 @@ SKIPPED_LINKS_HEADING = (
 )
 LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
+    "link held as text": link_text.AS_TEXT,
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
     "link loop": "is under a link that loops or a chain of links too deep",

@@ -26,11 +26,9 @@ from test_shared_branch import (
     put,
     starts_recorded,
 )
-from test_team_project import NO_MAINTENANCE, NO_NETWORK, git
+from test_team_project import NO_MAINTENANCE, NO_NETWORK, git, repository
 
-from lemmi_ai_kit import scaffold
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.manifest import load_manifest
 
 RULES = "# Billing\n\nTest command: `make check`\n"
 MANIFEST = '{"name": "b", "version": "1.0.0", "scripts": {"test": "jest"}}\n'
@@ -45,6 +43,11 @@ NOT_FOLLOWED = (
 )
 NEVER_OPENED = "could not measure: a link; it is never opened"
 REPLACE_IT = "could not measure: it is a link; replace it with a file of its own"
+# What each refusal of such a text says after the file's name, or after "it".
+AS_TEXT = (
+    "is a link that git wrote as a text file: git still keeps it as a link, so first "
+    "`git rm --cached <file>`, then write it as a file of its own and `git add` it"
+)
 # A repository with a team map of its own.
 MONO: Files = {
     "package.json": '{"workspaces": ["apps/*"]}\n',
@@ -370,13 +373,13 @@ def test_no_write_of_the_map_changes_the_text_of_a_link(
 
     assert (texts / "mono" / name).read_bytes() == kept
     if name == "CLAUDE.md":
-        refused = f"{name} is a link; make it a file of its own to take the block"
+        refused = f"block, which is not written: {name} {AS_TEXT}\n"
         assert (code, dry[0]) == (0, 0) and refused in out and refused in dry[1], out
         for written in (MAP_FILE, "AGENTS.md"):
             ours, theirs = (ws / "mono" / written for ws in (texts, links))
             assert ours.read_bytes() == theirs.read_bytes()
     else:
-        assert code == 2 and f"{name}: {REPLACE_IT}" in out, out
+        assert code == 2 and f"{name}: could not measure: it {AS_TEXT}\n" in out, out
         assert "nothing written" in out and dry == (code, out)
         assert git(texts / "mono", "status", "--porcelain").strip() == ""
 
@@ -407,8 +410,42 @@ def test_the_rules_of_a_team_held_as_the_text_of_a_link_are_refused_as_the_link_
 
     expected = read(capsys, links / "mono")
 
-    assert expected[0] == 2 and f"{name}: {REPLACE_IT}" in expected[1], expected[1]
-    assert read(capsys, texts / "mono") == expected
+    assert expected[0] == 2 and f"{name}: {REPLACE_IT}\n" in expected[1], expected[1]
+    way_out = expected[1].replace(REPLACE_IT, f"could not measure: it {AS_TEXT}")
+    assert read(capsys, texts / "mono") == (2, way_out)
+
+
+def test_the_way_out_that_is_printed_makes_a_plain_file_for_everybody(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new file in the place of the text is not enough: git keeps what its index says of it."""
+    held = MAP_FILE.as_posix()
+    own = {"CLAUDE.md": "# C\n", "AGENTS.md": "# A\n", held: "# Team map\n"}
+    files: Files = {**MONO, "kept.md": "# K\n"}
+    for name in own:
+        files[name] = Link("../kept.md" if "/" in name else "kept.md")
+    made = hosted(tmp_path, files, "mono")
+    top = two_clones(tmp_path, made)[1] / "mono"
+    held_as_text(top, files)
+    for name, text in own.items():
+        put(top, {name: text})
+        git(top, "add", name)
+        assert git(top, "ls-files", "-s", name).startswith("120000 ")
+
+    for name, text in own.items():
+        git(top, "rm", "-q", "--cached", name)
+        put(top, {name: text})
+        git(top, "add", name)
+    code, out = read(capsys, top)
+
+    assert code == 0 and AS_TEXT not in out, out
+    git(top, "commit", "-q", "-a", "-m", "files of their own")
+    git(top, "push", "-q", "origin", "HEAD:main")
+    cloned(made, "-c", "core.symlinks=true", into=tmp_path / "ws-colleague")
+    for name in own:
+        theirs = tmp_path / "ws-colleague" / "mono" / name
+        assert theirs.is_file() and not theirs.is_symlink()
+        assert theirs.read_bytes() == (top / name).read_bytes()
 
 
 @pytest.mark.parametrize(
@@ -442,18 +479,50 @@ def test_a_link_that_does_not_count_does_not_count_as_text(
 
 @pytest.mark.parametrize("name", ["CLAUDE.md", "AGENTS.md"])
 def test_the_set_up_does_not_write_into_the_text_of_a_link(
-    tmp_path: Path, name: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
     files: Files = {name: Link("docs/ai.md"), "docs/ai.md": RULES}
     links, texts = two_clones(tmp_path, hosted(tmp_path, files))
     held_as_text(texts / "billing", files)
 
-    for ws in (links, texts):
-        report = scaffold.scaffold(ws / "billing", load_manifest(), reseed=True)
+    for ws, says in ((links, "is a symbolic link"), (texts, AS_TEXT)):
+        code = main(["scaffold", str(ws / "billing"), "--reseed"])
+        out = capsys.readouterr().out
 
-        (found,) = [item for item in report.results if item.relative == name]
-        assert (found.action, found.link_reason) == ("skipped-link", "symbolic link")
+        assert code == 0 and f"\n  - {name}: {says}\n" in out, out
         assert git(ws / "billing", "status", "--porcelain", name, "docs").strip() == ""
+
+
+def test_the_claude_md_of_the_folder_with_the_services_is_refused_as_text(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The folder is a repository of its own, beside the team project and the services."""
+    files: Files = {"CLAUDE.md": Link("docs/c.md"), "docs/c.md": "# C\n"}
+    links, texts = two_clones(tmp_path, hosted(tmp_path, files, "home"))
+    held_as_text(texts / "home", files)
+    # What the link itself gets, up to its own way out.
+    whole = "it is a link (a symlink, a junction or a hard link), "
+    for ws, says in ((links, whole), (texts, f"it {AS_TEXT}")):
+        top = ws / "home"
+        for made in ("specs", "billing"):
+            put(repository(top / made), {"README.md": "# R\n"})
+            git(top / made, "add", "-A")
+            git(top / made, "commit", "-q", "-m", "first")
+        specs = top / "specs"
+        where = ("--tracked-location", str(specs), "--write")
+        assert said(capsys, top, "service-index", *where)[0] == 0
+        for flags in (("status",), ("parent-claude",), ("parent-claude", "--write")):
+            starts = starts_recorded(monkeypatch)
+
+            code = main(["team-project", *flags, "--project", str(specs)])
+
+            out = capsys.readouterr().out
+            assert code != 0 and f"{top / 'CLAUDE.md'}: {says}" in out, out
+            asked = [command_of(start)[0] for start in starts]
+            assert asked.count("config") == (ws == texts), asked
+        assert git(top, "status", "--porcelain", "CLAUDE.md", "docs").strip() == ""
 
 
 def test_git_is_asked_once_a_run_about_the_links_of_a_repository(

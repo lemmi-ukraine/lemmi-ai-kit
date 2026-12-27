@@ -105,13 +105,15 @@ Action = Literal[
 Kind = Literal["managed", "adaptable", "seed"]
 
 # Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
-# one, or a Windows junction, included), or a parent folder is a link that loops or that starts
+# one, or a Windows junction, included), or a link that git holds as text there (`link_text`),
+# or a parent folder is a link that loops or that starts
 # a chain of links too deep for the system, which gives the two one error, or the path
 # resolves outside the project through a parent folder that is a link, or a parent folder is a
 # link that leads to nothing or to a file, or the file there has a second name, a hard link, or
 # the path is the CLAUDE.md that AGENTS.md is a link to.
 LinkReason = Literal[
     "symbolic link",
+    "link held as text",
     "hard link",
     "outside the project",
     "link loop",
@@ -685,8 +687,10 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
     the disk says so (`_inside`).
     """
     path = target / relative
-    if link_text.is_link(path):
+    if workspace.is_link(path):
         return "symbolic link"
+    if link_text.is_text(path):
+        return "link held as text"
     try:
         os.stat(path.parent)
     except OSError as error:

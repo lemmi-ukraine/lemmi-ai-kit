@@ -35,6 +35,13 @@ from lemmi_ai_kit.team_project import (
 
 NOT_FOLLOWED = "a link that leads to no file of its repository; not opened"
 
+# What every refusal to write into such a text says, after the file's name or "it". A new file in the
+# place of the text is not enough: `git add` keeps the kind that the index has for the name.
+AS_TEXT = (
+    "is a link that git wrote as a text file: git still keeps it as a link, so first "
+    "`git rm --cached <file>`, then write it as a file of its own and `git add` it"
+)
+
 _LONGEST = 4096  # bytes: Linux holds no longer text of a link
 
 # What git said in the run that goes on: by a repository's top folder, `_links_of` it.

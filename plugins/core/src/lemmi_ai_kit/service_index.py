@@ -433,7 +433,6 @@ NO_VALUE = "none"
 UNPRINTABLE = "unprintable value"
 OUTSIDE = f"path-outside-workspace: {workspace.NOT_OPENED}"
 NOT_REGULAR = "it is not a regular file; not opened"
-REPLACE_LINK = "it is a link; replace it with a file of its own"
 # The two classes of a source file. A read file's content can change a kit column's value, so a
 # stamp holds its digest (`digest_file`: of the parts the readers take for a `package.json` and
 # the root `AGENTS.md` and `README.md`, of the bytes for the others); a file counted by its name
@@ -4402,8 +4401,12 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     inside the one that quotes it."""
     if not workspace.present(path):
         return ()
-    if link_text.is_link(path):
-        raise CouldNotMeasure(path, None, REPLACE_LINK)
+    if link_text.is_text(path):
+        raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
+    if workspace.is_link(path):
+        raise CouldNotMeasure(
+            path, None, "it is a link; replace it with a file of its own"
+        )
     opened = workspace.guard(folder, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
@@ -4919,6 +4922,7 @@ def _says_something(block: workspace.MarkedBlock) -> bool:
     )
 
 
+@link_text.one_run()
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
@@ -4940,7 +4944,12 @@ def parent_claude(
     path = workspace_folder / CLAUDE_FILE
     link = _link_in_the_way(path, tracked)
     if link is not None:
-        return team_project.ParentClaude(link, False, b"", (), link=True)
+        refusal = team_project.LINKED_CLAUDE
+        if link_text.is_text(link):
+            refusal = f"it {link_text.AS_TEXT}"
+        return team_project.ParentClaude(
+            link, False, b"", (), link=True, refusal=refusal
+        )
     before, alone = placed_team_block(
         workspace_folder, block.lines, tracked, add_import=False
     )
@@ -5316,7 +5325,7 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     map_file = workspace.map_path(tracked)
     for path in (map_file, agents):
         if link_text.is_text(path):  # a link on this disk is written through
-            raise CouldNotMeasure(path, None, REPLACE_LINK)
+            raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
         overviews = workspace.marked_blocks(folder, path, workspace.OVERVIEW)
         if len(overviews) > 1:
             raise CouldNotMeasure(
@@ -6480,9 +6489,12 @@ def _release_adds(
         )
     link = _link_in_the_way(claude, prepared.tracked)
     if composed.map_file is not None and link is not None:
+        why = "is a link; make it a file of its own to take the block"
+        if link_text.is_text(link):
+            why = link_text.AS_TEXT
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "
-            f"{shown(link, root)} is a link; make it a file of its own to take the block"
+            f"{shown(link, root)} {why}"
         )
     pointer = prepared.found.pointer
     body = () if pointer is None else pointer.body

@@ -399,13 +399,22 @@ class RulesImport:
     refusal: str = ""
 
 
+# Why a `CLAUDE.md` that is a link (a symlink, a junction, or a hard link: a file with a second
+# name) takes no team block, and the way out.
+LINKED_CLAUDE = (
+    "it is a link (a symlink, a junction or a hard link), and the team block is written into "
+    "no link: a write would land in the file it links to; replace it with a file of its own"
+)
+
+
 @dataclass(frozen=True)
 class ParentClaude:
     """The workspace folder's `CLAUDE.md` as `parent-claude --write` leaves it, with the current
     team block and, in the specs layout, the import of the team's rules: where it is, whether
     it already is that file byte for byte, its bytes then, and the diff from what it holds now.
     `link` marks a file that is a link, which neither is ever written through: it is not
-    current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
+    current, and holds no bytes and no diff, and `refusal` says why and the way out. `absent`
+    marks a file that is not there yet.
     `block_there` is whether it holds a team block that says anything, whatever its text, and
     `block_current` whether that is the current one, the import aside; `rules_import`
     is None where there is no import to judge: the file is a link, or outside the specs layout it
@@ -416,18 +425,11 @@ class ParentClaude:
     after: bytes
     diff: tuple[str, ...]
     link: bool = False
+    refusal: str = LINKED_CLAUDE
     absent: bool = False
     block_there: bool = False
     block_current: bool = False
     rules_import: RulesImport | None = None
-
-
-# Why a `CLAUDE.md` that is a link (a symlink, a junction, or a hard link: a file with a second
-# name) takes no team block, and the way out.
-LINKED_CLAUDE = (
-    "it is a link (a symlink, a junction or a hard link), and the team block is written into "
-    "no link: a write would land in the file it links to; replace it with a file of its own"
-)
 
 
 class ComposeParentClaude(Protocol):
@@ -1340,7 +1342,7 @@ def _team_block_check(
         # Left for the member, as any block that is not current is: the run measured it.
         return TeamBlockCheck(
             TeamBlock.NOT_CURRENT,
-            f"team block: not current in {parent.path}: {LINKED_CLAUDE}, then "
+            f"team block: not current in {parent.path}: {parent.refusal}, then "
             f"{writer} writes it{tail}",
         )
     # An absent file has one thing left, the write that creates it with both blocks.
@@ -1661,7 +1663,7 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
     if parent.link:
         return Outcome(
             (
-                f"refused: {parent.path}: {LINKED_CLAUDE}",
+                f"refused: {parent.path}: {parent.refusal}",
                 f"{PARENT_CLAUDE}: refused; nothing written",
             ),
             2,
