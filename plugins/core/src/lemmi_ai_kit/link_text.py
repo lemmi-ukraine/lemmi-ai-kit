@@ -36,12 +36,12 @@ from lemmi_ai_kit.team_project import (
 NOT_FOLLOWED = "a link that leads to no file of its repository; not opened"
 
 # What every refusal to write into such a text says, after the file's name or "it". A new file in the
-# place of the text is not enough: `git add` keeps the kind that the index has for the name, and
-# `git commit <file>` the kind that the last commit has.
+# place of the text is not enough: `git add` keeps the kind that the index has for the name. Nor is it
+# enough to take the link out of the index alone: `git commit <file>`, `git reset` and GitHub Desktop,
+# which starts each commit with a reset, take the kind from the last commit again.
 AS_TEXT = (
-    "is a link that git wrote as a text file: git still keeps it as a link, so first "
-    "`git rm --cached <file>`, then write it as a file of its own and `git add` it, and commit "
-    "without naming the file"
+    "is a link that git wrote as a text file: git still keeps it as a link, so first delete it "
+    "and commit that, then write it as a file of its own and commit again"
 )
 
 _LONGEST = 4096  # bytes: Linux holds no longer text of a link

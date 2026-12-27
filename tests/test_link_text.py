@@ -45,9 +45,8 @@ NEVER_OPENED = "could not measure: a link; it is never opened"
 REPLACE_IT = "could not measure: it is a link; replace it with a file of its own"
 # What each refusal of such a text says after the file's name, or after "it".
 AS_TEXT = (
-    "is a link that git wrote as a text file: git still keeps it as a link, so first "
-    "`git rm --cached <file>`, then write it as a file of its own and `git add` it, and commit "
-    "without naming the file"
+    "is a link that git wrote as a text file: git still keeps it as a link, so first delete it "
+    "and commit that, then write it as a file of its own and commit again"
 )
 # A repository with a team map of its own.
 MONO: Files = {
@@ -416,11 +415,25 @@ def test_the_rules_of_a_team_held_as_the_text_of_a_link_are_refused_as_the_link_
     assert read(capsys, texts / "mono") == (2, way_out)
 
 
+# What git is asked for by a person who commits the files of `{}`.
+COMMITS: dict[str, tuple[str, ...]] = {
+    "all that changed": ("add -A", "commit -q -m m"),
+    "by their names": ("add -A", "commit -q -m m -- {}"),
+    # GitHub Desktop stages anew before each commit, so nothing staged by hand is left.
+    "in GitHub Desktop": (
+        "reset -q -- .",
+        "update-index --add --remove --replace -- {}",
+        "commit -q -m m",
+    ),
+}
+
+
+@pytest.mark.parametrize("asked", COMMITS.values(), ids=COMMITS)
 def test_the_way_out_that_is_printed_makes_a_plain_file_for_everybody(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], asked: tuple[str, ...]
 ) -> None:
-    """A new file in the place of the text is not enough: git keeps what its index says of it, and a
-    commit that names the file what the last commit says."""
+    """However the person commits. A new file in the place of the text is not enough, and taking the
+    link out of the index alone is not either: git takes the kind from the last commit again."""
     held = MAP_FILE.as_posix()
     own = {"CLAUDE.md": "# C\n", "AGENTS.md": "# A\n", held: "# Team map\n"}
     files: Files = {**MONO, "kept.md": "# K\n"}
@@ -433,18 +446,23 @@ def test_the_way_out_that_is_printed_makes_a_plain_file_for_everybody(
         put(top, {name: text})
         git(top, "add", name)
         assert git(top, "ls-files", "-s", name).startswith("120000 ")
-
-    for name, text in own.items():
         git(top, "rm", "-q", "--cached", name)
-        put(top, {name: text})
+        git(top, "reset", "-q", "--", ".")
         git(top, "add", name)
+        assert git(top, "ls-files", "-s", name).startswith("120000 ")
+
+    def commit() -> None:
+        for words in asked:
+            git(top, *words.replace("{}", " ".join(own)).split())
+
+    for name in own:
+        (top / name).unlink()
+    commit()
+    put(top, own)
     code, out = read(capsys, top)
+    commit()
 
     assert code == 0 and AS_TEXT not in out, out
-    git(top, "commit", "-q", "-m", "by its name", "--", "AGENTS.md")
-    assert git(top, "ls-tree", "HEAD", "AGENTS.md").startswith("120000 ")
-    git(top, "add", "-A")
-    git(top, "commit", "-q", "-m", "files of their own")
     git(top, "push", "-q", "origin", "HEAD:main")
     cloned(made, "-c", "core.symlinks=true", into=tmp_path / "ws-colleague")
     for name in own:
