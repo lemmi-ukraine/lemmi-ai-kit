@@ -298,7 +298,7 @@ named in code did not ship, whatever the board says.
 2. **A symbol shared across spec dirs proves nothing about any one.** One shared helper is
    real landed code belonging to a single spec's work, and it also matched
    a second spec whose own header reads *"no code written"*. On SHARED: find a
-   unique symbol, or **record no verdict**.
+   unique symbol, or **record no verdict**. In a monorepo only the specs of the folder you ask in and of the folders around it count for that. For those of other services ask at the project's root and read the `docs` and `spec` lines: they name the committed files, at most five of each kind. Search for the rest, and for specs that are not committed, with 4b's command.
 3. **A spec's self-reported status is inadmissible — in both directions.** Measured across all 55
    spec dirs, tick-counts of 6/70, 0/14 **and** 42/42 all described **shipped** work, so neither a
    high nor a low count carries information. Gate on the code, never on a checkbox or a header.

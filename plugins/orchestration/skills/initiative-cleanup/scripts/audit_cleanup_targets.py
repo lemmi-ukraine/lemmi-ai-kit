@@ -135,9 +135,13 @@ Subcommands
             and flag it if it is shared across several spec directories on disk (a shared
             symbol proves nothing about any one). --spec-root names the folder that holds the specs
             (default .specs); without such a folder nobody looks for a shared symbol and a sketch
-            counts as code, and the answer says so. The symbol is searched as a fixed string, never as
-            a pattern. A hit in a file type counted as neither code nor documentation is NO VERDICT;
-            --code-suffix counts a type as code.
+            counts as code, and the answer says so. The specs compared are those of the folder that you
+            start in and of the folders around it; two of one name count as one. The specs of other
+            services, and those below that folder, do not count for it: ask at the project's root and read
+            the lines `docs` and `spec`, which name the committed files there, at most five of each kind.
+            Search by hand for the rest and for a spec that is not committed. The symbol is searched as a
+            fixed string, never as a pattern. A hit in a file type counted as neither code nor
+            documentation is NO VERDICT; --code-suffix counts a type as code.
   refs      Inbound-reference sweep for a deletion target, using a working-tree walk of
             every non-binary file -- `git grep` reads the index and cannot see untracked
             files. One that is not on the disk could not be measured, unless git still knows it:
