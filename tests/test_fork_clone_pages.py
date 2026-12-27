@@ -8,6 +8,8 @@ the other two where runs share one clone, whose worktrees all see the same refs.
 """
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -100,6 +102,28 @@ def test_a_run_that_ends_or_stops_leaves_the_ref_of_another_run_alone(
     clone.run("fetch", "-q", *options, str(clone.link), refspec)
     assert clone.behind(name) == 5
     assert clone.behind(ended) == 3, "a run's fetch moved what a stopped run had read"
+
+
+@pytest.mark.parametrize("page", _ALL_PAGES)
+def test_two_runs_of_one_second_take_different_words(page: str) -> None:
+    """Red before the fix: the pages printed the start time alone, so two runs that started in the
+    same second shared one word, and the one that ended first removed the other's ref. The clock is
+    held here by a format that names the day alone."""
+    shell = shutil.which("sh") or shutil.which("bash")
+    if shell is None:
+        pytest.skip("needs a POSIX shell")
+    text = " ".join((_ROOT / _ALL_PAGES[page]).read_text(encoding="utf-8").split())
+    printed = re.search(r"`<run>` is one word [^`]*`(date [^`]+)`", text)
+    assert printed, "the page prints no command for the run's word"
+    command = printed.group(1).replace("%H%M%S", "")
+    first, second = (
+        subprocess.run(
+            [shell, "-c", command], capture_output=True, text=True, check=True
+        ).stdout
+        for _ in range(2)
+    )
+    assert re.fullmatch(r"[\d-]+\n", first), "the word is no part of a ref's name"
+    assert first != second
 
 
 def test_the_review_removes_and_reports_the_ref_that_its_first_step_makes() -> None:

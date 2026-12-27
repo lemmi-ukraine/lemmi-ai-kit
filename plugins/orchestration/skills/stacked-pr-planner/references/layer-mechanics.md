@@ -11,8 +11,9 @@ page, read the trunk from that repository's remote (`git remote -v`). With no su
 `git fetch --no-tags <its url> +refs/heads/<trunk>:refs/link/<run>/<trunk>` every time, read
 `refs/link/<run>/<trunk>`, and remove it at the end with
 `git update-ref -d refs/link/<run>/<trunk>`. `<run>` is one word of this run's own, the same each
-time, such as the start time that `date +%m%d-%H%M%S` printed: the worktrees of a clone share these
-refs, and under one name the run that ends first removes the ref another still reads.
+time, such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees
+of a clone share these refs, and under one name the run that ends first removes the ref another still
+reads.
 
 ```bash
 git log --oneline origin/<trunk>..HEAD

@@ -94,8 +94,8 @@ then, wherever this page says `origin`, fetch and read `<base>` from that reposi
 `git fetch --no-tags <its url> +refs/heads/<base>:refs/link/<run>/<base>` every time, read
 `refs/link/<run>/<base>`, and remove it at the end (here in step 7) with
 `git update-ref -d refs/link/<run>/<base>`. `<run>` is one word of this run's own, the same each time,
-such as the start time that `date +%m%d-%H%M%S` printed: the worktrees of a clone share these refs, and
-under one name the run that ends first removes the ref another still reads.
+such as the start time and shell number that `date +%m%d-%H%M%S-$$` printed once: the worktrees of a
+clone share these refs, and under one name the run that ends first removes the ref another still reads.
 `gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one, or
 `gh` gives no answer, and nothing says where the pull request goes, ask.
 
@@ -345,7 +345,8 @@ that the line supports the finding; set the two variables as the pack README say
    findings **by filename**.
 4. **Remove the ref, if step 1 fetched by url:** `git update-ref -d refs/link/<run>/<base>` for each
    base you fetched, until `git for-each-ref refs/link/<run>` prints nothing, and say so in the
-   report's header.
+   report's header. Remove too what `git for-each-ref refs/link` lists from a run whose word shows a
+   start two or more days ago: that run stopped before its end.
 
 ## Example — the verification line, wrong and right
 
