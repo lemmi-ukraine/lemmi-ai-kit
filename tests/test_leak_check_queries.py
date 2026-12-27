@@ -7,23 +7,35 @@ beside the values closest to it. The values are made up and joined from parts at
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
 import pytest
-from test_team_project import cli, refused, set_up, write
+from test_team_project import (
+    check,
+    cli,
+    listed,
+    pushed_member,
+    refused,
+    repository,
+    set_up,
+    write,
+)
 
 from lemmi_ai_kit.leak_check import (
     HOLDS_A_QUERY,
     HOLDS_A_URL,
     looked_for,
     masked,
+    masked_name,
     name_reasons,
     reasons,
     way_out,
 )
 
 VALUE = "Zq7" + "rT2x"
+REST = "Kw9" + "uB4n"
 HOST = "https://h.example.test"
 
 
@@ -159,6 +171,47 @@ def test_a_name_with_a_value_in_a_query_is_refused() -> None:
     """As `wget` names the file it saves."""
     assert name_reasons(f"docs/index.html?token={VALUE}") == (HOLDS_A_QUERY,)
     assert name_reasons("docs/index.html?token=<token>") == ()
+
+
+def test_the_value_in_a_name_goes_on_behind_a_space() -> None:
+    """In a line a space ends it, since what follows may be the next word."""
+    name = f"docs/k.html?pwd={VALUE} {REST}&x=1 {REST}.md"
+    assert masked_name(name) == f"docs/k.html?pwd=[pwd]&x=1 {REST}.md"
+    assert masked(name) == f"docs/k.html?pwd=[pwd] {REST}&x=1 {REST}.md"
+    plain = "docs/a page?pwd=<your token> of ours.md"
+    assert masked_name(plain) == plain
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a name on Windows holds no question mark")
+def test_preflight_shows_no_part_of_a_value_in_a_name_with_a_space(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In the list of files, in each kind of refusal that names a file or a folder, and in the name of a
+    text that is refused or cannot be read."""
+    member = pushed_member(tmp_path)
+    held = f"k?pwd={VALUE} {REST}"
+    write(member / "docs" / f"{held}.html", "x\n")
+    write(member / "docs" / f"{held}.p12", "x\n")
+    write(member / held / ".ai" / "tmp" / "a.md", "x\n")
+    write(repository(member / f"service {held}") / "a.md", "x\n")
+    text = tmp_path / f"title {held}.txt"
+    write(text, f"{HOST}/?token={VALUE}\n")
+    run = check(capsys, member, "--text", text)
+    assert (run.code, len(refused(run))) == (1, 6), run.out
+    assert "docs/k?pwd=[pwd]" in listed(run), run.out
+    for part in (
+        "docs/k?pwd=[pwd]: its name holds",
+        "such as k?pwd=[pwd]",
+        "local-only folder k?pwd=[pwd]",
+        "service folder service k?pwd=[pwd]",
+        "--text title k?pwd=[pwd]",
+    ):
+        assert part in run.out, part
+    text.unlink()
+    absent = check(capsys, member, "--text", text)
+    assert absent.lines[0].startswith("title k?pwd=[pwd]: could not"), absent.out
+    for each in (run, absent):
+        assert VALUE not in each.out and REST not in each.out, each.out
 
 
 def test_a_url_with_a_password_and_a_query_with_one_are_two_reasons() -> None:

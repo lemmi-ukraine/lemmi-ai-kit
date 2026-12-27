@@ -3,7 +3,8 @@
 `reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
 (`secret_forms.py`), an http or https URL with user information, any URL with a password, a
 password, a token or a secret in the query of an address, and an absolute home path. `name_reasons`
-judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed.
+judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed,
+`masked_name` out of the name of a file before it is put into a line.
 `looked_for` says what all of this finds, and that it finds nothing else. Which contents a push sends
 is read in `team_project.py`; this module opens nothing and runs nothing.
 """
@@ -110,8 +111,10 @@ _EXPRESSION_RE = re.compile(
 # The flags behind what `sed` writes in the place of a value, as in `<your token>/g`, and behind the
 # signs that close an expression in other places of a `/`.
 _FLAGS_RE = re.compile(r"[/~!@}][0-9gimpsuy]{1,3}\Z", re.IGNORECASE)
-# Where a printed line shows again what stands behind such a value: before that it can be its rest.
+# Where a printed line shows again what stands behind such a value: before that it can be its rest. A
+# space is a part of a name, so in one only the next `&` counts.
 _BEHIND_A_VALUE_RE = re.compile(r"[\s&]")
+_BEHIND_A_VALUE_IN_A_NAME_RE = re.compile("&")
 
 # What a content is refused for beside the forms of `secret_forms.py`.
 HOLDS_A_URL = (
@@ -282,7 +285,13 @@ def name_reasons(name: str) -> tuple[str, ...]:
     return (*(_holds(form) for form in secrets_in_name(name)), *query)
 
 
-def masked(line: str) -> str:
+def masked_name(name: str) -> str:
+    """`name`, that of a file or a folder, `masked` before it is put into a line, where nobody can tell
+    its end."""
+    return masked(name, _BEHIND_A_VALUE_IN_A_NAME_RE)
+
+
+def masked(line: str, behind: re.Pattern[str] = _BEHIND_A_VALUE_RE) -> str:
     """`line` with the name of the form in brackets in the place of each value it holds, for a value
     in a query the name before it. A value that only shows once its neighbour is taken out is taken
     out too."""
@@ -293,7 +302,7 @@ def masked(line: str) -> str:
         for match in _in_queries(line):
             if match.start() >= at:
                 shown += f"{line[at : match.start('value')]}[{match['name']}]"
-            rest = _BEHIND_A_VALUE_RE.split(line[match.end() :], maxsplit=1)[0]
+            rest = behind.split(line[match.end() :], maxsplit=1)[0]
             at = max(at, match.end() + len(rest))
         line = shown + line[at:]
         for form in FORMS:
