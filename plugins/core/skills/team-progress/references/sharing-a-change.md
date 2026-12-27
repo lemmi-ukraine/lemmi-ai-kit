@@ -34,8 +34,8 @@ Write each value itself into a command, no shell variable and no `$PWD`: a host 
 such a command is for, so it asks the member about it or refuses it. Run each block as it stands, and read what it printed
 before the next one.
 
-**Run status.** The `gh` commands of steps 1 and 2 were run on GitHub as printed, on 2026-12-25 with `gh` 2.106.1. `gh pr create` ran there
-too, but with `--repo <owner>/<repository>`, without `github.com/` in front, and not from this skill. What says "unverified" was not run there.
+**Run status.** These `gh` commands were run on GitHub as printed, with `gh` 2.106.1: those of steps 1 and 2 on 2026-12-25, and
+`gh pr create` of step 7 on 2026-12-26. What says "unverified" was not run there.
 
 ## 1. Where the change goes
 

@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-27
+
+### SKILL-MODIFIED: the page on sharing a task or doc change says that its `gh pr create` has now run on GitHub as printed
+- **What:** the run status of `sharing-a-change.md` and the "Not verified" line of the adoption guide say that the command of step 7 that opens the pull request ran on GitHub as printed, on 2026-12-26. The request for a review is still marked as not run there.
+- **Why:** both pages said it had run only in another form. It ran as printed during a trial the day after they were written.
+- **Files:** `plugins/core/skills/team-progress/references/sharing-a-change.md`, `docs/adoption-guide.md`
+- **Affected workflows:** `team-progress` and `team-docs`, which share a change through this page
+- **Adopter action:** none
+
 ## 2026-12-26
 
 ### INFRA-MODIFIED: a write of the team map stops at text the team put inside its block, keeps front matter first, and gives true advice on a held service
