@@ -457,3 +457,29 @@ def test_a_worktree_counts_its_own_where_the_main_folder_has_no_kit(
     worktree.start()
     assert [r["session"] for r in worktree.records()] == [_B]
     assert not (place.project / ".ai").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a right on Windows")
+def test_a_folder_that_is_a_link_in_the_main_folder_only_leads_the_counter_nowhere(
+    place: _Place, tmp_path: Path
+) -> None:
+    """A real folder in a worktree and a link in the main folder, to a folder with `.ai/`: the
+    start in the worktree's folder counts in that folder, never through the link."""
+    worktree = _worktree(place, "../beside")
+    other = tmp_path / "other"
+    (other / ".ai/tmp/usage-recorder").mkdir(parents=True)
+    (other / ".ai/tmp/usage-recorder/notes.md").write_text("mine\n")
+    (place.project / "sub").symlink_to(other)
+    folder = worktree.project / "sub"
+    (folder / ".ai").mkdir(parents=True)
+    sub = _Place(folder, _store(place.home, folder), place.home)
+    sub.session(_A, "Bash")
+
+    def outside() -> dict[Path, bytes | None]:
+        return {p: p.read_bytes() if p.is_file() else None for p in other.rglob("*")}
+
+    before = outside()
+    done = sub.start()
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert outside() == before
+    assert [r["session"] for r in sub.records()] == [_A]

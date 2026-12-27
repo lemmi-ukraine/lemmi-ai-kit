@@ -104,8 +104,8 @@ def collects(folder: Path) -> bool:
 
 def _places(folder: Path) -> list[Path]:
     """`folder` in each worktree that git lists for its repository, the main one first, because
-    its ledger outlives the others; `folder` alone where git lists none, or where the main one
-    holds no `.ai/`."""
+    its ledger outlives the others; `folder` alone where git lists none, where the main one
+    holds no `.ai/`, or where the way to it passes a link, which `_linked` does not look at."""
     listed = ""
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         listed = _run_git(folder, "worktree", "list", "--porcelain").stdout
@@ -118,7 +118,11 @@ def _places(folder: Path) -> list[Path]:
         return [folder]
     places = [top / folder.relative_to(holding[-1]) for top in tops]
     main = places[0]
-    kept = main.is_dir() and (sweep_place(main, ".").ledger / ".ai").is_dir()
+    kept = (
+        main.resolve() == main
+        and main.is_dir()
+        and (sweep_place(main, ".").ledger / ".ai").is_dir()
+    )
     return places if kept else [folder]
 
 
