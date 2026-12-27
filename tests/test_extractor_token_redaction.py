@@ -68,6 +68,11 @@ _EXTRACT = _load(_EXTRACTOR, "extract_sessions_token_redaction")
 _redact = cast(Callable[[str], str], _EXTRACT.redact)
 _check_file = cast(Callable[[Path], list[str]], _EXTRACT.check_file)
 _self_check = cast(Callable[[Path], tuple[list[str], int]], _EXTRACT.self_check)
+_kit_key = cast(Callable[[str], str], _EXTRACT._kit_key)
+_shell_uses = cast(
+    Callable[[str], tuple[list[tuple[str, str, str | None]], list[str]]],
+    _EXTRACT.kit_shell_uses,
+)
 
 _MARK = "[REDACTED_GITHUB_TOKEN]"
 _FILL = "Qz7Wm4"  # letters and digits, none of them hex, so the hex rule never reads a run of it
@@ -682,13 +687,11 @@ _IN_QUOTES = (
     f"DB_PWD='{_VALUE}'",
     f'"db_password"\t:\t"{_VALUE}"',
     f'"stripe_key": "{_VALUE}{_SECOND}"',
-    # two side by side, one that an unquoted name before it takes for its own value, and one after a
-    # quote that ends a string
+    # two side by side, and one that an unquoted name before it takes for its own value
     f'{{"db_password": "{_VALUE}","client_secret":"{_SECOND}", "port": 1}}',
     f"DB_PASSWORD='{_VALUE}' API_KEY=\"{_SECOND}\" ./run",
     f'my_secret="{_VALUE}",access_token="{_SECOND}"',
     f'x_dirs:\n  db_password="{_VALUE}"',
-    f"'password=' + word + \"db_password='{_VALUE}'\"",
 )
 # What stands between the quotes, with a value at each end.
 _WHOLE_VALUES = (
@@ -708,6 +711,7 @@ _WHOLE_VALUES = (
     '"{{{}&{}}}"',
     '"$({})({})"',
     '"$({}) {}"',
+    '"{{7{}{}}}"',
 )
 # What may stand in quotes instead of a value, each only as all that stands there.
 _PLACEHOLDERS = (
@@ -729,7 +733,7 @@ _PLACEHOLDERS = (
 )
 # Every sign a password can begin with.
 _FIRST_SIGNS = string.punctuation + " "
-# Where a password stands, with a quote in the text before it that begins no string or a whole one.
+# Where a password stands, with a quote in the text before it that may or may not begin a string.
 _PLACES = (
     'password="{}"',
     '"password": "{}"',
@@ -737,6 +741,11 @@ _PLACES = (
     "the users' password: '{}'",
     'a 5" disk, password="{}"',
     'say "yes", password="{}"',
+    'x"${{H}}" password="{}"',
+    'curl x"${{H}}" --password="{}"',
+    "the '90s password='{}'",
+    'an "open one password="{}"',
+    '"?password="{}"',
     'API_KEY="{}"',
     '"token": "{}"',
 )
@@ -759,12 +768,7 @@ _NO_SECRET_IN_QUOTES = (
     "credentials: 'omit'",
     "Now type the password:",
     'Now type the password:\n"Next" goes on.',
-    'url = "?password=" + word + "&next=" + more',
-    'url = r"?password=" + word + "&next=" + more',
-    'label = f("password:", first, "second")',
     '{"label":"password:","next":"other"}',
-    'found = ("password=") or "nothing"',
-    'grep "password:" notes.md "other notes.md"',
 )
 
 
@@ -897,12 +901,34 @@ def test_after_key_and_token_a_value_with_no_look_of_a_key_stays(
 
 
 @pytest.mark.parametrize("quote", ('"', "'"))
-def test_a_value_whose_quote_is_cut_off_is_masked_to_its_first_blank(
-    quote: str,
+@pytest.mark.parametrize("first", ("", "a", "abc ", "a b ", " "))
+def test_a_value_whose_quote_is_cut_off_is_masked_to_a_blank(
+    first: str, quote: str
 ) -> None:
-    """Nobody knows where it ends, so it is masked to its first blank."""
-    text = f"password={quote}{_VALUE},;{_SECOND} and more\nthe next line"
-    assert _redact(text) == text.replace(f"{_VALUE},;{_SECOND}", "[REDACTED]")
+    """Nobody knows where it ends, so it is masked to the first blank after its fourth sign."""
+    value = f"{first}{_VALUE},;{_SECOND}"
+    text = f"password={quote}{value} and more\nthe next line"
+    assert _redact(text) == text.replace(value, "[REDACTED]")
+    assert _redact(f"password={quote}ab1c") == f"password={quote}[REDACTED]"
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    (
+        ('u = "?password=" + word + "&next=" + more', " + word + "),
+        ('label = f("password:", first, "second")', ", first, "),
+        ('found = ("password=") or "nothing"', ") or "),
+        ('grep "password:" notes.md "other notes.md"', " notes.md "),
+        # the text it takes can hold the next name, whose value is masked all the same
+        ("'password=' + \"db_password='ab1c'", ' + "db_password='),
+    ),
+)
+def test_a_quote_behind_a_name_opens_a_value_though_it_may_end_a_string(
+    text: str, masked: str
+) -> None:
+    """Nobody can tell the two apart in half a line, and a password is worth more than such text."""
+    masked_text = text.replace(masked, "[REDACTED]").replace("ab1c", "[REDACTED]")
+    assert _redact(text) == masked_text
 
 
 @pytest.mark.parametrize("backslashes", _SPELLINGS)
@@ -1054,6 +1080,11 @@ def test_no_file_of_a_run_holds_a_value_in_quotes_behind_its_name(
     (
         f'args=(\n  --password="{_VALUE}"\n)\nrun "${{args[@]}}"',
         f'args=(\n  --password={_VALUE}\n)\nrun "${{args[@]}}"',
+        f'args=(\n  --api-key="ab1/{_VALUE}"\n)',
+        f"args=(\n  --api-key=ab1/{_VALUE}\n)",
+        f'args=(\n  --api-key-prod="{_VALUE}"\n)',
+        f'args=(\n  --api-key-prod="ab1/{_VALUE}"\n)',
+        f'\'"password": "ab1/{_VALUE}\' run',
         f'my-secret="a,{_VALUE}" run',
         f'db.password="{_VALUE}"',
         f"db.password:{_VALUE}",
@@ -1105,6 +1136,13 @@ def test_a_password_that_begins_a_command_is_no_name_of_a_program(
     usage = json.loads(held["aggregate.json"])["sessions"][0]["kitUsage"]
     assert usage["programs"]["_other"]["main"] == 1, usage["programs"]
     assert [name for name, text in held.items() if _VALUE in text] == []
+
+
+@pytest.mark.parametrize("target", (f"password={_VALUE}", f"my-secret:{_VALUE}"))
+def test_a_password_in_the_target_of_a_lint_is_no_key(target: str) -> None:
+    uses, _ = _shell_uses(f"python -m lemmi_ai_kit lint {target}")
+    assert uses == [("command", "lint", target)]
+    assert _kit_key(target) == "_other"
 
 
 @pytest.mark.parametrize(

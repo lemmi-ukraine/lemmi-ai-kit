@@ -756,7 +756,10 @@ version (`loadVersions`) fit the usage ledger's key pattern (1 to 80 characters,
 the first a letter, a digit or one of `_[.:-`), with no blank and, outside a script's key, no
 `/`. No key holds `..` or a backslash or starts with a drive letter (`C:`). A word that looks like
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
-any kind and counts under `_other`. Any other name is counted under the key `_other` of the same
+any kind and counts under `_other`. So does any name but a skill's or a subcommand's that has KEY,
+TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that: a password can
+stand in the first word of a command, as in `args=(--api-key="…")`. A program's word is looked at
+whole, before its path is left out. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`
 item outside the ledger's version shape is left out and counted (above). The workflow kinds and the
 token quantities are the extractor's own fixed phrases. So every key and item of `kitUsage` fits the
@@ -908,19 +911,24 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   PuTTY key files, Google/AWS key prefixes, GitHub tokens
   (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
-- Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`, whatever signs
-  stand in it. After SECRET, PASSWORD, PWD and CRED it needs 4 characters; after TOKEN and API_KEY,
-  ACCESS_KEY, AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter; after another KEY 16, with a digit,
-  a small and a capital letter. A placeholder that is the whole value stays: `<password>`, `${NAME}`,
-  `$NAME`, `$(command)`, `{{ name }}`, `{name}`, `***`, `...`.
+- Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`. The quote
+  after the name and its sign always opens the value, and the next same quote that is not escaped (`\"`,
+  `""`) ends it, whatever other signs stand between and whatever quotes stand before the name. After
+  SECRET, PASSWORD, PWD and CRED a value needs 4 characters; after TOKEN and API_KEY, ACCESS_KEY,
+  AUTH_KEY and PRIVATE_KEY 8, with a digit and a letter; after another KEY 16, with a digit, a small and
+  a capital letter. Two things stay, each only as the whole value: a placeholder (`<password>`,
+  `${NAME}`, `$NAME`, `$(command)`, `{{ name }}`, `{name}`, `***`, `...`), and after the name
+  `credentials` the words `include`, `same-origin` and `omit`, which a browser's `fetch` takes there.
 - Not masked, and not reported by `--self-check`: a value in quotes on the line after its name; one with
   something else than `=`, `:`, `:=` or `=>` between (`password: str = "…"`, `get("password", "…")`,
   `process.env.PASSWORD || "…"`, `--password "…"`, `**password**: "…"`); a number or a list in JSON; a
   value after another name, such as `pass` or `passwd`; one after KEY or TOKEN that is shorter or has no
-  digit. Of a value over several lines, or whose closing quote is cut off, what follows its first blank
-  stays.
+  digit; one whose quotes are doubled, as CSV writes them (`password=""…""`). Of a value over several
+  lines, or whose closing quote is cut off or doubled, what follows the first blank after its fourth
+  character stays.
 - Masked though it is no secret: other text of that length after such a name, such as a sentence in
-  quotes after `password:` or a word that holds one of the names (`secretary: "…"`).
+  quotes after `password:`, a word that holds one of the names (`secretary: "…"`), or the code between
+  two strings when the first ends in such a name (`"?password=" + word + "&next="`).
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and

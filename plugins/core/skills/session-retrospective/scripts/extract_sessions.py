@@ -393,7 +393,7 @@ _VALUE_MARK = "=[REDACTED]"
 QUOTED_VALUE_RE = re.compile(
     r"(?i)(?<![A-Z0-9_\-])(?=[A-Z0-9_\-]++(?:\\*[\"'])?\]?[ \t]*+(?:[=:]|\\++t))"
     r"(?=[A-Z0-9_\-]*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED))"
-    r"(?P<name>[A-Z0-9_\-]++)(?P<name_end>\\*[\"'])?\]?(?:[ \t]|\\++t)*+[=:]++>?(?:[ \t]|\\++t)*+"
+    r"(?P<name>[A-Z0-9_\-]++)(?:\\*[\"'])?\]?(?:[ \t]|\\++t)*+[=:]++>?(?:[ \t]|\\++t)*+"
     r"[BFRU@$]{0,2}"
     r"(?P<slashes>\\*)(?P<quote>[\"'])"
     r"(?P<value>(?:(?<!\\)(?P=slashes)\\++'|(?P=slashes)\\(?:(?P=slashes)[\\\"]|[^\r\n])"
@@ -639,39 +639,21 @@ def _named_values(text):
     return places
 
 
-def _closes_a_string(text, match):
-    """Whether the quote after a name ends a string that began on its line, as in `"password=" + word`.
-    Asked only where the value begins as code goes on after a string. A quote behind a letter or a
-    digit begins no string (`it's`, `5"`), less the letters that Python writes there. On a line of 2000
-    characters or more the answer is no: to look through it again for each name would take long."""
-    if match["name_end"] or not re.match(r"[\s),;\]}+]", match["value"]):
-        return False
-    at = match.end("quote")
-    line = re.split(r"[\r\n]", text[max(0, at - 2000) : at])[-1]
-    quote = re.escape(match["slashes"] + match["quote"])
-    strings = rf"(?i)(?<![\w\\])[BFRU]{{0,2}}{quote}.*?(?<!\\){quote}"
-    return len(line) < 2000 and any(
-        string.end() == len(line) for string in re.finditer(strings, line)
-    )
-
-
 def _quoted_values(text):
     """The places of all secrets in quotes after a name (QUOTED_VALUE_RE, _SECRETS_IN_QUOTES). The
-    search goes on inside a value, which can hold the next name when its quote ended a string."""
+    quote after a name always opens a value, though it can end a string, as in `"password=" + word`:
+    the two look alike, and a rule that tells them apart leaves some password readable. The search
+    goes on inside a value, which can hold the next name."""
     places, at = [], 0
     while match := QUOTED_VALUE_RE.search(text, at):
         at = match.start("value")
         value = match["value"]
-        if not match["end"]:  # not closed on its line, so nobody knows its end: to the first blank
-            value = re.match(r"\S*", value)[0]
+        if not match["end"]:  # cut off, so nobody knows its end: to the first blank after 4 characters
+            value = re.match(r"(?:.{4}\S*)?", value)[0]
         secret = next(
             secret for name, secret in _SECRETS_IN_QUOTES if name.search(match["name"])
         )
-        if (
-            secret.fullmatch(value)
-            and not _PLACEHOLDER_RE.fullmatch(value)
-            and not _closes_a_string(text, match)
-        ):
+        if secret.fullmatch(value) and not _PLACEHOLDER_RE.fullmatch(value):
             places.append((at, at + len(value), _QUOTED_MARK))
     return places
 
@@ -5334,13 +5316,13 @@ KIT_PROGRAM = "program"
 # (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash, a leading
 # drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), an `@` or a shape of
 # LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. No key of the
-# second kind holds a name such as `--password` with a `=` or `:` behind it (KIT_SECRET_RE): in a
-# list, `args=(--password="<value>")`, that is the first word. A name that fits no rule is counted
-# under KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
+# second kind holds a name such as `--password` with a `=` or `:` anywhere behind it (KIT_SECRET_RE):
+# in a list, `args=(--password="<value>")`, that is the first word. A name that fits no rule is
+# counted under KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
 KIT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
 KIT_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 KIT_DRIVE_RE = re.compile(r"[A-Za-z]:")
-KIT_SECRET_RE = re.compile(r"(?i)(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)[\w\-]*[=:]")
+KIT_SECRET_RE = re.compile(r"(?is)\A(?>.*?(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)).*[=:]")
 KIT_OTHER_KEY = "_other"
 # The options of the support CLI's `lint` (lemmi_ai_kit.cli, _build_parser's lint_p, with
 # argparse's -h and --help), each with whether it takes a value; a test holds it equal to the
@@ -5667,6 +5649,8 @@ def kit_command_use(words):
     runs = _kit_unwrap(words)
     if not runs or not runs[0]:
         return None
+    if KIT_SECRET_RE.search(runs[0]):  # asked of the whole word: a password can hold a `/`
+        return KIT_PROGRAM, KIT_OTHER_KEY, None
     name = _kit_basename(runs[0])
     if KIT_PYTHON_RE.fullmatch(name):
         use = _kit_python_use(runs)
