@@ -501,9 +501,12 @@ COVERS_EXAMPLE = "covers: <kit citation> <the surface it handles>"
 NOT_RUN = "not run"
 RAN = "ran:"
 RUN_MARK_TRIM = " \t*_`."
-# What follows `ran:` where nobody ran anything: a placeholder, or a text that says so. The word
-# alone, since a run can show that "none of the hooks fired".
-RAN_NOTHING = re.compile(r"<|not run\b|(?:none|nothing|nothing was run|n/a)\Z")
+# What follows `ran:` where nobody ran anything: one placeholder and no more, since a command can
+# begin with `<tmp>/`, or a text that says so. The word alone, since a run can show that "none of the
+# hooks fired"; behind `not run` a reason may follow, but no word (`not run as root it exits 1`).
+RAN_NOTHING = re.compile(
+    r"<[^<>]*>\Z|not run[\s*_`]*(?:[,:(]|\Z)|(?:none|nothing|nothing was run|n/a)\Z"
+)
 QUOTE_OPEN = 'quote:"'
 QUOTE_CLOSE = '"'
 MAX_QUOTE_WORDS = 25

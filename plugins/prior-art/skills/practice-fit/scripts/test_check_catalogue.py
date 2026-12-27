@@ -1001,6 +1001,9 @@ def test_the_coverage_count_names_its_denominator_and_the_clause_is_resolved(
         "r8; `ran: <a dry run>`",
         "r8; ran: not run",
         "r8; **ran:** Not run, a rule an agent reads",
+        "r8; ran: **not run**, a rule an agent reads",
+        "r8; ran: not run: a rule an agent reads",
+        "r8; ran: not run (a rule an agent reads)",
         "r8; ran: n/a",
         "r8; ran: None.",
         "r8; ran: nothing",
@@ -1037,6 +1040,20 @@ def test_a_have_or_better_row_that_does_not_say_whether_anybody_ran_it_is_a_prob
         ("r8; ran: none of the hooks fired, exit 0", "run: 1, not run: 0"),
         ("r8; ran: nothing was written by a dry run", "run: 1, not run: 0"),
         ("r8; ran: not running it as root, 3 files", "run: 1, not run: 0"),
+        ("r8; ran: not run as root it exits 1", "run: 1, not run: 0"),
+        # A path may begin with a placeholder for a folder.
+        (
+            "r8; ran: <tmp>/bin/tool --dry-run, exit 0, 3 files",
+            "run: 1, not run: 0",
+        ),
+        (
+            "r8; ran: `<kit>/scripts/check.py` on a planted row, exit 1",
+            "run: 1, not run: 0",
+        ),
+        (
+            "r8; ran: <tmp>/tool <file>",
+            "run: 1, not run: 0",
+        ),
         # Both marks: the row still holds something nobody ran.
         ("r8; ran: the first layout; not run", "run: 0, not run: 1"),
     ],
