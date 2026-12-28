@@ -39,7 +39,7 @@ Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 d
 
 ### Phase 0 — Cadence Guard
 
-Check the newest `.ai/retrospectives/*.md` date in the kit project (for a service a team map lists, with no `.ai/` of its own, its team project). If it is **<7 days old** AND the user did not
+Check the newest `.ai/retrospectives/*.md` date in the kit project (for a service a team map lists, with no `.ai/` of its own, or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`, its team project). If it is **<7 days old** AND the user did not
 explicitly ask for a retrospective, report "last retrospective is {date} ({N} days ago) —
 fresh; skipping" and stop (offer to run anyway). This keeps the proactive-run permission
 (AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs.
@@ -85,7 +85,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_
   directory, a subdirectory or a launch directory with no dir of its own is refused with exit 1:
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.
-- `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`. In a service a team map lists, with no `.ai/` of its own, pass `.ai/tmp/retro/<service folder name>/` and read that folder wherever `.ai/tmp/retro/` stands below: the services of one team project share its `.ai/`, and each run clears its output folder.
+- `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`. In a service a team map lists, with no `.ai/` of its own, or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`, pass `.ai/tmp/retro/<service folder name>/` and read that folder wherever `.ai/tmp/retro/` stands below: the services of one team project share its `.ai/`, and each run clears its output folder.
 - The extractor is pure stdlib. Run it as printed: `uv tool run` reads neither the project's
   environment nor its Python settings, where a bare `uv run` may sync or rebuild project deps
   this stdlib script doesn't need, or run the project's own Python.

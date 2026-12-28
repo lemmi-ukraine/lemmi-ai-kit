@@ -251,6 +251,10 @@ read files or a repository the package did not write.
   [format page](../plugins/prior-art/skills/practice-fit/references/catalogue-format.md)).
   A table that a script checks by its number of cells takes no new column for a change of text: add a
   table of its own.
+- **A decode error is not an `OSError`.** `UnicodeDecodeError` is a `ValueError`, so a reader that
+  answers exit 2 for a file it cannot read catches both. `errors="replace"` is no cure there: a
+  UTF-16 file then reads as one with no rows, and the check passes. Found on 2026-12-26:
+  `review_core.py --matrix` met such a file with a traceback and exit 1.
 
 ### Code that runs git or asks a remote
 
@@ -370,13 +374,13 @@ on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds a
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
 took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
 your own outside every repository, with its path written out and short (a long one breaks the
-Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+Windows path limit). The root `conftest.py` removes it after a green run; a red run keeps it to be read,
 and pytest empties it when the next run starts. A run beside another takes its own folder, and no
 `rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
-sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
+section 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
@@ -409,7 +413,8 @@ What some of them read, and how each has failed a change:
   second one's slug in `-1`, so a link to the plain slug opens the first, and the doc tests pass it
   (a planted repeat passed all 34). Your reading is the only guard: a test for it was closed as not
   built on 2026-12-17, because no link pointed at a repeated heading.
-- `tests/test_doc_references.py` reads every inline code span in the README and `docs/faq.md` whose
+- `tests/test_doc_references.py` reads every inline code span in the README, `docs/faq.md`,
+  `docs/working-as-a-team.md`, `docs/workflows.md` and `docs/patterns.md` whose
   whole text is lowercase words joined by hyphens as a skill name, so a support-CLI subcommand
   written alone fails it: write it with an argument or a flag inside the backticks, or in prose.
   In every document it scans, it also reads a span that holds a slash and opens with a folder
@@ -647,8 +652,8 @@ These are the ways a mutation run or a planted control here read as proof while 
   at the scan, before the assertion it was aimed at, and a caught mutant reads as a miss. Name the
   message or the `path:line` the case will really give, or split the literal so that no source line
   holds the whole form, and build plants at run time.
-- When a plan or a commit rewords a printed line, search every instrument that reads printed output
-  for the old wording in the same step, `tests/` and `.ai/improvement-hypotheses.md` included (a
+- When a plan or a commit rewords a printed line, search for the old wording in the same step, as
+  [Searching for the old wording](../plugins/core/skills/post-task-review/references/rule-text-review.md#searching-for-the-old-wording) says, every instrument that reads printed output included, `tests/` and `.ai/improvement-hypotheses.md` among them (a
   pending hypothesis counts runs by the old line and would read zero with every test green), keep the
   line or change its readers in the same change, and keep firing controls that expect a named reason,
   not just a count. Before a printed command moves, search the pack for the title of the section that
@@ -707,8 +712,8 @@ These are the ways a mutation run or a planted control here read as proof while 
   it, and one recorded it as a timing test. When a test fails in every parallel run
   and passes alone, run it once in the foreground and once with `&` before you call it flaky. A runner
   that is not bash sets `signal.signal(signal.SIGINT, signal.default_int_handler)` before pytest
-  starts. Read `df -h` first and clear each part's folder in the command that ends green: a whole run
-  leaves about 2 GB.
+  starts. Read `df -h` first: a green part removes its own folder (the root `conftest.py`), a red or killed one
+  stays until you remove it.
 - Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
   included: tests that assume no repository above their folder fail inside one (25 and 29 failures
   recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
@@ -1225,7 +1230,8 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
   or a release, because other open branches change the same file. Write the reason beside a figure you
   rounded on purpose, or the next reader corrects it back.
 - No test compares a skill with what other pages say of it. When it starts to call an outside program,
-  add that to the README's table of what you need, and search the docs for the program's name and for
+  add that to the README's table of what you need, or to the adoption guide's section 3 when only
+  some work needs it, and search the docs for the program's name and for
   "no kit pack", "needs" and "requires". When its `description` changes in meaning, read its line in
   the root `CLAUDE.md` catalog and its `summary` in `assets/manifest.toml`, and record whether each
   follows. When you document how a host behaves, search the other pages for timing words too (`once`,
@@ -1269,6 +1275,10 @@ build stamp moves. A release-version bump touches these files, all in one commit
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
+The same pull request rewrites the README's section "What is new in <release>": what the release brings, what
+a person has to do and what was not tried, in the words of the release notes. Its heading names the release, so
+the old heading leaves its anchor behind (`<a id="what-is-new-in-150"></a>`).
+
 `plugins/_template/` is the exception. It carries a `{{VERSION}}` placeholder that
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
@@ -1308,7 +1318,7 @@ one pack at a time. Research and Python stand alone; Skill Authoring requires
 Core 0.2.0 or newer, and Orchestration and Prior Art Core 1.4.0 or newer. Their
 Claude manifests declare that minimum version, and fresh local installs of
 Orchestration and Skill Authoring automatically added Core in the 2026-09-14
-check, before Prior Art existed. Update an existing Claude Core with `claude plugin update
+check, as one of Prior Art did on 2026-12-27. Update an existing Claude Core with `claude plugin update
 lemmi-ai-kit-core@lemmi --scope project` if it was installed at project scope;
 `claude plugin install` alone reports an existing plugin as already installed.
 On Codex, `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core, and Codex
@@ -1336,7 +1346,7 @@ starts a session without loading an update.
 `tests/test_plugin.py` holds every pack manifest against `pyproject.toml` on both
 hosts, so a half-finished bump fails the suite instead of shipping.
 
-Some [workflow cards](../README.md#choose-a-workflow) draw their skill's steps in a "See the flow"
+Some [workflow cards](workflows.md) draw their skill's steps in a "See the flow"
 fold, and no test sees such a flow drift from its skill. Releases are marked by git tags (see
 `CHANGELOG.md`), so before tagging one, list the commits that changed those skills since the last
 release tag, and re-read each changed skill's flow against its folder; when another card gains a
@@ -1592,12 +1602,59 @@ far.
 A patch to a skill whose `direction` in `docs/upstream-sync.toml` is `upstream-origin`
 adds a dated `Local override, <date>:` note to that skill's row in the same commit,
 saying what changed and ending with `Re-apply on the next sync`; without it the next sync
-silently drops the patch. No test enforces the note, and only the session that lands the
-patch can write it, because a patch built in an export of the skill files does not hold
-`docs/upstream-sync.toml`. Write it as the upstream-sync record step of the
-[integration order](#landing-a-batch-of-patches): after the fixes, before the stamp.
+silently drops the patch. Only the session that lands the patch can write it, because a
+patch built in an export of the skill files does not hold `docs/upstream-sync.toml`.
+Write it as the upstream-sync record step of the
+[integration order](#landing-a-batch-of-patches): after the fixes, before the stamp, and
+re-read each note there beside the final diff.
+
+`tests/test_upstream_sync_notes.py` checks the note by ancestry, not by date: it fails when a
+commit changes a file in an `upstream-origin` skill's folder and no commit that changes that
+skill's row is the same commit or a descendant of it. A row changes when it differs from the
+row in every parent, so a merge that keeps one side's row covers nothing. A note that only
+changes form, a string turned into a list of the same words, is no change, and an empty `base`
+reads as the pin, so a sync that moves the pin changes every row without a `base` of its own.
+A commit that only moves the folder from another `skills/` folder, every file unchanged, is
+not judged. The test needs the full history and fails on a shallow clone, never skips; run it
+alone with `uv run pytest -q --basetemp <scratch>/pt tests/test_upstream_sync_notes.py`. It
+cannot see whether a later entry describes the change, which is why the re-read above stays:
+an entry about another change covers it too. Nor does it see uncommitted work, the changelog
+(still checked by hand), history before a folder took its current path, whether a sync carried
+a patch (a pin move covers every earlier commit of each row without a `base`), or whether a
+commit was a kit patch or a carry; and a row change on a side branch whose merge kept the
+other side's record goes unread, which can only raise a false alarm. Its message names both
+remedies, each one dated entry in the skill's note: `Local override, <date>:` for a kit patch,
+in a commit after the listed one, and `Carried <date>: <upstream ref>` for upstream text
+carried by hand while the pin stays put, as
+[section 6 of the sync guide](syncing-from-upstream.md#6-known-outstanding-debt) says. A branch
+that forked before main's later note for that skill reports it until it is joined with main.
+
 A note for a change that replaces guidance an older override added names the override it replaces,
 by its date, or a sync that re-applies every note brings the deleted guidance back. A plan's landing
 step lists the integration order's items one by one, the upstream-sync record included, instead of
 citing the order: one build followed its plan's list, not the order it cited, and patched three
 upstream-origin skills with no note while every gate was green.
+
+The note is a list of dated entries, one entry a line: write a patch's entry as one more line at the
+end of the row's `note` list, never into another entry. Two branches that each add an entry to one
+note then conflict on their two added lines only, and the merge keeps both, ours then theirs.
+
+Settle any conflict on a note sentence by sentence, never by taking a side: each sentence of either
+side stands in the result exactly once, each dated entry on a line of its own, and an entry that one
+side changed stands once as changed, in place of the old one, so that the old guidance does not come
+back beside its correction. A branch from before the list form adds a sentence to a one-line string,
+which still loads: when it joins main, keep main's list, append the sentence as one entry, and carry
+any word it changed inside the string into the entry that holds that word. Then compare words: each
+word of either side stands in the result and no other word does, but for the words a changed entry
+replaced; print this check and the exact-once check. No test sees a lost sentence: on a trial join
+that kept main's list of one note and dropped the branch's new sentence, every test passed.
+
+`tests/test_upstream_sync.py` checks the form only. It fails on a list note laid out otherwise,
+`note = ["a", "b"]` among them, because two such branches would conflict on that whole line again,
+and on a string note beside list notes, which a branch from before the list form leaves when it adds
+a row or a first note and merges with no conflict. `uv run python tests/upstream_sync_note_entries.py`
+turns every string note into a list, cutting it before each `Local override, <date>` and
+`Carried <date>:` that starts a sentence, and writes only after it has checked that each note's
+entries, joined, hold its old words and that no other line changed; it writes nothing when a comment
+stands among a note's lines, which it would drop. With `--check` it writes nothing and exits 1 while
+a note is still a string or laid out otherwise.

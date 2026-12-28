@@ -11,19 +11,20 @@ of them was guarded.
 
 WHAT IS GUARDED, AND WHAT IS DELIBERATELY NOT.
 
-**Eight documents, under two rule sets.** `README.md` and `docs/faq.md` get every rule.
+**Twelve documents, under two rule sets.** `README.md`, `docs/faq.md`,
+`docs/working-as-a-team.md`, `docs/workflows.md` and `docs/patterns.md` get every rule.
 The FAQ is in scope because it is adopter-facing in exactly the same way -- it names
 `kit-setup` and `commit-message` as things you type, and links relative paths into this
 repository -- and because a reader who arrives there instead of the README deserves the
-same guarantee.
+same guarantee. The last two hold text that stood in the README, so the rules went with it.
 
-Six more documents -- `CONTRIBUTING.md`, `docs/adoption-guide.md`,
-`docs/working-on-the-kit.md`, `docs/authoring-a-pack.md`, `docs/migrating-from-0.1.0.md`
-and `docs/syncing-from-upstream.md` -- get every rule EXCEPT the bare-identifier one.
-Invocations, install targets, paths and link fragments are matched by *context*, so they
-mean the same thing in a contributor document as in the README. In every one of the six a
-bare hyphenated code span means something else, so the identifier rule would raise
-findings that are all correct content:
+Seven more documents -- `CONTRIBUTING.md`, `docs/adoption-guide.md`,
+`docs/working-on-the-kit.md`, `docs/authoring-a-pack.md`, `docs/migrating-from-0.1.0.md`,
+`docs/migrating-to-0.2.0.md` and `docs/syncing-from-upstream.md` -- get every rule EXCEPT
+the bare-identifier one. Invocations, install targets, paths and link fragments are matched
+by *context*, so they mean the same thing in a contributor document as in the README. In
+six of them a bare hyphenated code span means something else, so the identifier rule would
+raise findings that are all correct content:
 
 | document | hyphenated identifiers that are not skills |
 |---|---|
@@ -41,7 +42,7 @@ demanding they resolve would flag the record for being accurate, and the obvious
 silence it would be to delete the migration path.
 `test_the_exclusions_still_earn_themselves` asserts that this is still true of it, so
 the exclusion keeps earning its place rather than persisting as an opinion someone once
-held. The rule holds where the convention holds -- in the two documents where a bare
+held. The rule holds where the convention holds -- in the five documents where a bare
 hyphenated identifier means a skill and nothing else.
 
 **"Only the shape-based rule cannot travel" was measured, and it was false.** Widening
@@ -211,12 +212,14 @@ pytestmark = pytest.mark.whole_surface
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# The documents an adopter reads before installing anything, and the team guide they reach
-# next. Every rule applies.
+# The documents an adopter reads before installing anything, and the team guide and the
+# workflow cards they reach next. Every rule applies.
 _GUARDED_DOCS: tuple[str, ...] = (
     "README.md",
     "docs/faq.md",
     "docs/working-as-a-team.md",
+    "docs/workflows.md",
+    "docs/patterns.md",
 )
 
 # Contributor-facing documents. Every rule EXCEPT the shape-based identifier one, which
@@ -353,6 +356,10 @@ _MUST_BE_CHECKED: tuple[tuple[str, str], ...] = (
     ("README.md", "spec-driven-dev"),
     ("README.md", "lemmi-ai-kit-core@lemmi"),
     ("README.md", "docs/adoption-guide.md"),
+    # The cards that stood in the README: a command, a skill's page and the way back.
+    ("docs/workflows.md", "/lemmi-ai-kit-core:requirements-review"),
+    ("docs/workflows.md", "../plugins/core/skills/test-planner/SKILL.md"),
+    ("docs/workflows.md", "../README.md#in-codex-name-the-skill-you-want"),
     ("docs/faq.md", "commit-message"),
     # A path into this repository, named from a document one directory down.
     ("docs/faq.md", "tests/test_pack_boundaries.py"),
@@ -974,12 +981,12 @@ def test_the_scan_surface_is_what_it_claims() -> None:
     each was examined.
     """
     scans = _scan_guarded_docs()
-    assert len(_GUARDED_DOCS) == 3 and len(_CONTEXT_GUARDED_DOCS) == 7, (
-        "the scanned set is no longer the three adopter-facing documents plus the seven "
+    assert len(_GUARDED_DOCS) == 5 and len(_CONTEXT_GUARDED_DOCS) == 7, (
+        "the scanned set is no longer the five adopter-facing documents plus the seven "
         "contributor-facing ones this module claims to cover"
     )
-    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 10, (
-        f"ten documents are claimed and {len(scans)} were scanned"
+    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 12, (
+        f"twelve documents are claimed and {len(scans)} were scanned"
     )
     assert not set(_GUARDED_DOCS) & set(_CONTEXT_GUARDED_DOCS), (
         "a document is in both rule sets, so its coverage depends on dict ordering"

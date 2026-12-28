@@ -67,8 +67,8 @@ pack-boundary tests check which native plugin owns each skill. Claude manifests
 declare Core 0.2.0 or newer as a dependency of Skill Authoring, and Core 1.4.0
 or newer as a dependency of Orchestration and Prior Art. Install or
 upgrade Core before a dependent pack on both hosts. Fresh Claude installation of
-Orchestration or Skill Authoring was verified to install Core automatically;
-Prior Art has not been through that check. Update an existing Core to the version
+Orchestration or Skill Authoring was verified to install Core automatically on
+2026-09-14, and of Prior Art on 2026-12-27. Update an existing Core to the version
 the pack names first; Codex uses the explicit Core-first installation commands.
 
 **A team that already keeps its own skills.** If your team starts with the kit
@@ -160,6 +160,18 @@ none is installed), Git, and Claude Code or Codex. With an older uv, the hooks
 before and after tool calls and at session start exit 1; see the FAQ's
 [Every edit and shell call shows a hook error](faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry).
 
+Three more things are needed only for some work:
+
+- **The GitHub CLI (`gh`), signed in,** for Orchestration's pull request work (reviewing a pull request or
+  resolving its comments, planning a stack, checking pull requests at an initiative's cleanup, seeing whether
+  `origin` is a fork when a branch is reviewed); for publishing or sharing a team project on GitHub, unless the
+  lead uses the web interface; and for Core's two team skills, which open the pull request for a changed task or
+  team doc and compare the tasks with their pull requests. `pr-comment-resolver` and `pr-review-concise` need
+  `gh` 2.48 or later.
+- **Node.js with `npx`,** only for an API request collection kept with Bruno.
+- **A network on first use,** for flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and
+  Bruno's command line tool (through npx). Each is fetched once.
+
 ### Claude Code
 
 From a clone of the kit repository:
@@ -180,7 +192,7 @@ shared learnings workflow. Install or upgrade Core to 0.2.0 or newer before
 Skill Authoring, and to 1.4.0 or newer before Orchestration or Prior Art. Their
 Claude manifests declare that minimum version; fresh Claude installs of
 Orchestration or Skill Authoring automatically installed Core in the 2026-09-14
-check, before Prior Art existed. For an existing Core install, use `claude plugin update
+check, and one of Prior Art did on 2026-12-27. For an existing Core install, use `claude plugin update
 lemmi-ai-kit-core@lemmi` with its original scope before installing the new packs.
 
 ### Codex
@@ -276,8 +288,9 @@ too. This guide has no steps for it, because they depend on how you added the ma
 [workspace mode](#several-service-repositories-workspace-mode)) records the team's release in
 `.ai/team-kit.toml`: `release`, the Core version the team runs, and `packs`, the packs it uses.
 kit-setup writes the file once, at team setup, from your installed kit. To move the team, the lead
-edits `release` and commits it. The file pins no one's install: each member still moves their own,
-with the steps above. The kit's `team-project status` command compares a member's installed release
+edits `release`, runs workspace mode again and commits both
+([in which order](working-as-a-team.md#move-the-team-release)). The file pins no one's install: each
+member still moves their own, with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
 your projects". It never reads a release it cannot check as a match. The team project's steps
@@ -296,23 +309,23 @@ Be aware of what has and has not been proven:
   which listed the installed core skills by name. The `.` form of
   `marketplace add` was rejected by this client; see above.
 - **The `owner/repo` shorthand — verified against the public repository.** The
-  README's section [How far these have been proven](../README.md#how-far-these-have-been-proven)
-  records that its public-repository marketplace commands, which use this
-  shorthand (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary
-  client configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21.
-  The clone-and-add-local path above is the fallback if the shorthand does not
-  resolve.
+  README's public-repository marketplace commands, which use this shorthand
+  (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary client
+  configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, before
+  Prior Art existed. On 2026-12-27 all of the README's Claude Code lines, Prior
+  Art's among them, ran on macOS with Claude Code 2.1.357 in a clean configuration,
+  and the installed files matched the repository. The clone-and-add-local path above
+  is the fallback if the shorthand does not resolve.
 - **Five-pack 0.2.0 local install — verified on 2026-09-14.** Claude Code 2.1.266
   and Codex 0.154.0 installed all five payloads; installed bytes matched source.
   Fresh Claude configurations installed Research and Python independently, and
   Orchestration and Skill Authoring with their declared Core dependency. A native
   Codex configuration override selected Research alone without changing the saved
-  enabled set. That run installed from a local checkout. The README's "How far
-  these have been proven" section says the repository is public and publishes its
-  releases. On 2026-12-09, `git ls-remote --tags origin` listed the tags `1.0.0`,
-  `1.1.0`, `1.2.0` and `v0.1.0-preview.1`, and `git log` dated their tagged
-  commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03. For the tags
-  today, run `git ls-remote --tags origin` in a clone, or read the releases page.
+  enabled set. That run installed from a local checkout. On 2026-12-09,
+  `git ls-remote --tags origin` listed the tags `1.0.0`, `1.1.0`, `1.2.0` and
+  `v0.1.0-preview.1`, and `git log` dated their tagged commits 2026-09-14,
+  2026-12-04, 2026-12-04 and 2026-07-03. For the tags today, run
+  `git ls-remote --tags origin` in a clone, or read the releases page.
 - **A pinned install on Claude Code — verified on 2026-12-16** with Claude Code 2.1.341 in clean
   configurations. All five packs, pinned to `1.3.0` from GitHub, matched the tag byte for byte. With a copy of
   the repository standing in for GitHub, the steps in [Stay on a numbered release](#stay-on-a-numbered-release)
@@ -323,8 +336,9 @@ Be aware of what has and has not been proven:
   four; manual review found one minor error in generated project notes. See the
   [test conditions, exact results and limits](research/2026-09-14-agent-installation.md) before
   treating these times as an expectation for your project.
-- **Prior Art — not yet installed in a trial.** The pack was added after every run above; its install
-  lines follow the same form as the others and have not been run on either client.
+- **Prior Art — installed on Claude Code, not on Codex.** On 2026-12-27, with Claude Code 2.1.357 in a clean
+  configuration, its line installed the pack and brought Core with it. Its Codex line follows the same form as
+  the others and has not been run.
 
 ### Check that it worked
 
@@ -394,6 +408,27 @@ Every file in that table, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
 count: the set is whatever the scaffold reports when you run it.
 
+The skills stay in the plugin, and what they write stays in your repository:
+
+```mermaid
+flowchart RL
+    subgraph plugin["The plugin · updated by your plugin manager"]
+        skills[Skills]
+        cli[Checks and the support CLI]
+        hooks[Hooks]
+    end
+    subgraph repo["Your repository"]
+        agents["AGENTS.md and CLAUDE.md · yours, with your own rules"]
+        templates[".ai/templates/ · copies the kit manages"]
+        logs[".ai/ logs and registers · yours"]
+        specs[".specs/ · the plans the workflows write"]
+    end
+    plugin -- "kit-setup seeds" --> agents
+    plugin -- "kit-setup refreshes when asked" --> templates
+    plugin -- "workflows add as you work" --> logs
+    plugin -- "workflows write" --> specs
+```
+
 ### Running it without an agent
 
 `kit-setup` shells out to a small Python helper for the deterministic part. You
@@ -450,7 +485,8 @@ The skill asks before it writes, in this order:
    Its `.ai/` folder also holds the team's own files: `.ai/team-kit.toml`, the team's kit release
    and packs, which the setup writes; `.ai/team-rules.md`, rules you write for every session, if
    you want any; and, in a monorepo, `.ai/service-folders.txt`.
-2. **A proposal.** It reads what each service declares and shows the team map, the workspace
+2. **A proposal.** It reads what each service declares (its build file, its `AGENTS.md` or `README.md`,
+   its OpenAPI, `.proto` and GraphQL files, and its route tables) and shows the team map, the workspace
    overview, the provenance block that records which values are the kit's and each service's source
    files, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
    carry, every value of the kit's own that it would now rewrite or remove and every interface it
@@ -1086,7 +1122,9 @@ that folder's own language and commands, and writes its `AGENTS.md` and `CLAUDE.
 team's `### Project rules` sits in its own folder. No folder gets an `.ai/` of its own, so the
 repository keeps one learnings store at its root, and a lesson written in either folder lands
 there. If one team wants a store of its own, run kit-setup in its folder on its own: a folder
-that holds `.ai/` is its own kit project.
+that holds an `.ai/` of its own is its own kit project. An `.ai/` that holds only working files
+(`tmp`, `handoffs`, `retrospectives`, `tasks`) does not count, so a scratch folder left in a
+service folder does not take its lessons from the root's store.
 
 What each host loads in a folder:
 
@@ -1157,9 +1195,9 @@ check that `uv --version` prints 0.5.26 or newer. If you approved
 `Bash(uv run *)`, add the block from the FAQ's
 [Can a skill run commands on my machine?](faq.md#can-a-skill-run-commands-on-my-machine).
 On Codex, review Core's hooks again. On a pinned install, change the pin as
-[Stay on a numbered release](#stay-on-a-numbered-release) says. The changelog's
-[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) lists the rest, and the
-[RELEASE 1.5.0 entry](../CHANGELOG.md#release-150) what release 1.5.0 asks of you.
+[Stay on a numbered release](#stay-on-a-numbered-release) says. The
+[1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) say what is in it
+and list the rest of the steps.
 
 After an update that changed detection or templates, optionally re-run:
 
@@ -1344,6 +1382,42 @@ repository or in one service is in the README's
 configuration, with git sending the example address to a repository on the same machine. **A plugin
 repository on a real private git host was never run here:** creating it, giving people access to it
 and installing from it are unverified. So is every Codex step.
+
+**The order is from the top down.** The company does its part once
+([below](#the-company-once)). Then each team's lead installs the kit's packs and the base plugin, sets the
+team project up, publishes and shares it, and sends each member the sentence that joins it, with the team's
+kit release, its pack names and the install command of each plugin of yours
+([all the steps](working-as-a-team.md#set-up-publish-share-and-join)). Each member installs the same
+plugins, then joins with that sentence.
+
+#### What belongs on which level
+
+The README's [table of the three levels](../README.md#company-team-and-service) says what belongs on each,
+where it lives and who changes it. Put a rule on the lowest level that covers everybody who needs it.
+
+```mermaid
+flowchart LR
+    kit["This kit's packs"] -- "each person installs them" --> session["A session in one service"]
+    base["Company · the base plugin"] -- "each person installs it" --> session
+    team["Team · the team block in the team folder's CLAUDE.md"] -- "loads in the team folder and below it" --> session
+    service["Service · its own AGENTS.md"] -- "loads in that service" --> session
+```
+
+How a change reaches people:
+
+- **Company:** each person updates the plugin, or has turned auto-update on.
+- **Team:** the lead runs workspace mode again when the team rules change, and pushes, by a pull request once the
+  team project is on its host. Each member pulls. In the specs layout their agent also rewrites the team
+  folder's `CLAUDE.md`. The team lead approves a change to the rules, the map or the kit's release; a doc's
+  owner or another member approves the rest.
+- **Service:** with the service's code, on the next pull.
+
+**Outside a monorepo, a skill that one team shares goes in a plugin** that each person installs at the default
+scope, `user`, such as an optional plugin in the company's repository. A team with no such repository can make
+one the same way. A skill in the team folder's `.claude/skills` does not load in a service that is a repository
+of its own: [Claude Code's documentation](https://code.claude.com/docs/en/skills) says it looks in parent
+folders only up to the repository root. In a monorepo the root's `.claude/skills` serves every folder in Claude
+Code; Codex reads `.agents/skills/<name>/` ([both hosts](#8-your-projects-own-skills-on-both-hosts)).
 
 #### The company, once
 

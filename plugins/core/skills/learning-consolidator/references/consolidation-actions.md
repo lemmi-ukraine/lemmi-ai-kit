@@ -1041,9 +1041,10 @@ writes; a shell call it judges by the shape of the command text, best-effort and
   `consolidation-critic`. The kit's set-up gives its folder (`.ai/consolidation-gates/`) a `.gitignore`
   that ignores it; in a project set up before the kit did, run the set-up again.
 - **Which root.** The hook reads the record in the kit project of `CLAUDE_PROJECT_DIR`: for a service a
-  team map lists, with no `.ai/` of its own, that is its team project. With no such variable it is the
-  session's working folder. Never create `.ai/` in such a service for the record: with one, the service
-  keeps its later lessons to itself. Run from a workspace folder that holds several repositories, the
+  team map lists, with no `.ai/` of its own (none, or one that holds only `tmp`, `handoffs`,
+  `retrospectives` or `tasks`), that is its team project. With no such variable it is the session's
+  working folder. Never create `.ai/` in such a service for the record: a record of an approved drain
+  counts, so with one the service keeps its later lessons to itself. Run from a workspace folder that holds several repositories, the
   drain gate reads its record from the workspace, not from the repository being drained: write the day's
   record where the hook's denial names it as well as in the repository, and never route around a denial
   with another spelling of the path. A feature keyed on the session's root states which project it means when
@@ -1072,7 +1073,7 @@ removes on a later day first writes a fresh gate record, after the operator appr
 When editing agents write the promotions in batches, a batch is accepted only after fresh readers,
 none of them its editor, have read each promoted paragraph beside its source entry: the critic's
 C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2) and its own
-size, one reader per about 70 entries, and a planted false claim in each brief; a long-line file's
+size, one reader per about 35 entries, and a planted false claim in each brief; a long-line file's
 change reaches the reader as its changed words, in the form the critic's C2 prints. The acceptance
 line names each reader's report and its finding count, and a batch with findings goes back to its
 editor before the next batch builds on it. The coordinator's own edits to landed text are paragraphs

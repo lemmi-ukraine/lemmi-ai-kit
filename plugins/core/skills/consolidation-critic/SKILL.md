@@ -224,7 +224,7 @@ home plus a consumer that must not miss it). Three or more means the drain scatt
 ### C5 — Self-contradiction sweep
 
 A promotion that corrects a fact must correct **every** statement of that fact in the same file and
-its siblings. Grep the *old* claim, not the new one — the stale copy is what you are hunting.
+its siblings: search for the *old* claim as `references/rule-text-review.md` of the `post-task-review` skill (Core), section 'Searching for the old wording', says.
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from.
@@ -237,8 +237,8 @@ run on the files the batch created or cited; and a rule about citing a path is c
 durable-path checks the kit already has: the consolidator's section on the handoff lint's
 dead-anchor check, and the untracked-dependency check of `post-task-review` (its step 7).
 
-The sweep reaches the files the batch did not edit: grep the old claim in every skill, reference and
-README that cites a promoted rule, because a contradiction sits where the diff does not look. The
+The sweep for the old claim reaches the files the batch did not edit, every skill, reference and README that cites a
+promoted rule, because a contradiction sits where the diff does not look. The
 fresh reader of C6 carries the same sweep and checks that each pointer in the batch names a section
 number or a stable heading name, never only a line number, a commit id, or a row or decision number
 of the plan (the plan stays local, so no later reader can resolve one). Its return ends with what
@@ -266,12 +266,12 @@ directory, the file under it that holds the entry, named in the brief, since two
 hold one title) and list every place it changes the claim: a narrative inverted, two techniques
 fused into one, a sentence addressed to the promoter left in committed text, a dropped qualifier
 such as "not run" or "only".
-Spawn one fresh reader per about 70 promoted entries (a starting value, uncalibrated), who checks
+Spawn one fresh reader per about 35 promoted entries (a starting value, uncalibrated), who checks
 every clause of each entry's Finding and Impact, with one planted claim in each brief. The fix
 round's cap of four claims a brief does not hold here: one drain of 296 promotions would have needed
-74 readers. Take smaller packs where a lost clause would cost much: in the one drain that compared
-them, readers with about 65 entries a pack missed gaps that packs of about 33 then found (68 in the
-195 entries read only once, 17 of which would have misled a session). A promotion passes only when
+74 readers. The size comes from the one drain that compared two pack sizes: readers with about 65
+entries a pack missed gaps that packs of about 33 then found (68 in the 195 entries read only once,
+17 of which would have misled a session). A promotion passes only when
 the read lists none. The read does not replace C1 to C8. A paragraph read beside its source entry
 when its batch was accepted (the consolidator's delegated promotion) and unchanged since counts as
 read here, and the Fidelity read line counts its entry.

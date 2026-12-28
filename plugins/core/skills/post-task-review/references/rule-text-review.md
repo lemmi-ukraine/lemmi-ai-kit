@@ -97,7 +97,7 @@ stands alone, and the report says so.
   place (a feature branch, say), in a made-up repository and never the real one, and read the figure or
   the state that comes out: one repair message, followed as written, put a second score of 4 of 4 beside
   the headline's 4 of 6, with exit 0 and green tests. Keep each walk as a test that asserts the promised
-  state. When you reword a remedy, search the whole pack for its old words, not only the diff. A list
+  state. When you reword a remedy, search for its old words as [Searching for the old wording](#searching-for-the-old-wording) says. A list
   that leaves an item out by design names that item in the sentence that says what to do with the list.
   An input that counts only when it is written before an event is named in the step that runs before that
   event, because its absence prints nothing; the report also gets a line that says there was none. The
@@ -136,9 +136,34 @@ stands alone, and the report says so.
   only in the first, and a table moved out of a file with `cmp`: its lines that start with `|`, taken from
   `git show <base>:<path>`, against the same lines of the new file. When a unit rewrites a rule that
   scripts cite, check each of those scripts in the same round: they copied the text and do not follow it.
-  A reader of one unit does not see an old
-  wording left in another, so search it across all units: two changed rules outlived two fix rounds in a
-  sibling's text.
+  Across the units of a batch, search for the old wording as [Searching for the old wording](#searching-for-the-old-wording) says.
+
+## Searching for the old wording
+
+Other pages add their own triggers, places, keys and actors to this search where their reader stands,
+and point here for the rest. With no actor named, the author of the change runs it, and a reader of the
+change checks the commands and counts it wrote, after reading the diff.
+
+- **When.** A change rewords, corrects, renames or removes text that people or agents read or act on:
+  a rule, a step, a remedy, a printed line or message, what a command or a page promises, a claim, a
+  name. Search in the same change, never after it: a line that became false without being changed is
+  in no diff.
+- **Where.** The whole tree, never only the diff: every text file, untracked ones included, the
+  ignored folders that hold specs, plans and briefs (`git grep` does not read them), and above all the
+  files the change did not edit that cite the changed place (skills, references, READMEs, rule files,
+  docs, tests, specs, plans and prompts). In a batch, search every unit, not only your own: a reader of
+  one unit does not see an old wording left in another, and two changed rules outlived two fix rounds
+  in a sibling's text.
+- **What.** The old text, not the new one: the stale copy is what you hunt. Search its wording family
+  (its key words and their paraphrases), case-insensitively and with whitespace collapsed across
+  lines, and fire the search first at the text before the change, where the old wording is known to
+  stand, and at an occurrence a line wrap splits (wrap a copy in a scratch file where none does),
+  because a line-based search cannot see such a phrase ([fixture-design.md](fixture-design.md), section 15).
+  Search too for each name and id that a text can use in place of the words (a row, a file, a pair of
+  branches, a command, a renamed symbol): a text that names the thing by id holds none of the old
+  words.
+- **Then.** Fix each hit in the same change, or name it as left out and why, and write each command
+  beside its count.
 
 ## Values that can be none or not measured
 

@@ -17,7 +17,41 @@
 
 ---
 
+## 2026-12-28
+
+### [INFRA-ADDED] a test fails when a patch to an upstream-origin skill has no later note in the sync record
+- **Category:** Quality
+- **Hypothesis:** By failing the suite when a commit changes an upstream-origin skill and no later commit changes its row in the sync record, we expect no such commit to reach main without a note after it, because until now no test read the note and 9 commits to two skills stood on main with none after them at `e9ce9358`.
+- **Signal:** From the landing to 2027-01-31: the test on the kit's own history passes at main's tip, and main's history in that window holds at least one commit that changes an upstream-origin skill (so the window tested the rule). The session that runs `hypothesis-validator` takes both by that day, with one run of `tests/test_upstream_sync_notes.py` at main's tip and `git log` over the upstream-origin skills' folders since the landing commit.
+- **Risk:** an entry about another change covers a patch too, so main can pass while a note says nothing of the patch it covers; a merge made without the suite would pass the rule by.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a test fails when a patch to an upstream-origin skill has no later note in the sync record
+
 ## 2026-12-27
+
+### [SKILL-MODIFIED] the search for the old wording has one home, and the other pages point to it
+- **Category:** Consistency
+- **Hypothesis:** By keeping how to search for the old wording in one section of `post-task-review`'s `references/rule-text-review.md` and turning the other statements into pointers, we expect the next lessons about that search to be written into that section or beside a pointer to it, not as a new statement of the method on another page, because a promotion that looks for the rule's home now finds one named section where it found 13 partial copies.
+- **Signal:** The commits on `main` after the merge commit that lands this change, up to the earlier of 2027-02-28 and the second learnings drain after it (a commit whose subject names a drain or a consolidation), so that the change's own pointers never count: the lines they add under `plugins/` or to `docs/working-on-the-kit.md` that hold `old wording`, `old words` or `old claim`, outside the section itself, read from `git log -p <that merge commit>..origin/main -- plugins docs/working-on-the-kit.md` with each added hunk's lines joined first, so that a phrase split by a line wrap is seen. Leave out every added line whose text, whitespace collapsed, already stood under `plugins/` or in the guide at the merge commit (a move, such as `small-task-path` moving `post-task-review/SKILL.md`'s text into a new reference), and every line of a page whose spec records it as its own short form of this search, naming that spec. Confirmed: at least one counted line, and every counted line that says where, how or when to search names "Searching for the old wording". Refuted: two or more counted lines that say where, how or when to search (the whole tree, the wording family, a line wrap, names or ids) and name no section. Otherwise (no counted line, or only one that names no section): INCONCLUSIVE, the lines quoted.
+- **Risk:** A reader at a pointer may skip the section and search less carefully than the old copy told it; the pointers keep the trigger and the places, and the method is one link away.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — the search for the old wording has one home, and the other pages point to it
+
+### [SKILL-MODIFIED] a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+- **Category:** Quality
+- **Hypothesis:** By telling a session to search the Bash calls of its peers and their sub-agents for a file's name, and to list `cp`, `mv`, `tee` and in-place edits beside redirects, we expect a dirty path or a stray write of a read-only worker to be traced to the call that made it more often, because until now the pages read only redirects and Write and Edit calls, and every write in one trial went through Bash.
+- **Signal:** The attributions of dirty paths and the read-only checks written by this repository's maintainers' sessions on an Orchestration build carrying this change, until 2027-03-31, read from their hand-offs and lessons by the session that runs `hypothesis-validator`: a path named "owner unknown" that a later look traced to a `sed -i`, `cp`, `mv`, `tee` or script call in a transcript is a miss. Confirmed with no such miss in 5 or more attributions; refuted by one; inconclusive below 5 by the date.
+- **Risk:** Searching by a file's name finds more calls that only read it, and a reader who takes such a call for a write names the wrong session.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+
+### [SKILL-MODIFIED] a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
+- **Category:** Quality
+- **Hypothesis:** By sizing the fidelity read at one fresh reader per about 35 entries, we expect few misleading gaps to get past a first reader, because in the drain of 2026-12-25 packs of about 65 lessons missed gaps that packs of about 33 found (68 in 195 lessons, 17 of which would have misled a session).
+- **Signal:** The first drain of this repository's store with more than 40 promotions whose session follows this text, or the drains up to 2027-02-28, whichever comes first. The session that runs `hypothesis-validator` gives a second fresh reader 40 entries that a first reader passed, each beside its lesson. Confirm at 1 misleading gap or none; refute at 3 or more (about 3.5 would be expected at the rate of the larger packs); 2 is inconclusive. No such drain by the date is inconclusive. Starting values, uncalibrated.
+- **Risk:** A second reader finds gaps at any pack size, so the count mixes the size with the reader. Twice as many readers cost about twice the reading of the briefs and files that each one opens.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
 
 ### [SKILL-MODIFIED] the clean-up gates follow a path in a file to where it leads, never pass beside something they could not open, and count no sketch in a spec folder as code
 - **Category:** Quality
@@ -626,7 +660,8 @@
 - **Hypothesis:** By asking, report-only, whether each risk row of a spec's `design.md` or Medium `spec.md` names the check that covers its mitigation, we expect at least half of the findings this row raises in the next five real plan-critic reviews where it can fire to be judged real gaps.
 - **Signal:** The Report-only lists of the next five real plan-critic reviews of a `design.md` or Medium `spec.md` run on Core at or after this batch's stamp, counting only the findings anchored to this row, excluding the planted probe and the real run made by the session that made the change (rule 4), each judged a real gap or noise by the spec's owner, never by the run itself (rules 5 and 7); or 2027-02-28, whichever comes first, the trial's own terms. Counts kept apart from the 2026-11-30 trial's counts.
 - **Risk:** On a design older than the rule the row fires on the missing column alone; a model judging its own findings tends to call them real; a review that cites rows by their opening words cannot tell this row from the Documentation Impact row, which shares its first words; the counts reach this ledger only when a session writes them.
-- **Status:** PENDING
+- **Status:** INCONCLUSIVE
+- **Validation notes (2026-12-27):** One reader, who wrote none of the plans or reviews, judged what the row's first finding raised: 0 real gaps in 1 finding when reviews that raised nothing count among the five, and 0 in 5 over the first five reviews that raised it (3 true but changing nothing, 2 noise). The signal asked for the spec owner's judgement on each, and none is recorded per case. The owner was asked to look at the five cases and answered to end this half (owner's decision 2026-12-27), so the row in `references/dor-tables.md` now asks only whether a named check could fail. The spec owner's judgement of the five cases would settle the status. The entry for the second finding stays PENDING.
 - **Changelog ref:** 2026-12-06 — SKILL-MODIFIED: test-case-review's resume rows, leak lines and hash rules, the eval converter's two new keys, and a design risk table that names its checks
 
 ### [SKILL-MODIFIED] A release decider never reads "unknown: none" beside an outcome that counts a row as unknown

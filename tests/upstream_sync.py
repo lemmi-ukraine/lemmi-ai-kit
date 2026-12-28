@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tomllib
@@ -82,6 +83,11 @@ class SkillRow:
     origin: str
     upstream_adopted: str
     note: str
+    """The note's entries joined by one space, so a reader of the one-string form reads it as before."""
+    note_entries: tuple[str, ...] = ()
+    """The note's entries in their written order: a list note gives its own, a string note is
+    one entry, and no note gives none. The default keeps a row built by hand with keywords, as
+    tests build one, constructible without it."""
 
     @property
     def tracked(self) -> bool:
@@ -174,6 +180,110 @@ def _check_sha(value: str, where: str) -> None:
         )
 
 
+def _note_entries(table: dict[str, object], where: str) -> tuple[str, ...]:
+    """A row's note as its entries: a list gives its own in order, a string is one entry.
+
+    The list form puts each dated entry on a line of its own, so two branches that each
+    append one conflict on their two added lines, not on the whole note. Both forms load,
+    because a branch from before the list form still carries a string. A blank entry is
+    refused: joined into `note` it would read as words that are not there. So is an empty
+    note, a blank string or a list with no entry: no row needs one, the key is left out, and
+    a note emptied by a bad merge would otherwise load as a row with nothing to say.
+    """
+    if "note" not in table:
+        return ()
+    value = table["note"]
+    if isinstance(value, str):
+        if not value.strip():
+            raise SyncRecordError(
+                f"{where}: `note` is blank: leave the key out when there is no note"
+            )
+        return (value,)
+    if not isinstance(value, list):
+        raise SyncRecordError(f"{where}: `note` must be a string or a list of strings")
+    if not value:
+        raise SyncRecordError(
+            f"{where}: `note` is an empty list: leave the key out when there is no note"
+        )
+    entries: list[str] = []
+    for number, item in enumerate(cast(list[object], value), start=1):
+        if not isinstance(item, str) or not item.strip():
+            raise SyncRecordError(
+                f"{where}: `note` entry {number} must be a non-empty string, got {item!r}"
+            )
+        entries.append(item)
+    return tuple(entries)
+
+
+_NOTE_KEY = re.compile(r"note\s*=")
+_NAME_LINE = re.compile(r'name\s*=\s*"([^"]*)"')
+_LIST_ENTRY_INDENT = "    "
+
+
+def _one_string(text: str) -> bool:
+    """Does `text` hold exactly one TOML string and nothing else?"""
+    try:
+        parsed = tomllib.loads(f"v = {text}")
+    except tomllib.TOMLDecodeError:
+        return False
+    return isinstance(parsed.get("v"), str)
+
+
+def note_layout_problems(text: str) -> list[str]:
+    """Each list note in a record's text that does not hold one entry a line, by its line.
+
+    The loader cannot see layout: `note = ["a", "b"]` parses to the same list as one entry
+    a line, yet two branches that each append to it conflict on the whole line again. The
+    form is `note = [` alone, then each entry indented four spaces, one string and a comma
+    on its own line, then `]` alone. An empty list, `note = []`, and a string note are not
+    judged here.
+    """
+    problems: list[str] = []
+    lines = text.splitlines()
+    skill = "?"
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.startswith("["):
+            skill = "?"
+            continue
+        if found := _NAME_LINE.match(line):
+            skill = found.group(1)
+            continue
+        if not _NOTE_KEY.match(line):
+            continue
+        value = line.split("=", 1)[1].strip()
+        if not value.startswith("[") or value == "[]":
+            continue
+        where = f"line {index} (skill {skill})"
+        if value != "[":
+            problems.append(
+                f"{where}: a list note holds its entries on the `note = [` line;"
+                " put `note = [` alone, then each entry on a line of its own"
+            )
+            continue
+        while index < len(lines) and lines[index] != "]":
+            entry = lines[index]
+            index += 1
+            body = entry[len(_LIST_ENTRY_INDENT) :]
+            if not (
+                entry.startswith(_LIST_ENTRY_INDENT)
+                and body.endswith(",")
+                and _one_string(body[:-1])
+            ):
+                problems.append(
+                    f"line {index} (skill {skill}): a list note's line must hold one entry:"
+                    " four spaces, one string and a comma"
+                )
+        if index == len(lines):
+            problems.append(
+                f"{where}: the list note has no closing `]` on a line of its own"
+            )
+        index += 1
+    return problems
+
+
 def _load_skill_rows(
     raw_rows: list[dict[str, object]], default_base: str
 ) -> tuple[SkillRow, ...]:
@@ -204,7 +314,8 @@ def _load_skill_rows(
         adopted = _optional_str(raw, "upstream_adopted", where)
         if adopted:
             _check_sha(adopted, f"{where}.upstream_adopted")
-        note = _optional_str(raw, "note", where)
+        note_entries = _note_entries(raw, where)
+        note = " ".join(note_entries)
 
         # The direction field has to cost something to claim, or it decays into a
         # column of guesses. `kit-origin` on a skill upstream also carries is the
@@ -238,6 +349,7 @@ def _load_skill_rows(
                 origin=origin,
                 upstream_adopted=adopted,
                 note=note,
+                note_entries=note_entries,
             )
         )
 

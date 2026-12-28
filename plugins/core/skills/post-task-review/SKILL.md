@@ -442,14 +442,14 @@ Present the review results using this structure:
   remaining instances of the OLD pattern (and adjacent variations) — task-doc file lists routinely
   miss edge cases.
 - **Rename/deprecation doc sweep** (step 7): after renaming/moving a session method, settings field,
-  or flow handler — or marking a module deprecated — grep ALL `.md` under `docs/` (including
+  or flow handler — or marking a module deprecated — search ALL `.md` under `docs/` (including
   `FLOW-*` sequence docs) AND `backend/**/README.md` for the old name/classes, not just the feature's
-  own README. Distinguish a code symbol (stale → update) from a wire/event constant
+  own README, as [references/rule-text-review.md, Searching for the old wording](references/rule-text-review.md#searching-for-the-old-wording) says. Distinguish a code symbol (stale → update) from a wire/event constant
   (`action.confirm_ai_end` → unchanged). Do the sweep at deprecation time, not at deletion.
 - **Summarizer sweep when a doc gains an authoritative section** (step 7): an always-loaded summary
   outranks the doc it summarizes in agent attention, so the moment a doc gains a new authoritative
-  section, every restatement of its *superseded* claim becomes the operative (wrong) rule. Grep the
-  summarizers for the doc's superseded claims and sync them in the same change — and grep by the
+  section, every restatement of its *superseded* claim becomes the operative (wrong) rule. Search the
+  summarizers for the doc's superseded claims as [references/rule-text-review.md, Searching for the old wording](references/rule-text-review.md#searching-for-the-old-wording) says and sync them in the same change — and search by the
   **source's own path/name** as well as by topic keywords, because an index line describes a doc
   without using the topic's words (a `.cursor/rules.md` index enumerating a skill's sections omitted
   a newly-added one; the topic grep cleared the file, the name grep caught it). The summarizer class
