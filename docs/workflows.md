@@ -199,7 +199,7 @@ remain subject to your authorization.
 
 ```mermaid
 flowchart TB
-    w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
+    w["review weight, printed by a script from git"] -- "full: the close of a task that is not small, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
     w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
     s["a Small task: six checks, and a fresh reader where its risk list asks"] --> g
     l --> g
@@ -213,7 +213,7 @@ flowchart TB
 
 It runs through without stopping for your approval, with one exception: when a second or later round of
 fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
-on your word. You read the report's step inventory first,
+on your word. You read the report's step inventory first (for a Small task, its six answers),
 and its last line is printed by a script that reads git, pasted as printed.
 
 </details>

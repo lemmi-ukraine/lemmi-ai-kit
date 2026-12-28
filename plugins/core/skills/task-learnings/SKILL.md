@@ -7,7 +7,7 @@ description: >
   Extract and record project learnings after task completion. Captures architecture
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
   Automatically updates the learnings store and relevant project rules. Use at the close of
-  every task but a tiny change (code, documentation, a plan, an audit, a report),
+  every task but a tiny or Small one (code, documentation, a plan, an audit, a report),
   at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
   discovers something non-obvious about the project.
 ---
@@ -18,7 +18,7 @@ description: >
 
 Run the learnings extraction process when any of these occur:
 
-- At the close of every task but a tiny change, or when a task stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
+- At the close of every task but a tiny or Small one (a Small task answers the lesson question on the first page of `post-task-review`), or when a task stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
 - A surprising or non-obvious behavior is discovered in the codebase
 - The human corrects the AI's approach or assumption
 - An external API or service behaves unexpectedly
@@ -27,7 +27,7 @@ Run the learnings extraction process when any of these occur:
 
 ## Learnings Extraction Process
 
-Follow these steps in order at the close of every task but a tiny change and at each event above:
+Follow these steps in order at the close of every task but a tiny or Small one and at each event above:
 
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
