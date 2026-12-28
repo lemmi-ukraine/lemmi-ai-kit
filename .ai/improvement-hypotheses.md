@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+- **Category:** Quality
+- **Hypothesis:** By giving a tiny or small task a first page of under 8,700 bytes with four questions, plan lines in the reply, six written checks and a reader only where its risk list asks, in place of the whole review, we expect small tasks to close with the six answers and the closing lines in their report, because the page holds everything such a task must read and the whole review no longer stands in front of it.
+- **Signal:** The closes of Small tasks in this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose report holds the plan lines, the six answers and the closing lines as printed, and the share that opened `references/full-review.md` although no line asked for it. There is no baseline, because no short close existed before. Confirmed: over at least 20 such closes, at least 8 in 10 hold all three parts and at most 1 in 10 opened the full review unasked. Refuted: fewer than 5 in 10 hold all three. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** Six checks miss what the full review would catch, and a tiny change judged tiny too readily skips every check; the reader the list asks for is the only second look.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+
 ### [SKILL-MODIFIED] a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
 - **Category:** Quality
 - **Hypothesis:** By having `close_state.py --finished` print a `Reader:` line from one list of names and the size, and say `no` until a fresh reader passes or a person waives, we expect the Small tasks the list names to be read by a second agent before they are called finished, because the closing line no longer says `yes` without that verdict.
