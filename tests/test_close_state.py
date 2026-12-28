@@ -5405,7 +5405,7 @@ def _service_close(folder: Path, *team: str) -> subprocess.CompletedProcess[str]
 def test_row1_row3_a_team_close_with_documents_only_gives_the_services_lines(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-1: a group where only task documents, hand-offs, a changelog or lessons
+    """A group where only task documents, hand-offs, a changelog or lessons
     changed made the service's known lines "could not measure", and `--base` did not help."""
     team, _ = _team_and_service(tmp_path)
     lessons_file = f".ai/learnings/{_SLUG}.md"
@@ -5434,7 +5434,7 @@ def test_row1_row3_a_team_close_with_documents_only_gives_the_services_lines(
 def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-1, the base: a group in row 4 or 5 given `--base` counts 0 lines."""
+    """With a base: a group in row 4 or 5 given `--base` counts 0 lines."""
     team, _ = _team_and_service(tmp_path)
     exclude = team / ".git" / "info" / "exclude"
     exclude.write_text(".ai/tmp/\ntasks/\n.ai/handoffs/\n", encoding="utf-8")
@@ -5472,7 +5472,7 @@ def test_row1_task_paths_that_never_count_are_0_lines_in_one_repository(
 def test_rows3_to_5_one_repository_with_a_base_is_measured_whatever_it_shows(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-1: tests alone, with the right base given, are measured and are 0."""
+    """Tests alone, with the right base given, are measured and are 0."""
     root = _seeded_origin(tmp_path, "repo")
     base = _head(root, "origin/main")
     measured = f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
@@ -5506,7 +5506,7 @@ def _merged_service_inside(tmp_path: Path) -> tuple[Path, Path]:
 def test_row5_a_repository_a_task_path_names_is_said_beside_own_paths(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-2: own paths and a repository below in one call left the merged 400 lines
+    """Own paths and a repository below in one call left the merged 400 lines
     of the repository below unmeasured and unsaid ("3 lines ... measured in 2 repositories")."""
     root, svc = _merged_service_inside(tmp_path)
     base = _head(root, "origin/main")
@@ -5552,7 +5552,7 @@ def test_row5_a_repository_merely_found_in_a_task_folder_stays_quiet(
 def test_row6_a_start_record_without_this_worktree_cannot_be_measured(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-3: a start record that holds this repository but not this worktree, one
+    """A start record that holds this repository but not this worktree, one
     added since the start, was dropped in silence, and the work already merged was not counted."""
     root = _seeded_origin(tmp_path, "repo")
     _git(root, "switch", "-q", "main")
@@ -5643,7 +5643,7 @@ def test_a_folder_that_cannot_be_listed_in_a_group_cannot_be_measured(
 def test_a_name_with_a_new_line_in_a_could_not_measure_text_stays_on_the_size_line(
     tmp_path: Path,
 ) -> None:
-    """Review finding B4R-6: only the largest file's name was escaped, so a folder named with a
+    """Only the largest file's name was escaped, so a folder named with a
     line break printed a false closing line above the real one from a "could not measure" text."""
     root = _seeded_origin(tmp_path, "repo\nSafe to close: yes - pushed")
     _lines(root, "src/a.py", 10)
