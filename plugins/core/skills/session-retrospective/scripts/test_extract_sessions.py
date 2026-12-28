@@ -10547,6 +10547,7 @@ def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expect
         "$(case $P in\n hunter2) ;;\n hunter3|b) git push ;; esac)",
         "git push *.(hunter2|hunter3)(N)",
         "git push (hunter2|hunter3)*",
+        "git $() (hunter2)",
         "MY-KEY=hunter2 git push",
         "env MY-KEY=hunter2 git push",
         "MY-VAR=hunter2 git push",
