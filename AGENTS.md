@@ -21,6 +21,9 @@ uv run basedpyright
 # tests and the shared ones. `-o tmp_path_retention_policy=none` removes it after a red run too, for a run whose
 # folders nobody will read, such as a probe that is red by design; `=all` keeps everything.
 uv run pytest -q --basetemp <scratch>/pt
+# The last run of one change, not joined with another: only the tests it can reach. No name printed means the whole suite runs.
+# A branch that stands on another, not merged one names it: `affected_tests.py <branch below>`. Else the lower branch's files count as yours.
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q -n <half your cores> --dist loadfile --basetemp <scratch>/pt $(uv run python -B tests/affected_tests.py)
 
 # The skill audit: an ordinary edit can cross its 500-line SKILL.md cap with every
 # gate above green.
@@ -371,6 +374,17 @@ cost attached is the first one dropped.
   green suite is evidence about the suite. A formatting failure sat on `main` for five
   commits because sessions ran only the tests, and four of those commits were the author
   of this rule.
+- **One change runs the tests it can reach; the pipeline runs the whole suite.** `tests/affected_tests.py`
+  names them: the changed tests, those that name or import a changed file or its skill, and the marked ones that
+  read every shipped file. It names none, so the whole suite runs, when something changed that it cannot follow:
+  set-up that tests share, a page of `plugins/_template/`, a file that no test names. Every other gate still runs in
+  full. It reads names and imports, not behaviour, so it can miss one. How often is not known. Eight past failures
+  are on record where only a part of the tests would have run: in seven the chosen tests held the failing one, and
+  the test of the eighth is always run today. One of the seven had shown only on GitHub; a setting in the tests now
+  makes it show here too. Eleven faults planted on purpose showed six gaps; all are closed. So merge nothing before
+  `checks` and `newest-python` are green, and report both parts: `Tests here: affected area, <n> of <m> test files, 0
+  failed. Whole suite: not run here; checks and newest-python run it on the pull request.` Joined patches and a
+  release run the whole suite here.
 - **The exception to running every gate: inside a batch of work, run them once on the first
   integrated tree and once on the final tree.** In between, a builder runs only the test files that
   read what it changed, and those include the tests that read every shipped file whenever it adds a
