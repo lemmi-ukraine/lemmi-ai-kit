@@ -38,7 +38,7 @@ blocks.
 ## 2026-12-28
 
 ### INFRA-MODIFIED: the README is written for somebody who meets the kit for the first time, and the details have pages of their own
-- **What:** the README has about 4,700 words where it had about 10,000. Its first screen says what the kit is, how to try it, how to undo that and which files a first request leaves. A new section says what 1.5.0 brings, what to do when you update, and what nobody has tried yet. The rest moved:
+- **What:** the README has about 4,800 words where it had about 10,000. Its first screen says what the kit is, how to try it, how to undo that and which files a first request leaves. A new section says what 1.5.0 brings, what to do when you update, and what nobody has tried yet. The rest moved:
   - the card of each workflow stands in the new `docs/workflows.md`, and the table of practices with their sources in the new `docs/patterns.md`;
   - the two prompts for a team and the picture of the layouts stand in `docs/working-as-a-team.md`; how a change on each level reaches people, what `gh` is needed for, and the picture of who owns which file stand in `docs/adoption-guide.md`; the comparison with a folder of prompts stands in `docs/faq.md`;
   - `docs/working-as-a-team.md` says that for the move from 1.4.0 to 1.5.0 the members of a team go first, and at later releases the lead;

@@ -1195,10 +1195,9 @@ check that `uv --version` prints 0.5.26 or newer. If you approved
 `Bash(uv run *)`, add the block from the FAQ's
 [Can a skill run commands on my machine?](faq.md#can-a-skill-run-commands-on-my-machine).
 On Codex, review Core's hooks again. On a pinned install, change the pin as
-[Stay on a numbered release](#stay-on-a-numbered-release) says. The changelog's
-[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) says what is in it, and the
-[1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) list the rest of
-the steps.
+[Stay on a numbered release](#stay-on-a-numbered-release) says. The
+[1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) say what is in it
+and list the rest of the steps.
 
 After an update that changed detection or templates, optionally re-run:
 

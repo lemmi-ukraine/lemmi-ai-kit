@@ -181,11 +181,9 @@ deletion."* A small change needs no plan: ask for it as you do today.
   lessons, tasks and docs. `team-progress` keeps the status of tasks and one progress page, and `team-docs`
   keeps docs about several services. Each change becomes one pull request, after your yes.
   [Working as a team](docs/working-as-a-team.md)
-- **Checks that passed when they should not.** The line `Safe to close:` could say "yes" although
-  [files were changed](CHANGELOG.md#skill-modified-the-close-line-says-no-for-a-changed-file-whose-path-is-typed-in-other-letters-and-takes-plain-names-only)
-  and not committed. [The review script](CHANGELOG.md#skill-modified-the-review-script-names-what-it-could-not-read-and-lists-readers-it-left-out),
-  and [the checks that run before old plans are deleted](CHANGELOG.md#skill-modified-the-clean-up-gates-look-for-readers-in-every-repository-around-the-project-no-longer-pass-a-target-that-is-not-there-and-take-no-name-for-another),
-  could report success without having read every file. They now say no, or say that they could not measure.
+- **Checks that passed when they should not.** The line `Safe to close:` could say "yes" although files were
+  changed and not committed. The review script, and the checks that run before old plans are deleted, could
+  report success without having read every file. They now say no, or say that they could not measure.
 - **Prior Art,** the pack that studies another project. When it finds that you have a practice already, it now
   says whether anybody ever ran it. If you study a local folder a second time, it can tell which files changed.
   When you go on with a run that was stopped, it checks the unfinished parts first. The last two have not been
@@ -201,7 +199,9 @@ deletion."* A small change needs no plan: ask for it as you do today.
   `post-task-review` runs only commands marked as checks, and lists the others as not run.
 - Look for passwords in `.ai/retrospectives/`, in `.ai/usage/` and, if your team shares its usage records, in
   `.ai/team-usage/`. Earlier versions could write one down. Change any password you find, because a deleted line
-  stays in git, and then clean up [in this order](CHANGELOG.md#skill-modified-the-session-report-masks-a-password-that-stands-in-quotes-behind-its-name).
+  stays in git. Then, with the kit updated, delete its line from `.ai/usage/ledger.jsonl` first and
+  [the team's record](docs/sharing-usage-with-a-team.md#removing-records) after that. In the other order the next
+  share writes it back.
 - Did you plan a clean-up with `initiative-cleanup` and not carry it out yet? Run its checks again first. They may
   now find files that still need what you are about to delete.
 - `pr-comment-resolver` and `pr-review-concise` need the GitHub CLI (`gh`) 2.48 or later.
@@ -497,7 +497,7 @@ skill and your files.
 | Report a bug, propose a skill or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
 | Work on the kit itself | [Working on the kit](docs/working-on-the-kit.md) |
 | Report a vulnerability | [SECURITY.md](SECURITY.md) |
-| See what changed | [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) |
+| See what changed | the [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases); [CHANGELOG.md](CHANGELOG.md) has every change in full, but is too long for GitHub to show as a formatted page |
 
 ## License
 
