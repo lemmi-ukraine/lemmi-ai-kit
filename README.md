@@ -39,7 +39,8 @@ claude plugin install lemmi-ai-kit-core@lemmi
 
 To undo it, run `claude plugin uninstall lemmi-ai-kit-core@lemmi`; the FAQ says
 [what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project). An install holds for all your
-projects. With `--scope project` on the install line it holds for the project you are in.
+projects. With `--scope project` it is written into the project's `.claude/settings.json`, which a team may share;
+the uninstall line then needs `--scope project` too.
 
 Start a new session in your project and type these two, one after the other. The second is an example; name
 your own change:
@@ -207,7 +208,8 @@ deletion."* A small change needs no plan: ask for it as you do today.
 - Do you run skills unattended? `metric-validity-check`, `parallel-deep-research`, `research-source-claim`,
   `research-source-planner`, `skill-content-reviewer` and `skill-researcher` no longer approve every shell
   command in advance. Run each once yourself: Claude Code asks about each command, and "Yes, and don't ask again"
-  [saves your answer](https://code.claude.com/docs/en/permissions) for that repository.
+  [saves your answer](https://code.claude.com/docs/en/permissions) for that repository on that machine. For CI or
+  another machine, put the rules in its settings or pass `--allowedTools`.
 - Do you have a team map? Every member updates first, because a 1.4.0 kit that writes the map takes the team's
   release out of `AGENTS.md`. Then the lead sets `release = "1.5.0"` in `.ai/team-kit.toml`, if that file is there,
   runs `/lemmi-ai-kit-core:kit-setup workspace` again, and commits and shares the change. At later releases
