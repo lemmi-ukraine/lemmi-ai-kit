@@ -68,11 +68,16 @@ def _registered() -> list[str]:
     return sorted(_scripts(_HOOKS_JSON) | _scripts(_claude_only()))
 
 
+# The files that hold a copy of one rule, counted in that copy's own comment and checked by
+# tests/test_kit_project.py: not the registered hooks, one of which holds no copy.
+_COPIES = "two skill scripts and six hooks"
+
+
 def _miscounts(text: str, registered: int) -> list[str]:
     """Every count word that stands before `hook(s)` or `script(s)` and is not `registered`."""
     return [
         found[0]
-        for found in _COUNTED.finditer(_folded(text))
+        for found in _COUNTED.finditer(_folded(text).replace(_COPIES, ""))
         if _COUNT_WORDS[found[1]] != registered
     ]
 

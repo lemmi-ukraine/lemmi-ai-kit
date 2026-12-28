@@ -34,17 +34,17 @@ A run that finds nothing new is a valid result, not a skipped step: say so in on
 is not yet a finding and may wait if the report names it; a finding already settled is appended
 now, and Step 5's rule that the append itself is never deferred stands.
 
-### Step 0: Measure the Task's Sessions (counts always, interaction entries gated)
+### Step 0: Measure the Task's Sessions (Core counts by itself, interaction entries gated)
 
 Steps 1–8 extract from **recollection**, which is the weakest available evidence for the agent's
 *own* behavior: only findings dramatic enough to notice survive, and no count can be audited
 afterwards. This step measures instead, for the one class of finding recollection is worst at —
 how the human and the agent actually interacted.
 
-**At a hand-off and at the task's close, Step 0 always runs the extractor (items 1 to 5) and then
-usage append (the Counts paragraph after item 5), whatever the gate below decides.** The gate decides
-only whether the INTERACTION entries (items 6 to 8) are written: the counts are the kit's usage
-record, and a short clean session has uses to count too. A sub-agent runs neither (item 1's note).
+**In Claude Code, Core counts every session by itself, after it ended. This step only adds the task's
+name:** at a hand-off, and at the close of a task that has a spec or a hand-off, run the extractor
+(items 1 to 5) and usage append (the Counts paragraph after item 5), whatever the gate below decides.
+The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither (item 1's note).
 
 **Gate — skip the interaction entries (items 6 to 8) when ALL of these hold** (no digest is read):
 
@@ -57,10 +57,10 @@ record, and a short clean session has uses to count too. A sub-agent runs neithe
 A session that delegated, or that closes a chain of sessions, never skips: what its sub-agents and
 earlier sessions hit is in no count it can see from its own calls.
 
-When the gate holds, say "no interaction signal — no interaction entries", run items 1 to 5 and the
-counts, skip items 6 to 8 and go to Step 1. A run that is at neither a hand-off nor the task's close
-(a finding mid-task) takes no counts: with the gate holding it skips Step 0 as it always did, and
-otherwise it runs items 1 to 8 and appends no counts.
+When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to
+Step 1; run items 1 to 5 and the counts first only where the paragraph above asks for them. A close with
+no spec and no hand-off, and a finding mid-task, append no counts: with the gate holding they skip
+Step 0, and otherwise they run items 1 to 8.
 **A clean session is a valid result, not a skipped step.**
 
 > **Do not read the gate off the extractor's first-user-message field.** When a session opens with a
@@ -70,7 +70,7 @@ otherwise it runs items 1 to 8 and appends no counts.
 > chain), not from a summary field that can be empty for a reason unrelated to the session's
 > content.
 
-**The measurement** (items 1 to 5 always at a hand-off and at the close; items 6 to 8 unless the gate holds):
+**The measurement** (items 1 to 5 as the first paragraph says; items 6 to 8 unless the gate holds):
 
 1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is
    empty, take the id from the name of this session's transcript file
@@ -169,7 +169,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    learnings append — but do **not** write interaction entries from recollection to compensate.
    State that the measurement failed and move on.
 
-   **Counts — usage append, at a hand-off and at the task's close, whatever the gate decided.** The
+   **Counts — usage append, where the first paragraph asks for it, whatever the gate decided.** The
    extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the kit project the extractor names on stderr as `kit project: <path>`, else under the project root) holds
    what its measured sessions used: kit skills and commands, Claude Code tools, shell programs. One run
    of the command below records them in the project's usage ledger, which git ignores: at a close the

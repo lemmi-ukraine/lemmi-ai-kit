@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [INFRA-ADDED] Core counts each Claude Code session by itself, after it ended
+- **Category:** Coverage
+- **Hypothesis:** By counting each Claude Code session at the next start in its project, we expect at least nine in ten of the sessions a `usage sweep` reads to have a record before the sweep runs, where one maintainer's project had 24 of 191 before this change.
+- **Signal:** In the maintainers' projects with `.ai/`, the first `usage sweep` of each window after this change up to 2027-03-31: the sessions it appends a record for, against the sessions it reads in that window, from its printed lines or its `status.json`; read by the session that runs `hypothesis-validator`.
+- **Risk:** A `uv` that cannot start, or `disableAllHooks`, stops the counter without a word; a sweep that finds many sessions with no record at every run shows it, and the retrospective's page says so.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — Core counts each Claude Code session by itself, after it ended
+
 ### [INFRA-ADDED] the kit's tests can run side by side, and `tests/affected_tests.py` names the tests one change can reach
 - **Category:** Speed
 - **Hypothesis:** By running in the last run of one change only the test files `tests/affected_tests.py` names, we expect that run to take less than half the whole suite's time in the middle of the small changes, while few failures first show in the pipeline: at most one in ten of the pull requests whose area run was green has `checks` or `newest-python` red on a test that the area left out.
