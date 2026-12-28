@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: three doc pages name the worktrees taken for a listed service's, and the plan review says which plans are finished
+- **What:** the pages on a team project now say that two linked worktrees that looked excluded are a listed service's: one that is itself the folder the team map lists, and one of a bare repository kept as that folder's `.git`; a git folder elsewhere counts as a separate case only when it is not named `.git`. The limits of the path check in `docs/working-on-the-kit.md` now say that an erase-line code is refused like a colour code, and name what passes unsaid before: a home path written with backslashes and no drive letter, and a folder name that holds a bar, an angle bracket or a backtick. `plan-critic` Dimension 4 says how to tell a finished plan from an unfinished one.
+- **Why:** run against the code, the old sentences were wrong for those worktrees and for the erase-line code; and the plan review's search lists finished plans too, with nothing to tell them apart.
+- **Files:** `plugins/core/README.md`, `docs/working-as-a-team.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/plan-critic/references/review-dimensions.md`, `docs/upstream-sync.toml`
+- **Affected workflows:** `plan-critic`; no code and no behavior changes.
+- **Adopter action:** none.
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.
