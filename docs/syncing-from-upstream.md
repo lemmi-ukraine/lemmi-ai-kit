@@ -170,7 +170,11 @@ three-way merge will attribute it to you.
    changes the manifest, the README counts and the plugin indexes. Deciding them before
    any content work keeps those edits in one commit instead of three.
 3. **For each `BEHIND` skill, merge three-way against its own `base`** (§3a). Not against
-   the pin — the record overrides `base` exactly where the pin is untrue.
+   the pin — the record overrides `base` exactly where the pin is untrue. Where a merge
+   conflicts, read that skill's `note` in `docs/upstream-sync.toml` and keep each patch that
+   a `Local override` entry dated after that base's commit describes: the note is how the
+   merge tells the kit's side from upstream's. A `Carried` entry marks upstream's own text
+   (§6), not a kit patch.
 4. **Clean the carried content against the hygiene contract.** `tests/test_assets.py` is
    the enforcement, and it will reject naive copies by construction: upstream content
    carries machine paths, dated citations, project references, and references to
@@ -292,6 +296,15 @@ defect as the one this section is about: a correction filed somewhere the sympto
 
 Clearing it: when that pull request merges, move `sync.upstream_commit` to the merge commit, refresh
 `synced_on`, delete `carried_note`, and re-run. The report should go clean for those 19.
+
+**A carry that holds the pin adds a dated entry to each carried skill's note.** Text copied by
+hand from upstream while `sync.upstream_commit` stays where it is changes the skill's folder and
+moves no pin, so `tests/test_upstream_sync_notes.py` reports the carry commit for each
+`upstream-origin` skill it touched, as it reports a kit patch with no note. In the carry commit,
+append `Carried <date>: <upstream ref>` to the `note` of each carried skill's row, naming the
+upstream commit the text came from; a carry already landed without one gets it in a later commit.
+Never write a `Local override` entry for a carry: it would record upstream's own text as a kit
+patch, which the next sync would keep against upstream.
 
 ## 7. Promotion criteria — when a report becomes a gate
 

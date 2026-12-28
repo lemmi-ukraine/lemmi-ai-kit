@@ -316,7 +316,8 @@ session, and a session reads the map on demand.
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
 workspace folder's in the specs layout. Its text comes only from the team project's own files: the
 pointer's lines, the lookup command, a sentence on when a row needs an update, one that keeps the
-kit's files of a service with no `.ai/` in the team project's `.ai/`, the `Team kit:` line of
+kit's files of a service with no `.ai/` of its own (none, or one that holds only `tmp`, `handoffs`,
+`retrospectives` or `tasks`) in the team project's `.ai/`, the `Team kit:` line of
 `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So two
 members writing from the same commits write the same bytes, and the block holds no absolute path.
 It is text, not an import, because a session started inside a service loads the parent's
@@ -387,7 +388,7 @@ tasks and docs that git ignores.
 one: once every check has passed, and only when the run writes the map file, the run makes it and
 prints `created .ai`. A refused run creates nothing, and a `.ai` that is a file, or that leads
 outside the workspace, stops the run with exit 2. One side effect: in the parent layout, a service
-with no `.ai/` of its own then reports the workspace as its project root to a kit command run
+with no `.ai/` folder at all then reports the workspace as its project root to a kit command run
 without `--project`, because the kit's checks look for the nearest `.ai/` before the nearest
 `.git`. Every command the kit prints names `--project`, so no printed command is affected.
 
@@ -644,7 +645,8 @@ templates and learnings once, through the parent's `CLAUDE.md` and its import. A
 started inside a service loads the parent's `CLAUDE.md` text, but an `@` import in it is an external
 import from there, which loads only when the member answers Yes to a question a terminal asks once
 per repository: the team block (step 5) reaches it either way. The kit's checks look for the nearest
-`.ai/` from the session's folder up to its repository's top folder; a listed service with none resolves to
+`.ai/` of its own from the session's folder up to its repository's top folder, passing over one that
+holds only working files (`tmp`, `handoffs`, `retrospectives`, `tasks`); a listed service with none resolves to
 the team project as its kit project, so lessons, close lines and usage written there land in the
 team project. A Codex worker started inside a service reads only that service's files, so its brief
 carries its row of the team map and the line that prints the lookup. Run workspace mode again when a

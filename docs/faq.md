@@ -38,6 +38,19 @@ prompt starts from nothing and ends where it ends.
 documented seam in a file you own, and a rule there says which of the kit's it
 replaces. That is the reason nobody needs to fork this.
 
+Four more differences:
+
+- **What is read.** A pasted prompt goes into the context whole. A skill is one `SKILL.md`, and the
+  detail of most sits in `references/`, read only when a step needs it.
+- **How much checking.** Review effort follows risk: a script decides whether a stop gets the full review
+  or a light close, a code patch of 300 or more changed lines gets two readers who do not see each other's
+  findings, and a research run asks before it goes past its cap of agents.
+- **Which skills get used.** The kit counts its own use per task in a file on your machine that git ignores.
+  It holds no message text. Low use alone is never a reason to retire a skill.
+- **What is tested.** CI checks that no pack depends on one it should not, that the skills name no path of
+  one person's machine, that the links between these pages resolve, and the skill count in the README. It does
+  not check that a skill's advice is right, nor that a drawn flow still matches its skill.
+
 ## Does it work with Codex?
 
 Yes. All six packs carry a Codex manifest alongside the Claude Code one and
@@ -45,15 +58,16 @@ install from the same catalog. Research and Python stand alone. Skill
 Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
 1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
-local check; Prior Art came later and has not been through that check. Upgrade
+local check, and one of Prior Art did on 2026-12-27. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
 
-All five packs were installed locally from source on Claude Code 2.1.266 and
+The five packs that existed then were installed locally from source on Claude Code 2.1.266 and
 Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
 installed from a local checkout. The repository is public and publishes its
 releases, and its public-repository marketplace commands, which use the
 `owner/repo` shorthand, were verified from clean temporary client configurations
-with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21 (README, [How far these
+with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, and all six packs with Claude
+Code 2.1.357 on 2026-12-27 (README, [How far these
 have been proven](../README.md#how-far-these-have-been-proven)). The
 [install section](adoption-guide.md#3-install) shows the local commands and
 distinguishes the two clients' path spellings.
@@ -481,7 +495,9 @@ prints the one-line `CLAUDE.md` that keeps its own `AGENTS.md` loading under the
 `CLAUDE.md`, for you to add. The
 [adoption guide](adoption-guide.md#several-service-repositories-workspace-mode) walks
 through the steps. A lesson written in a service that has no `.ai/` of its own lands in the
-team project, where the whole team sees it.
+team project, where the whole team sees it. An `.ai/` that holds only working files (`tmp`,
+`handoffs`, `retrospectives`, `tasks`) does not count; `.ai/learnings/` keeps the lessons in the
+service.
 
 ## How does the rest of my team get the team project?
 
@@ -503,7 +519,8 @@ Each of these steps runs only after a yes to a table that names the action and i
 The kit's own code never pushes, clones or grants anything, and never asks for a token:
 sign-in goes through your git host's own tool. The `git` and kit commands were run with a
 local repository standing in for the git host. On GitHub, creating a private repository for an
-organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's `gh` commands
+organisation, reading it back and pushing to it were run on 2026-12-23, and joining from it on
+2026-12-26, by one person on one Mac. GitHub's `gh` commands
 for sharing, and the web steps for GitHub, GitLab, Azure DevOps and Bitbucket, were not run on
 those hosts and are marked unverified.
 

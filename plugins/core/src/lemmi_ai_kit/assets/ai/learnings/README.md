@@ -19,8 +19,9 @@ finding that repeats a recorded lesson is a new entry in the session's own file,
 `- **Repeats**: <file>: <title>`.
 
 **A session in a team's service.** In a team workspace, a session started in a service
-repository that the team map lists, and that has no `.ai/` folder of its own, keeps its lessons
-in the team project's `.ai/learnings/`, not in the service: `learnings-file` prints that file's
+repository that the team map lists, and that has no `.ai/` folder of its own (none, or one that
+holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), keeps its lessons in the team
+project's `.ai/learnings/`, not in the service: `learnings-file` prints that file's
 absolute path and names the team project on a `kit project:` line, `lint learnings` checks that
 store, and nothing is created in the service. A service set up with its own `.ai/` folder keeps
 its lessons in its own store.

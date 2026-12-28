@@ -1876,3 +1876,102 @@ def test_a_pick_that_fails_in_the_team_project_names_it_first_and_writes_nothing
     assert [line.split(":")[0] for line in lines] == ["kit project", "error"], lines
     assert "cannot be printed in stdout's encoding cp1252" in lines[1], lines
     assert _everything(tmp_path) == before
+
+
+# --- a kit folder of working files only (kit-project-local-only) ----------------------------------
+
+_PASSED_OVER = "passed over: "
+
+
+def _passed_over(err: str) -> list[str]:
+    """The `passed over:` lines of a run's stderr."""
+    return [line for line in err.splitlines() if line.startswith(_PASSED_OVER)]
+
+
+def _names_both(line: str, kit: Path, where: Path, keep: Path) -> bool:
+    """Whether a `passed over:` line names the `.ai/` passed over, where the lesson goes and the
+    lessons folder that keeps lessons in place, in that order, each searched after the one before,
+    so a path that is the start of another is not found inside it."""
+    at = 0
+    for path in (str(kit), str(where), str(keep / ".ai" / "learnings")):
+        found = line.find(path, at)
+        if found == -1:
+            return False
+        at = found + len(path)
+    return True
+
+
+def test_a_service_whose_kit_folder_holds_only_working_files_hears_where_its_lesson_goes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-project-local-only#TC-08 (#AC-07): the parent layout, `orders` listed, its `.ai/`
+    holding only `tasks` and `tmp`. `learnings-file` there picks the team project's file; stderr
+    holds the `kit project:` note and one `passed over:` line that names `orders/.ai` with what it
+    holds, the team folder, and `orders/.ai/learnings/`. Once that folder is made, the same run
+    prints the relative path in `orders` and nothing on stderr."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    for name in ("tmp", "tasks"):
+        (orders / ".ai" / name).mkdir(parents=True)
+
+    code, out, err = _team_pick(capsys, orders)
+
+    picked = team / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+    assert (
+        f"kit project: {team} (team project of service orders)" in err.splitlines()
+    ), err
+    (line,) = _passed_over(err)
+    assert "holds only tasks, tmp;" in line, line
+    assert _names_both(line, orders / ".ai", team, orders), line
+    (orders / ".ai" / "learnings").mkdir()
+    assert _team_pick(capsys, orders) == (0, [_TEAM_FILE], "")
+    assert orders.joinpath(*_TEAM_FILE.split("/")).is_file()
+
+
+def test_in_a_linked_worktree_the_line_names_the_worktrees_own_lessons_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-project-local-only#TC-08, the worktree: the parent layout, `orders` listed with only
+    `.ai/tasks`, and a linked worktree of `orders` with no `.ai/`. The run in the worktree picks
+    the team project's file, and its `passed over:` line names `orders/.ai` and the worktree's
+    `.ai/learnings/`: once that is made, the run picks the relative path in the worktree, nothing
+    on stderr, and `orders` gains no lessons folder."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    commit_all(orders)
+    (orders / ".ai" / "tasks").mkdir(parents=True)
+    worktree = linked_worktree(orders, orders / ".claude" / "worktrees" / "fix")
+
+    code, out, err = _team_pick(capsys, worktree)
+
+    picked = team / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+    (line,) = _passed_over(err)
+    assert "holds only tasks;" in line, line
+    assert _names_both(line, orders / ".ai", team, worktree), line
+    (worktree / ".ai" / "learnings").mkdir(parents=True)
+    assert _team_pick(capsys, worktree) == (0, [_TEAM_FILE], "")
+    assert not (orders / ".ai" / "learnings").exists()
+
+
+def test_no_line_is_printed_where_no_kit_folder_was_passed_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """kit-project-local-only#TC-08, the two controls: in the parent layout, `billing`, listed with
+    no `.ai/`, gets the team project's file and the `kit project:` note alone; `private`, a
+    repository in the team folder that the map does not list, whose `.ai/` holds only `tmp` and
+    `tasks`, is its own kit project (#TC-04): the relative path, and nothing on stderr."""
+    team = team_layout(tmp_path)
+    billing = team / "billing"
+    private = _repo(team / "private", {})
+    for name in ("tmp", "tasks"):
+        (private / ".ai" / name).mkdir(parents=True)
+
+    code, out, err = _team_pick(capsys, billing)
+
+    assert (code, out) == (0, [str(team / ".ai" / "learnings" / f"{_TEAM_TASK}.md")]), (
+        err
+    )
+    assert err.startswith("kit project: ") and _passed_over(err) == [], err
+    assert _team_pick(capsys, private) == (0, [_TEAM_FILE], "")

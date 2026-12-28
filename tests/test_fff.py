@@ -129,4 +129,4 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith("fff-mcp 0.10.6"), result.stdout
+    assert result.stdout.startswith("fff-mcp 0.12.1"), result.stdout
