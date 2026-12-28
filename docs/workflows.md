@@ -190,7 +190,7 @@ remain subject to your authorization.
 
 ### Review your own finished work
 
-- **When:** Work at any completion event: a finished task, but for a tiny change such as a typo, a precondition stop, a gate report, a hand-off; a Small task closes on the skill's first page, with six written checks and a fresh reader only where its risk list asks; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
+- **When:** Work at any completion event: a finished task (not a tiny change such as a typo), a precondition stop, a gate report, a hand-off; a Small task closes on the skill's first page, with six written checks and a fresh reader only where its risk list asks; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
 - **Skill:** Core · [post-task-review](../plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
 - **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git; for a Small task, the six checks answered in writing, a fresh reader's verdict when one is owed, and the same line

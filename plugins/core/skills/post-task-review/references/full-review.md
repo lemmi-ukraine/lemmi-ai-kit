@@ -1,5 +1,8 @@
 # Post-Task Review — Comprehensive Completion Process
 
+`${CLAUDE_SKILL_DIR}` in the commands of this page is this skill's folder, the one that holds its `SKILL.md`: this page is read
+by path, so the host fills the name in nowhere here; write that folder in its place.
+
 ## When This Skill Activates
 
 Run this review at every completion event but that of a Small task or a tiny change, which the first page of `post-task-review` closes, at the weight `scripts/review_weight.py` prints ([effort-weights.md](effort-weights.md) § 3):

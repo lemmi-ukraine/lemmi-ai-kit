@@ -18,8 +18,8 @@ skill, rule, prompt or command. Unsure means no. Change it, read the diff (more 
 else is owed, but a lesson if there was one. Commit only when asked.
 
 - Small, fewer than 3 "yes" below: this page.
-- No small task, a plan or report without a changed file, or a line `Owed: the full closing review`: [the full review](references/full-review.md).
-- A stop, gate report or hand-off before the task is finished: [its weight, section 3](references/effort-weights.md).
+- No small task, a spec, a review asked for, a plan or report without a changed file, or `Owed: the full closing review`: [the full review](references/full-review.md).
+- A stop, gate report or hand-off before the finish: [section 3](references/effort-weights.md).
 
 ## Before the first edit
 
