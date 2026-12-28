@@ -730,8 +730,8 @@ call's text is split into its simple commands as a shell reads them: the text of
 heredoc body is no command, so `bash -c "…"`, `echo "…"`, `eval`, `xargs` and `sudo` count as
 themselves and nothing inside their quoted text counts. Bash's reserved words (`if`, `for`, `do`,
 `done`, …), the patterns of a `case` branch, a function definition `name()` and an empty program
-word (a lone backslash, `""`) are no command, and neither is a value in an array (`M=(a b)`), in a glob
-(`*.(a|b)`) or in `[[ … ]]`; the first command of a function's body, when it
+word (a lone backslash, `""`) are no command, and neither is a value in an array, such as `(a b)`, in a
+glob (`*.(a|b)`) or in `[[ … ]]`; the first command of a function's body, when it
 stands on the definition's line, is not read either, as with `function name {`. A command kept in an
 array and run from it (`"${M[@]}"`) is not counted. An unquoted
 Windows absolute path (a drive-letter path or a `\\host\share\…` path) is read with its separators, which
@@ -764,10 +764,11 @@ the first a letter, a digit or one of `_[.:-`), with no blank and, outside a scr
 a credential (a shape the leak gate looks for) or holds an `@`, as an address does, is no key of
 any kind and counts under `_other`. So does any name but a skill's or a subcommand's that has KEY,
 TOKEN, SECRET, PASSWORD, PWD or CRED in it and a `=` or `:` anywhere behind that: a password can
-stand in the first word of a command, as in `args=(--api-key="…")`. A password that stands there without
-such a name and sign in the same word looks like a program, and is a key as it stands: one alone on a line
-of a list (`args=(`, `--password`, `"…"`, `)`), one behind another name (`--pass="…"`), or one after a blank
-(`PASSWORD= …`). `--self-check` does not report it, and like every key it goes on into the usage ledger,
+stand in the first word of a command, as in `my-secret="…" run`. A name with a `=` in it, such as
+`--pass="…"`, counts under `_other` too, and a value in an array, such as `args=(--api-key="…")`, is no
+command and counts under no name. A password that stands in the first word without such a name and sign in
+the same word looks like a program, and is a key as it stands: one alone on a line of its own (`--password`,
+then `"…"` on the next line), or one after a blank (`PASSWORD= …`). `--self-check` does not report it, and like every key it goes on into the usage ledger,
 into the usage table and, in a team that shares its records, into the team repository. A program's word
 is looked at whole, before its path is left out. Any other name is counted under the key `_other` of the same
 map, with its uses and errors, added to those of any other name counted there. A `ccVersions`

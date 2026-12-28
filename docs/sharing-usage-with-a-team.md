@@ -23,7 +23,7 @@ the repository can read them.
   message text, no user name, and no path but a kit skill script's own `<skill>/<file>.py`.
   A tool's name holds the name of its MCP server, which can name a client. But a program's name can
   be a password, when somebody typed one where a command stands in a form the masking does not know,
-  such as alone on a line of a shell's list: so before the first share each member looks over the
+  such as alone on a line of its own: so before the first share each member looks over the
   names under `programs` in their ledger, changes a password found there and deletes its line; one
   already shared goes as [Removing records](#removing-records) says.
 - Which sessions: in Claude Code every session in the team's folders, closed or not, because Core

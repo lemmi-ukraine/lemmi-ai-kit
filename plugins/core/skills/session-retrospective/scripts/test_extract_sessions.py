@@ -10549,13 +10549,16 @@ def test_tc23_a_command_is_a_cli_run_a_skill_script_or_a_program(command, expect
         "git push (hunter2|hunter3)*",
         "MY-KEY=hunter2 git push",
         "env MY-KEY=hunter2 git push",
+        "MY-VAR=hunter2 git push",
+        "env MY-VAR=hunter2 git push",
     ],
 )
 def test_a_value_is_never_the_name_of_a_program(command):
     """What stands in an array, a glob, a `case` pattern or `[[ ... ]]` is no command; the word that
-    Bash takes for the program in the last two rows counts, without its name."""
+    Bash takes for the program in the last four rows counts, without its name, also where the name
+    has no word of a secret in it."""
     names = [ex._kit_key(name, kind) for kind, name, _ in _uses(command)]
-    assert names == (["_other"] if "MY-KEY" in command else ["git"])
+    assert names == (["_other"] if "MY-" in command else ["git"])
 
 
 @pytest.mark.parametrize(
