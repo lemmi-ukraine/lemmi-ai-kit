@@ -193,6 +193,8 @@ deletion."* A small change needs no plan: ask for it as you do today.
 [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) has the full list.
 
 - [Update](#update) all packs together, then start new sessions.
+- In Codex, [review Core's hooks again](plugins/core/README.md#registration). Their code changed, and Codex's
+  documentation says that it skips them until you do.
 - In each project, run `/lemmi-ai-kit-core:kit-setup` once more. It adds the missing file
   `.ai/consolidation-gates/.gitignore`.
 - In your `AGENTS.md`, say above each command what it checks: `# lint`, `# type check` or `# tests`, for example.
