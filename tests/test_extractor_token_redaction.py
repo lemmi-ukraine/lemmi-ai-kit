@@ -45,7 +45,7 @@ _EXTRACTOR = (
     / "plugins"
     / "core"
     / "skills"
-    / "session-retrospective"
+    / "task-learnings"
     / "scripts"
     / "extract_sessions.py"
 )

@@ -1,5 +1,5 @@
 # Skills shipped by lemmi-ai-kit.
-# profile: core | skill-authoring | research | orchestration | python | prior-art
+# profile: core | learning | skill-authoring | research | orchestration | python | prior-art
 # invocation: user (slash command) | auto (background reference) | internal (pipeline skill)
 # id: a stable registry id, never reused. LAK-S + 3 digits for a skill, LAK-C + 3 digits for a
 #   support-CLI subcommand. A rename keeps the id and lists the old name in `aliases`.
@@ -110,7 +110,7 @@ summary = "Post-task review pipeline: blast radius, code review, documentation i
 name = "learning-consolidator"
 id = "LAK-S007"
 aliases = []
-profile = "core"
+profile = "learning"
 phase = "learn"
 runs = ["hypothesis-validator", "skill-creator", "skill-reviewer", "ai-changelog", "ai-improvement-tracker", "consolidation-critic"]
 invocation = "user"
@@ -120,7 +120,7 @@ summary = "Periodically drain the learnings store's intake into rules, skills, R
 name = "session-retrospective"
 id = "LAK-S008"
 aliases = []
-profile = "core"
+profile = "learning"
 phase = "learn"
 invocation = "user"
 summary = "Analyze Claude Code session history for behavioral patterns and workflow friction"
@@ -192,7 +192,7 @@ summary = "Append structured entries to the AI infrastructure changelog"
 name = "consolidation-critic"
 id = "LAK-S016"
 aliases = []
-profile = "core"
+profile = "learning"
 phase = "learn"
 invocation = "internal"
 summary = "Adversarial gate on a consolidation plan before it executes: challenges every promotion, archive and new-skill proposal, and audits that no drained entry lost its knowledge"
@@ -201,7 +201,7 @@ summary = "Adversarial gate on a consolidation plan before it executes: challeng
 name = "hypothesis-validator"
 id = "LAK-S017"
 aliases = []
-profile = "core"
+profile = "learning"
 phase = "learn"
 invocation = "internal"
 summary = "Close the improvement-hypothesis loop: window guardrail, evidence for and against, CONFIRMED/REFUTED/INCONCLUSIVE/SUPERSEDED verdicts, a ledger-state report each pass (terminal entries stay put; no archive) and meta-synthesis"

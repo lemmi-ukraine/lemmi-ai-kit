@@ -59,7 +59,7 @@ _CALLS = {
         True,
     ),
     "session-retrospective check_report": _Call(
-        "core/skills/session-retrospective/scripts/check_report.py",
+        "learning/skills/session-retrospective/scripts/check_report.py",
         ("--report", _FILE, "--date", "2026-08-29"),
         True,
     ),
@@ -72,12 +72,12 @@ _CALLS = {
         "orchestration/skills/orchestrate/scripts/context_meter.py", (_FILE,), False
     ),
     "extract_sessions": _Call(
-        "core/skills/session-retrospective/scripts/extract_sessions.py",
+        "core/skills/task-learnings/scripts/extract_sessions.py",
         ("--help",),
         True,
     ),
     "memory_routing_join": _Call(
-        "core/skills/session-retrospective/scripts/memory_routing_join.py",
+        "learning/skills/session-retrospective/scripts/memory_routing_join.py",
         (
             "--since",
             "2026-01-01",
@@ -94,7 +94,7 @@ _CALLS = {
         True,
     ),
     "sweep_user_corrections": _Call(
-        "core/skills/session-retrospective/scripts/sweep_user_corrections.py",
+        "learning/skills/session-retrospective/scripts/sweep_user_corrections.py",
         (_NAME,),
         True,
     ),

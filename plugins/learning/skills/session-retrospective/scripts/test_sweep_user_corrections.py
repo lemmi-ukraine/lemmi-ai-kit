@@ -10,6 +10,9 @@ they must move together. The parity test below is what enforces that.
 Pure stdlib, no network. Run with:
 
     uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_sweep_user_corrections.py"
+
+The five tests that load Core's extractor need Core beside this pack, which only a checkout of the
+kit holds; in an installed copy they skip and say why.
 """
 
 import importlib.util
@@ -21,12 +24,23 @@ from pathlib import Path
 import pytest
 
 _SCRIPTS = Path(__file__).resolve().parent
+# The session extractor is Core's. An installed plugin has no sibling pack at a known place, so it
+# is loaded only in a checkout of the kit, the folder whose catalogue lists both packs; there a
+# missing extractor fails, it does not skip.
+_EXTRACTOR_SCRIPTS = (
+    _SCRIPTS.parents[4] / "plugins" / "core" / "skills" / "task-learnings" / "scripts"
+)
+_IN_CHECKOUT = (_SCRIPTS.parents[4] / ".claude-plugin" / "marketplace.json").is_file()
+_NO_CORE = (
+    "Core is not beside the learning pack, as in an installed copy, so its extractor "
+    "cannot be loaded here; this runs in a checkout of the kit"
+)
 
 
-def _load(name):
-    """Import a sibling script BY PATH, so the two scripts never have to import each other."""
+def _load(name, folder=_SCRIPTS):
+    """Import a script BY PATH, so the two scripts never have to import each other."""
     spec = importlib.util.spec_from_file_location(
-        f"{name}_under_test", _SCRIPTS / f"{name}.py"
+        f"{name}_under_test", folder / f"{name}.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -34,7 +48,8 @@ def _load(name):
     return module
 
 
-ex = _load("extract_sessions")
+ex = _load("extract_sessions", _EXTRACTOR_SCRIPTS) if _IN_CHECKOUT else None
+_needs_extractor = pytest.mark.skipif(ex is None, reason=_NO_CORE)
 sweep = _load("sweep_user_corrections")
 
 # The machinery prefixes both lists carried before the four below were added.
@@ -86,6 +101,7 @@ def _unshared(first, second):
     return set(first) ^ set(second)
 
 
+@_needs_extractor
 def test_the_two_skip_lists_are_equal_as_sets():
     both = (ex.HARNESS_USER_PREFIXES, sweep.SKIP_PREFIX)
     assert all(both), "two empty lists would compare equal and prove nothing"
@@ -100,6 +116,7 @@ def test_the_two_skip_lists_are_equal_as_sets():
         )
 
 
+@_needs_extractor
 @pytest.mark.parametrize("lacking", ["extractor", "sweep"])
 def test_the_parity_check_names_a_prefix_missing_from_either_list(lacking, monkeypatch):
     """Known positive: remove one prefix from one list and the comparison must name it."""
@@ -115,6 +132,7 @@ def test_the_parity_check_names_a_prefix_missing_from_either_list(lacking, monke
     assert dropped in _unshared(ex.HARNESS_USER_PREFIXES, sweep.SKIP_PREFIX)
 
 
+@_needs_extractor
 @pytest.mark.parametrize("prefix", [*_ORIGINAL_PREFIXES, *_INJECTED_PREFIXES])
 def test_each_known_prefix_is_in_both_skip_lists(prefix):
     assert prefix in ex.HARNESS_USER_PREFIXES
@@ -332,6 +350,7 @@ def _operator_record(text):
     }
 
 
+@_needs_extractor
 def test_the_sweep_reads_the_operator_section_after_the_cap(tmp_path, monkeypatch):
     """A correction the operator typed after the cap is a candidate, cited at the line grep shows,
     and the USER block that ends the capped transcript is closed at the section's rule instead of
@@ -369,6 +388,7 @@ def test_the_sweep_reads_the_operator_section_after_the_cap(tmp_path, monkeypatc
         assert _cited_line(hit) == true_line
 
 
+@_needs_extractor
 def test_text_the_host_put_into_a_session_is_no_candidate(tmp_path):
     """A scheduled prompt after the operator's turn holds the words the sweep looks for. The
     extractor marks it `HOST:`, so it is no candidate, and it ends the operator's block instead of

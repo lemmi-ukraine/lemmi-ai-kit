@@ -29,7 +29,7 @@ from lemmi_ai_kit import checks
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPTS = (
-    _REPO_ROOT / "plugins" / "core" / "skills" / "session-retrospective" / "scripts"
+    _REPO_ROOT / "plugins" / "core" / "skills" / "task-learnings" / "scripts"
 )
 _EXTRACTOR = _SCRIPTS / "extract_sessions.py"
 

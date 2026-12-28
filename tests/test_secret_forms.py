@@ -53,7 +53,7 @@ from lemmi_ai_kit.secret_forms import (
 
 _EXTRACTOR = (
     Path(__file__).resolve().parents[1]
-    / "plugins/core/skills/session-retrospective/scripts/extract_sessions.py"
+    / "plugins/core/skills/task-learnings/scripts/extract_sessions.py"
 )
 
 # --- the made-up values ---------------------------------------------------------------------------

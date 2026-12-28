@@ -1,8 +1,7 @@
 # Authoring a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own manifest for
-each host, its own `skills/` tree. The existing Core, Research, Orchestration,
-Skill Authoring, Python and Prior Art families all use this shape.
+each host, its own `skills/` tree. Every pack of the kit has this shape.
 
 This document is the **mechanics** — the command, the files, the verification.
 Two policy questions are settled elsewhere and are not restated here, because a
@@ -287,8 +286,7 @@ failure is readable rather than a surprise.
 
 Step 3 of registration asks for a **profile**. The manifest records a skill's
 profile and `pack_for_profile()` resolves it to the native plugin that ships the
-skill. The approved families now map one-to-one: `core`, `research`,
-`orchestration`, `skill-authoring`, `python`, and `prior-art`. Keep this mapping explicit so
+skill. The approved families map one-to-one: each profile has its pack's name. Keep this mapping explicit so
 the manifest remains the source of truth for skill ownership.
 
 For a new pack, **add one profile named after your pack** to `PROFILES`:

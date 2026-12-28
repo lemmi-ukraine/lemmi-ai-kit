@@ -108,7 +108,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _CORE = _REPO_ROOT / "plugins" / "core"
 _GATE = _CORE / "hooks" / "gate_learnings_drain.py"
 _NUDGE = _CORE / "hooks" / "nudge_learnings_drain.py"
-_CONSOLIDATOR_SCRIPTS = _CORE / "skills" / "learning-consolidator" / "scripts"
+_CONSOLIDATOR_SCRIPTS = (
+    _REPO_ROOT / "plugins" / "learning" / "skills" / "learning-consolidator" / "scripts"
+)
 _BUFFER_TABLE = _CONSOLIDATOR_SCRIPTS / "buffer_table.py"
 _DRAIN_AUDIT = _CONSOLIDATOR_SCRIPTS / "drain_audit.py"
 _CLOSE_STATE = _CORE / "skills" / "post-task-review" / "scripts" / "close_state.py"
@@ -818,9 +820,11 @@ def _read_by_gate(ctx: _Ctx, root: Path) -> _Reading:
     return _Reading(count, tuple(unreadable))
 
 
-_ROUTE = "run /lemmi-ai-kit-core:learning-consolidator"
+_CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
+_ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {_CURE}"
 _RETRO_NONE = (
-    "no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective"
+    "no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective "
+    f"{_CURE}"
 )
 _DRAIN_LINE = re.compile(
     r"intake at (\d+) entries, last drain \d+ days ago -> " + re.escape(_ROUTE)

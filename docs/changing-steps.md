@@ -82,7 +82,7 @@ in this project, `~/.claude/settings.json` for you everywhere.
 
 ```toml
 [[skills.config]]
-name = "lemmi-ai-kit-core:session-retrospective"
+name = "lemmi-ai-kit-learning:session-retrospective"
 enabled = false
 ```
 

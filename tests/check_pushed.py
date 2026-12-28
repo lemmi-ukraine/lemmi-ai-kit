@@ -112,7 +112,7 @@ _PATH_REASONS = {
     "Windows drive-letter path",
 }
 _SESSION_ID_REASON = "a host session id"
-_EXTRACTOR = "plugins/core/skills/session-retrospective/scripts/extract_sessions.py"
+_EXTRACTOR = "plugins/core/skills/task-learnings/scripts/extract_sessions.py"
 _HEX = frozenset("0123456789abcdefABCDEF")
 # Starting values, uncalibrated: the letters and digits an entry needs to be searched for
 # inside a longer word, and those a word needs to be read as a fragment of a session id.

@@ -71,7 +71,7 @@ EXIT CODES
     2  bad invocation, or the worker check could not measure (never a pass)
 
 PROBE THIS CHECKER BEFORE QUOTING ITS ZERO (AGENTS.md, gate-verdict clause 5):
-    uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
+    uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
       --cmd 'uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
       --positive "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md" \
       --negative "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md"

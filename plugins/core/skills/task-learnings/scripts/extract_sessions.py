@@ -7,7 +7,7 @@ Reads a project's Claude session directory and emits TWO artifacts into <output-
   sessions/<id>.md  per-session readable, size-capped, redacted transcript (for deep reading); the
                     operator's turns the cap cut off follow it in a section of their own
 
-Design (see references/extractor-output-schema.md):
+Design (see extractor-output-schema.md of session-retrospective, in the learning pack):
   * tool_result is paired to its originating tool_use by id; errors are classified by ORIGIN
     tool. Content-producing tools (Read/Grep/Glob/WebFetch/WebSearch/ToolSearch/NotebookRead)
     are DATA, never errors, unless the tool itself set is_error. This is what kills the
@@ -3869,7 +3869,7 @@ DIGEST_MIN_OCCURRENCES = 2
 # pasted block the operator sent). This list still decides for a record with no stamp, and the
 # sweep reads the same prefixes off the digest it is given.
 #
-# Mirrors SKIP_PREFIX in the sibling sweep_user_corrections.py (same skill, same noise class).
+# Mirrors SKIP_PREFIX in sweep_user_corrections.py (session-retrospective, in the learning pack; same noise class).
 # The two lists must move together; they are duplicated because the scripts are invoked as
 # stand-alone files from the repo root and cannot import each other without path juggling.
 # test_sweep_user_corrections.py imports both by path and fails when they differ as sets.

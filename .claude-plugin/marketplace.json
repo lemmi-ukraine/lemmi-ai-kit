@@ -9,7 +9,7 @@
     {
       "name": "lemmi-ai-kit-core",
       "source": "./plugins/core",
-      "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and a learning loop that turns lessons into AGENTS.md rules. The other packs are optional.",
+      "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and lessons saved at each task close, which the Learning pack turns into AGENTS.md rules. The other packs are optional.",
       "category": "development",
       "tags": [
         "claude-code",
@@ -24,6 +24,22 @@
         "release-readiness",
         "agents-md",
         "learnings"
+      ]
+    },
+    {
+      "name": "lemmi-ai-kit-learning",
+      "source": "./plugins/learning",
+      "description": "The learning loop: read past sessions for repeated mistakes, turn saved lessons into AGENTS.md rules and skills with your approval, and check whether earlier changes helped. Requires the core pack, which saves the lessons.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "learnings",
+        "retrospective",
+        "agents-md",
+        "continuous-improvement"
       ]
     },
     {

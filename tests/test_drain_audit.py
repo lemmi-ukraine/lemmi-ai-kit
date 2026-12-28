@@ -1,6 +1,6 @@
 """The drain landing audit's exit codes and its sound mode, run the way the harness runs it.
 
-`plugins/core/skills/learning-consolidator/scripts/drain_audit.py` answers the question
+`plugins/learning/skills/learning-consolidator/scripts/drain_audit.py` answers the question
 the removal check of Phase 5 cannot: did every entry that left the learnings buffer land in
 a promotion target. Four defects were fixed together, and the tests below that name them
 are red without their fix:
@@ -104,7 +104,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
     _REPO_ROOT
     / "plugins"
-    / "core"
+    / "learning"
     / "skills"
     / "learning-consolidator"
     / "scripts"

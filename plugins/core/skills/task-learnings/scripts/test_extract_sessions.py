@@ -4,6 +4,9 @@ Pure stdlib, no DB / service / migration dependencies, so this does NOT require 
 Docker/CI test harness. Run with:
 
     uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
+
+The seven tests that compare the extractor with the retrospective's pages need the learning pack
+beside Core, which only a checkout of the kit holds; in an installed copy they skip and say why.
 """
 
 import errno
@@ -27,6 +30,26 @@ import extract_sessions as ex  # noqa: E402
 # The support CLI's package, which two tests import. Run as the usage text above prints, no
 # environment holds it, so those tests put the plugin's own `src/` folder on the import path.
 _CORE_SRC = Path(__file__).resolve().parents[3] / "src"
+# The skill that reads the extractor's output, and its pages, are in the learning pack. An installed
+# plugin has no sibling pack at a known place, so they are read only in a checkout of the kit, the
+# folder whose catalogue lists both packs; there a missing page fails, it does not skip.
+_RETROSPECTIVE = (
+    Path(__file__).resolve().parents[4] / "learning" / "skills" / "session-retrospective"
+)
+_IN_CHECKOUT = (
+    Path(__file__).resolve().parents[5] / ".claude-plugin" / "marketplace.json"
+).is_file()
+_NO_LEARNING_PACK = (
+    "the learning pack is not beside Core, as in an installed copy, so the extractor cannot "
+    "be compared with the retrospective's pages here; this runs in a checkout of the kit"
+)
+
+
+def _learning_page(path):
+    """The text of a page of the learning pack, or a skip outside a checkout of the kit."""
+    if not _IN_CHECKOUT:
+        pytest.skip(_NO_LEARNING_PACK)
+    return path.read_text(encoding="utf-8")
 
 
 # --- redaction ------------------------------------------------------------------------------
@@ -4134,7 +4157,7 @@ def test_the_hook_sample_carries_the_key_when_nothing_redacts(tmp_path, monkeypa
 # characters in all, while a plain-text final report keeps PER_MESSAGE_TEXT_CAP. A tool call's
 # return is still cut to "ok" or an error line.
 _REPORT_TEMPLATE = (
-    Path(__file__).resolve().parent.parent / "references" / "report-template.md"
+    _RETROSPECTIVE / "references" / "report-template.md"
 )
 
 
@@ -4238,7 +4261,7 @@ def test_a_return_summary_carries_the_key_when_nothing_redacts(monkeypatch):
 def test_the_report_template_says_dotnet_build_failures_moved_to_the_build_class():
     """A report made before .NET build output counted as a build error filed it as a test failure
     or a plain non-zero exit, so error counts set against that report's window move."""
-    flat = " ".join(_REPORT_TEMPLATE.read_text(encoding="utf-8").split())
+    flat = " ".join(_learning_page(_REPORT_TEMPLATE).split())
     assert flat.count("## Pipeline Health") == 1, "the Pipeline Health heading is gone"
     assert "## Recommendations" in flat, "the heading after Pipeline Health is gone"
     section = flat.split("## Pipeline Health")[1].split("## Recommendations")[0]
@@ -4779,12 +4802,12 @@ def test_the_file_name_decides_what_a_sub_agent_is(name, counted, tmp_path):
 
 
 _SCHEMA_REFERENCE = (
-    Path(__file__).resolve().parent.parent / "references" / "extractor-output-schema.md"
+    _RETROSPECTIVE / "references" / "extractor-output-schema.md"
 )
 
 
 def test_the_docstring_and_the_schema_reference_describe_the_sub_agent_file_pattern():
-    flat = " ".join(_SCHEMA_REFERENCE.read_text(encoding="utf-8").split())
+    flat = " ".join(_learning_page(_SCHEMA_REFERENCE).split())
     assert "<id>/subagents/**/*.jsonl" not in flat, (
         "the reference still says every .jsonl"
     )
@@ -5023,7 +5046,7 @@ def test_the_schema_reference_names_each_dotnet_command_the_loop_detector_matche
     command in the list the pattern is built from, how much of a command is read, and that a
     backslash ends a program as a slash does. The list and the number are read from the
     extractor."""
-    flat = " ".join(_SCHEMA_REFERENCE.read_text(encoding="utf-8").split())
+    flat = " ".join(_learning_page(_SCHEMA_REFERENCE).split())
     first, last = "### `sessions[]`", "## Redaction & privacy"
     assert flat.count(first) == 1, "the sessions[] heading is gone"
     assert flat.count(last) == 1, "the heading after sessions[] is gone"
@@ -5038,7 +5061,7 @@ def test_the_schema_reference_names_each_dotnet_command_the_loop_detector_matche
 
 
 # --- the per-parent pick limit, as the skill and the schema reference say it -------------------
-_SKILL_DOC = Path(__file__).resolve().parent.parent / "SKILL.md"
+_SKILL_DOC = _RETROSPECTIVE / "SKILL.md"
 
 
 def _between_headings(flat, first, last):
@@ -5064,7 +5087,7 @@ def test_the_heading_cut_fails_loudly_when_a_heading_is_missing_or_repeated():
 
 
 def test_the_skill_says_the_pick_limit_per_parent_is_built_and_the_downweight_is_not():
-    flat = " ".join(_SKILL_DOC.read_text(encoding="utf-8").split())
+    flat = " ".join(_learning_page(_SKILL_DOC).split())
     heading = f"### Phase 3 {chr(0x2014)} Deep-Dive the Substantial Sessions"
     section = _between_headings(flat, heading, "### Phase 3b")
     assert "Two standing extractor improvements" not in section
@@ -5080,7 +5103,7 @@ def test_the_skill_says_the_pick_limit_per_parent_is_built_and_the_downweight_is
 
 
 def test_the_schema_reference_example_rule_is_the_one_the_extractor_emits():
-    flat = " ".join(_SCHEMA_REFERENCE.read_text(encoding="utf-8").split())
+    flat = " ".join(_learning_page(_SCHEMA_REFERENCE).split())
     first = "### `deepDiveCandidates` / `subAgentDeepDiveCandidates` (v4)"
     section = _between_headings(flat, first, "### `stats`")
     assert "per parent session while others remain" in section
@@ -6665,7 +6688,7 @@ _V6_SCHEMA_KEYS = {
     ],
 }
 _SCHEMA_REFERENCE = (
-    Path(__file__).resolve().parent.parent / "references" / "extractor-output-schema.md"
+    _RETROSPECTIVE / "references" / "extractor-output-schema.md"
 )
 # What one thread of homeReads holds, and what its shellReads holds.
 _KU_THREAD_KEYS = {
@@ -6967,7 +6990,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
         assert set(thread["shellReads"]) == _KU_HOME_KINDS
     for thread in use["ruleActions"].values():
         assert set(thread) == _KU_RULE_THREAD_KEYS
-    doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
+    doc = _learning_page(_SCHEMA_REFERENCE)
     heading = "### `sessions[]`"
     assert _keys_missing_from_block(doc, heading, ex.SCHEMA_KEYS["session"]) == []
     use_heading = "### `sessions[].knowledgeUse`"
@@ -9855,7 +9878,7 @@ def test_tc36_an_unreadable_registry_keeps_counts_by_name_and_every_other_key(
     sdir = _kit_tc11_store(tmp_path)
     _kit_tc15_store(tmp_path, sid=_KIT_TC15_SID)
     plugin = tmp_path / "layout" / "plugins" / "core"
-    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts = plugin / "skills" / "task-learnings" / "scripts"
     scripts.mkdir(parents=True)
     script = scripts / "extract_sessions.py"
     shutil.copyfile(ex.__file__, script)
@@ -10464,9 +10487,9 @@ _TC23_ROWS = [
         id="c-assignment-before-uv-run",
     ),
     pytest.param(
-        "python3 plugins/core/skills/session-retrospective/scripts/extract_sessions.py out "
+        "python3 plugins/core/skills/task-learnings/scripts/extract_sessions.py out "
         "--session current",
-        [(_KIT_SCRIPT, "session-retrospective/extract_sessions.py", None)],
+        [(_KIT_SCRIPT, "task-learnings/extract_sessions.py", None)],
         id="d-skill-script",
     ),
     pytest.param(
@@ -11142,7 +11165,7 @@ def test_tc36_an_unreadable_registry_keeps_the_cli_runs_by_name(tmp_path):
     ]
     sdir = _kit_store(tmp_path, rows)
     plugin = tmp_path / "layout" / "plugins" / "core"
-    scripts = plugin / "skills" / "session-retrospective" / "scripts"
+    scripts = plugin / "skills" / "task-learnings" / "scripts"
     scripts.mkdir(parents=True)
     script = scripts / "extract_sessions.py"
     shutil.copyfile(ex.__file__, script)
@@ -13948,7 +13971,7 @@ def test_the_schema_page_names_every_key_of_the_cut_replies(tmp_path, monkeypatc
         "text",
         "toolCall",
     }
-    doc = _SCHEMA_REFERENCE.read_text(encoding="utf-8")
+    doc = _learning_page(_SCHEMA_REFERENCE)
     heading = "### `sessions[].cutReplies`"
     assert _keys_missing_from_block(doc, heading, sorted(keys)) == []
     planted = doc.replace('"nearestCause":', '"cause":')

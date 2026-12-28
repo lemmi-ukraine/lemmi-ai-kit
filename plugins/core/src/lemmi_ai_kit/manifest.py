@@ -14,13 +14,14 @@ from typing import Literal, cast
 
 Invocation = Literal["user", "auto", "internal"]
 Pack = Literal[
-    "core", "skill-authoring", "research", "orchestration", "python", "prior-art"
+    "core", "learning", "skill-authoring", "research", "orchestration", "python", "prior-art"
 ]
 # What a registry id names: a skill, or a subcommand of the support CLI.
 Kind = Literal["skill", "command"]
 
 PROFILES: tuple[str, ...] = (
     "core",
+    "learning",
     "skill-authoring",
     "research",
     "orchestration",
@@ -32,6 +33,7 @@ PROFILES: tuple[str, ...] = (
 # plugin manager; this module only identifies the owner of each packaged skill.
 DEFAULT_PROFILES: tuple[str, ...] = (
     "core",
+    "learning",
     "skill-authoring",
     "research",
     "orchestration",
@@ -40,6 +42,7 @@ DEFAULT_PROFILES: tuple[str, ...] = (
 _INVOCATIONS: tuple[Invocation, ...] = ("user", "auto", "internal")
 PACKS: tuple[Pack, ...] = (
     "core",
+    "learning",
     "skill-authoring",
     "research",
     "orchestration",
@@ -48,6 +51,7 @@ PACKS: tuple[Pack, ...] = (
 )
 PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "core": "lemmi-ai-kit-core",
+    "learning": "lemmi-ai-kit-learning",
     "skill-authoring": "lemmi-ai-kit-skill-authoring",
     "research": "lemmi-ai-kit-research",
     "orchestration": "lemmi-ai-kit-orchestration",

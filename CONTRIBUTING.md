@@ -138,8 +138,8 @@ To check and clear that state:
 
 ```bash
 uv run python -B -m lemmi_ai_kit publish-check     # exit 0 clean, 1 blocked, 2 could-not-measure
-git clean -Xdn -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # preview
-git clean -Xdf -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # remove
+git clean -Xdn -- plugins  # preview
+git clean -Xdf -- plugins  # remove
 ```
 
 Gate on `!= 0`, not on `== 1`: exit 2 means the check could not measure and is **not** a pass.
@@ -239,7 +239,7 @@ The first notes below describe `pre-commit`; the last two cover both hooks.
   of that branch: `test_publication_hygiene.py`, `test_assets.py`, `test_content_safety.py`
   and `test_commit_message_hygiene.py` from `tests/`, the package
   `plugins/core/src/lemmi_ai_kit/`, and
-  `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`. Python looks in
+  `plugins/core/skills/task-learnings/scripts/extract_sessions.py`. Python looks in
   `tests/` first for every import, so any new file there can run too. Check out a branch you
   do not trust, a fork's pull request for example, only in a clone that has not opted in, or
   first read that branch's diff of `.githooks/`, of `tests/` and of those two places in
@@ -513,7 +513,7 @@ than in a pull request.
 
 | | |
 |---|---|
-| Directory | `plugins/<pack>/`, a sibling of the six existing families |
+| Directory | `plugins/<pack>/`, a sibling of the existing families |
 | Skills | `plugins/<pack>/skills/<name>/SKILL.md` — same frontmatter rules as any other skill |
 | Registration | the manifest in the **core** pack registers the skills of *every* pack, so [Adding a skill](#adding-a-skill) above applies unchanged |
 | Catalogs | both marketplace manifests, `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`, list every pack |

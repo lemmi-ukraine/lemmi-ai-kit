@@ -209,6 +209,7 @@ printing a command, and update it when a pack is added.
 | Detected in Step 1 | Recommend | Note |
 |---|---|---|
 | any project at all | `lemmi-ai-kit-core` | already installed — you are running from it |
+| saved lessons to turn into rules, or a retrospective requested | `lemmi-ai-kit-learning` | Requires core; Claude Code 2.1.331 or newer installs it with core |
 | `pyproject.toml`, `setup.cfg`, or top-level `*.py` | `lemmi-ai-kit-python` | Python coding and testing conventions |
 | source planning or parallel research requested | `lemmi-ai-kit-research` | Standalone research workflows |
 | delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 1.4.0 or newer |

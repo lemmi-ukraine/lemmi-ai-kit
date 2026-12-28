@@ -147,23 +147,23 @@ PRE-PLANNING                PLANNING                    IMPLEMENTATION          
 
 SKILL CREATION                          PERIODIC (weekly/biweekly)
 ──────────────                          ──────────────────────────
-/lemmi-ai-kit-skill-authoring:skill-creation-workflow                /lemmi-ai-kit-core:learning-consolidator
+/lemmi-ai-kit-skill-authoring:skill-creation-workflow                /lemmi-ai-kit-learning:learning-consolidator
 (workflow)                              (workflow)
    │                                       │
    ├─→ skill-researcher                    ├─→ Analyze .ai/learnings/ entries
    │   (task)                              ├─→ Promote to AGENTS.md / skills
    │                                       └─→ Clean up processed entries
    ├─→ /lemmi-ai-kit-skill-authoring:skill-creator
-   │   (task)                           /lemmi-ai-kit-core:session-retrospective
+   │   (task)                           /lemmi-ai-kit-learning:session-retrospective
    │                                    (task)
    └─→ skill-content-reviewer              │
        (review)                            ├─→ Extract session data (Python)
                                            ├─→ Analyze patterns & feedback
                                            ├─→ .ai/retrospectives/ report
-                                           └─→ feeds /lemmi-ai-kit-core:learning-consolidator
+                                           └─→ feeds /lemmi-ai-kit-learning:learning-consolidator
 ```
 
-The diagram shows Core and Skill Authoring; the optional packs' workflows (Research, Orchestration, Prior Art)
+The diagram shows the development pipeline and the learning loop; other packs' workflows (Research, Orchestration, Prior Art)
 are in their own sections below.
 
 ### Task completion checklist (mandatory)
@@ -177,7 +177,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 - `.ai/learnings/` (and a legacy `.ai/learnings.md`) is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim it only for not-yet-promoted intake entries.
 - After completing a task, extract and record new learnings using the `task-learnings` skill — it writes to the task's own file in `.ai/learnings/`, under the matching category.
 - If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a gotcha for one folder → `.claude/rules/<area>.md` whose `paths` match that folder when only Claude Code sessions need it (list the files they match with `git ls-files -- ':(glob)<pattern>'` first, and fix paths that match none), else the folder's README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`; an invariant guard a future edit could break → a co-located code comment.
-- Periodically (~weekly) run `/lemmi-ai-kit-core:learning-consolidator` to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
+- Periodically (~weekly) run `/lemmi-ai-kit-learning:learning-consolidator` (plugin `lemmi-ai-kit-learning@lemmi`) to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
 - See the `task-learnings` skill for the full extraction process.
 
 ### Product brief (pre-planning)
@@ -333,7 +333,7 @@ State the rule and its reason in the same breath. A rule with no reason attached
 is dropped the first time it is inconvenient, and nobody can tell later whether
 dropping it was fine.
 
-Rules arrive two ways: by promotion, when `/lemmi-ai-kit-core:learning-consolidator` drains an entry
+Rules arrive two ways: by promotion, when `/lemmi-ai-kit-learning:learning-consolidator` drains an entry
 `task-learnings` put in `.ai/learnings/`, or by hand the moment one is known —
 from an existing `CONTRIBUTING.md`, a house style, or a decision made in review.
 

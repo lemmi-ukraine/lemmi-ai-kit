@@ -192,8 +192,8 @@ written, when a place cannot be made, and says why. A service named `tasks` is s
 the team map names it: then leave `--docs-home` out of both commands, which place the kit's own files
 only.
 
-Give one `--team-pack` for each pack the team lead chose in Step 2 (`core`, `python`, `research`,
-`orchestration`, `skill-authoring`, `prior-art`). The scaffold then also seeds the team kit file,
+Give one `--team-pack` for each pack the team lead chose in Step 2 (a plugin's name from
+[packs-and-hosts.md](packs-and-hosts.md) without `lemmi-ai-kit-`, such as `core`). The scaffold then also seeds the team kit file,
 `.ai/team-kit.toml`, with the release part of the installed kit's version and those packs; it never
 overwrites one that is there. The lead edits its `release` line to move the team, and every member's
 `team-project` status check and `service-index` run compare their own kit with it.

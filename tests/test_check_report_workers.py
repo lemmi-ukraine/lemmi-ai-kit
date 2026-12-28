@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILL = _REPO_ROOT / "plugins" / "core" / "skills" / "session-retrospective"
+_SKILL = _REPO_ROOT / "plugins" / "learning" / "skills" / "session-retrospective"
 _SCRIPT = _SKILL / "scripts" / "check_report.py"
 _COMPLETE_REPORT = _SKILL / "scripts" / "fixtures" / "report_complete.md"
 _DATE = "2031-02-21"
