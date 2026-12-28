@@ -17,7 +17,7 @@ _CORE = "plugins/core/skills"
 
 _ANALYZE_LOGS = f"{_CORE}/analyze-logs/SKILL.md"
 _ANALYSIS_EXAMPLES = f"{_CORE}/analyze-logs/references/analysis-examples.md"
-_POST_TASK_REVIEW = f"{_CORE}/post-task-review/SKILL.md"
+_POST_TASK_REVIEW = f"{_CORE}/post-task-review/references/full-review.md"
 _CLAIM_BOUNDARIES = f"{_CORE}/post-task-review/references/claim-boundaries.md"
 _PLAN_CRITIC = f"{_CORE}/plan-critic/SKILL.md"
 _REVIEW_DIMENSIONS = f"{_CORE}/plan-critic/references/review-dimensions.md"

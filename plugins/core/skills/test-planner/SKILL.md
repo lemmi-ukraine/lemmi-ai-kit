@@ -9,7 +9,7 @@ description: >
   size gets the lightest of four artifacts its risk and time budget allow (a fix
   verification, a checklist, a checklist with a technique table, or full written cases).
   Use when the user says "test plan", "test cases", "QA step", "verification plan", or
-  "what should we test". Not for running tests, for checking a code change yourself, for
+  "what should we test". Not for running tests, for checking your own change or a small task's case, for
   reviewing the requirements themselves before design (requirements-review), for reviewing
   test cases someone already wrote (test-case-review), or for deciding whether a release
   candidate may go out (release-readiness).
@@ -57,10 +57,9 @@ testing, of any size, with or without a spec: see Ticket Entry below.
 
 Do NOT activate for:
 
-- **Small** tasks in the spec-driven pipeline. They produce no `requirements.md` and no
-  `design.md`, so there is nothing to derive from. Verification for a Small task is the change's
-  own test, written inline. A Small change a tester must verify from its ticket takes the ticket
-  entry.
+- **Small** tasks. The first page of `post-task-review` asks for their tests, and sends a new or
+  corrected written case to its own short form: follow that, not this skill. It asks nobody and
+  waits for nobody. A Small change a tester must verify from its ticket takes the ticket entry.
 - Documentation-only changes, and in the spec-driven pipeline pure-config changes where the design
   touches no executable code.
 - Writing the tests themselves. This skill plans; it does not implement.
