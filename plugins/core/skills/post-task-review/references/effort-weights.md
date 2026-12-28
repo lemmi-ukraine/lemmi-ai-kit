@@ -140,8 +140,9 @@ session picks for itself becomes the default.
    or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), add
    `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: the
    team block keeps every `.ai/` path of such a service in the team project, which the compaction card reads
-   after the service, and the default place is the service's own `.ai/tmp/`. To see whether this repository
-   is such a service, run
+   after the service, and the default place is the service's own `.ai/tmp/`. A service whose `.ai/` holds
+   anything else is a kit project of its own: the team project's settings, a lock among them, do not count
+   there. To see whether this repository is such a service, run
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute main worktree root>"`:
    there it prints `kit project: <team project> (team project of service <service>)` on stderr, whatever its
    exit code. In a linked worktree, wherever it sits, ask for the main worktree too, because the default

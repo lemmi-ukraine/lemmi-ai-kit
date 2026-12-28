@@ -64,7 +64,8 @@ The message names the file and the line. `is not known here`: a typing mistake (
 place, or a line for a newer kit. `takes …`: write one of the values it names.
 
 **A mistake in the team's file makes small tasks strict:** nobody knows what the team wants, so until it is repaired nobody's own values count and
-each finished small task owes the full closing review and a second reader. A mistake in a person's file leaves out that line only.
+each finished small task owes the full closing review and a second reader. A mistake in a person's file leaves out that line only; a line
+that is no TOML at all, such as `small-tasks = short` without quotes, leaves out the whole file.
 
 ## Not a setting
 
