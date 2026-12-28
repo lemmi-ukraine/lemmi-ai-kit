@@ -29,7 +29,7 @@ Sentences go here:
 
 ## Switch a pack off
 
-Core cannot go alone: Orchestration, Skill Authoring and Prior Art need it and do not load without it. Switching Core off also switches
+Core cannot go alone: Learning, Orchestration, Skill Authoring and Prior Art need it and do not load without it. Switching Core off also switches
 off its hooks and its file search, so nothing stops an agent from removing entries from your lesson files any more
 ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
 
@@ -49,6 +49,8 @@ wins over your general settings. The team sees it on that person's computer: in 
 off then has `"enabled": true` and `"projectEnabled": false`. A pack that the team's file does not name shows the same two values, so read the
 list beside that file. The plain list says only "enabled". Keep `--scope` on each line, also where Claude Code suggests a command without it:
 without it, the change can go into the file your team shares ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
+Where Core is installed for one project only, commit the line with `false` before your members update: the update can write `true` into a
+person's own file, and that wins.
 
 **Codex** (not run here): the team writes this into `.codex/config.toml` in the repository. It counts only for a person who trusts the project:
 
@@ -153,6 +155,5 @@ A new skill, a changed one or one that goes away is a pull request to the kit: s
   team and for a person, and a lock for them; a step is not among them.
 - **No message when a step you chose did not run.**
 - **Your own steps are not on the map,** and nothing records that you have filled one of the missing steps.
-- **Learning from past work, planning, the reviews of requirements and test cases, the release check, log analysis and the team tools are in
-  Core.** You cannot switch one of these groups off alone.
+- **Planning, the reviews of requirements and test cases, the release check, log analysis and the team tools are in Core.** You cannot switch one of these groups off alone.
 - **On Codex a team cannot switch one skill off.**
