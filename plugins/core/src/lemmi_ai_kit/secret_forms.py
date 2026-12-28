@@ -400,7 +400,7 @@ def _findings(text: str) -> list[Finding]:
 
 
 def _values(text: str) -> list[Finding]:
-    """Each value of a known form in `text`, in its order, named by the first of `FORMS` it matches."""
+    """Each value of a known form in `text`, in its order, named by the first of `_SEARCHED` it matches."""
     taken: list[list[tuple[int, int]]] = []
     for form in _SEARCHED:
         spans = [match.span() for match in _matches(form, text)]
