@@ -97,9 +97,11 @@ Unless `--no-stash` was specified:
 
 1. **Show what will be stashed** — list the modified files and **count the untracked ones**
    before choosing the stash command (files, not `git status --short` lines: a new directory
-   is one line there; `:/` counts the whole repository, not only the current directory):
+   is one line there; `:/` counts the whole repository, not only the current directory, and
+   `--no-literal-pathspecs` keeps it doing so where `GIT_LITERAL_PATHSPECS` is set: without that
+   switch the count there is 0):
    ```bash
-   git ls-files --others --exclude-standard -- :/ | wc -l
+   git --no-literal-pathspecs ls-files --others --exclude-standard -- :/ | wc -l
    ```
 2. **Create the stash** with a descriptive message. With a handful of untracked files or fewer
    (5; a chosen default, not a measured one), take them along:

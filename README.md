@@ -72,9 +72,8 @@ Safe to close: no - 2 uncommitted task path(s): src/export.py, tests/test_export
 A "no" names what is left. Here you commit the two files, or tell the agent that they belong to other work, and ask
 again. The last part counts the lessons saved for this task.
 
-[Quick start](#quick-start) · [New in 1.5.0](#what-is-new-in-150) · [How it works](#how-it-works) ·
-[Find a workflow](#choose-a-workflow) · [Teams](#work-as-a-team) · [Install](#install) ·
-[Documentation](#documentation)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) ·
+[Teams](#work-as-a-team) · [Install](#install) · [Documentation](#documentation)
 
 ## Quick start
 
@@ -160,7 +159,7 @@ For several services in repositories of their own, or in one repository (a monor
    project at `<address>`, in the folder `<folder>`."*
 
 Every machine of the team needs release 1.5.0 or later. The team prompt has not been tried yet, nor has the step
-that shares the repository; [the other limits](#what-is-new-in-150).
+that shares the repository; [the other limits](docs/adoption-guide.md#not-verified).
 <a id="a-company-with-several-teams"></a>A company with several teams starts with
 [a plugin of its own](docs/adoption-guide.md#a-plugin-for-the-whole-company).
 
@@ -174,55 +173,6 @@ that shares the repository; [the other limits](#what-is-new-in-150).
 
 In Codex, ask for the skill by its full name: *"Use lemmi-ai-kit-core:spec-driven-dev to plan account
 deletion."* A small change needs no plan: ask for it as you do today.
-
-## What is new in 1.5.0
-
-- **Team projects.** One git repository holds what a team shares: the map of its services, rules, plans,
-  lessons, tasks and docs. `team-progress` keeps the status of tasks and one progress page, and `team-docs`
-  keeps docs about several services. Each change becomes one pull request, after your yes.
-  [Working as a team](docs/working-as-a-team.md)
-- **Checks that passed when they should not.** The line `Safe to close:` could say "yes" although files were
-  changed and not committed. The review script, and the checks that run before old plans are deleted, could
-  report success without having read every file. They now say no, or say that they could not measure.
-- **Prior Art,** the pack that studies another project. When it finds that you have a practice already, it now
-  says whether anybody ever ran it. If you study a local folder a second time, it can tell which files changed.
-  When you go on with a run that was stopped, it checks the unfinished parts first. The last two have not been
-  tried in a real run yet. [Prior Art](plugins/prior-art/README.md)
-
-**What you have to do when you update.** These are the steps most people need; the
-[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) has the full list.
-
-- [Update](#update) all packs together, then start new sessions.
-- In Codex, [review Core's hooks again](plugins/core/README.md#registration). Their code changed, and Codex's
-  documentation says that it skips them until you do.
-- In each project, run `/lemmi-ai-kit-core:kit-setup` once more. It adds the missing file
-  `.ai/consolidation-gates/.gitignore`.
-- In your `AGENTS.md`, say above each command what it checks: `# lint`, `# type check` or `# tests`, for example.
-  `post-task-review` runs only commands marked as checks, and lists the others as not run.
-- Look for passwords in `.ai/retrospectives/`, in `.ai/usage/` and, if your team shares its usage records, in
-  `.ai/team-usage/`. Earlier versions could write one down. Change any password you find, because a deleted line
-  stays in git. Then, with the kit updated, delete its line from `.ai/usage/ledger.jsonl` first and
-  [the team's record](docs/sharing-usage-with-a-team.md#removing-records) after that. In the other order the next
-  share writes it back.
-- Did you plan a clean-up with `initiative-cleanup` and not carry it out yet? Run its checks again first. They may
-  now find files that still need what you are about to delete.
-- `pr-comment-resolver` and `pr-review-concise` need the GitHub CLI (`gh`) 2.48 or later.
-- Do you run skills unattended? `metric-validity-check`, `parallel-deep-research`, `research-source-claim`,
-  `research-source-planner`, `skill-content-reviewer` and `skill-researcher` no longer approve every shell
-  command in advance. Run each once yourself: Claude Code asks about each command, and "Yes, and don't ask again"
-  [saves your answer](https://code.claude.com/docs/en/permissions) for that repository on that machine. For CI or
-  another machine, put the rules in its settings or pass `--allowedTools`.
-- Do you have a team map? Every member updates first, because a 1.4.0 kit that writes the map takes the team's
-  release out of `AGENTS.md`. Then the lead sets `release = "1.5.0"` in `.ai/team-kit.toml`, if that file is there,
-  runs `/lemmi-ai-kit-core:kit-setup workspace` again, and commits and shares the change. At later releases
-  [the lead goes first](docs/working-as-a-team.md#move-the-team-release).
-- Coming from 1.3.0 or earlier? Do the steps of the
-  [1.4.0 release notes](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases/tag/1.4.0) too.
-
-**Not tried yet.** Team projects were built and run by hand on macOS only. On Windows only the kit's tests run
-them, and some still fail there. On GitHub, creating a private repository, pushing to it and joining it were run
-by one person on one Mac; sharing it was not. Nothing was run on GitLab, Azure DevOps or Bitbucket, and no team
-step was run in Codex. A company plugin on a private git host was not run either.
 
 ## How it works
 
@@ -427,6 +377,8 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 - **Did you install a numbered release?** Then the update line keeps you on it and says "already at the latest
   version". [Change the release](docs/adoption-guide.md#stay-on-a-numbered-release) instead; the first step erases
   the packs' saved options and data.
+- **What do you have to do after an update?** The notes of each release list the steps:
+  [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases).
 - **What does a version say?** From release 1.4.0 on, it begins with the release and ends with a time stamp, such as
   `1.4.0+codex.20261227193823`. Each release shows an update for every pack, even for one that did not change.
 - **Does it update by itself?** In Claude Code only after you
