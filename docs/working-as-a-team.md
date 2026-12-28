@@ -45,6 +45,25 @@ The parent layout is the one we recommend: one clone gives a member the team fil
 `CLAUDE.md`. Use the specs layout when the team folder must not be a repository. Use the monorepo
 layout when all your services already live in one repository.
 
+The parent and the specs layout, drawn:
+
+```mermaid
+flowchart LR
+    subgraph parent["Parent folder"]
+        claude["CLAUDE.md · the import and the team block, which loads in a service too"]
+        subgraph tracked["Tracked location · the parent folder or a specs repository in it"]
+            agents["AGENTS.md · kit rules and the team-map pointer, loaded in the parent folder"]
+            map[".ai/team-map.md · a row per service and an overview"]
+        end
+        a["service repository"]
+        b["service repository"]
+    end
+    claude -- "imports" --> agents
+    agents -- "points to; read when a session needs it" --> map
+    a -- "kit-setup workspace reads its build file, AGENTS.md or README.md and API files" --> map
+    b --> map
+```
+
 **A service you set up on its own stays its own kit project.** If you say yes when workspace mode
 offers to set up one service with the kit, that service gets its own `.ai/` folder. Lessons, usage
 and close lines of sessions started there then stay in that service, not in the team project. In the
@@ -71,9 +90,40 @@ these steps. Set a team project up only once every member can install such a rel
 with `--scope project` in the team folder, it does not load in a session started in a service
 repository inside it (measured on Claude Code 2.1.357, in non-interactive sessions).
 
-Open the team folder (in the monorepo layout, the repository's root) and use the **team prompt** of
-the README's [Quick start](../README.md#a-team-with-several-repositories). Workspace mode proposes
-the team files and writes them on your yes:
+Open the team folder (in the monorepo layout, the repository's root) in Claude Code or Codex and paste the
+**team prompt**:
+
+```text
+Install and set up Lemmi AI Kit for the team whose services sit in the folder
+open in this session, as repositories or as the folders of one monorepo.
+Source: the public repository at
+https://github.com/lemmi-ukraine/lemmi-ai-kit. Use its default branch unless I
+provide a ref. Read its README and the installed kit-setup instructions,
+including its workspace mode, before changing any files.
+
+Use this client's native plugin manager. Install and enable Core, plus the
+Python pack only if one of the services actually uses Python. Install other
+optional packs only if I request them. Reuse an existing matching marketplace;
+do not replace a different source or remove other plugins. Keep the kit source
+outside these folders and do not copy its skills into any repository.
+
+Run kit-setup in workspace mode from the installed Core plugin, in this
+folder. Propose the team map from what each service declares; leave
+unknowns empty and list them instead of guessing. Ask before you write, and
+write nothing into a service unless I approve setting that service
+up. Preserve all existing rules, settings, source files and .ai history. Never
+use --reseed or copy kit skills into .claude/skills or .agents/skills. Use uv
+for Python. If newly installed skills are not available in this session yet,
+locate and read the installed SKILL.md and follow it directly.
+
+Verify the selected plugins and versions through the native client. Report
+what was installed, the files created or updated in each folder, the services
+left unset, unresolved facts, and any restart needed to load new tools. Do not
+commit, push or deploy.
+```
+
+This prompt as a whole has not been tried yet. Workspace mode, the part of `kit-setup` for a team, proposes the
+team files and writes them on your yes:
 
 | File | What it holds | Layouts |
 |---|---|---|
@@ -118,7 +168,19 @@ another text than the installed kit writes, or, in the specs layout, `team block
 
 ### Publish (the lead)
 
-Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
+Start a new session in the same folder after the set-up, so the client loads the skills. Then say:
+**"Publish the team project."** To publish and share in one go, paste this instead:
+
+```text
+Publish the team project as a private repository, then share it with the
+team. Follow the installed kit-setup instructions for the team project. Show
+me each command and its target in a table before you run it, and run it only
+after my yes. Never ask for, print or store a token. Then tell me which
+service repositories each member also needs, and the one sentence a member
+gives their agent to join.
+```
+
+The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
 name, no value behind `?password=`, `?pwd=`, `?token=` or `?secret=` in an address, no absolute home
@@ -501,6 +563,15 @@ own commit and push:
 
 The team release is the `release` line of `.ai/team-kit.toml`: three numbers, as the kit's tags are
 written. A full commit id is also accepted, but then the check reads "unknown".
+
+**From 1.4.0 to 1.5.0 the members move first,** and then the lead does steps 1 and 2 below. The 1.4.0
+tag knows no team release, and its write of the team map takes the `Team kit:` line out of `AGENTS.md`
+([what else it does](#what-an-earlier-kit-release-shows)). Until the lead has set `release = "1.5.0"`,
+a file that says 1.4.0 makes the status check of a member on 1.5.0 print the way back to 1.4.0: do not
+follow it.
+
+From 1.5.0 on the lead goes first, because each member's check reads from the `release` line where to
+move:
 
 1. **The lead moves first:** their own install, then the `release` line.
 2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
