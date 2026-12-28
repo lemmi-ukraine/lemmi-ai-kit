@@ -22,7 +22,8 @@ A batch is the patches one piece of work delivers together. Check and close it i
 3. Fix what the reviews found, and give each patch's fix round its readers (section 2). A Major the
    coordinator disputes goes to one skeptic agent: a fresh agent that tries to refute that finding and
    nothing else.
-4. Run the project's gates once, on the first integrated tree, as an early check. It is not the long
+4. Run the project's gates once, on the first integrated tree, as an early check: of the tests the
+   area of the joined diff, here and in step 7 ([tests-by-area.md](tests-by-area.md)). It is not the long
    validation of [fix-rounds.md](fix-rounds.md) section 3, which is step 7, and it departs from that
    section's order of checks on purpose: it finds how the patches combine before the cold read is spent.
    Before you run them, search every other patch for lines that call a script one patch changed or that

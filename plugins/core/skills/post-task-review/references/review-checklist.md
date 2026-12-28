@@ -69,7 +69,8 @@ invisible to anyone working from it.
   - Is it marked as a check? The section's words must say that it is one, or which kind (a linter, a type check, a format check, a test suite, a CI gate): a heading or a sentence above it, a label (`Test command:`, `Lint:`) or a comment (`# type check`). The command alone, even `uv run ruff check .`, marks nothing. Not marked: not run
   - What does it do? When it only names a script or a target (`npm run lint`, `make check`), read what that runs, down to the tools. For a test suite, search the tests and their set-up for containers, compose files and outside addresses
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
-  - Every other one: run
+  - Every other one: run, a test suite as far as the change reaches
+- [ ] Of the tests the affected area ran, taken from the real diff and through every file between; the whole suite only where [tests-by-area.md](tests-by-area.md) asks for it. The report says what ran here and which check runs the rest, and nowhere "all tests pass" for a part
 - [ ] All remaining issues resolved; a gate that stays red is reported as red, with what fails, never left out
 
 ## Step 7: Documentation Impact

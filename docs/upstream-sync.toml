@@ -663,6 +663,7 @@ note = [
     "Local override, 2026-12-27: references/fixture-design.md opens with a table that names, for each of its numbered sections (1 to 19, and 11a), the situation it is for. A section that a sync adds gets its row. Re-apply on the next sync.",
     "Local override, 2026-12-27 (old wording, one home): references/rule-text-review.md gains the section Searching for the old wording (when, where, what, then), and the remedy and batch lines of that page, review-checklist.md's Step 0 wording-family item and Step 7 promise item, the reader's sweep in section 2a of fix-rounds.md, and SKILL.md's rename and summarizer sweeps point to it and keep only their own case (SKILL.md line for line, 499 lines). This replaces in part the reader's sweep of section 2a of fix-rounds.md, which commit 7f4495d9 added on 2026-11-04 with no override note, the guidance of the overrides of 2026-12-15 (Step 0 gains the wording-family search), 2026-12-25 (learnings drain) and 2026-12-25 (learnings drain, second look), and upstream's own text of the two SKILL.md sweeps. Re-apply on the next sync.",
     "Local override, 2026-12-28 (kit-project-local-only): the kit-project block of scripts/close_state.py passes over a .ai/ that holds only tmp, handoffs, retrospectives or tasks (_kp_own), and its header names no count; references/effort-weights.md asks for --record in such a service too, because the team block keeps every .ai/ path of such a service in the team project, which the compaction card reads after the service. The cases are in tests/test_kit_project.py. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (tests by area): a new page, references/tests-by-area.md, says which tests an agent runs: the affected area, found from the real diff and through every file between, and the whole suite only where no CI runs it, with the line `Tests in CI:` in `AGENTS.md`; Step 0 and Step 6 of SKILL.md and its report template, the Step 6 items of references/review-checklist.md, step 6 of section 3 of references/fix-rounds.md and step 4 of references/effort-weights.md point to it. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -970,6 +971,7 @@ note = [
     "Local override, 2026-12-26: references/multi-service.md asks that the clone a row is updated from holds no untracked source file, beside no edit and no ignored one. Re-apply on the next sync.",
     "Local override, 2026-12-27: references/multi-service.md gives the same conditions for accepting a held service as the printed advice: a clone checked out whole, and every file named. Re-apply on the next sync.",
     "Local override, 2026-12-27: references/overview-and-changes.md says that a blank line above a row takes it out of its table, and references/multi-service.md says to repair a damaged record of the map by hand first and what deleting its block costs. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (tests by area): step 5 of the Medium path names the test plan's Affected Area, and the implementation list runs the nearest tests after each step and the whole area at the end, both linking post-task-review's references/tests-by-area.md. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1070,6 +1072,7 @@ note = [
     "Local override, 2026-12-23 (project-specific examples): worked examples and lessons that named one project's code, files, commands, branches, settings or data use generic names, each keeping its lesson. A sync that brings such names back removes them again. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain, second look): references/vacuous-coverage.md says that a new FastAPI app lists routes of its own before any of yours, and points to python-conventions for their names. Re-apply on the next sync.",
     "Local override, 2026-12-26 (skill pages): the deliberate break that proves a test can fail is made in a copy with an environment of its own where another session or agent may be using the same checkout. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (tests by area): one bullet says to run the tests the change can reach before the work is done and leave the rest to CI, running once what CI does not, and points to Core's post-task-review references/tests-by-area.md. Re-apply on the next sync.",
 ]
 
 [[skills]]

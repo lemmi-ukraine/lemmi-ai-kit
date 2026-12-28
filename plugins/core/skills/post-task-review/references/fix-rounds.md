@@ -215,7 +215,7 @@ dearest, and fix what each one finds before you start the next:
    mutants, two full gate runs and a stale-text sweep still held six defects, each of which passed all
    of those checks, that a fresh reader then found; fixing them took two more commits and a second gate run on each system, about 45 minutes);
 5. the acceptance run;
-6. the long validation (the whole suite, the full probe, the whole-tree gate), last and once, on
+6. the long validation (the tests that [tests-by-area.md](tests-by-area.md) asks for before "done", the full probe, the whole-tree gate), last and once, on
    frozen files: files that no longer change.
 
 A review fix made after the long validation sends you back to it, which is why the cheap checks

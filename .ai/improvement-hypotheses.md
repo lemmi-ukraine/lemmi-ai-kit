@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] an agent runs the tests a change can reach and leaves the whole suite to CI
+- **Category:** Speed
+- **Hypothesis:** By having `post-task-review` run the tests of the affected area where CI runs the rest, we expect the closes of this repository's merged pull requests to run the whole suite less often, without more pull requests whose CI turns red on a test the close left to CI, because Step 6 ran the whole test command at every close while CI ran it again after the push.
+- **Signal:** The merged pull requests of this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts and close records: whole-suite runs per merged pull request (the baseline: in the 18 days to 2026-12-26, sessions working mostly on this repository ran 651 whole suites for 140 merged pull requests, 4.6 each), and the pull requests whose first CI run failed on a test that the close named as left to CI. Confirmed: over at least 20 merged pull requests, at most 2 whole runs each and at most 1 in 10 of them red on a test left to CI. Refuted: 3.5 whole runs each or more, or more than 1 in 5 red on a test left to CI. Otherwise, or below 20 pull requests by the date: INCONCLUSIVE.
+- **Risk:** A fault outside the chosen tests shows only in CI, after the push, and nothing in the kit stops a merge before CI is green; the agent offers the project one line for its rules each time that happens.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — an agent runs the tests a change can reach and leaves the whole suite to CI
+
 ### [INFRA-ADDED] a test fails when a patch to an upstream-origin skill has no later note in the sync record
 - **Category:** Quality
 - **Hypothesis:** By failing the suite when a commit changes an upstream-origin skill and no later commit changes its row in the sync record, we expect no such commit to reach main without a note after it, because until now no test read the note and 9 commits to two skills stood on main with none after them at `e9ce9358`.
