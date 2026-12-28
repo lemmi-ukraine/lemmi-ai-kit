@@ -266,12 +266,12 @@ directory, the file under it that holds the entry, named in the brief, since two
 hold one title) and list every place it changes the claim: a narrative inverted, two techniques
 fused into one, a sentence addressed to the promoter left in committed text, a dropped qualifier
 such as "not run" or "only".
-Spawn one fresh reader per about 70 promoted entries (a starting value, uncalibrated), who checks
+Spawn one fresh reader per about 35 promoted entries (a starting value, uncalibrated), who checks
 every clause of each entry's Finding and Impact, with one planted claim in each brief. The fix
 round's cap of four claims a brief does not hold here: one drain of 296 promotions would have needed
-74 readers. Take smaller packs where a lost clause would cost much: in the one drain that compared
-them, readers with about 65 entries a pack missed gaps that packs of about 33 then found (68 in the
-195 entries read only once, 17 of which would have misled a session). A promotion passes only when
+74 readers. The size comes from the one drain that compared two pack sizes: readers with about 65
+entries a pack missed gaps that packs of about 33 then found (68 in the 195 entries read only once,
+17 of which would have misled a session). A promotion passes only when
 the read lists none. The read does not replace C1 to C8. A paragraph read beside its source entry
 when its batch was accepted (the consolidator's delegated promotion) and unchanged since counts as
 read here, and the Fidelity read line counts its entry.

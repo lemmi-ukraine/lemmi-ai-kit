@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
+- **What:** `consolidation-critic` C6 and the consolidator's delegated promotion spawn one fresh reader per about 35 promoted entries. C6 gives the measurement as the reason for the size, where it advised smaller packs for costly cases.
+- **Why:** in the one drain that compared two sizes, readers with about 65 entries a pack missed gaps that packs of about 33 then found: 68 more in the 195 entries read only once, 17 of which would have misled a session. It stays a starting value from one comparison. A large drain now needs about twice as many readers.
+- **Files:** `plugins/core/skills/consolidation-critic/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `docs/upstream-sync.toml`, both Core manifests.
+- **Affected workflows:** the fidelity read of `consolidation-critic` and the delegated promotion of `learning-consolidator`.
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: the page of fixture traps opens with a table that says which section to read when
 - **What:** `post-task-review`'s `references/fixture-design.md` has a table under its opening: for each numbered section (1 to 19, and 11a), the situation it is for and a link to it. No section text changes.
 - **Why:** a session that needed one part of the page had to load all of it (647 lines at e54ffd79), because nothing at the top said which part was for what.
