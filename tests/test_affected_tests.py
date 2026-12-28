@@ -450,6 +450,7 @@ _WHOLE = [
     ("uv.lock", "shared set-up changed"),
     (".python-version", "shared set-up changed"),
     (".github/workflows/ci.yaml", "shared set-up changed"),
+    ("conftest.py", "shared set-up changed"),
     ("tests/conftest.py", "shared set-up changed"),
     ("tests/affected_tests.py", "shared set-up changed"),
     ("tests/helper_names.py", "shared set-up changed"),

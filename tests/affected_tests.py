@@ -19,8 +19,8 @@ this change. Chosen are:
 - `test_skill_script_tests.py`, which starts the tests that live inside the packs, when a skill is reached or
   one of those tests holds such a name.
 This script and its own test do not count as tests that hold a name.
-The whole suite runs when something changed that this script cannot follow (`_SHARED`: the set-up that tests share, this
-script and every helper module of `tests/` too, and the pages of `plugins/_template/`, which a command copies), or a
+The whole suite runs when something changed that this script cannot follow (`_SHARED`: the set-up that tests share, the root
+`conftest.py` with it, this script and every helper module of `tests/` too, and the pages of `plugins/_template/`, which a command copies), or a
 file that is no Markdown page and that no test names.
 
 It reads names and imports, not behaviour. A test that reaches the changed code in another way is not chosen: the
@@ -35,7 +35,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 _SHARED = re.compile(
-    r"pyproject\.toml|uv\.lock|\.python-version|\.github/workflows/.+|plugins/_template/.+"
+    r"pyproject\.toml|uv\.lock|\.python-version|conftest\.py|\.github/workflows/.+|plugins/_template/.+"
     r"|tests/(?!fixtures/)(?:.*/)?(?!test_)[^/]+\.py"
 )
 _TEST = re.compile(r"tests/(?!fixtures/)(?:.*/)?test_[^/]+\.py")
