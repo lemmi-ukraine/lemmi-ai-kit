@@ -17,7 +17,8 @@ It holds no number, no list and no kit version. Two people on one project can ha
 versions, and each follows the kit they have: on an older kit the older sentences hold. It replaces,
 for a small or tiny task, the sentences above it on plans, the yes before the edit and closing. Every
 other rule holds, and so does each rule below it. No command writes it: `kit-setup refresh` rewrites
-only its own marked blocks. Until it is there, small tasks stay as heavy as before.
+only its own marked blocks. Until it is there, the plan, the yes and the full review that the
+project's `AGENTS.md` asks for stay, and the closing command asks for the fresh reader all the same.
 
 **Where it goes: directly below the last rule on closing,** a rule that asks for the full review, the
 checklist, a closing line or a lesson before work is called finished.
@@ -49,7 +50,7 @@ when git does not hold the file. Uploading a prompt is a yes to question 4 of th
 revert in git does not take it back.
 
 **Try it once:** change one word in one prompt, run the closing command of `post-task-review` with
-`--finished` and that file in `--paths`; it must print `Reader: owed (text that agents follow: …)`. Then
+`--finished` and that file in `--paths`; it must print `Reader: owed (…: <that file>)`. Then
 take the word back. A wrong folder name gives no warning.
 
 ## Switching the short way off
