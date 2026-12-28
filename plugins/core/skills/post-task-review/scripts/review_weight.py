@@ -1231,20 +1231,21 @@ def reader_kinds(
         if not any(other != path and other.startswith(path) for other in size.ignored)
     ]
     whole = [path.strip("/") for path in named]
+    order = [kind for kind, _ in READER_KINDS]
     for path in deepest:
-        # Git lists a folder that it ignores whole as `dir/`: a named path in it is that path.
+        # Git lists a folder that it ignores whole as `dir/`; the kind is printed with git's name,
+        # which the age of the report looks up, and found by the task paths it is or holds.
         inner = [
             each
             for each in whole
             if each == path.rstrip("/")
             or (path.endswith("/") and each.startswith(path))
         ]
-        if inner:
-            found += [
-                (kind, each) for each in inner if (kind := reader_kind(each, prompts))
-            ]
-        elif in_prompt_folder(path, prompts):
-            found.append((AGENT_TEXT, path))
+        kinds = [kind for each in inner if (kind := reader_kind(each, prompts))]
+        if not kinds and in_prompt_folder(path, prompts):
+            kinds = [AGENT_TEXT]
+        if kinds:
+            found.append((min(kinds, key=order.index), path))
     return found
 
 

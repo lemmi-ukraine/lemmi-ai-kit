@@ -5464,10 +5464,11 @@ def test_row1_a_task_folder_that_never_counts_gives_the_services_lines(
     )
 
 
-def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
+def test_row5_a_team_folder_git_does_not_see_is_said_with_a_base_too_and_its_names_measure_it(
     tmp_path: Path,
 ) -> None:
-    """With a base: a group in row 4 or 5 given `--base` counts 0 lines."""
+    """A group in row 5 is said with a `--base` too: nothing differs from that base, so it is not
+    the commit before the work. Naming the files puts the group in row 1, 0 lines."""
     team, _ = _team_and_service(tmp_path)
     exclude = team / ".git" / "info" / "exclude"
     exclude.write_text(".ai/tmp/\ntasks/\n.ai/handoffs/\n", encoding="utf-8")
@@ -5479,7 +5480,12 @@ def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
         "give --base <commit before the work>"
     )
     assert _size_line(_service_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
-        "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
+        f"Size: could not measure: team: nothing differs from {_head(team)[:8]}; "
+        "give --base <commit before the work>"
+    )
+    named = _service_close(tmp_path, "--paths", "tasks", ".ai/handoffs")
+    assert _size_line(named) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in "
         f"svc/src/a.py: {_SIZE_NOTE}"
     )
 

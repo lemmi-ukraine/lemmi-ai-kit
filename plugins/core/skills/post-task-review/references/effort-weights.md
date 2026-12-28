@@ -230,7 +230,7 @@ repository merely found directly in a task folder, and the repository or group w
 repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
 team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
 lines when its files or folders are named (`tasks`, `.ai`); given as `.` with nothing committed since its
-base, it is said: name them, or give `--base`. `origin/main` stands for the default branch the place compares with; a repository below a task path
+base, it is said, with a `--base` too, because nothing differs from it: name them. `origin/main` stands for the default branch the place compares with; a repository below a task path
 is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
 cannot be listed `give --paths that leave it out`.
 
