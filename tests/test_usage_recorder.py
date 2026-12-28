@@ -624,7 +624,8 @@ def test_git_runs_only_where_the_kit_is(
 
 
 @pytest.mark.parametrize(
-    "helper_path", ["subagents/agent-a1.jsonl", "subagents/workflows/wf_r1/agent-a1.jsonl"]
+    "helper_path",
+    ["subagents/agent-a1.jsonl", "subagents/workflows/wf_r1/agent-a1.jsonl"],
 )
 def test_what_helpers_wrote_after_the_record_makes_the_session_due(
     place: _Place, helper_path: str
