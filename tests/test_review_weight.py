@@ -1703,3 +1703,31 @@ def test_tc40_a_prompt_that_git_ignores_is_tried(tmp_path: Path) -> None:
         (_AGENTS, "backend/prompts/")
     ]
     assert weight.reader_kinds(size) == []
+
+
+_READER_TEXT = re.compile(r"\bmore than (\d+) lines outside tests\b")
+
+
+def _reader_limit() -> int:
+    """`READER_LINES` of the script, read from its source as `_script_limit` reads its limit."""
+    tree = ast.parse(_SCRIPT.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if (
+            isinstance(node, ast.Assign)
+            and [getattr(target, "id", None) for target in node.targets]
+            == ["READER_LINES"]
+            and isinstance(node.value, ast.Constant)
+            and isinstance(node.value.value, int)
+        ):
+            return node.value.value
+    raise AssertionError("READER_LINES not found")
+
+
+def test_tc12_the_reader_limit_of_the_texts_is_the_limit_of_the_script() -> None:
+    text = _EFFORT_WEIGHTS.read_text(encoding="utf-8")
+    limits = [int(found) for found in _READER_TEXT.findall(text)]
+    assert limits and set(limits) == {_reader_limit()}, limits
+    moved = text.replace(
+        "more than 100 lines outside tests", "more than 80 lines outside tests"
+    )
+    assert {int(found) for found in _READER_TEXT.findall(moved)} != {_reader_limit()}

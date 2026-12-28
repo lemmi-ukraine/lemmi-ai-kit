@@ -519,6 +519,7 @@ paths and nothing else" above is about sessions that write here.
   completion checklist, then paste the line post-task-review's `close_state.py` prints. In 8 of 8
   sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the
   close, and one typed "ready to close" was false.
+- **Small tasks.** Load the `post-task-review` skill before the first edit of any task. If its first page has rules for a small task, they replace the sentences above for that task; if it has none, the sentences above hold.
 - **Ask only what you cannot settle, in words that need none of your context.** Settle routine
   choices and log them; before the dialog, post the build list in text (each item: what it changes,
   where it lands, its status); at most three questions a dialog, each standalone, leading with what

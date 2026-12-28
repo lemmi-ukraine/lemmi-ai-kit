@@ -3,11 +3,11 @@ name: spec-driven-dev
 metadata:
   type: workflow
 description: >
-  Spec-driven development pipeline for medium and large tasks. Sizes a task by four questions
-  (area, blast radius, uncertainty, risk), then guides creation of requirements, design, task
-  decomposition, and verification-plan documents before implementation begins. Use when starting
-  a new feature, significant refactoring, or any task that changes how more than one part of the
-  system behaves. Creates specs in .specs/{task-name}/ directory.
+  Spec-driven development pipeline for medium and large tasks. Sizes a task that is not small,
+  then guides creation of requirements, design, task decomposition, and verification-plan
+  documents before implementation begins. Use when starting a new feature, a significant
+  refactoring, or any task that is not small by the first page of `post-task-review`. Creates
+  specs in .specs/{task-name}/ directory.
 ---
 
 # Spec-Driven Development Pipeline
@@ -48,7 +48,7 @@ Before starting implementation, analyze the task to classify its size.
 
 ### Detection Heuristics
 
-The four questions in `references/size-detection.md` decide whether a task is Small. Read this table only after three times yes: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
+The four questions on the first page of `post-task-review` decide whether a task is Small. Read this table only after three times yes: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
 
 | Dimension | Small (0) | Medium (1) | Large (2) |
 |-----------|-----------|------------|-----------|
@@ -127,7 +127,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 ### Small Tasks — Direct Implementation
 
-Skip spec creation entirely. A request to make the change ("fix it", "implement this ticket", a ticket link with "please do this one") is the go-ahead only where the four questions of `references/size-detection.md` say start; where they say wait, a yes is needed after the plan, also after "fix it"; a ticket link or a task file alone is not, and neither is the answer to a clarifying question you asked. Without a go-ahead, show a plan of two or three lines (what changes, in which repository, on which branch) and stop until the user says yes, with no edit and no branch change; with nobody to ask, that plan is the result. Before the first edit, name the repository and the branch. Create or switch a branch only when the user or a project rule asks for it or the user agreed to that branch; when the checked-out branch belongs to other work and no branch was asked for or agreed, ask which one to use; with nobody to ask, end with that question and no edit. A stricter project rule, such as a plan before a bug fix, still holds. Then implement, following existing project conventions.
+Needs no document: follow the first page of `post-task-review`.
 
 ### Medium Tasks — Lightweight Spec
 
@@ -375,7 +375,7 @@ When implementing from a spec (phased or non-phased):
 A spec is not finished when its last task is ticked. Two steps close it, in order:
 
 1. **Self-review — `post-task-review`** (mandatory at every completion event, at the weight its `review_weight.py` prints, a Small task closed
-   by direct implementation included; a spec's own close gets the full pass). Its
+   by the first page of `post-task-review`; a tiny change is no completion event; a spec's own close gets the full pass). Its
    step 4 self-challenge, step 7 documentation-impact sweep (its 7a ticks the spec's Documentation Impact rows before the matrix sweep, and an unticked row is a finding) and step 9 CLOSE self-challenge (a
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and

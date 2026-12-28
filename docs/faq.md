@@ -302,6 +302,17 @@ On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-
 `claude plugin update` keeps such an install on its release and reports it as already at the latest
 version; to move to another release, change the pin.
 
+An update does not change your `AGENTS.md`, so the short way for small tasks of 1.6.0 needs one line
+there by hand: the pointer, which begins "Small tasks. Load the post-task-review skill", whole in
+[Migrating to 1.6.0](migrating-to-1.6.0.md#the-pointer). It goes directly below the last rule on
+closing (a rule that asks for the full review, the checklist, a closing line or a lesson); with none below `### Project rules`, as the first paragraph there; with no
+such line, at the end of the file. Then look for a rule above it that small tasks shall still meet, a
+rule on closing in a `CLAUDE.md` that loads `AGENTS.md`, and a document that `AGENTS.md` sends the agent
+to: [Migrating to 1.6.0](migrating-to-1.6.0.md) says what to do with each. A project whose product
+prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try it once, change one
+word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
+print `Reader: owed (text that agents follow: …)`. Take the word back afterwards.
+
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
 The kit used to install as one plugin called `lemmi-ai-kit`. It now installs as
@@ -458,6 +469,32 @@ The term was popularized by [GitHub Spec Kit](https://github.com/github/spec-kit
 this particular triad matches [Kiro's spec artifacts](https://kiro.dev/docs/specs/).
 The kit's version is smaller than either and is designed to sit inside a normal task
 rather than replace your process.
+
+## How does a small task close?
+
+With the first page of `post-task-review`: four questions before the first edit decide whether a task
+is small and whether it may start at once, a few plan lines stand in the reply, and the checks of that
+page and the closing command end it. A typo, a comment or formatting takes three steps and one line `Tiny: …`.
+
+- **It waits for your yes** when the cause or the way is open, the change touches sign-in,
+  permissions, secrets, money, personal data, deletion or stored data, a plain revert would leave
+  something behind, or something that depends on it was not opened.
+- **It starts one more agent,** a fresh reader of the finished change, for those kinds of change, for a
+  change to text that agents follow, a hook, a pipeline, a deploy or a dependency file, for more than
+  100 lines outside tests, and when only tests changed. That costs one agent run; a pull request review
+  by somebody else counts once it is written, and you may waive the reader for one task: the words and
+  the date stand in its report, `Waived: "<your words>" (<date>)`.
+- **It corrects the tests, test cases and test plans it makes untrue,** and adds the test or written
+  case that is missing. A project that keeps written cases outside `.specs/` says where in one sentence
+  of its `AGENTS.md`; a case in a tool outside the repository is not changed, its new words stand in the
+  report for a person to enter.
+- **To switch the short way off,** for a team put this line into the project's `AGENTS.md`, directly
+  below the pointer; for one person, into `~/.claude/CLAUDE.md`, or `~/.codex/AGENTS.md` on Codex. It
+  counts from the next session on ([Migrating to 1.6.0](migrating-to-1.6.0.md#switching-the-short-way-off)):
+
+  ```
+  **The short way for small tasks is off.** Every task, a typo too, keeps the plan, the yes before the edit and the closing that the other rules ask for, and gets the full review of the `post-task-review` skill. This line wins over the first page of that skill and over the pointer to it.
+  ```
 
 ## Can I use it in a monorepo?
 

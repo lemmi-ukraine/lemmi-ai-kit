@@ -1,10 +1,12 @@
 # How much effort a close takes
 
-The review runs at every completion event, and its steps are in SKILL.md. This file holds what decides
-how many agents a batch of work spends on being checked, the order of its close, and the weight of a
-stop (section 3). The review runs at every completion event; a stop before the task's close that changed
-nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, and the task's
-own close always runs every step.
+The review runs at every completion event. A tiny change is none, and owes no review; a Small task
+closes by the first page of SKILL.md, with its six checks and a fresh reader where that page's list asks
+for one; every other task gets the steps of the full review. This file holds what decides how many
+agents a batch of work spends on being checked, the order of its close, and the weight of a stop
+(section 3). A stop before the task's close that changed nothing outside `.ai/`, `.specs/` and `tasks/`
+since the task's recorded start closes light, and the close of a task that is not small always runs
+every step.
 
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
@@ -167,7 +169,7 @@ session picks for itself becomes the default.
    left, in the file the hand-off or brief names, else a notes file you create) and the `close_state.py`
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
-   included.
+   included; for a Small task, the first page of SKILL.md.
 5. The script sees the repositories and workspace folders recorded at the start. It also looks at each
    repository the record does not hold in a git-ignored folder of a recorded worktree, directly inside such
    a folder or directly inside a recorded workspace folder: a
@@ -182,13 +184,20 @@ session picks for itself becomes the default.
 6. At the task's own close, add `--finished` to the `close_state.py` line. It measures the lines added and
    removed in the task paths outside tests since the branch left the default branch (work committed before
    `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
-   same number as in section 2, but text files count here. `Size: could not measure: …` names what is
-   missing and what to give, most often `--base <commit before the work>`. Work of the task that is already
-   on the default branch counts only when a start record holds this worktree: with no record anywhere, no
-   `Size:` line says that it was not measured, so give `--base <commit before the work>` then. Give folders,
-   not files, when the task deleted or moved a file: a removed file's name is refused once its removal is
-   committed. Without `--finished` the line `Not checked: size` stands above the last line instead. The
-   table below says what the line prints for each repository it measures.
+   same number as in section 2, but text files count here, and the line ends `Owed: the full closing
+   review`. `Size: could not measure: …` names what is missing and what to give, most often `--base <commit
+   before the work>`, and owes the same. Work of the task that is already on the default branch counts only
+   when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
+   measured, so give `--base <commit before the work>` then. Below it a line `Reader: …` says whether the
+   fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows it (a file in a
+   folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
+   more than 100 lines outside tests, when only tests changed, or when the size could not be measured for
+   another reason than that only tests or uncounted files changed; and whether the report
+   `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed file. Any `Reader:`
+   line but a pass or a waiver makes the last line `no`, and a task with a `spec.md` gets neither line.
+   Give folders, not files, when the task deleted or moved a file: a removed file's name is refused once
+   its removal is committed. Without `--finished` the line `Not checked: size and reader` stands above the
+   last line instead. The table below says what the line prints for each repository it measures.
 
 **What the `Size:` line prints, repository by repository.** A place is one repository the line measures:
 the one the command runs in, each `--repo` group, and each repository below a task path that the line
@@ -222,7 +231,8 @@ base, it is said: name them, or give `--base`. `origin/main` stands for the defa
 is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
 cannot be listed `give --paths that leave it out`.
 
-The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
+The task's own close always runs every step, whatever `check` prints; a Small task's close is the
+first page of SKILL.md. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
 
 ## 4. What these numbers rest on
