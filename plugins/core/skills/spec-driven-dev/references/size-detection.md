@@ -60,7 +60,7 @@ The four questions made these tasks Small; their sums are only shown.
 - Architecture: None → 0
 - **Total: 1 → SMALL**
 
-### Medium Tasks (Score 3–6)
+### Medium Tasks (Score 0–6)
 
 **"Switch an AI provider's VAD mode from semantic_vad to server_vad with explicit silence gate"**
 - Questions: area, blast radius and uncertainty yes (two features and their shared protocol change) → score table
