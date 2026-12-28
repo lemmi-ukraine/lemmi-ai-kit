@@ -32,7 +32,8 @@ first: it prints Step 0's lists, the diff stat, the test changes (Steps 1 and 2)
 
 **Run this before steps 1–6 — and ideally before the change itself.** Step 7 is *documentation*
 impact: which docs to update afterwards. This step is the other question entirely: **what does this
-change break?** Nothing else in this pipeline asks it.
+change break?** Nothing else in this pipeline asks it. For consumers that no symbol names
+(readers of a table, screens, roles), ask the questions of [affected-area.md](affected-area.md).
 
 For every symbol the diff adds, removes, renames or changes the signature of, enumerate its
 dependents and **write the list down** (Step 6 finds the tests by going on from each one to its own users, as [which tests](tests-by-area.md#1-the-area) says; those further files need no entry here):

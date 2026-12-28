@@ -9,10 +9,10 @@ elsewhere is listed under What Stays Outside, with the reason.
 
 | What | Where in `.specs/{task-name}/` | Why there |
 |------|--------------------------------|-----------|
-| The spec documents: `overview.md` (Medium and Large specs), `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, and the `checklist.md` test-planner's ticket entry writes | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names, and the reviewer reads `overview.md` before the rest ([overview-and-changes.md](overview-and-changes.md)) |
+| The spec documents: `overview.md` (Medium and Large specs), `requirements.md` or `spec.md`, `design.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, and the `checklist.md` test-planner's ticket entry writes | the top level | spec-driven-dev, test-planner and the phased-execution re-reads open them by these names, and the reviewer reads `overview.md` before the rest (`references/overview-and-changes.md` in the `spec-driven-dev` skill) |
 | A record kept across the work's sessions: a checkpoint of where the work stands (each task's status stays in `tasks.md`; the open questions and the answers given are the overview's Open questions), and, if the team wants one, a copy of a document frozen when it was approved (such as `requirements.approved.md`) | the top level, named for what it holds | a resumed session opens them first, by the name its hand-off gives, and a frozen copy is what a later change to its document is compared with; a checkpoint can list the author's findings, so a brief for a fresh reader of the spec names the files to read, never the spec folder, and names the checkpoint and the session's notes as not to be opened, because a reader who has seen the author's list is no longer independent (section 2 of `references/fix-rounds.md` in the `post-task-review` skill) |
 | For work with no initiative folder of its own, a file another kit skill writes under a fixed name in the folder it works in: stacked-pr-planner's `topology.md`, initiative-cleanup's `cleanup.md`, `cleanup-plan.md`, `forward-plan.md` and `cleanup-kinds.txt`, skill-creation-workflow's `research-brief.md` | the top level, under the name that skill gives it | that skill, and every skill that reads its file after it, finds the file by that name and place |
-| A diagram | inside the document it explains, as a `mermaid` fenced block; a diagram meant for a project doc is finished in that doc, as built, and the spec keeps the draft or a link ([human-docs.md](human-docs.md)) | it changes in the same diff as the text it explains, and GitHub renders it |
+| A diagram | inside the document it explains, as a `mermaid` fenced block; a diagram meant for a project doc is finished in that doc, as built, and the spec keeps the draft or a link ([human-docs.md](../../post-task-review/references/human-docs.md)) | it changes in the same diff as the text it explains, and GitHub renders it |
 | A table | inside the document it explains, as a Markdown table | the same, and test-planner's case table and the tasks template's tables are read where they stand |
 | A diagram that cannot be a Mermaid block: an image, a draw.io file, an export from another tool | `diagrams/`, linked from the document it explains; one meant for a project doc is finished in that doc, as built, and `diagrams/` keeps the draft or a link | a document stays readable as text, and the link says which diagram it relies on |
 | A table a document presents that is too large for it, or that is kept as a CSV or a spreadsheet; measurements and baselines go in `research/` whatever their format | `tables/`, linked from the document it explains | the same |
@@ -78,7 +78,8 @@ first folder, and 3 of its 5 files were overwritten with edited ones while nothi
   whole project, named by the same slug so one search finds it with the spec.
 - **Raw data the work pulled**: a production export, a log or transcript download, anything holding
   personal data or secrets. This folder is committed with the code, or to a separate specs
-  repository, unless the project keeps `.specs/` untracked (SKILL.md, Spec Storage Convention, and
+  repository, unless the project keeps `.specs/` untracked (`SKILL.md` of the `spec-driven-dev`
+  skill, "Spec Storage Convention", and
   [Shipped specs](#shipped-specs-the-teams-choice) below), and a file that was ever committed stays
   in git history after it is deleted, so the data stays in the gitignored `.ai/tmp/`, where
   initiative-cleanup never sweeps an input. `research/` records what was derived from it, where it
@@ -119,17 +120,17 @@ shipped spec.
 | `keep untracked` | never committed | kept | the local folder only |
 | any other text after `Shipped specs:`, or two such lines | (unchanged) | cleanup asks the operator and deletes nothing | (unchanged) |
 
-A multi-service spec, and any spec of a team project, follows [multi-service.md](multi-service.md):
+A multi-service spec, and any spec of a team project, follows `references/multi-service.md` in the `spec-driven-dev` skill:
 with no line it lives in the tracked location and is committed there once all its documents are
 approved, or with the implementing code in the monorepo layout, except one that streams will build,
 which is committed before their briefs are cut. With a line, its
-[Where the spec lives](multi-service.md#where-the-spec-lives-and-when-it-is-committed) says what
+Where the spec lives (`references/multi-service.md` in the `spec-driven-dev` skill) says what
 each label changes there: under `keep untracked`, or `delete` where `.specs/` is ignored, the spec
 is a single uncommitted copy; under `commit with the code` and `delete` a multi-service spec is
 still committed once, and the label decides only cleanup; a team project's specs follow
-[A team project's specs](multi-service.md#a-team-projects-specs).
+A team project's specs (`references/multi-service.md` in the `spec-driven-dev` skill).
 
-With no line, today's rule applies: the first row, which SKILL.md's Spec Storage Convention states.
+With no line, today's rule applies: the first row, which `SKILL.md` of the `spec-driven-dev` skill states under "Spec Storage Convention".
 The warning for the `delete` choice, in one sentence:
 
 Under the `delete` choice the spec leaves the tree when its work ships: its record stays in git history if it was ever committed, and nowhere if it was kept untracked, unless its decisions and changes were first copied into the PR description.
@@ -137,7 +138,7 @@ Under the `delete` choice the spec leaves the tree when its work ships: its reco
 So before a spec is deleted, under that choice or with no line recorded (the same outcome), copy the
 D rows (Key decisions) and the CH rows (Changes after approval) of its `overview.md` into the PR
 description, or into the commit body when there is no PR
-([overview-and-changes.md](overview-and-changes.md#the-close)). A spec written before the overview
+(`references/overview-and-changes.md` in the `spec-driven-dev` skill, "The close"). A spec written before the overview
 existed has no such rows.
 
 ## Older Folders and Project Rules

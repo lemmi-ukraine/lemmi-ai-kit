@@ -103,8 +103,8 @@ configuration and flag files, with the sixth and seventh commands above.
   the diff, never inferred from a version number.
 - **`suggested`**: the history says it usually changes with a touched area. A prompt to look, never
   a verdict, and in none of the impact line's lists.
-- **Never guess a consumer:** the questions test-planner asks of an affected area apply here
-  ([Affected areas: who consumes the change](../../test-planner/references/design-techniques.md#affected-areas-who-consumes-the-change)).
+- **Never guess a consumer:** the affected-area questions apply here
+  (`references/affected-area.md` in the `post-task-review` skill).
 - **The area map** is the profile's entry. Without one, areas are paths (`Kind: path`), and the
   missing map is noted as an undefined parameter.
 
@@ -147,7 +147,7 @@ owner as a proposal in the reply.
 - **The summary's change table** owes one row per member item, audited against the profile's
   summary template with each question answered Yes, No or Unknown, Unknown read as No, as
   plan-critic's ready tables answer
-  ([dor-tables.md](../../plan-critic/references/dor-tables.md#requirements-dor-table)).
+  (`references/dor-tables.md` in the `plan-critic` skill, "Requirements DoR Table").
 - **Then Declared,** for each area row: whether the summary declares it affected. An area it
   declares that no change touches is its `reached` row when a change reaches it through a consumer.
   Otherwise first look for another member item that touches it (it may be the change of an item

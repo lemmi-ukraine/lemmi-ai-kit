@@ -65,7 +65,7 @@ with what severity and what proposal.
 - **Full strength.** Every criterion applies at its normal strength, because the person decides
   every finding at the gate. That includes the rows plan-critic runs report-only on test documents
   while they are on trial
-  ([Dimension 6](../../plan-critic/references/review-dimensions.md#dimension-6--verification-coverage)):
+  (Dimension 6, `references/review-dimensions.md` in the `plan-critic` skill):
   findings from this skill never count toward plan-critic's trial. Any heuristic check added later,
   such as a word screen, starts report-only.
 

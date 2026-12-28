@@ -135,7 +135,7 @@ At the start of each phase (especially after a context reset):
    relevant project knowledge
 8. Only then begin implementing the current phase's tasks; a task that carries a row of the
    spec's Documentation Impact table updates that doc as built, not as designed
-   ([human-docs.md](human-docs.md))
+   (`references/human-docs.md` in the `post-task-review` skill)
 
 A phase worker reports a change in its hand-back instead of writing the overview: only the session
 that holds the spec writes `overview.md` and gives out D-, Q- and CH- ids, so two phases never give

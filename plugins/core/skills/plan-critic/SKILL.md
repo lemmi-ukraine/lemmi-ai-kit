@@ -415,6 +415,10 @@ line it changed, and states the diff's result: eight fixing runs' records descri
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
 
+[requirements-guide.md](references/requirements-guide.md) (how requirements are written), [spec-folder.md](references/spec-folder.md)
+(which file of a spec goes where) and [scenario-probe.md](references/scenario-probe.md) (the brief of a blind reader) are here
+for the skills that write and review requirements, because every plugin that needs them has Core.
+
 ---
 
 ## Project-Specific Context

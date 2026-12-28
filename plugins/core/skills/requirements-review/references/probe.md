@@ -2,8 +2,7 @@
 
 Read this at Step 2, before you launch the probe, and again at Step 4, before you open its result.
 
-The probe's brief is spec-driven-dev's
-[scenario-probe.md](../../spec-driven-dev/references/scenario-probe.md): a reader that has not seen
+The probe's brief is `references/scenario-probe.md` in the `plan-critic` skill: a reader that has not seen
 the review tries to write a few end-to-end scenarios from the sources alone, and logs every place
 it would have to guess. Link it and never copy it. This file adds only what this skill needs: how
 to launch the probe so that its result counts as independent evidence, what to give it, and how to
@@ -19,7 +18,7 @@ silent: nothing in its output says it was not blind. Two shortcuts do not work.
   context does not undo its effect. In this kit's own reviews, readers opened files they could
   reach that held what they were not meant to see: the key to a planted control in a status file,
   and another reader's notes in a shared run folder (section 2 of
-  [fix-rounds.md](../../post-task-review/references/fix-rounds.md)).
+  `references/fix-rounds.md` in the `post-task-review` skill).
 - **A narrow tool list does not blind.** Tools are allowed by name, and a read tool opens any path.
 
 So the probe is blinded by timing and by input: what it must not see does not exist yet when its
@@ -54,13 +53,11 @@ agent definition: the kit ships none, and a restricted tool list would not blind
 
 It gets:
 
-1. **The brief, by a path the probe can open.** Take this skill's folder as Step 5's command
-   resolves it (the path the host put in place of `${CLAUDE_SKILL_DIR}`, or this skill's installed
-   directory where the host sets none), join `../spec-driven-dev/references/scenario-probe.md` to
-   it, check that a file exists at the result, and hand over that full path. A staged or
-   project-local copy of this skill has no such sibling: then take the copy in the installed Core
-   plugin's spec-driven-dev skill. Never hand over the variable's text: it belongs to this skill's
-   session, and the sub-agent cannot resolve it. A colleague gets the brief's text or a link.
+1. **The brief, by a path the probe can open.** It is Core's: take the installed folder
+   of its `plan-critic` skill, today the folder `../plan-critic` beside this skill's own, join
+   `references/scenario-probe.md` to it, check that a file exists at the result, and hand over
+   that full path. Never hand over a variable's text: the sub-agent
+   cannot resolve it. A colleague gets the brief's text or a link.
 2. **The sources, by register id:** each one's `S-` id, its reference and its version marker, and
    the item's confirmed level. A `file:` reference is a path, so it goes over as a label, the
    file's name alone, unless item 3 passes that file by its path.

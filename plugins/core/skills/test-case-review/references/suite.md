@@ -6,7 +6,7 @@ reader is launched, to build the status table. Each check here is a decision rul
 its finding's fields are those of [report-format.md](report-format.md), its severity that of
 [criteria.md](criteria.md). plan-critic asks the contradiction and chain questions of the kit's own
 test documents
-([Dimension 6](../../plan-critic/references/review-dimensions.md#dimension-6--verification-coverage),
+(Dimension 6, `references/review-dimensions.md` in the `plan-critic` skill,
 case quality); here they apply at their normal strength, to cases others wrote.
 
 ## Duplicates and merges (duplicate)

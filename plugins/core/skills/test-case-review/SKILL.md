@@ -196,8 +196,7 @@ exported while the gate exits 1 or 2, and the skill never posts, edits a case or
 
 ## Outputs and where they go
 
-Everything goes in the task's spec folder, laid out as spec-driven-dev's
-[spec-folder.md](../spec-driven-dev/references/spec-folder.md) lays out reviews. The slug, which the
+Everything goes in the task's spec folder, laid out as `references/spec-folder.md` in the `plan-critic` skill lays out reviews. The slug, which the
 person confirms at Step 1, follows the project's slug rule and holds no ticket key or case id; a
 second run on one day adds `-2`, `-3`.
 
@@ -284,7 +283,7 @@ GOOD  F-2 coverage blocker, proposal for the QA owner. BC-2: a renewal after the
   text, the verdict and resume.
 - [scripts/vocabulary.json](scripts/vocabulary.json): every closed vocabulary the report uses, read
   by the checker.
-- Linked from Core: requirements-review's [collection.md](../requirements-review/references/collection.md),
+- Read in other skills: requirements-review's [collection.md](../requirements-review/references/collection.md),
   [probe.md](../requirements-review/references/probe.md), [criteria.md](../requirements-review/references/criteria.md),
   [report-format.md](../requirements-review/references/report-format.md) and
   [gate.md](../requirements-review/references/gate.md) for the mechanics this skill shares;
@@ -292,8 +291,7 @@ GOOD  F-2 coverage blocker, proposal for the QA owner. BC-2: a renewal after the
   nothing, critical steps), [written-cases.md](../test-planner/references/written-cases.md),
   [design-techniques.md](../test-planner/references/design-techniques.md),
   [level-assignment.md](../test-planner/references/level-assignment.md) and
-  [artifact-levels.md](../test-planner/references/artifact-levels.md); plan-critic's
-  [review-dimensions.md](../plan-critic/references/review-dimensions.md) (orphans, contradictions,
-  chains) and its anchor rule in [finding-format.md](../plan-critic/references/finding-format.md);
-  spec-driven-dev's [requirements-guide.md](../spec-driven-dev/references/requirements-guide.md)
-  and [spec-folder.md](../spec-driven-dev/references/spec-folder.md).
+  [artifact-levels.md](../test-planner/references/artifact-levels.md); `references/review-dimensions.md` in the `plan-critic` skill (orphans, contradictions,
+  chains) and its anchor rule in `references/finding-format.md` in the `plan-critic` skill;
+  `references/requirements-guide.md` in the `plan-critic` skill
+  and `references/spec-folder.md` in the `plan-critic` skill.

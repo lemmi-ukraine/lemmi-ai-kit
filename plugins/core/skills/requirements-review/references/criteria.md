@@ -228,8 +228,8 @@ rationale clauses. Ambiguity that comes from missing domain detail does not show
 all: a reader resolves it without noticing, so domain doubts go to the probe or to the owner as
 questions. A clean screen is not evidence of clarity. The kit's own phrasing of these rules for
 its specs is the ambiguity row of
-[dor-tables.md](../../plan-critic/references/dor-tables.md) and the last bullet of the Declarative
-Style Rules in [requirements-guide.md](../../spec-driven-dev/references/requirements-guide.md).
+`references/dor-tables.md` in the `plan-critic` skill and the last bullet of the Declarative
+Style Rules in `references/requirements-guide.md` in the `plan-critic` skill.
 
 ### The four tester questions and number hygiene (testability)
 
@@ -279,13 +279,13 @@ or declared out of scope; "existing behaviour unchanged" is a valid answer. An o
 specified nor excluded is a question or a proposal, never added scope. Do not sweep objects the
 change only reads, and do not ask for paging on a list the change does not touch. The kit states
 the same sweep for its own specs in its operation-sweep row of
-[dor-tables.md](../../plan-critic/references/dor-tables.md).
+`references/dor-tables.md` in the `plan-critic` skill.
 
 ### The failure and boundary sweep (completeness)
 
 On the risky items (rules, money, states, integrations, bulk processing), run the adversarial
 protocol, its further branches and its limit check from
-[requirements-guide.md](../../spec-driven-dev/references/requirements-guide.md) (Adversarial
+`references/requirements-guide.md` in the `plan-critic` skill (Adversarial
 Scenario Generation Protocol): unauthorized actor, bad input, an unavailable dependency or AI
 model (and a model's unexpected output, where the item involves one), concurrent request, dropped
 connection, duplicates and replays, forbidden states and expired timers, what each consumer
@@ -314,7 +314,7 @@ in part, by title only or not opened: ask the person for it now, or say in that 
 that nobody asked for it.
 
 This qualifies plan-critic's quantifiable-targets row in
-[dor-tables.md](../../plan-critic/references/dor-tables.md) for requirements written by others:
+`references/dor-tables.md` in the `plan-critic` skill for requirements written by others:
 that row suits the kit's own specs, while demanding a number on every change costs authors time
 for no value.
 
@@ -351,7 +351,7 @@ among the most effective ways to surface a misunderstanding, and it costs the au
 
 ## plan-critic's requirements rows, used by reference
 
-The requirements table of [dor-tables.md](../../plan-critic/references/dor-tables.md) checks the
+The requirements table of `references/dor-tables.md` in the `plan-critic` skill checks the
 kit's own specs. Use its actors, adversarial-coverage, independent-test, operation-sweep, currency,
 ambiguity, scope and dependencies rows as procedures here, and its quantifiable-targets row as
 qualified above; its AI-behaviour row inside the failure and boundary sweep, where the item

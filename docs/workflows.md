@@ -121,7 +121,7 @@ recorded choice, deleting it when none is recorded.
 ### Keep an API request collection beside the code
 
 - **When:** A service exposes an HTTP API that QA or agents call
-- **Skill:** Core · [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](../plugins/core/skills/spec-driven-dev/references/bruno-collection.md)
+- **Skill:** Core · [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](../plugins/core/skills/post-task-review/references/bruno-collection.md)
 - **You type:** One line under `### Project rules` in your `AGENTS.md`, such as `API collection: bruno, docs/api-collection`, with its reason on the next line; then plan endpoint changes as usual. The first time, the agent asks whether to create the collection
 - **You get:** One request file per endpoint, added, edited or deleted in the same pull request as the endpoint, and a removed endpoint listed in the design's API Changes
 

@@ -130,8 +130,8 @@ Pass these lines inline, in this order. The numbers are starting values, not cal
    by path, whether your context holds anything besides this message.
 8. Empty or unreadable input returns NOT MEASURED, never an empty table.
 
-Item 2 draws on spec-driven-dev's
-[adversarial protocol](../../spec-driven-dev/references/requirements-guide.md#adversarial-scenario-generation-protocol);
+Item 2 draws on the
+adversarial protocol (`references/requirements-guide.md` in the `plan-critic` skill, "Adversarial Scenario Generation Protocol");
 the reader gets the prompts inline because it opens no file. Each prompt still needs a stated rule:
 a branch no source mentions is "unsourced", not a condition the cases owe.
 
@@ -437,7 +437,7 @@ holds it, except on an `accepted` row.
   exists to find.
 - **An orphan** is an active case that covers no condition. It is a question with plan-critic's three
   readings (obsolete, redundant, or the only record of a requirement missing from the sources:
-  [Dimension 6](../../plan-critic/references/review-dimensions.md#dimension-6--verification-coverage),
+  Dimension 6, `references/review-dimensions.md` in the `plan-critic` skill,
   case quality), addressed to the QA owner, anchored `unmatched` with the sources searched. Its
   severity follows the consequence of its worst reading, and it is never proposed for deletion: a
   test is often the one place a requirement is written down. Regression checks, risk-driven checks

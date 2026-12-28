@@ -46,7 +46,7 @@ When the design touches multiple features or external services:
 
 ## Documentation Impact
 
-The spec's Documentation Impact section, in `design.md` or in a Medium `spec.md`, lists every project doc this change updates, one row each, so that each update becomes a task or an acceptance criterion of the code task. [human-docs.md](human-docs.md) says how to find the rows and fill the table.
+The spec's Documentation Impact section, in `design.md` or in a Medium `spec.md`, lists every project doc this change updates, one row each, so that each update becomes a task or an acceptance criterion of the code task. `references/human-docs.md` in the `post-task-review` skill says how to find the rows and fill the table.
 
 ## Risk Assessment Template
 
@@ -62,7 +62,7 @@ Give every risk an id, `R-01`, `R-02` and so on. The risk table is the one place
 and the overview's Main risks cites it from there, so never renumber or reuse one.
 
 Fill `Covered by` for every risk with the check that would show its mitigation failing: one or more
-of test-planner's four methods ([Step 5](../../test-planner/SKILL.md): `automated`, `observability`,
+of test-planner's four methods (Step 5: `automated`, `observability`,
 `manual`, `accepted-unverified`), each
 followed by what it checks, or, for `accepted-unverified`, why the risk is accepted. Name a check by
 what it does, never by a `TC-` id alone: a Large spec's verification plan is written after its design

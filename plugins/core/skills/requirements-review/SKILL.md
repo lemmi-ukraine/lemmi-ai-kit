@@ -188,8 +188,7 @@ skill.
 
 ## Outputs and where they go
 
-Everything goes in the task's spec folder, laid out as spec-driven-dev's
-[spec-folder.md](../spec-driven-dev/references/spec-folder.md) lays out reviews. The slug, which
+Everything goes in the task's spec folder, laid out as `references/spec-folder.md` in the `plan-critic` skill lays out reviews. The slug, which
 the person confirms at Step 1, follows the project's slug rule and never holds a ticket key; a
 second run on one day adds `-2`, `-3`.
 
@@ -271,11 +270,11 @@ GOOD  F-2 completeness blocker, question for the analyst. Absent; it belongs aft
   copy-ready text, the verdict and resume.
 - [scripts/vocabulary.json](scripts/vocabulary.json): every closed vocabulary the report uses, read
   by the checker.
-- Linked from Core: the probe brief,
-  [scenario-probe.md](../spec-driven-dev/references/scenario-probe.md); plan-critic's requirements
-  rows, [dor-tables.md](../plan-critic/references/dor-tables.md), and its anchor rule,
-  [finding-format.md](../plan-critic/references/finding-format.md); the sweeps and the rule on
-  disagreeing sources in [requirements-guide.md](../spec-driven-dev/references/requirements-guide.md);
+- Read in other skills: the probe brief,
+  `references/scenario-probe.md` in the `plan-critic` skill; plan-critic's requirements
+  rows, `references/dor-tables.md` in the `plan-critic` skill, and its anchor rule,
+  `references/finding-format.md` in the `plan-critic` skill; the sweeps and the rule on
+  disagreeing sources in `references/requirements-guide.md` in the `plan-critic` skill;
   test-planner's grounding rules and critical-step marks in [SKILL.md](../test-planner/SKILL.md),
   its sources and agreements in
   [artifact-levels.md](../test-planner/references/artifact-levels.md), and the tables in
