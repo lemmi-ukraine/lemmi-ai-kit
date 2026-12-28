@@ -6,11 +6,16 @@ What each remaining test asserts:
 
 * `test_the_count_reads_the_same_from_a_subdirectory`: The command Step 2 prints, run as printed, counts every untracked file of the repository from the root and from a subdirectory.
 * `test_the_old_count_command_misses_the_rest_of_the_tree_from_a_subdirectory`: Planted positive: the command Step 2 printed before the pathspec counts only the directory it runs in, so the equal pair in the test above is a measurement and not a blind probe.
+* `test_the_count_reads_the_same_under_a_pathspec_setting`: With each of git's pathspec settings in the environment, alone or beside the literal one, the command Step 2 prints counts every untracked file from the root and from a subdirectory.
+* `test_the_literal_setting_turns_the_count_without_the_switch_into_zero`: Planted positive: the command Step 2 printed before the switch counts nothing under the literal setting, so the settings above reach git.
 """
 
+import os
 import shlex
 import subprocess
 from pathlib import Path
+
+import pytest
 
 _SKILL = (
     Path(__file__).resolve().parents[1]
@@ -23,6 +28,19 @@ _SKILL = (
 _STEP_2 = "### Step 2"
 _FENCE = "```"
 _OLD_COUNT_COMMAND = "git ls-files --others --exclude-standard"
+_COUNT_WITHOUT_THE_SWITCH = "git ls-files --others --exclude-standard -- :/"
+_LITERAL = "GIT_LITERAL_PATHSPECS"
+_OTHER_SETTINGS = (
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+)
+# The glob and noglob settings together are left out: git refuses every pathspec under that pair.
+_SETTINGS = (
+    (_LITERAL,),
+    *((other,) for other in _OTHER_SETTINGS),
+    *((_LITERAL, other) for other in _OTHER_SETTINGS),
+)
 
 
 def _outside_fences(lines: list[str]) -> list[tuple[int, str]]:
@@ -65,7 +83,16 @@ def _skill_text() -> str:
     return _SKILL.read_text(encoding="utf-8")
 
 
-def _git(where: Path, *args: str) -> "subprocess.CompletedProcess[str]":
+def _git(
+    where: Path, *args: str, settings: tuple[str, ...] = ()
+) -> "subprocess.CompletedProcess[str]":
+    """git in `where`, with the named pathspec settings on and every other one off."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in (_LITERAL, *_OTHER_SETTINGS)
+    }
+    env.update(dict.fromkeys(settings, "1"))
     return subprocess.run(
         ["git", "--no-optional-locks", "-C", str(where), *args],
         capture_output=True,
@@ -73,6 +100,7 @@ def _git(where: Path, *args: str) -> "subprocess.CompletedProcess[str]":
         encoding="utf-8",
         timeout=120,
         check=True,
+        env=env,
     )
 
 
@@ -111,9 +139,11 @@ def _count_arguments() -> list[str]:
     raise AssertionError("Step 2 has no fenced command")
 
 
-def _files_counted(where: Path, arguments: list[str]) -> int:
+def _files_counted(
+    where: Path, arguments: list[str], settings: tuple[str, ...] = ()
+) -> int:
     """How many names the count command prints when it runs in `where`: what `| wc -l` counts."""
-    done = _git(where, *arguments[1:])
+    done = _git(where, *arguments[1:], settings=settings)
     return len([line for line in done.stdout.splitlines() if line.strip()])
 
 
@@ -122,7 +152,7 @@ def test_the_count_reads_the_same_from_a_subdirectory(tmp_path: Path) -> None:
     from the root and from a subdirectory."""
     repo, sub = _tree_with_untracked(tmp_path)
     arguments = _count_arguments()
-    assert arguments[:2] == ["git", "ls-files"], arguments
+    assert arguments[0] == "git" and "ls-files" in arguments, arguments
     assert _files_counted(repo, arguments) == 6
     assert _files_counted(sub, arguments) == 6, (
         "the count depends on the directory it runs in"
@@ -138,3 +168,27 @@ def test_the_old_count_command_misses_the_rest_of_the_tree_from_a_subdirectory(
     old = shlex.split(_OLD_COUNT_COMMAND)
     assert _files_counted(repo, old) == 6
     assert _files_counted(sub, old) == 2
+
+
+@pytest.mark.parametrize("settings", _SETTINGS, ids="+".join)
+def test_the_count_reads_the_same_under_a_pathspec_setting(
+    tmp_path: Path, settings: tuple[str, ...]
+) -> None:
+    """With each of git's pathspec settings in the environment, alone or beside the literal one, the
+    command Step 2 prints counts every untracked file from the root and from a subdirectory."""
+    repo, sub = _tree_with_untracked(tmp_path)
+    arguments = _count_arguments()
+    assert _files_counted(repo, arguments, settings) == 6
+    assert _files_counted(sub, arguments, settings) == 6
+
+
+def test_the_literal_setting_turns_the_count_without_the_switch_into_zero(
+    tmp_path: Path,
+) -> None:
+    """Planted positive: the command Step 2 printed before the switch counts nothing under the
+    literal setting, so the settings above reach git."""
+    repo, sub = _tree_with_untracked(tmp_path)
+    before = shlex.split(_COUNT_WITHOUT_THE_SWITCH)
+    assert _files_counted(repo, before) == 6
+    assert _files_counted(repo, before, (_LITERAL,)) == 0
+    assert _files_counted(sub, before, (_LITERAL,)) == 0

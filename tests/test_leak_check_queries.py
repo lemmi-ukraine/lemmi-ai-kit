@@ -108,6 +108,13 @@ HOST = "https://h.example.test"
         pytest.param(f"{HOST}/?password=/i.{VALUE}", id="begins with a slash"),
         pytest.param(f"sed 's/?token={VALUE}/?token=***/g'", id="taken out by sed"),
         pytest.param(f"sed 's/?token=[^&]*/?token={VALUE}/g'", id="put in by sed"),
+        # zsh writes a `\\` before the `?`, `=` and `&` of an address pasted at its prompt.
+        pytest.param(f"{HOST}/\\?token\\={VALUE}", id="pasted into zsh"),
+        pytest.param(f"{HOST}/\\?a\\=b\\&pwd\\={VALUE}", id="pasted into zsh, second"),
+        pytest.param(f'{{"url": "{HOST}/\\\\?token\\\\={VALUE}"}}', id="zsh in JSON"),
+        # What opens a group of `sed` or ends a JavaScript expression hides no value by itself.
+        pytest.param(f"{HOST}/?password=\\({VALUE}", id="behind a group of sed"),
+        pytest.param(f"{HOST}/?password=$/{VALUE}", id="behind a dollar and a slash"),
     ],
 )
 def test_a_value_in_a_query_is_refused(text: str) -> None:
@@ -169,6 +176,14 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
         "sed 's/?token=[^&]*/?token=<your token>/g' sed 's/?pwd=.*/?pwd=xxxx/2'",
         "sed 's!?token=.*!?token=***!g' sed 's@?token=.*@?token=***@g' '~\\?token=~i'",
         "/\\?token=/.test(url) /&token=/gi.exec(url) m{\\?token=}i",
+        # A group of `sed`, also as JSON writes it, its `\\+` and `\\{`, and an expression that ends
+        # with `$`.
+        "sed 's/.*?token=\\([^&]*\\).*/\\1/' sed 's/.*&pwd=\\(\\w\\+\\)/\\1/'",
+        '{"run": "sed \'s/.*?token=\\\\([^&]*\\\\)/x/\'"}',
+        "sed 's/.*?secret=[a-z]\\{8\\}/x/' sed 's/.*&token=\\d\\+//'",
+        "/\\?token=$/.test(url) /&pwd=$/i.exec(url)",
+        # An expression, and a variable, behind the `=` that zsh writes.
+        "\\?token\\=([^&]+) \\?pwd\\=.* \\?secret\\=$SECRET \\?token\\=<token>",
         # Types and code.
         "function send(token?: string, password?: string): void {}",
         "type Login = { token?: string; secret?: string | null }",
@@ -253,7 +268,6 @@ def test_the_limit_on_values_in_a_query_is_true() -> None:
         (":name", f"?password=:{VALUE}"),
         ("@Name", f"?password=@{VALUE}"),
         ("regular expression", f"?password=.+{VALUE}"),
-        ("\\?token\\=", f"\\?token\\={VALUE}"),
         ("&#38;token=", f"?a=b&#38;token={VALUE}"),
     ):
         assert shown in said and reasons(f"{HOST}/{value}".encode()) == {}, shown
