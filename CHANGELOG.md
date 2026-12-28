@@ -40,7 +40,7 @@ blocks.
 ### SKILL-MODIFIED: three doc pages name the worktrees taken for a listed service's, and the plan review says which plans are finished
 - **What:** the pages on a team project now say that two linked worktrees that looked excluded are a listed service's: one that is itself the folder the team map lists, and one of a bare repository kept as that folder's `.git`; a git folder elsewhere counts as a separate case only when it is not named `.git`. The limits of the path check in `docs/working-on-the-kit.md` now say that an erase-line code is refused like a colour code, and name what passes unsaid before: a home path written with backslashes and no drive letter, and a folder name that holds a bar, an angle bracket or a backtick. `plan-critic` Dimension 4 says how to tell a finished plan from an unfinished one.
 - **Why:** run against the code, the old sentences were wrong for those worktrees and for the erase-line code; and the plan review's search lists finished plans too, with nothing to tell them apart.
-- **Files:** `plugins/core/README.md`, `docs/working-as-a-team.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/plan-critic/references/review-dimensions.md`, `docs/upstream-sync.toml`
+- **Files:** `plugins/core/README.md`, `docs/working-as-a-team.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/plan-critic/references/review-dimensions.md`, `docs/upstream-sync.toml`; a new build stamp in both of Core's manifests
 - **Affected workflows:** `plan-critic`; no code and no behavior changes.
 - **Adopter action:** none.
 
