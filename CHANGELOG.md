@@ -37,6 +37,14 @@ blocks.
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: a test run started in the kit's repository removes its own `--basetemp` folder when it ends green
+- **What:** `pyproject.toml` sets `tmp_path_retention_policy = "failed"`, so pytest removes the folder of each test that passed, and a new root `conftest.py` removes the whole folder after a green run, or after any run under `none`. The test commands in `AGENTS.md` and `docs/working-on-the-kit.md` no longer end in `&& rm -rf`. Without `--basetemp`, a green run now removes its default folder too, where pytest kept the last three.
+- **Why:** removing the folder in the command that ends green was a written rule and nothing more. A count on 2026-12-27 found 683 leftover folders holding 66.9 GB on one machine, most of them made by the kit's own suite. pytest never removes a folder that `--basetemp` names, and with one given its `none` setting removes nothing, although its documentation says it removes after each test (read in the source of 9.1.1, tried on 9.1.1 and 9.2.0).
+- **Limits:** a red run keeps the folders of its failed, skipped and xfail tests and the shared ones: 756 MB after the whole suite with 34 tests failing. A run that is killed keeps what had not been removed yet. A file that something else writes into the folder, a `--junitxml` report for one, goes with it on green. Not tried on Windows.
+- **Files:** `conftest.py` (new), `tests/test_basetemp_cleanup.py` (new), `pyproject.toml`, `AGENTS.md`, `docs/working-on-the-kit.md`
+- **Affected workflows:** test runs in this repository; nothing that ships in a pack
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: the stacked pull request page gives `gh stack link` its base, and says what unlocks a base and why `git cherry` misses a landed commit
 - **What:** in `.ai/git-stacked-pr-workflow.md`,
   - `gh stack init` and `gh stack link` always get `--base <trunk>`. Without it both take the branch that the clone's `origin/HEAD` names, and in a clone of another checkout that is the branch that was checked out there;

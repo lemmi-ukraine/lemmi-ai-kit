@@ -12,6 +12,13 @@
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: a test run started in the kit's repository removes its own `--basetemp` folder when it ends green
+- **What:** `pyproject.toml` sets `tmp_path_retention_policy = "failed"`, and a new root `conftest.py` removes the whole folder after a green run, or after any run under `none`. The test commands in `AGENTS.md` and `docs/working-on-the-kit.md` no longer end in `&& rm -rf`.
+- **Why:** the rule to remove the folder was text only, and a count on 2026-12-27 found 683 leftover folders holding 66.9 GB on one machine, most of them made by the kit's own suite.
+- **Limits:** a red run keeps the folders of its failed, skipped and xfail tests and the shared ones. A killed run keeps what had not been removed yet. Not tried on Windows. `_tmp_path_factory` and `_basetemp` are private names of pytest: if a release renames them the hook does nothing, and the green case of `tests/test_basetemp_cleanup.py` turns red.
+- **Files:** `conftest.py` (new), `tests/test_basetemp_cleanup.py` (new), `pyproject.toml`, `AGENTS.md`, `docs/working-on-the-kit.md`
+- **Affected workflows:** test runs in this repository
+
 ### SKILL-MODIFIED: the stacked pull request page gives `gh stack link` its base, and says what unlocks a base and why `git cherry` misses a landed commit
 - **What:** in `.ai/git-stacked-pr-workflow.md`,
   - `gh stack init` and `gh stack link` always get `--base <trunk>`. Without it both take the branch that the clone's `origin/HEAD` names, and in a clone of another checkout that is the branch that was checked out there;
