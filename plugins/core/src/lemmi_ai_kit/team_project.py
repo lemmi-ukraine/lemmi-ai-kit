@@ -1500,11 +1500,11 @@ def _with_own_folder(folder: Path, service: Service) -> Service:
             return service
     except CouldNotMeasure:
         return service  # The writes stop there, so nothing is kept.
-    return replace(
-        service,
-        detail="sessions there use its own .ai/ folder for lessons and usage, not the team "
-        "project's (not counted as left)",
+    own = (
+        "sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)"
     )
+    return replace(service, detail="; ".join(filter(None, (service.detail, own))))
 
 
 def _service_line(service: Service) -> str:

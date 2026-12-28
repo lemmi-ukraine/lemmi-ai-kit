@@ -1380,6 +1380,22 @@ def test_a_split_list_of_files_is_not_taken_for_the_whole_list(
     assert service_line(run) == SPLIT, run.out
 
 
+def test_the_line_on_a_split_list_stays_beside_the_one_on_an_own_ai_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    git(tmp_path, "clone", "-q", str(shared(tmp_path)), str(orders))
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    git(orders, "update-index", "--split-index")
+    (orders / ".ai" / "unknown").mkdir(parents=True)
+    run = cli(capsys, "status", project)
+    assert service_line(run) == (
+        f"{SPLIT}; sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)"
+    ), run.out
+
+
 def test_a_clone_of_a_repository_with_no_commit_lacks_no_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
