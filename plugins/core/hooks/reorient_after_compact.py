@@ -1052,7 +1052,8 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return ""
     main = main_worktree(project)
     launched = environ.get("CLAUDE_PROJECT_DIR")
-    if main is None:  # the start folder first, as in a linked worktree, then its kit project
+    if main is None:
+        # the start folder first, as in a linked worktree, then its kit project
         folders = list(dict.fromkeys([project, kit_folder(project, launched)]))
     elif _kp_own(main):  # the main worktree is a kit project of its own
         folders = [project, main]
