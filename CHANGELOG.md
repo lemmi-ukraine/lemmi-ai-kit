@@ -42,6 +42,26 @@ blocks.
 - **Why:** with `GIT_LITERAL_PATHSPECS` set, git read the pathspec `:/` as a file name, so the count was 0 however many untracked files there were (0 of 6 in a test repository, git 2.54) and Step 2 then chose the stash command that takes untracked files along. With the glob or the ignore-case setting beside it, git refused the command and the pipe still printed 0.
 - **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `tests/test_branch_switch_stash_scope_wording.py`, `docs/upstream-sync.toml`, both Core manifests (build stamp), `.ai/ai-changelog.md`, `CHANGELOG.md`.
 - **Affected workflows:** `branch-switch`, Step 2.
+
+### INFRA-MODIFIED: `team-project preflight` finds an address pasted into zsh and the lower part of an SSH2 or PuTTY key file, and no longer stops on a `sed` group or a JavaScript test of an address
+- **What:**
+  - a value in the query of an address is found also when a `\` stands before the `=`, as zsh writes an address pasted at its prompt (`\?token\=`), two as JSON writes it. The limit that `preflight` printed for it is gone;
+  - the END line of an SSH2 private key and the `Private-Lines`, `Private-MAC` and `Private-Hash` lines of a PuTTY key file are refused as a private key block, so a file that has lost the first line of its key is stopped;
+  - a group of `sed` in the place of a value in a query, and a JavaScript expression that reads one and ends with `$`, pass: neither is a value.
+- **Why:** `preflight` let a value or a part of a key go out in the first two cases, and ordinary code stopped a push in the third.
+- **Limits:**
+  - a PEM or PGP key that has lost its BEGIN line is still not found;
+  - the session report masks an SSH2 or PuTTY key from its first line to its last, as before, and not the lower part alone.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `secret_forms.py`, `team_project.py` (docstring), `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`
+- **Affected workflows:** publishing a team project (`kit-setup`), which runs `preflight`.
+- **Adopter action:** none.
+
+
+### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
+- **What:** `branch-switch`'s `pre_switch_backup.py` makes `untracked-inventory.txt` of the whole work tree, with names from its top, wherever in the tree it is started. It does so with `GIT_LITERAL_PATHSPECS` set too.
+- **Why:** `git ls-files` by itself lists only what is below the folder it runs in, so a switch made from a subfolder left the untracked files above and beside it out of the record, while the script said it saved their names. In a trial repository with four untracked files, the listing made from a subfolder named two.
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `tests/test_branch_switch_backup.py`, `docs/upstream-sync.toml`, Core's two manifests
+- **Affected workflows:** `branch-switch`, its mandatory backup
 - **Adopter action:** none.
 
 ### INFRA-MODIFIED: the README no longer says what a release brings
