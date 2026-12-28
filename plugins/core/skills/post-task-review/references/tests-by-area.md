@@ -45,8 +45,9 @@ In several repositories each one has its own area, its own answer on CI and its 
 ## 3. Does CI run the rest?
 
 Look once, when you first need the answer. `AGENTS.md` may hold it already: `Tests in CI: all, by …`. Take that line while no file it names has
-changed since its date (`git log --first-parent -1 --format=%cs -- <files>`), for the paths and branches it speaks of; for any other change the
-answer is `none`. A line that names no file counts only when a person told it. No line that counts: search.
+changed since its date (`git log --first-parent -1 --format=%cs -- <files>`; the command prints a day only, so a change on that very day counts
+as changed, and you look again), for the paths and branches it speaks of; for any other change the answer is `none`. A line that names no file
+counts only when a person told it. No line that counts: search.
 
 ```bash
 git ls-files ':/.github/workflows' ':/.gitlab*' ':/*azure-pipelines*' ':/.circleci' ':/*Jenkinsfile*' ':/*bitbucket-pipelines*' ':/.buildkite' ':/.travis.yml' ':/.teamcity' ':/*buildspec*' ':/*cloudbuild*' ':/.woodpecker*' ':/.drone.yml'
