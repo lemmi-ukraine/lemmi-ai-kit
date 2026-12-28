@@ -12,10 +12,12 @@ branch that stands on another one names that branch as the one argument: else th
 this change. Chosen are:
 - every changed test file, every test file that holds the name of one, and every test file that imports a changed
   Python file, step by step, but not through `cli.py`, which imports every command;
-- every test file that holds the name of such a file, of its command or of its skill, and every one that imports a
-  helper module of `tests/` that holds one;
+- every test file that holds the name of such a file, of its command, of its skill or of the folder of a program
+  that a pack bundles, and every one that imports a helper module of `tests/` that holds one. Its package names
+  `__main__.py`, which imports `cli.py`: so a change to `cli.py` brings the tests that start `python -m lemmi_ai_kit`;
 - every test file with the mark `whole_surface`, because those read all shipped text and name no file;
 - `test_commit_message_hygiene.py`, because no changed file stands for a commit message;
+- `test_upstream_sync_notes.py` when a skill changed, because it reads the history of every skill and names none;
 - `test_skill_script_tests.py`, which starts the tests that live inside the packs, when a skill is reached or
   one of those tests holds such a name.
 This script and its own test do not count as tests that hold a name.
@@ -24,7 +26,8 @@ The whole suite runs when something changed that this script cannot follow (`_SH
 file that is no Markdown page and that no test names.
 
 It reads names and imports, not behaviour. A test that reaches the changed code in another way is not chosen: the
-pipeline finds that one. The recipe is docs/working-on-the-kit.md's, "Tests that read every shipped file".
+pipeline finds that one. So is a test that starts a command of two words, such as `lint body` for `body_lint.py`:
+it holds no name of the module. The recipe is docs/working-on-the-kit.md's, "Tests that read every shipped file".
 """
 
 import ast
@@ -41,9 +44,13 @@ _SHARED = re.compile(
 _TEST = re.compile(r"tests/(?!fixtures/)(?:.*/)?test_[^/]+\.py")
 _SKILL = re.compile(r"plugins/[^/]+/skills/([^/]+)/")
 _FIXTURE = re.compile(r"tests/fixtures/([^/]+)")
-_NAMELESS = ("SKILL.md", "README.md", "__init__.py")  # the folder names these
+# A program that a pack bundles: its tests name the folder, such as `fff`, and check each file by its digest.
+_VENDOR = re.compile(r"plugins/[^/]+/vendor/([^/]+)/")
+# The folder names these; `python -m <package>` runs the package's __main__.py.
+_NAMELESS = ("SKILL.md", "README.md", "__init__.py", "__main__.py")
 _SKILL_TESTS = "tests/test_skill_script_tests.py"
 _MESSAGE_TESTS = "tests/test_commit_message_hygiene.py"
+_SYNC_NOTE_TESTS = "tests/test_upstream_sync_notes.py"
 _IN_PACK = re.compile(
     r"plugins/[^/]+/skills/(?:.*/)?test_[^/]+\.py"
 )  # what _SKILL_TESTS starts
@@ -57,8 +64,8 @@ def own_names(path: str) -> set[str]:
     # `load_manifest` names manifest.toml, and the command `team-docs` is team_docs.py.
     stem = name.removesuffix(".py").removesuffix(".toml")
     names = {name, stem, stem.replace("_", "-")}
-    if fixture := _FIXTURE.match(path):
-        names.add(fixture[1])
+    if folder := _FIXTURE.match(path) or _VENDOR.match(path):
+        names.add(folder[1])
     return names
 
 
@@ -155,6 +162,8 @@ def choose(
             chosen[path] = "reads every shipped file"
         elif path == _MESSAGE_TESTS:
             chosen[path] = "reads the commit messages"
+        elif path == _SYNC_NOTE_TESTS and any(_SKILL.match(item) for item in changed):
+            chosen[path] = "reads the sync note of each changed skill"
         elif path == _SKILL_TESTS and any(_SKILL.match(item) for item in found):
             chosen[path] = "starts the tests inside the packs"
         elif path == _SKILL_TESTS and in_pack:

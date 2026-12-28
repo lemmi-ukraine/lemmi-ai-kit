@@ -349,6 +349,46 @@ def test_a_module_is_found_by_its_file_name_its_command_and_what_imports_it() ->
     }
 
 
+def test_a_change_to_the_command_line_brings_the_tests_that_start_the_package() -> None:
+    # `python -m lemmi_ai_kit` runs __main__.py, which imports cli.py: such a test names neither file.
+    modules = {
+        f"{_PACKAGE}/cli.py": "def main() -> int:\n    return 0\n",
+        f"{_PACKAGE}/__main__.py": "from lemmi_ai_kit.cli import main\n",
+    }
+    sources = {
+        "tests/test_by_cli.py": "from lemmi_ai_kit import cli\n",
+        "tests/test_by_package.py": "run([sys.executable, '-m', 'lemmi_ai_kit', '--version'])\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area([f"{_PACKAGE}/cli.py"], sources, modules)
+
+    assert chosen == {
+        "tests/test_by_cli.py": "imports cli",
+        "tests/test_by_package.py": "names lemmi_ai_kit",
+    }
+
+
+def test_a_bundled_program_brings_the_tests_that_name_its_folder() -> None:
+    # The marked test holds the program's file name, so the change is not one that no test names; the test of
+    # the digests holds only the folder's name.
+    sources = {
+        "tests/test_digests.py": "SUMS = VENDOR / 'pltool' / 'SHA256SUMS'\n",
+        "tests/test_surface.py": (
+            "import pytest\n\npytestmark = pytest.mark.whole_surface\n"
+            "NAMES = ['pltool-mcp-x86_64-linux']\n"
+        ),
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area(["plugins/core/vendor/pltool/pltool-mcp-x86_64-linux"], sources)
+
+    assert chosen == {
+        "tests/test_digests.py": "names pltool",
+        "tests/test_surface.py": "reads every shipped file",
+    }
+
+
 def test_a_skill_page_brings_its_tests_the_marked_ones_and_the_commit_message_test() -> (
     None
 ):
@@ -368,6 +408,23 @@ def test_a_skill_page_brings_its_tests_the_marked_ones_and_the_commit_message_te
         "tests/test_skill.py": "names planted-skill",
         "tests/test_skill_script_tests.py": "starts the tests inside the packs",
         "tests/test_surface.py": "reads every shipped file",
+    }
+
+
+def test_a_changed_skill_brings_the_test_of_the_sync_notes() -> None:
+    # That test reads the history for a patch to a skill taken from upstream with no later sync note, and names
+    # no skill.
+    sources = {
+        "tests/test_skill.py": "SKILL = 'planted-skill'\n",
+        "tests/test_upstream_sync_notes.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area(["plugins/core/skills/planted-skill/SKILL.md"], sources)
+
+    assert chosen == {
+        "tests/test_skill.py": "names planted-skill",
+        "tests/test_upstream_sync_notes.py": "reads the sync note of each changed skill",
     }
 
 
@@ -564,6 +621,17 @@ _PLANTED = [
         [("plugins/core/hooks/claude-code", "-hooks.json")],
         ["test_hook_registration.py"],
     ),
+    # Three more, planted on 2026-12-28: a wrong version in `--version`, a skill patch committed with no sync
+    # note, and a byte added to a bundled program.
+    ([("cl", "i.py")], ["test_version_source.py", "test_git_hook_environment.py"]),
+    (
+        [("plugins/core/skills/plan-", "critic/SKILL.md")],
+        ["test_upstream_sync_notes.py"],
+    ),
+    (
+        [("plugins/core/vendor/fff/fff-mcp-x86_64-apple-", "darwin")],
+        ["test_fff.py", "test_interpreter_traps.py"],
+    ),
 ]
 
 
@@ -576,7 +644,7 @@ def _real_path(parts: tuple[str, str]) -> str:
 
 @pytest.fixture(scope="module")
 def tree() -> tuple[dict[str, str], dict[str, str]]:
-    """The texts `choose` reads, from this checkout, read once for the eleven cases."""
+    """The texts `choose` reads, from this checkout, read once for all the planted cases."""
     return affected_tests.read(_REPO_ROOT)
 
 
