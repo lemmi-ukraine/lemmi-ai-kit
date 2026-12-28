@@ -12,6 +12,20 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
+- **What:**
+  - `parallel-session-safety`, `references/shared-index-protocol.md` 12l: a dirty path is attributed to a session from its own dated start record or from a call in its transcript that wrote the path. A new paragraph says how to find such a call: search the Bash commands of the sessions and their sub-agents, beside their Write and Edit calls, for the file's name, and take its folder from the call's `cd` or working folder; print the time, the tool and the write form, never the command; a call that only reads proves nothing, and a sweep over a folder names only a candidate;
+  - `orchestrate`, `references/reading-returns.md`: the check that a read-only worker wrote nothing lists `cp`, `mv`, `tee` and the calls that edit in place (`sed -i`, `perl -i`, a Python script that writes) beside redirects;
+  - the kit's `AGENTS.md`: an install copies the working tree only from a marketplace added from a local folder; one added from GitHub fills the cache from `main` or the tag it was pinned to, so an edit reaches it once merged, and a pin once released under a new tag. Under the rule that keeps sources anonymous, "a consumer project" names nobody and may stay;
+  - `docs/working-on-the-kit.md`: a reader that answers exit 2 for a file it cannot read catches `UnicodeDecodeError` beside `OSError`, and `errors="replace"` is no cure;
+  - `docs/authoring-a-pack.md` cites `671ee40b`, the commit a fresh clone holds, in place of `386a507`.
+- **Why:** a check that read only redirects and Write and Edit calls missed files written by `sed -i`, `cp` or a script: in a trial on a file whose writers were known, every write went through Bash and none through a Write or Edit call. `AGENTS.md` said that an install copies the working tree, which is false for a marketplace added from GitHub. A reader that caught only `OSError` ended in a traceback with exit 1 on a UTF-16 file, and with `errors="replace"` the same file read as one with no rows and the check passed.
+- **Limits:**
+  - a script that builds the path from parts shows no write form, so its writer stays "owner unknown";
+  - the fault the guide names in `review_core.py --matrix` is not repaired here; the session that holds that file takes it.
+- **Files:** `plugins/orchestration/skills/parallel-session-safety/references/shared-index-protocol.md`, `plugins/orchestration/skills/orchestrate/references/reading-returns.md`, `AGENTS.md`, `docs/working-on-the-kit.md`, `docs/authoring-a-pack.md`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json` stamps, `.ai/improvement-hypotheses.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `parallel-session-safety` (who made a dirty path), `orchestrate` (whether a read-only worker wrote anything)
+
 ### SKILL-MODIFIED: a fidelity reader of a lessons clean-up takes about 35 promoted entries, not 70
 - **What:** `consolidation-critic` C6 and `learning-consolidator`'s Delegated Promotion take one fresh reader per about 35 promoted entries, on the owner's decision of 2026-12-27. The critic's page stays 404 lines.
 - **Why:** the drain of 2026-12-25 measured that packs of about 65 lessons missed gaps that packs of about 33 found (68 in 195 lessons read only once, 17 misleading).
