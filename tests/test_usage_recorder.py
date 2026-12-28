@@ -533,21 +533,21 @@ def test_switched_off_during_a_run_it_stops_before_the_next_session(
     assert [(r["session"], r["measured"]) for r in place.records()] == [(_B, False)]
 
 
+@pytest.mark.parametrize("started_in", ["main folder", "worktree"])
 @pytest.mark.parametrize("where", ["../beside", ".claude/worktrees/w1"])
-def test_a_worktree_switched_off_is_counted_by_no_start(
-    place: _Place, where: str
+def test_a_switch_in_a_worktree_is_not_read(
+    place: _Place, where: str, started_in: str
 ) -> None:
     """`collect = false` in the worktree's own `.ai/kit-usage.toml`, not in the main folder's:
-    neither a start there nor one in the main folder counts the worktree's sessions."""
+    the switch is read in the ledger's folder alone, so a start in either counts both."""
     worktree = _worktree(place, where)
     (worktree.project / ".ai").mkdir()
     (worktree.project / ".ai/kit-usage.toml").write_text("collect = false\n")
     place.session(_A, "Bash")
-    worktree.session(_B, "Read")
-    worktree.start()
-    assert not (place.project / ".ai/usage").exists()
-    place.start()
-    assert [r["session"] for r in place.records()] == [_A]
+    worktree.session(_B, "Read", quiet=2 * _HOUR)
+    done = (place if started_in == "main folder" else worktree).start()
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert [r["session"] for r in place.records()] == [_B, _A]
 
 
 def test_a_switch_in_the_main_folder_holds_for_a_start_in_a_worktree(
@@ -564,31 +564,46 @@ def test_a_switch_in_the_main_folder_holds_for_a_start_in_a_worktree(
     assert not (worktree.project / ".ai/usage").exists()
 
 
-def test_a_worktree_of_a_teams_service_switched_off_counts_nothing(
-    tmp_path: Path,
+@pytest.mark.parametrize("switched_off", [True, False])
+def test_the_team_projects_switch_holds_for_a_worktree_of_a_service(
+    tmp_path: Path, switched_off: bool
 ) -> None:
-    """The team's ledger takes the sessions of a service's worktree, unless the worktree says no."""
+    """The team's ledger takes the sessions of a service's worktree, and the team project's
+    `.ai/kit-usage.toml` is the one read; the service and its worktree hold no `.ai/`."""
     team = team_layout(tmp_path / "team")
+    if switched_off:
+        (team / ".ai/kit-usage.toml").write_text("collect = false\n")
     orders = team / "orders"
     who = ("-c", "user.name=a", "-c", "user.email=a@example.invalid")
     git = ("git", "-C", str(orders), *who)
     subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
     folder = (tmp_path / "orders-worktree").resolve()
     subprocess.run([*git, "worktree", "add", "-q", "--detach", str(folder)], check=True)
-    (folder / ".ai").mkdir()
-    (folder / ".ai/kit-usage.toml").write_text("collect = false\n")
     home = tmp_path / "home"
     worktree = _Place(folder, _store(home, folder), home)
     worktree.session(_A, "Bash")
     done = worktree.start()
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
-    assert not (team / ".ai/usage").exists()
-    assert not (folder / ".ai/usage").exists()
+    counted = [r["session"] for r in read_ledger(team).records]
+    assert counted == ([] if switched_off else [_A])
+    assert not (folder / ".ai").exists()
+
+
+def test_a_start_in_a_worktree_without_the_kit_counts_in_the_main_folder(
+    place: _Place,
+) -> None:
+    """`.ai/` is not committed, so the worktree holds none: the kit is found in the main folder."""
+    worktree = _worktree(place, "../beside")
+    worktree.session(_B, "Read")
+    done = worktree.start()
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert [r["session"] for r in place.records()] == [_B]
+    assert not (worktree.project / ".ai").exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the stand-in git is a shell script")
-@pytest.mark.parametrize("where", ["no kit", "switched off", "the kit"])
-def test_git_runs_only_where_the_counter_may_count(
+@pytest.mark.parametrize("where", ["no kit", "the kit"])
+def test_git_runs_only_where_the_kit_is(
     place: _Place, tmp_path: Path, where: str
 ) -> None:
     """A stand-in `git` first on the hook's PATH notes each call; the last row shows it sees one."""
@@ -602,25 +617,26 @@ def test_git_runs_only_where_the_counter_may_count(
     stand_in.chmod(0o755)
     if where == "no kit":
         (place.project / ".ai").rmdir()
-    if where == "switched off":
-        (place.project / ".ai/kit-usage.toml").write_text("collect = false\n")
     place.session(_A, "Bash")
     done = place.start(PATH=f"{folder}{os.pathsep}{os.environ['PATH']}")
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
     assert calls.exists() is (where == "the kit")
 
 
+@pytest.mark.parametrize(
+    "helper_path", ["subagents/agent-a1.jsonl", "subagents/workflows/wf_r1/agent-a1.jsonl"]
+)
 def test_what_helpers_wrote_after_the_record_makes_the_session_due(
-    place: _Place,
+    place: _Place, helper_path: str
 ) -> None:
-    """Claude Code keeps a helper's transcript under `<session>/subagents/`, and the main
-    transcript can stay quiet while the helpers work on. They wrote after the record: due once
-    they were quiet for ten minutes too."""
+    """Claude Code keeps a helper's transcript under `<session>/subagents/`, a Workflow run's
+    deeper, and the main transcript can stay quiet while the helpers work on. They wrote after
+    the record: due once they were quiet for ten minutes too."""
     now = time.time()
     place.session(_A, "Bash", quiet=2 * _HOUR)
     at = datetime.fromtimestamp(now - _HOUR, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     recorded: dict[str, object] = {"type": SESSION_TYPE, "session": _A, "at": at}
-    helper = place.store / _A / "subagents" / "agent-a1.jsonl"
+    helper = place.store / _A / helper_path
     helper.parent.mkdir(parents=True)
     helper.write_text("{}\n")
 
@@ -632,6 +648,30 @@ def test_what_helpers_wrote_after_the_record_makes_the_session_due(
     assert due(2 * _HOUR) == []
     assert due(20 * 60) == [_A]
     assert due(5 * 60) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a right on Windows")
+def test_a_link_below_the_sessions_folder_is_not_followed(
+    place: _Place, tmp_path: Path
+) -> None:
+    """A link to a file and one to a folder, each written before the record, to what changed
+    after it: the links' own times count, so the session is not due."""
+    now = time.time()
+    place.session(_A, "Bash", quiet=2 * _HOUR)
+    at = datetime.fromtimestamp(now - _HOUR, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recorded: dict[str, object] = {"type": SESSION_TYPE, "session": _A, "at": at}
+    other = tmp_path / "other"
+    (other / "inside").mkdir(parents=True)
+    for file in (other / "agent-x.jsonl", other / "inside" / "agent-y.jsonl"):
+        file.write_text("{}\n")
+        os.utime(file, (now - 20 * 60, now - 20 * 60))
+    helpers = place.store / _A / "subagents"
+    helpers.mkdir(parents=True)
+    (helpers / "agent-x.jsonl").symlink_to(other / "agent-x.jsonl")
+    (helpers / "workflows").symlink_to(other / "inside", target_is_directory=True)
+    for link in helpers.iterdir():
+        os.utime(link, (now - 2 * _HOUR, now - 2 * _HOUR), follow_symlinks=False)
+    assert usage_recorder.due_sessions([place.store], _NOW, [recorded], now) == []
 
 
 def test_a_start_with_nothing_to_count_writes_nothing(place: _Place) -> None:

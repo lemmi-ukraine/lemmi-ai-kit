@@ -19,9 +19,9 @@ leaves whole records only, the rest to the next start.
 - **Nothing is shared.** The next hand-off, close or sweep shares what the ledger holds. A share
   from here would leave a file to be committed that nobody asked for.
 - **Off** with `collect = false` in `.ai/kit-usage.toml` (`collects`), read in the ledger's
-  folder, in the folder the session opens in and in each worktree (`_switched_on`); in a folder
-  whose project holds no `.ai/`, where git is not even started (`_kit_nearby`); and where a link
-  stands in the place of what it writes (`_linked`).
+  folder alone: the main folder, in a team the team project, never a worktree or a service; in a
+  folder whose project holds no `.ai/`, where git is not even started (`_kit_nearby`); and where
+  a link stands in the place of what it writes (`_linked`).
 
 It prints nothing, writes nothing while no session is due, and never fails a session's start.
 """
@@ -45,7 +45,6 @@ from typing import cast
 
 from lemmi_ai_kit.checks import marks_a_project
 from lemmi_ai_kit.scaffold import _SELF_IGNORING  # pyright: ignore[reportPrivateUsage]
-from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_commands import (
     _clock,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
@@ -106,17 +105,6 @@ def collects(folder: Path) -> bool:
     return data.get(COLLECT_KEY, True) is True
 
 
-def _switched_on(folder: Path) -> bool:
-    """`collects` of `folder` and of its project, which can be another folder (`sweep_place`):
-    the switch holds where it is written, in a worktree too, not only in the ledger's folder. A
-    project that cannot be resolved counts as off, as a file that cannot be read does."""
-    try:
-        own = sweep_place(folder, ".")
-    except CouldNotMeasure:
-        return False
-    return all(map(collects, dict.fromkeys((folder, own.kit, own.ledger))))
-
-
 def _kit_nearby(folder: Path) -> bool:
     """Whether `folder`'s project, or the same folder in the main folder of the worktree that
     holds it, has `.ai/`, read from git's files with no git run: elsewhere the counter writes
@@ -159,21 +147,13 @@ def _places(folder: Path) -> list[Path]:
     return places if kept else [folder]
 
 
-def _store_name(place: Path) -> str:
-    """The name of `place`'s transcript folder: Claude Code names each by its path, with `-` for
-    every sign but a letter or a digit."""
-    return re.sub(r"[^A-Za-z0-9]", "-", str(place))
-
-
-def _stores(own: Path, places: Iterable[Path], off: Iterable[Path] = ()) -> list[Path]:
-    """The transcript folders of `places`, `own` among them, but those of the places `off`, which
-    are switched off. A worktree that `claude --worktree` made and removed again is in no list of
-    git's, so its folder is found by its name."""
-    names = [_store_name(place) for place in places]
+def _stores(own: Path, places: Iterable[Path]) -> list[Path]:
+    """The transcript folders of `places`, `own` among them. Claude Code names each by its path,
+    with `-` for every sign but a letter or a digit. A worktree that `claude --worktree` made and
+    removed again is in no list of git's, so its folder is found by that name."""
+    names = [re.sub(r"[^A-Za-z0-9]", "-", str(place)) for place in places]
     removed = own.parent.glob(f"{names[0]}--claude-worktrees-*")
-    found = dict.fromkeys([own, *(own.parent / name for name in names), *removed])
-    left_out = {_store_name(place) for place in off}
-    return [store for store in found if store.name not in left_out]
+    return list(dict.fromkeys([own, *(own.parent / name for name in names), *removed]))
 
 
 def _linked(folder: Path, *written: str) -> bool:
@@ -220,7 +200,7 @@ def _written_at(at: object) -> float:
 def _changed(transcript: Path) -> float:
     """When the session last wrote: its transcript, or a file under `<session>/` beside it,
     where Claude Code keeps what the session's helpers write, also after the transcript's last
-    line. A link there is not followed."""
+    line. A link below `<session>/` is not followed."""
     newest = transcript.stat().st_mtime
     for top, _, files in os.walk(transcript.with_suffix("")):
         for name in files:
@@ -310,10 +290,7 @@ def record_ended(event: Mapping[str, object], now: float) -> None:
         and isinstance(where, str)
     ):
         return
-    opened = Path(where).resolve()
-    if not _switched_on(opened):
-        return
-    places = _places(opened)
+    places = _places(Path(where).resolve())
     folder = places[0]
     place = sweep_place(folder, ".")
     ledger = place.ledger
@@ -322,10 +299,11 @@ def record_ended(event: Mapping[str, object], now: float) -> None:
     if _linked(ledger, *LEDGER_FILES) or _linked(place.kit, RECORDER_OUTPUT):
         return
     place = replace(place, output=place.kit / RECORDER_OUTPUT)
-    off = [other for other in places[1:] if not _switched_on(other)]
-    stores = _stores(Path(transcript).parent, places, off)
-    # With no session due nothing is written, not even the ignore file or the lock; what a
-    # stopped run left is removed all the same.
+    stores = _stores(Path(transcript).parent, places)
+    # With no session due nothing is written, not even the ignore file or the lock. What a
+    # stopped run left is removed below, under the lock, which keeps a count still going from a
+    # subfolder, with the same output folder, safe; where git does not ignore the ledger it stays,
+    # ignored by its own `.gitignore`.
     if not os.path.lexists(place.output) and not due_sessions(
         stores, current, read_ledger(ledger).records, now
     ):
