@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team name its own close steps in `.ai/team-kit.toml` and printing each matching one as a `Project step` line right above the last closing line, we expect the agent's report at the close to say what came of each such step, because the sentence stands where every finished task ends and asks for exactly that.
+- **Signal:** The `Project step (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes whose report says what came of the step. There is no baseline, because no close step existed before. Confirmed: at least 3 closes with a `Project step` line, and in at least 9 of 10 of them the report says what came of it. Refuted: a line printed and nothing said about it in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets a close step or a reminder, and the block in three files is code to keep; or a team lists a step for every change and nobody reads the lines.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+
 ### [INFRA-ADDED] the retrospective and the lesson consolidation move into a pack of their own, Learning
 - **Category:** Cognitive Load
 - **Hypothesis:** By moving the retrospective, the consolidation and the two skills they run out of Core into a pack of their own, we expect a session with Core alone to carry 2,669 fewer characters of skill descriptions without losing a lesson, because saving lessons and the session reader stay in Core and only the four descriptions leave its list.
