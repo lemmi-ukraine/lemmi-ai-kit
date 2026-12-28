@@ -2747,8 +2747,8 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
     hint = (
-        " (a pattern is not expanded: give the folder, or name each file, a deleted one until its "
-        "removal is committed, then leave it out; "
+        " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
+        "without quotes the shell leaves deleted files out)"
     )
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
@@ -3048,8 +3048,8 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
     hint = (
-        "check the name, and leave a deleted file out once its removal is committed, or give a "
-        "folder above it"
+        "check the name, or give a folder above it; a file whose removal is committed is taken "
+        "with --finished, where the commit the size is measured from holds it"
     )
     _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
     _git(root, "add", "-A")
@@ -5502,15 +5502,19 @@ def test_row1_task_paths_that_never_count_are_0_lines_in_one_repository(
     )
 
 
-def test_rows3_to_5_one_repository_with_a_base_is_measured_whatever_it_shows(
+def test_rows3_and_4_with_a_base_are_0_lines_and_row5_says_nothing_differs(
     tmp_path: Path,
 ) -> None:
-    """Tests alone, with the right base given, are measured and are 0."""
+    """Tests alone, with the right base given, are measured and are 0. Nothing at all differing from
+    a base by hand is a wrong base, which cannot be measured, not 0 lines."""
     root = _seeded_origin(tmp_path, "repo")
     base = _head(root, "origin/main")
     measured = f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
     # Row 5: no change.
-    assert _size_line(_finished(root, "--base", base)) == measured
+    assert _size_line(_finished(root, "--base", base)) == (
+        f"Size: could not measure: nothing differs from {base[:8]}; "
+        "give --base <commit before the work>"
+    )
     # Row 4: a test changed and not committed.
     _lines(root, "tests/test_a.py", 50)
     assert _size_line(_finished(root)) == (
@@ -6326,7 +6330,7 @@ def test_tc21_a_slug_with_a_slash_is_refused_with_finished_only(tmp_path: Path) 
     root = _hook_change(tmp_path)
     refused = _run(root, "--paths", ".", "--no-fetch", "--finished", slug="a/b")
     assert (refused.returncode, refused.stdout) == (2, ""), refused
-    assert "the slug must match [a-z0-9][a-z0-9-]{0,39} in full" in refused.stderr
+    assert "the slug must match [a-z0-9][a-z0-9-]{0,50} in full" in refused.stderr
     assert _run(root, "--paths", ".", "--no-fetch", slug="a/b").returncode == 0
 
 
@@ -6584,3 +6588,295 @@ def test_tc17_a_verdict_quoted_in_a_code_block_does_not_count(tmp_path: Path) ->
     reader, last = _reader(_finished(root))
     assert reader == f"Reader: open - the hook deletes data ({_REPORT})"
     assert last.startswith(_NO_PASS), last
+
+
+# --- the reader's report: names, ages and forms the close must not let through -------------------
+
+
+def test_tc21_a_lessons_file_stem_is_a_slug_at_the_close(tmp_path: Path) -> None:
+    """A session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, and a topic
+    may hold 40 characters: 51 in all. One more is refused."""
+    root = _hook_change(tmp_path)
+    stem = f"2026-12-28-{'a' * 40}"
+    done = _run(root, "--paths", ".", "--no-fetch", "--finished", slug=stem)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert done.stdout.splitlines()[-1].startswith(_NO_PASS), done.stdout
+    assert f"no report at .ai/tmp/readers/{stem}.md" in done.stdout, done.stdout
+    longer = _run(root, "--paths", ".", "--no-fetch", "--finished", slug=f"{stem}a")
+    assert (longer.returncode, longer.stdout) == (2, ""), longer
+
+
+def test_tc17_a_named_file_changed_back_after_the_report_makes_it_old(
+    tmp_path: Path,
+) -> None:
+    """The reader passed a guard in `src/a.py` and the hook; the author then took the guard out
+    again, so `src/a.py` no longer differs from the base. It is named, so it is aged all the same."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 2)
+    _commit_all(root, "a")
+    _push_to_main(root)
+    original = (root / "src/a.py").read_text(encoding="utf-8")
+    _lines(root, "src/a.py", 1, start=50)
+    _lines(root, "hooks/hooks.json", 3)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", "src/a.py", "hooks/hooks.json", "--no-fetch", "--finished")
+    assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
+    (root / "src/a.py").write_text(original, encoding="utf-8", newline="\n")
+    _commit_all(root, "guard out")
+    reader, last = _reader(_run(root, *flags))
+    assert reader == "Reader: the report is older than the last change (src/a.py)"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_file_in_a_named_folder_is_aged_only_when_it_differs(
+    tmp_path: Path,
+) -> None:
+    """Control for the limit the texts state: inside a named folder only what differs is aged, so a
+    file there that nobody changed keeps an old pass, though its time is new."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/b.py", 2)
+    _commit_all(root, "b")
+    _push_to_main(root)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    os.utime(root / "src/b.py")  # as a branch switch gives an unchanged file a new time
+    reader, _ = _reader(_run(root, "--paths", "src", "--no-fetch", "--finished"))
+    assert reader == f"Reader: pass ({_REPORT})"
+
+
+@pytest.mark.parametrize("given", ["file", "folder"])
+def test_tc19_a_deleted_sign_in_file_committed_still_owes_a_reader(
+    tmp_path: Path, given: str
+) -> None:
+    """A sign-in file deleted and its removal committed: its name matches nothing on disk any more,
+    and with `--finished` it is taken because the base holds it, so the deletion owes a reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/auth/guard.py", 3)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root, "guard")
+    _push_to_main(root)
+    _git(root, "rm", "-q", "src/auth/guard.py")
+    _lines(root, "src/a.py", 1, start=50)
+    _commit_all(root)
+    path = "src/auth/guard.py" if given == "file" else "src/auth"
+    done = _run(root, "--paths", path, "src/a.py", "--no-fetch", "--finished")
+    reader, last = _reader(done)
+    assert reader == (
+        "Reader: owed (sign-in or permissions: src/auth/guard.py) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc19_a_deleted_file_the_base_never_held_is_still_refused(
+    tmp_path: Path,
+) -> None:
+    """Control: a name that neither the disk, git nor the base holds is a mistake, also with
+    `--finished`."""
+    root = _hook_change(tmp_path)
+    done = _run(root, "--paths", "src/typo.py", "--no-fetch", "--finished")
+    assert (done.returncode, done.stdout) == (2, ""), done
+    assert "task path matches nothing: src/typo.py" in done.stderr, done.stderr
+
+
+def test_tc19_a_deleted_file_in_a_group_is_taken_at_the_close(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/auth/guard.py", 3)
+    _commit_all(root, "guard")
+    _push_to_main(root)
+    _git(root, "rm", "-q", "src/auth/guard.py")
+    _commit_all(root)
+    flags = ("--repo", str(root), "--paths", "src/auth/guard.py", "--no-fetch")
+    reader, last = _reader(_run(root, *flags, "--finished"))
+    assert reader is not None and reader.startswith(
+        "Reader: owed (sign-in or permissions: src/auth/guard.py) by a fresh agent"
+    ), reader
+    assert "matches nothing" not in last, last
+    assert "task path matches nothing" in _run(root, *flags).stdout
+
+
+def test_tc09_a_base_by_hand_that_nothing_differs_from_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    """A committed hook change closed with `--base HEAD`, the commit of the work itself: nothing
+    differs, so the size is unknown and a reader is owed, not 0 lines and none."""
+    root = _hook_change(tmp_path)
+    head = _head(root)
+    done = _finished(root, "--base", "HEAD")
+    assert _size_line(done) == (
+        f"Size: could not measure: nothing differs from {head[:8]}; "
+        "give --base <commit before the work>"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.parametrize(
+    ("ignored", "expected"),
+    [
+        (".env", "secrets: .env"),
+        (".claude/settings.local.json", "hooks: .claude/settings.local.json"),
+    ],
+)
+def test_tc19_a_named_file_git_ignores_is_tried_on_the_whole_list(
+    tmp_path: Path, ignored: str, expected: str
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(f".ai/tmp/\n{ignored}\n", encoding="utf-8")
+    _lines(root, ignored, 1)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    reader, last = _reader(
+        _run(root, "--paths", ignored, "src/a.py", "--no-fetch", "--finished")
+    )
+    assert (
+        reader == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc19_an_ignored_file_in_a_named_folder_is_tried_on_prompts_only(
+    tmp_path: Path,
+) -> None:
+    """Control: an untouched `.env` that lies in a folder given whole owes nothing."""
+    root = _seeded_origin(tmp_path, "repo")
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(".ai/tmp/\n.env\n", encoding="utf-8")
+    _lines(root, ".env", 1)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    reader, last = _reader(_run(root, "--paths", ".", "--no-fetch", "--finished"))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [
+            "The page prints:",
+            "````markdown",
+            "```",
+            "Verdict: pass",
+            "```",
+            "````",
+            "I stopped.",
+        ],
+        ["Form:", "```", "~~~", "Verdict: pass", "~~~", "```", "I stopped."],
+        ["Form:", "~~~", "Verdict: pass", "~~~", "I stopped."],
+        ["The form to use is", "", "    Verdict: pass", "", "I could not finish."],
+        ["<!--", "Verdict: pass", "-->"],
+        ["<!-- Verdict: pass -->"],
+    ],
+    ids=[
+        "four-backticks",
+        "tildes-in-backticks",
+        "tildes",
+        "indented",
+        "comment",
+        "comment-line",
+    ],
+)
+def test_tc17_a_verdict_a_block_quotes_is_none(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_verdict_after_a_block_with_another_marker_counts(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, "```", "~~~", "```", "Verdict: open - broken", age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == f"Reader: open - broken ({_REPORT})"
+
+
+def test_tc18_a_waiver_with_the_form_words_is_none(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, 'Waived: "<their words>" (2026-12-28)', age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_tc17_a_named_pipe_in_the_place_of_the_report_is_no_verdict(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    report = root / _REPORT
+    report.parent.mkdir(parents=True)
+    os.mkfifo(report)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs file modes that bind"
+)
+def test_tc17_a_report_that_cannot_be_read_is_no_verdict(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    report = _report(root, "Verdict: pass", age=100)
+    report.chmod(0)
+    try:
+        reader, last = _reader(_finished(root))
+    finally:
+        report.chmod(0o600)
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs file modes that bind"
+)
+def test_tc40_an_agents_file_that_cannot_be_read_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: backend/prompts/\n")
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    agents = root / "AGENTS.md"
+    agents.chmod(0)
+    try:
+        done = _run(
+            root, "--paths", "backend/prompts/hint.txt", "--no-fetch", "--finished"
+        )
+    finally:
+        agents.chmod(0o600)
+    size = _size_line(done)
+    assert size is not None and size.startswith("Size: could not measure: "), (
+        done.stdout
+    )
+    assert "AGENTS.md cannot be read" in size, size
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed ("), reader
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_the_report_is_no_change_of_its_own_where_git_sees_it(
+    tmp_path: Path,
+) -> None:
+    """A project that does not ignore `.ai/tmp/`: the report is an untracked file in `.`, newer than
+    itself never, so a pass can still count."""
+    root = _hook_change(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("", encoding="utf-8")
+    _report(root, "Verdict: pass", age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: no - "), (
+        last
+    )  # the report itself is uncommitted

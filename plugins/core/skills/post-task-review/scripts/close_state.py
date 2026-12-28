@@ -40,9 +40,10 @@ retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines
 A task path is the plain name of a file or folder, and git is asked about exactly that name, in its
 `:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
 while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that
-very name. For more than one file give the folder, or name each file. Name a deleted file until its
-removal is committed, and then leave it out, because its name matches nothing any more; when no
-other path is left, give a folder above it. Without quotes the shell expands the pattern, and leaves
+very name. For more than one file give the folder, or name each file. A deleted file is named
+until its removal is committed; after that its name matches nothing any more, and only `--finished`
+takes it, as a name that the commit the size is measured from holds (THE FRESH READER, below), so
+that its removal is still tried on the reader's list; else give a folder above it. Without quotes the shell expands the pattern, and leaves
 out a deleted file and one in a folder further down. Git would read a path that starts with `:` as an
 instruction (`:!docs` is everything but `docs`), so one is refused, unless a file or folder on disk,
 in the index or in the last commit has exactly that name. Refused too are an empty path, and one that
@@ -240,7 +241,9 @@ left out of the repository above it, so it is counted once, and two groups of on
 as one. A folder in a task folder that cannot be listed makes the size "could not measure" too. One
 line stands above the last one: from 300 lines, "Size: <n> lines outside tests since <commit>, <n> of
 them in <file>: more than a small task. Owed: the full closing review"; with `--base`, "Size: <n> lines
-outside tests, measured from <commit>, given by hand"; with no change, only tests or uncounted files
+outside tests, measured from <commit>, given by hand", and when nothing at all differs from that
+commit "Size: could not measure: nothing differs from <commit>; give --base <commit before the work>";
+with no change, only tests or uncounted files
 changed and none of them committed since the base (once one is, it counts 0 lines), no known default branch, an unknown base or a git failure, "Size: could not measure: <why>.
 Owed: the full closing review". Several repositories are added up, "in <n> repositories", and one that
 cannot be measured makes the task so. A task whose `.specs/<slug>/` holds `spec.md` or
@@ -253,16 +256,24 @@ THE FRESH READER AT A FINISHED TASK
 -----------------------------------
 `--finished` also asks for the fresh reader's report, `.ai/tmp/readers/<slug>.md` in the main
 checkout of the repository (with groups, of the first group's), or in the kit project when that
-checkout has no `.ai/`; the slug must then match `[a-z0-9][a-z0-9-]{0,39}`, as `start` asks. A reader
+checkout has no `.ai/`; the slug must then match `[a-z0-9][a-z0-9-]{0,50}`, so that the stem of a
+lessons file, `<YYYY-MM-DD>-<topic>` with a topic of up to 40 characters, is one too. A reader
 is owed by names and size (`review_weight.py`, "who gets a second reader"): a changed path of the list,
 a test in a test folder and a settings file whose only change is its version line left out (a test
 outside one is tried as a secrets, migration, hook, pipeline, dependency or prompt file), a file in a folder that a
 line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignores too), more than 100
 lines outside tests, only tests changed, or a size that could not be measured. The last line of the
-report that starts with `Verdict:`, `Waiting for:` or `Waived:` counts: `Verdict: pass` counts when
-the report is newer than every changed path (for one that is gone, the folder it stood in); `Waived:
-"<words>" (<YYYY-MM-DD>)` counts and shows the words. A report that is there counts where no reader is
-owed too. One line stands below the size's:
+report that starts at the margin with `Verdict:`, `Waiting for:` or `Waived:`, outside a fenced
+block and an HTML comment, counts: `Verdict: pass` counts when the report is newer than every changed
+path and every file that `--paths` names itself, changed or not (for one that is gone, the folder it
+stood in); `Waived: "<words>" (<YYYY-MM-DD>)` counts and shows the words, unless they stand in `<` and
+`>`, as the page's form does. A report that is there counts where no reader is owed too; one that is
+no regular file, or cannot be read, is no verdict. Limits: inside a folder that `--paths` names, only
+the files that differ from the base are aged, because a branch switch gives unchanged files a new time:
+a file there changed back to its base after the report is seen only when it is named itself, and a new
+file added and deleted again after the report is not seen at all. The report counts by its file
+time alone, so a report of another task copied to this name, or an old pass to which any line is
+added, passes; the script cannot know who wrote it. One line stands below the size's:
 
     Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
     Reader: owed (<why>, or what the change does) by <who>, the review is not written yet (<report>)
@@ -528,16 +539,48 @@ def nothing_matches(paths: list[str]) -> str:
     """What is said of task paths that name nothing, with what to do about one."""
     if any(set("*?[") & set(path) for path in paths):
         hint = (
-            "a pattern is not expanded: give the folder, or name each file, a deleted one until its "
-            "removal is committed, then leave it out; without quotes the shell leaves deleted files "
-            "out"
+            "a pattern is not expanded: give the folder, or name each file, a deleted one too; "
+            "without quotes the shell leaves deleted files out"
         )
     else:
         hint = (
-            "check the name, and leave a deleted file out once its removal is committed, or give a "
-            "folder above it"
+            "check the name, or give a folder above it; a file whose removal is committed is "
+            "taken with --finished, where the commit the size is measured from holds it"
         )
     return f"task path matches nothing: {', '.join(paths)} ({hint})"
+
+
+def held_at_base(
+    folder: Path, paths: list[str], given: str | None, slug: str
+) -> list[str]:
+    """Those of `paths`, names that match nothing on disk, in the index or in the last commit, that
+    the commit the size is measured from holds (`review_weight.size_base`): files the task deleted,
+    their removal committed. At the task's close such a name stays a task path, so that its removal
+    is still tried on the reader's list; leaving it out took the reader away. None when that commit
+    is not known."""
+    if not paths:
+        return []
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    try:
+        base, _ = review_weight.size_base(folder, given, slug)
+        held = review_weight.nul_fields(
+            review_weight.git(
+                folder,
+                "ls-files",
+                "-z",
+                f"--with-tree={base}",
+                "--",
+                *map(literal, paths),
+            )
+        )
+    except review_weight.Unmeasured:
+        return []
+    return [
+        path
+        for path in paths
+        if any(each == path or each.startswith(f"{path.rstrip('/')}/") for each in held)
+    ]
 
 
 def classify_paths(
@@ -2177,7 +2220,12 @@ def measured_inside(root: Path, line: str, nested: dict[Path, list[str]]) -> boo
 
 
 def group_state(
-    folder: str, name: str, paths: list[str], *, below: bool = False
+    folder: str,
+    name: str,
+    paths: list[str],
+    *,
+    below: bool = False,
+    base: tuple[str | None, str] | None = None,
 ) -> tuple[list[str], list[str]]:
     """One group's reasons and notes: its git-ignored task paths, as `report` names them, and its
     push note when git could read the repository. A task path in a repository below the folder adds
@@ -2187,7 +2235,8 @@ def group_state(
     only lessons paths, status still runs over them, unread, so a repository git cannot read is
     still named. A repository git cannot read, or one whose status passes its limit, is
     `state unknown` and gives no note: an unknown is never a `yes`, and nor is a task path that
-    cannot be measured."""
+    cannot be measured. At the task's close `base` is the group's `--base` and the slug: a name
+    that matches nothing but the commit the size is measured from holds is taken (`held_at_base`)."""
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
     try:
@@ -2223,6 +2272,9 @@ def group_state(
             and not any(names_path(entry, path) for entry in dirty)
             and not is_held(Path(real), path, ceiling)
         ]
+        if base is not None:
+            gone = held_at_base(Path(real), unmatched, *base)
+            unmatched = [path for path in unmatched if path not in gone]
     except Unmeasured as exc:
         return [f"{name}: could not measure: {exc}"], []
     except subprocess.TimeoutExpired:
@@ -2406,8 +2458,9 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     reasons: list[str] = []
     notes: list[str] = []
     names = group_names([folder for folder, _ in groups])
-    for (folder, paths), name in zip(groups, names, strict=True):
-        found, noted = group_state(folder, name, paths)
+    for number, ((folder, paths), name) in enumerate(zip(groups, names, strict=True)):
+        base = (args.bases.get(number), slug) if args.finished else None
+        found, noted = group_state(folder, name, paths, base=base)
         reasons += found
         notes += noted
     reasons += [f"still running: {what}" for what in running]
@@ -2533,6 +2586,9 @@ def report(args: argparse.Namespace) -> int:
     nested, unread, unmeasured, unlisted = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
     missing = [path for path in missing if nested_repository(root, path) is None]
+    if missing and args.finished:
+        gone = held_at_base(root, missing, args.bases.get(-1), args.slug)
+        missing = [path for path in missing if path not in gone]
     if missing:
         raise Unmeasured(nothing_matches(missing))
     ignored = [path for path in ignored if nested_repository(root, path) is None]
@@ -2887,13 +2943,15 @@ def measured_size(
                 if size.top_lines > top_lines:
                     top = f"{place.name}/{size.top}" if named else size.top
                     top_lines = size.top_lines
-            elif not committed and place.given is None:
-                what = (
-                    "only tests or uncounted files changed"
-                    if size.touched
-                    else "no change"
-                )
-                why = f"{what} against {against}; {advice}"
+            elif not committed and (place.given is None or not size.touched):
+                # A base by hand from which nothing differs is a wrong base, not 0 lines: the commit
+                # of the work itself is an easy mistake where no `origin` names a default branch.
+                if place.given is not None:
+                    why = f"nothing differs from {base[:8]}; {advice}"
+                elif size.touched:
+                    why = f"only tests or uncounted files changed against {against}; {advice}"
+                else:
+                    why = f"no change against {against}; {advice}"
                 silent.append(
                     (place, f"{place.name}: {why}" if named else why, answers)
                 )
@@ -2984,12 +3042,22 @@ def reader_needs(
                 for path in place.paths
                 for each in files_in(place.folder, path, spare)
             ]
+        else:
+            # A file that a task path names itself is aged too, changed or not: one changed back to
+            # its base after the report, or a new one deleted again, differs no more. Inside a named
+            # folder only what differs is aged, because a branch switch gives every file a new time.
+            paths += [
+                (shown(path), place.folder / path)
+                for path in place.paths
+                if os.path.islink(place.folder / path)
+                or not os.path.isdir(place.folder / path)
+            ]
         if result is None:
             continue
         size, prompts = result
         tests = tests or size.tests
         any_changed = any_changed or size.changed
-        here = review_weight.reader_kinds(size, prompts)
+        here = review_weight.reader_kinds(size, prompts, place.paths)
         kinds += [(kind, shown(path)) for kind, path in here]
         paths += [(shown(path), place.folder / path) for path in size.paths]
         for path in (path for _, path in here if path in size.ignored):
@@ -3012,23 +3080,34 @@ def reader_needs(
 
 
 READERS = (".ai", "tmp", "readers")
+# The report's name: a task's slug, or the stem of the lessons file that a session with no task
+# passes, `<YYYY-MM-DD>-<topic>` with a topic of up to 40 characters; no `/`, no `..`.
+REPORT_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,50}")
 NO_PASS = "the fresh reader's pass is missing"
 WAIVED = re.compile(r'Waived: "(.*\S.*)" \((\d{4}-\d{2}-\d{2})\)')
+# The words of the page's form, `"<their words>"`, which nobody filled in.
+UNFILLED = re.compile(r"\s*<.*>\s*")
 OPEN = re.compile(r"Verdict: open - (.*\S.*)")
 WAITING = re.compile(r"Waiting for: (.*\S.*)")
 MARKS = ("Verdict:", "Waiting for:", "Waived:")
 
 
 def unfenced(text: str) -> list[str]:
-    """The lines of a report outside its fenced code blocks, stripped: a verdict that a block
-    quotes, such as the brief's form, is no verdict."""
+    """The lines of a report that can carry its verdict, their ends stripped: outside its fenced
+    code blocks, which close as `review_weight.unfenced_lines` says, and its HTML comments. A
+    verdict that a block or a comment quotes, such as the brief's form, is no verdict, and nor is one
+    that does not start at the margin (a line indented by four spaces is code)."""
+    import review_weight  # the neighbour in this folder, which Python searches first
+
     lines: list[str] = []
-    fenced = False
-    for line in text.splitlines():
-        if FENCE_RE.match(line):
-            fenced = not fenced
-        elif not fenced:
-            lines.append(line.strip())
+    comment = False
+    for line in review_weight.unfenced_lines(text.splitlines()):
+        if not comment and line.lstrip().startswith("<!--"):
+            comment, line = True, line.split("<!--", 1)[1]
+        if comment:
+            comment = "-->" not in line
+            continue
+        lines.append(line.rstrip())
     return lines
 
 
@@ -3042,14 +3121,10 @@ def a_day(word: str) -> bool:
 
 
 def refuse_bad_slug(finished: bool, slug: str) -> None:
-    """With `--finished` the slug names the reader's report file, so it is refused as `start`
-    refuses it; without, a call runs as it always did."""
-    if not finished:
-        return
-    import review_weight  # the neighbour in this folder, which Python searches first
-
-    if not review_weight.SLUG.fullmatch(slug):
-        raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,39} in full")
+    """With `--finished` the slug names the reader's report file, so it is refused where it is no
+    plain file name (`REPORT_SLUG`); without, a call runs as it always did."""
+    if finished and not REPORT_SLUG.fullmatch(slug):
+        raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,50} in full")
 
 
 def report_place(folder: Path, kit: Path | None, slug: str) -> Path:
@@ -3133,13 +3208,17 @@ def reader_state(
 ) -> tuple[list[str], str | None, str | None]:
     """The `Reader:` line (none or one), the reason for `no` it brings, and the note `finished…`
     that stands first among the notes. The last line of the report outside a fenced block that
-    starts with `Verdict:`, `Waiting for:` or `Waived:` counts, a waiver only with a real day; a
-    pass counts only when the report is newer than every changed file. A report that is there counts where no reader is owed too."""
+    starts at the margin with `Verdict:`, `Waiting for:` or `Waived:` counts (`unfenced`), a waiver
+    only with words of a person, not the form's `<…>`, and a real day; a pass counts only when the
+    report is newer than every changed file and every file `--paths` names. A report that is there
+    counts where no reader is owed too; one that is no regular file is not read."""
     if not finish.checked:
         return [], None, None
     if finish.spec:
         return [], None, "finished"
     try:
+        if is_no_file(report):  # a read of a pipe or a device can wait for ever
+            return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
         text = report.read_text(encoding="utf-8", errors="replace")
         written = report.stat().st_mtime_ns
     except FileNotFoundError:
@@ -3151,7 +3230,8 @@ def reader_state(
         return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
     marks = [line for line in unfenced(text) if line.startswith(MARKS)]
     last = marks[-1] if marks else ""
-    if (waived := WAIVED.fullmatch(last)) and a_day(waived[2]):
+    waived = WAIVED.fullmatch(last)
+    if waived and a_day(waived[2]) and not UNFILLED.fullmatch(waived[1]):
         words, day = waived[1].strip(), waived[2]
         return [f'Reader: waived by a person: "{words}" ({day})'], None, "finished"
     if last == "Verdict: pass":

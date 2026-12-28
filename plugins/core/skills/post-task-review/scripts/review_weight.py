@@ -101,7 +101,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -1056,7 +1056,7 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "sign-in or permissions",
         re.compile(
-            r"(^|[/_.-])(o?auth2?|authn|authz|authentication|authorization|log[-_]?in|logout"
+            r"(^|[/_.-])(o?auth2?|authn|authz|authenticat(e|ion|or)|authori[sz](e|ation|er)|log[-_]?in|logout"
             r"|sign[-_]?(in|up|out|on)|passwords?|passkeys?|jwt|sso|permissions?|roles?)([/_.-]|$)",
             re.I,
         ),
@@ -1064,7 +1064,9 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("secrets", re.compile(r"(^|/)\.env|secret|credential", re.I)),
     (
         "money",
-        re.compile(r"(^|[/_.-])(payments?|billing|invoices?|checkout)([/_.-]|$)", re.I),
+        re.compile(
+            r"(^|[/_.-])(payments?|billing|invoices?|checkout|pricing)([/_.-]|$)", re.I
+        ),
     ),
     ("deletion", re.compile(r"(^|[/_-])(delete|purge)[^/]*" + _SCRIPT_FILE, re.I)),
     (
@@ -1078,7 +1080,8 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         AGENT_TEXT,
         re.compile(
-            r"(^|/)(AGENTS|CLAUDE|SKILL)\.md$|(^|/)skills/.*\.md$|(^|/)\.claude/.*\.md$"
+            r"(^|/)(AGENTS|CLAUDE)(\.[^/]+)?\.md$|(^|/)SKILL\.md$|(^|/)skills/.*\.md$"
+            r"|(^|/)\.claude/.*\.md$"
             r"|(^|/)\.ai/(review-rules\.md$|templates/)"
         ),
     ),
@@ -1092,17 +1095,20 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "pipeline and deploy",
         re.compile(
-            r"^\.github/|(^|/)(Dockerfile|docker-compose[^/]*|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.yml"
-            r"|Jenkinsfile)$|(^|/)(deploy|infra|terraform|k8s|helm)/",
+            r"^\.(github|circleci)/|(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile|docker-compose[^/]*"
+            r"|compose(\.[^/]+)?\.ya?ml|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.yml|azure-pipelines[^/]*\.ya?ml"
+            r"|Jenkinsfile|[^/]*\.tf(vars)?)$|(^|/)(deploy|infra|terraform|k8s|helm)/",
             re.I,
         ),
     ),
     (
         "dependency files",
         re.compile(
-            r"(^|/)(pyproject\.toml|package\.json|requirements[^/]*\.txt|go\.mod|Cargo\.toml"
-            r"|[^/]*\.csproj)$|(^|/)(uv|poetry|Pipfile|Cargo|composer)\.lock$"
-            r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$"
+            r"(^|/)(pyproject\.toml|package\.json|requirements[^/]*\.txt|requirements/[^/]*\.txt"
+            r"|go\.mod|Cargo\.toml|[^/]*\.csproj|pom\.xml|(build|settings)\.gradle(\.kts)?"
+            r"|composer\.json|Gemfile|Pipfile|setup\.(py|cfg))$"
+            r"|(^|/)(uv|poetry|Pipfile|Cargo|composer|Gemfile|bun)\.lock$"
+            r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|bun\.lockb)$"
         ),
     ),
 )
@@ -1133,6 +1139,25 @@ def word_ends(path: str) -> str:
     return re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1-\2", path)
 
 
+def unfenced_lines(lines: Iterable[str]) -> Iterator[str]:
+    """The lines outside fenced code blocks, the markers left out: a block opens at three or more
+    backquotes or tildes and closes only at a marker of the same sign that is at least as long, so
+    a shorter one or one of the other sign inside it is a line of the block. The reader's report is
+    read by the same rule (`close_state.unfenced`)."""
+    fence = ""
+    for line in lines:
+        opened = FENCE.match(line)
+        if opened is None:
+            if not fence:
+                yield line
+            continue
+        mark = opened[1]
+        if not fence:
+            fence = mark
+        elif mark[0] == fence[0] and len(mark) >= len(fence):
+            fence = ""
+
+
 def prompt_folders(top: Path) -> list[str]:
     """The folders that the lines `Prompt folders: <folder>/, <folder>/` of the `AGENTS.md` at
     `top` name, from the top of the repository: anywhere outside a fenced code block, with a list
@@ -1149,17 +1174,8 @@ def prompt_folders(top: Path) -> list[str]:
     except OSError as exc:
         raise Unmeasured(f"{top / 'AGENTS.md'} cannot be read: {exc.strerror}") from exc
     folders: list[str] = []
-    fence = ""
-    for line in lines:
-        opened = FENCE.match(line)
-        if opened is not None:
-            mark = opened[1]
-            if not fence:
-                fence = mark
-            elif mark[0] == fence[0] and len(mark) >= len(fence):
-                fence = ""
-            continue
-        named = None if fence else PROMPT_LINE.fullmatch(line.replace("`", ""))
+    for line in unfenced_lines(lines):
+        named = PROMPT_LINE.fullmatch(line.replace("`", ""))
         if named is None:
             continue
         for each in named[2].split(","):
@@ -1197,10 +1213,15 @@ def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
     return None
 
 
-def reader_kinds(size: Size, prompts: Sequence[str] = ()) -> list[tuple[str, str]]:
+def reader_kinds(
+    size: Size, prompts: Sequence[str] = (), named: Sequence[str] = ()
+) -> list[tuple[str, str]]:
     """Each kind with its path that the paths of `size` show: every changed path but a test in a
-    test folder and a settings file that changed only its version line, counted or not; and a
-    prompt that git ignores, which git cannot measure."""
+    test folder and a settings file that changed only its version line, counted or not; and what
+    git ignores, which git cannot measure: a path that a task path (`named`) names itself, such as
+    `.env` or `.claude/settings.local.json`, tried on the whole list, and a prompt. Other ignored
+    files in a named folder are tried on the prompt folders only, so that `--paths .` does not owe
+    a reader for every `.env` that lies there untouched."""
     found = [
         (kind, path) for path in size.tried if (kind := reader_kind(path, prompts))
     ]
@@ -1209,7 +1230,21 @@ def reader_kinds(size: Size, prompts: Sequence[str] = ()) -> list[tuple[str, str
         for path in size.ignored
         if not any(other != path and other.startswith(path) for other in size.ignored)
     ]
-    found += [(AGENT_TEXT, path) for path in deepest if in_prompt_folder(path, prompts)]
+    whole = [path.strip("/") for path in named]
+    for path in deepest:
+        # Git lists a folder that it ignores whole as `dir/`: a named path in it is that path.
+        inner = [
+            each
+            for each in whole
+            if each == path.rstrip("/")
+            or (path.endswith("/") and each.startswith(path))
+        ]
+        if inner:
+            found += [
+                (kind, each) for each in inner if (kind := reader_kind(each, prompts))
+            ]
+        elif in_prompt_folder(path, prompts):
+            found.append((AGENT_TEXT, path))
     return found
 
 

@@ -193,9 +193,12 @@ session picks for itself becomes the default.
    folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
    whether the report `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed
-   file. Any `Reader:` line but a pass or a waiver makes the last line `no`, and a task with a `spec.md`
-   gets neither line. Give folders, not files, when the task deleted or moved a file: a removed file's name
-   is refused once its removal is committed. Without `--finished` the line `Not checked: size and reader`
+   file and every file that `--paths` names. Any `Reader:` line but a pass or a waiver makes the last line
+   `no`, and a task with a `spec.md` gets neither line. Name a file the task deleted or moved away even
+   once its removal is committed: with `--finished` a name that the commit the size is measured from
+   holds is taken. Inside a named folder only the files that differ are aged: name a file there that
+   went back to its base after the report itself; a new file added and deleted again after the report is
+   not seen. Without `--finished` the line `Not checked: size and reader`
    stands above the last line instead. The table below says what the line prints for each repository it
    measures.
 
@@ -214,7 +217,7 @@ repository or of the kit project means no `Size:` line at all.
 | Counted lines differ, committed or not | from 300 lines `Size: <n> lines outside tests since <commit>, <m> of them in <file>: more than a small task`; else nothing | the same with `given by hand` after the commit; below 300 `Size: <n> lines outside tests, measured from <commit>, given by hand` | its lines | its lines |
 | Only tests or uncounted files differ, and one of them is committed since the base | nothing | as the first row | 0 lines | 0 lines |
 | Only tests or uncounted files differ, and none is committed | `Size: could not measure: only tests or uncounted files changed against origin/main; give --base <commit before the work>` | as the first row | said or quiet (below) | 0 lines |
-| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | as the first row | said or quiet | 0 lines |
+| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | `Size: could not measure: nothing differs from <commit>; give --base <commit before the work>` | said or quiet | said or quiet, as with one place |
 | It cannot be measured: git cannot read it, its default branch is not known, the base is no commit, a file in it cannot be read, it holds a repository the line does not measure, a folder in a task folder cannot be listed, or its start record cannot be read, or it does not hold this worktree, and the branch left the default branch at a commit that none of the recorded ones holds, so earlier work may be missing (not seen: earlier work merged after the commit this worktree started from, as when nobody fetched, is left out without a word until the default branch is merged in and `--base` is given) | `Size: could not measure: <why>` | the same, unless the base cures it | `Size: could not measure: <name>: <why>` | the same, unless the base cures it |
 
 With several places, the first that cannot be measured decides the line; else the first one said; else the
