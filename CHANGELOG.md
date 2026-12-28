@@ -37,6 +37,21 @@ blocks.
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: three quiet answers of the skill audit, the `GIT_DIR` note and the usage writes
+- **What:**
+  - `audit-skills` sees two more ways in which Markdown pairs the fences of `CLAUDE.md` otherwise: an opening fence in the block of an HTML tag that ends inside the code block, and a closing fence indented four or more columns past the opening one. It gives its NOTE with the lines it does not judge; below such a closing fence, and below a block that starts in an HTML block, those run to the end of the file, because there the later fences can trade their roles;
+  - a relative `GIT_DIR` that names no git folder from the folder the run starts in is also tried from the top of the repository that answered, so a hook that went into a subfolder no longer adds `GIT_DIR is set and is not used` when its own repository answered;
+  - `usage append`, `usage lessons`, `usage sweep` and the usage share add `GIT_DIR is set and is not used` to the line of a write made outside every checkout, or made below the top of the checkout that answered while that variable names another git folder. The write is made as before, and the exit code is the same.
+- **Why:** a made-up skill name between two such fences passed without a word. Git 2.54 hands a pre-commit hook `GIT_DIR=.git` when `core.worktree` is set or the commit was made with `--git-dir=.git`, and after `cd` into a subfolder the value names nothing, so each of these checks added the note. With only `GIT_DIR` naming the project's git folder, the ledger was written where the project's own git tracks it, and nothing said so.
+- **Limits:**
+  - `audit-skills` still reads a fence as a fence in an HTML block that opens with `<?`, `<![CDATA[` or `<!` and a letter, or behind a list marker. Outside a list item it also still passes over a closing fence indented four to six columns below an opening one indented one to three, and reads a fence indented four or more as a fence, which Markdown takes for a line of code;
+  - the usage write is still made; only a `.git` file makes the project's own git folder answer;
+  - a relative `GIT_DIR` of an outer repository, in a hook that went into a nested one, is taken to count from the nested top, and nothing is said;
+  - `memory_routing_join.py --list` and `check_report.py` still do not say that `GIT_DIR` is not used.
+- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `usage_ledger.py`, `usage_commands.py`, `usage_sweep.py`, `usage_share.py`), `plugins/core/skills/learning-consolidator/scripts/` (`buffer_table.py`, `drain_audit.py`), `plugins/core/skills/flow-mapping/scripts/` (`flow_support.py`, `verify_no_code_change.py`), `tests/test_checks.py`, `tests/test_git_hook_environment.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `post-task-review` (the skill audit), `learning-consolidator`, `flow-mapping`, `session-retrospective` (the usage ledger and share)
+- **Adopter action:** none.
+
 ### SKILL-MODIFIED: the review script reads the changed names of a code file marked `-diff`
 - **What:** in `post-task-review`'s `review_core.py`, section 3 (dependents) reads the same diff as section 7: of the code extensions only, and as text. A changed name in a code file that git shows as binary (`.gitattributes` marks it `-diff` or `binary`, or gives it a binary diff driver) is now listed with its readers. A generated file gives names like any other: code written by hand reads them. A name that only a file git shows as binary gives is searched after the others, so that a large generated file pushes no other name past `--max-symbols`. Sections 3 and 7 now end a diff line at a line feed only, as git does: a form feed or a lone carriage return in a changed line no longer cuts it in two (the bytes of a binary file with a code extension could stop section 7 with `unreadable hunk header`, and a definition behind a form feed gave no name). The search for readers is unchanged: it passes over a file so marked, so a reader inside one is still not listed.
 - **Why:** such a file gave no name, and the section said `0 derived` for a change it had not read, while section 2 listed the file as `binary`.

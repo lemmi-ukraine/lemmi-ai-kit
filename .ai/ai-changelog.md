@@ -12,6 +12,12 @@
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: three quiet answers of the skill audit, the `GIT_DIR` note and the usage writes
+- **What:** `audit-skills` names two more ways in which Markdown pairs fences otherwise (the block of an HTML tag, a closing fence indented too far); a relative `GIT_DIR` is also tried from the top of the repository that answered; the line of a usage ledger or share write says that `GIT_DIR` was not used when it was made outside every checkout, or below the top of one while the variable names another git folder.
+- **Why:** open Minors of the release reviews: the first and the third passed without a word, the second said more than was true in a hook with `core.worktree`.
+- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `usage_*.py`), the four skill scripts that hold `another_git_dir`, `tests/test_checks.py`, `tests/test_git_hook_environment.py`
+- **Affected workflows:** `post-task-review`, `learning-consolidator`, `flow-mapping`, `session-retrospective`
+
 ### SKILL-MODIFIED: the review script reads the changed names of a code file marked `-diff`
 - **What:** in `post-task-review`'s `review_core.py`, section 3 (dependents) reads the same diff as section 7: of the code extensions only, and as text. A changed name in a code file that git shows as binary (`.gitattributes` marks it `-diff` or `binary`, or gives it a binary diff driver) is now listed with its readers. A generated file gives names like any other: code written by hand reads them. A name that only a file git shows as binary gives is searched after the others, so that a large generated file pushes no other name past `--max-symbols`. Sections 3 and 7 now end a diff line at a line feed only, as git does: a form feed or a lone carriage return in a changed line no longer cuts it in two (the bytes of a binary file with a code extension could stop section 7 with `unreadable hunk header`, and a definition behind a form feed gave no name). The search for readers is unchanged: it passes over a file so marked, so a reader inside one is still not listed.
 - **Why:** such a file gave no name, and the section said `0 derived` for a change it had not read, while section 2 listed the file as `binary`.

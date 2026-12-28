@@ -575,22 +575,31 @@ def another_git_dir(root: Path) -> bool:
     if given is None:
         return False
     kept = {k: v for k, v in os.environ.items() if k not in PINNED}
-    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir", "--show-toplevel")
+
+    def answer(folder: str | Path | None, env: dict[str, str]) -> list[str]:
+        return subprocess.run(
+            [find_program("git"), *question],
+            cwd=folder,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+        ).stdout.split("\n")
+
     try:
-        # A relative `GIT_DIR` counts from the folder this process runs in.
-        own, named = (
-            subprocess.run(
-                [find_program("git"), *question],
-                cwd=folder,
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="surrogateescape",
-            ).stdout.split("\n")
-            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
-        )
-        return own[0] != "" and not os.path.samefile(own[1], named[1])
+        own = answer(root, kept)
+        if own[0] == "":
+            return False
+        theirs = {**kept, "GIT_DIR": given}
+        # A relative `GIT_DIR` counts from the folder this process runs in. Git also hands a hook
+        # one that counts from the top of the work tree, which names nothing once the hook has
+        # gone into a subfolder: then it is asked from that top.
+        named = answer(None, theirs)
+        if len(named) == 1 and not os.path.isabs(given):
+            named = answer(own[2], theirs)
+        return not os.path.samefile(own[1], named[1])
     except (OSError, IndexError):
         return True  # `GIT_DIR` names no git folder
 

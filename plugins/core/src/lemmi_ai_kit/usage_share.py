@@ -71,7 +71,7 @@ from dataclasses import dataclass, field
 from itertools import chain
 from pathlib import Path
 
-from lemmi_ai_kit.checks import git_environment, unused_git_dir
+from lemmi_ai_kit.checks import another_git_dir, git_environment, unused_git_dir
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.usage_ledger import (
     GIT_TIMEOUT_SECONDS,
@@ -484,9 +484,11 @@ def _shared(
     )
     if not outcome.relative:
         return f"not shared: {outcome.reason}{waiting}"
+    # A `.git` entry that git skips lets the repository around the team folder answer.
+    unused = unused_git_dir() if another_git_dir(target.repository) else ""
     return (
         f"wrote {len(chosen.kept)} record(s) to {TEAM_FOLDER_RELATIVE_PATH}/"
-        f"{outcome.relative}, to be committed there{extras}"
+        f"{outcome.relative}, to be committed there{extras}{unused}"
     )
 
 
