@@ -631,6 +631,7 @@ def _record_folder(
     offers, unusable, left = _offers(data, attribution, window)
     later = len(left - recorded)
     tally = SweepTally(found=len(offers), unusable=unusable)
+    unused = ""
     if offers:  # with nothing to offer, the ledger is not touched at all
         try:
             outcome = append_records(
@@ -659,7 +660,8 @@ def _record_folder(
                 lines,
                 StatusReason.LEDGER,
             )
-    lines = [f"{PREFIX}{label}: {_figures(tally)}"]
+        unused = outcome.unused
+    lines = [f"{PREFIX}{label}: {_figures(tally)}{unused}"]
     if later:
         lines.append(
             f"{PREFIX}{label}: sessions that last past --until, left to the next window: "

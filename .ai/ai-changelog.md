@@ -12,6 +12,12 @@
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: three quiet answers of the skill audit, the `GIT_DIR` note and the usage writes
+- **What:** `audit-skills` names two more ways in which Markdown pairs fences otherwise (the block of an HTML tag, a closing fence indented too far); a relative `GIT_DIR` is also tried from the top of the repository that answered; the line of a usage ledger or share write says that `GIT_DIR` was not used when it was made outside every checkout, or below the top of one while the variable names another git folder.
+- **Why:** open Minors of the release reviews: the first and the third passed without a word, the second said more than was true in a hook with `core.worktree`.
+- **Files:** `plugins/core/src/lemmi_ai_kit/` (`checks.py`, `usage_*.py`), the four skill scripts that hold `another_git_dir`, `tests/test_checks.py`, `tests/test_git_hook_environment.py`
+- **Affected workflows:** `post-task-review`, `learning-consolidator`, `flow-mapping`, `session-retrospective`
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.
