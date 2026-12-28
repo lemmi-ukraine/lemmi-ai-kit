@@ -48,13 +48,16 @@ from lemmi_ai_kit.usage_commands import (
     _unmeasured_candidate,  # pyright: ignore[reportPrivateUsage]
 )
 from lemmi_ai_kit.usage_ledger import (
+    _SESSION_ID_RE,  # pyright: ignore[reportPrivateUsage]
     LEDGER_RELATIVE_PATH,
     LOCK_RELATIVE_PATH,
     RECORDER_LOCK,
     SESSION_TYPE,
     UNATTRIBUTED,
+    IgnoreCheck,
     IgnoreVerdict,
     LedgerRecord,
+    _check_ignore_path,  # pyright: ignore[reportPrivateUsage]
     _run_git,  # pyright: ignore[reportPrivateUsage]
     append_records,
     check_ignore,
@@ -79,11 +82,8 @@ from lemmi_ai_kit.workspace import is_link
 
 QUIET_SECONDS = 600.0
 RECORDER_OUTPUT = ".ai/tmp/usage-recorder/"
-LEDGER_FILES = (
-    LEDGER_RELATIVE_PATH,
-    LOCK_RELATIVE_PATH,
-    f".ai/usage/{RECORDER_LOCK}",
-)
+RECORDER_LOCK_PATH = f".ai/usage/{RECORDER_LOCK}"
+LEDGER_FILES = (LEDGER_RELATIVE_PATH, LOCK_RELATIVE_PATH, RECORDER_LOCK_PATH)
 COLLECT_KEY = "collect"
 
 
@@ -143,11 +143,23 @@ def _linked(folder: Path, *written: str) -> bool:
     return any(is_link(folder / step) for step in steps if step.parts)
 
 
+def _with_recorder_lock(folder: Path) -> IgnoreCheck:
+    """`check_ignore`, which asks about the ledger and its lock, and where git ignores both, the
+    same question for the counter's own lock: a project that ignores the first two by name would
+    else see `recorder.lock` as a new file."""
+    verdict = check_ignore(folder)
+    if verdict.verdict is IgnoreVerdict.IGNORED:
+        lock = _check_ignore_path(folder, RECORDER_LOCK_PATH)
+        if lock.verdict is IgnoreVerdict.TRACKABLE:
+            return lock
+    return verdict
+
+
 def ignore_usage_folder(folder: Path) -> bool:
     """Whether git ignores the ledger, after placing the `.ai/usage/.gitignore` that the scaffold
-    places, where a project set up by an older kit has none. An ignore file that is there is
-    never changed."""
-    verdict = check_ignore(folder)
+    places, where a project set up by an older kit has none, or where git would see the counter's
+    lock. An ignore file that is there is never changed."""
+    verdict = _with_recorder_lock(folder)
     rule = ledger_path(folder).with_name(".gitignore")
     if verdict.verdict is IgnoreVerdict.TRACKABLE and not os.path.lexists(rule):
         rule.parent.mkdir(parents=True, exist_ok=True)
@@ -168,7 +180,8 @@ def due_sessions(
     stores: Iterable[Path], current: str, records: Iterable[LedgerRecord], now: float
 ) -> list[Path]:
     """The transcripts of the ended sessions in `stores` that changed after their session's
-    newest record, measured or not, the longest quiet first."""
+    newest record, measured or not, the longest quiet first. A file whose name is no session id
+    is left out: no record can name it, so it would be due at every start."""
     recorded: dict[str, float] = {}
     for record in records:
         session = record.get("session")
@@ -182,6 +195,7 @@ def due_sessions(
             session = transcript.stem
             if (
                 session != current
+                and _SESSION_ID_RE.fullmatch(session) is not None
                 and now - changed >= QUIET_SECONDS
                 and changed > recorded.get(session, 0.0)
             ):
@@ -270,6 +284,9 @@ def record_ended(event: Mapping[str, object], now: float) -> None:
             folders = list(dict.fromkeys((place.kit, *places)))
             attribution = _with_ledger_slugs(handoff_attribution(folders), read.records)
             for ended in due:
+                # A person who switches it off while a long first run goes on stops it here.
+                if not collects(ledger):
+                    break
                 records = _records(ended, folder, place, attribution)
                 append_records(ledger, lambda _, new=records: new)
         finally:

@@ -10572,6 +10572,8 @@ def test_a_value_is_never_the_name_of_a_program(command):
         "echo <(git push)",
         "case $P in a) git push;; esac",
         "case $P in a) case $Q in b) ;; esac;; (c) git push; esac",
+        "coproc (git push)",
+        "coproc NAME (git push)",
     ],
 )
 def test_a_command_beside_values_still_counts(command):

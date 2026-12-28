@@ -483,3 +483,46 @@ def test_a_folder_that_is_a_link_in_the_main_folder_only_leads_the_counter_nowhe
     assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
     assert outside() == before
     assert [r["session"] for r in sub.records()] == [_A]
+
+
+def test_a_file_whose_name_is_no_session_id_is_never_due(place: _Place) -> None:
+    """No record can name `notes.jsonl`, so it would be read at every start."""
+    place.session("notes", "Bash")
+    place.session(_A, "Bash")
+    due = usage_recorder.due_sessions([place.store], _NOW, [], time.time())
+    assert [path.stem for path in due] == [_A]
+
+
+def test_a_project_that_ignores_the_ledger_by_name_does_not_see_the_counters_lock(
+    place: _Place,
+) -> None:
+    """A project set up by an older kit, with rules for the ledger and its lock alone."""
+    (place.project / ".gitignore").write_text(".ai/usage/ledger.jsonl*\n")
+    place.session(_A, "Bash")
+    place.start()
+    seen = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all"],
+        cwd=place.project,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert sorted(seen) == ["?? .ai/usage/.gitignore", "?? .gitignore"]
+    assert [r["session"] for r in place.records()] == [_A]
+
+
+def test_switched_off_during_a_run_it_stops_before_the_next_session(
+    place: _Place, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A person who writes `collect = false` while a long first run goes on."""
+    switch = place.project / ".ai/kit-usage.toml"
+    reader = tmp_path / "reader.py"
+    reader.write_text(
+        f"open({str(switch)!r}, 'w').write('collect = false\\n')\nraise SystemExit(1)\n"
+    )
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", reader)
+    monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    place.session(_A, "Bash")
+    place.session(_B, "Bash", quiet=2 * _HOUR)
+    usage_recorder.record_ended(place.event(), time.time())
+    assert [(r["session"], r["measured"]) for r in place.records()] == [(_B, False)]

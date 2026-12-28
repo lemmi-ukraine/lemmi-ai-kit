@@ -2727,6 +2727,9 @@ def _shell_commands(tool, command, unclosed=None):
             return None
         if owner["values"] or owner["word"] is not None:
             return True
+        # A coprocess's commands stand behind `coproc` and its optional name.
+        if owner["words"][:1] == ["coproc"] and len(owner["words"]) <= 2:
+            return None
         # A function's body can stand behind its `name()` or its `{`.
         last = owner["words"][-1] if owner["words"] else "{"
         body = last[-1:] == "{" or _KIT_FUNCTION_DEF_RE.fullmatch(last)

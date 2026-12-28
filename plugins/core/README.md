@@ -537,7 +537,8 @@ record and were quiet for 10 minutes, and writes one record for each to `.ai/usa
 longest quiet first. So the last session of a day is counted at the next start. A session that goes on after
 its record is counted again, and the newer record replaces the older one for every reader. A start that is
 stopped halfway, as at the end of a short headless run, keeps what it wrote, and the next start does the
-rest.
+rest. The first start after an update counts every session that Claude Code still keeps, by default those
+of the last 30 days, and in a busy project it works for some minutes.
 
 **Git worktrees.** The sessions of all worktrees of a repository are counted together, in the ledger of its
 main folder, because a worktree's own ledger goes when the worktree is removed. That takes in each worktree
@@ -545,7 +546,9 @@ that git lists and each one that `claude --worktree` made, also after Claude Cod
 you placed elsewhere and removed before the next start is not counted, and the retrospective's sweep does
 not find it either. Where the main folder holds no `.ai/`, a worktree counts its own sessions alone.
 So does a start in a subfolder that the main folder lacks. A subfolder that you start Claude Code in counts
-as a folder of its own: a start there counts its sessions, into the same ledger.
+as a folder of its own: a start there counts its sessions, into the same ledger. A folder in no git repository
+counts into the nearest folder above it that holds `.ai/`, as a hand-off there would: where your home folder
+holds an `.ai/`, a session in a plain folder below it is counted in your home folder's ledger.
 
 **One folder for two projects.** Two projects whose paths differ only in signs, as `shop-api` and
 `shop_api`, share one folder of transcripts in Claude Code, and each counts the sessions of both.
@@ -563,7 +566,8 @@ a team that shares its records (`share = true`), the next hand-off, task close, 
 these too: every session of this month and the last, also one that nobody closed.**
 
 **Switch it off** for a project with one line in `.ai/kit-usage.toml`: `collect = false`. Then the hook
-counts nothing; a hand-off, a task's close and a sweep that somebody runs still record, as before. A file
+counts nothing, and a count already going stops before its next session; a hand-off, a task's close and a
+sweep that somebody runs still record, as before. A file
 that cannot be read counts as off. For yourself alone, leave that line uncommitted in your own copy
 of the main folder, or use Claude Code's `disableAllHooks`, which stops every hook.
 

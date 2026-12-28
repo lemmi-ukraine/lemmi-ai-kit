@@ -380,7 +380,9 @@ dates, kit ids, tool and program names, task slugs, session ids, version strings
 session's tokens by model and skill. It never holds message text, and no path but the name of a skill's
 script, such as `<skill>/<file>.py`. In a git project it records
 nothing until git ignores `.ai/usage/`. The scaffold places a self-ignoring `.ai/usage/.gitignore`
-that does so, and in a project set up by an earlier kit release the hook places it. A day with no data reads "not
+that does so, and in a project set up by an earlier kit release the hook places it where it counts;
+elsewhere (in Codex, or with the hook switched off), run the scaffold again or add the line `.ai/usage/` to
+your `.gitignore`. A day with no data reads "not
 measured", never 0, and low use alone is never a reason to retire a skill. A team can share these
 records in one of its repositories, with a CI check that keeps them append-only:
 [Sharing usage with a team](sharing-usage-with-a-team.md).
