@@ -430,7 +430,25 @@ direction = "upstream-origin"
             "3", "upstream-origin", "a string or a list of strings", id="no list"
         ),
         pytest.param(
-            "[]", "divergent-both", "`divergent-both` must carry", id="no entry"
+            "[]",
+            "divergent-both",
+            "`note` is an empty list: leave the key out",
+            id="no entry",
+        ),
+        pytest.param(
+            "[]",
+            "upstream-origin",
+            "`note` is an empty list: leave the key out",
+            id="empty list",
+        ),
+        pytest.param(
+            '""', "upstream-origin", "`note` is blank: leave the key", id="empty string"
+        ),
+        pytest.param(
+            '"  "',
+            "upstream-origin",
+            "`note` is blank: leave the key",
+            id="blank string",
         ),
     ],
 )
@@ -487,6 +505,14 @@ note = [
             ["line 3 (skill alpha): the list note has no closing `]`"],
             id="no closing bracket",
         ),
+        pytest.param(
+            _ONE_A_LINE
+            + _ONE_A_LINE.replace('"alpha"', '"beta"').replace(
+                f'"{_LATER}",\n    ', f'"{_LATER}", '
+            ),
+            ["line 10 (skill beta): a list note's line must hold one entry"],
+            id="a second note after a good one",
+        ),
     ],
 )
 def test_a_list_note_laid_out_otherwise_is_named(
@@ -515,6 +541,38 @@ def test_each_list_note_in_the_shipped_record_holds_one_entry_a_line() -> None:
     )
     assert note_layout_problems(text) == []
     print(f"list notes judged: {lists} of {len(parsed)} rows")
+
+
+def _strings_beside_lists(rows: list[dict[str, object]]) -> list[str]:
+    """The rows whose note is one string while another row's note is a list."""
+    if not any(isinstance(row.get("note"), list) for row in rows):
+        return []
+    return [str(row.get("name")) for row in rows if isinstance(row.get("note"), str)]
+
+
+def test_the_shipped_record_holds_its_notes_in_one_form() -> None:
+    """Once the conversion has run, a string note is a branch from before the list form.
+
+    Such a branch merges with no conflict when it adds a row, or a note to a row that had
+    none, and the next two branches that append to that note conflict on the whole line
+    again; so does a conflict settled by keeping the branch's string. The record holds one
+    form: every note a string before the conversion commit, every note a list after it.
+    Fired first at a plant and its control, then at the shipped record.
+    """
+    planted: list[dict[str, object]] = [
+        {"name": "alpha", "note": [_LATER]},
+        {"name": "beta", "note": _EARLIER},
+    ]
+    assert _strings_beside_lists(planted) == ["beta"]
+    assert _strings_beside_lists(planted[1:]) == []
+
+    rows = tomllib.loads(RECORD_PATH.read_text(encoding="utf-8"))["skills"]
+    strings = _strings_beside_lists(rows)
+    assert not strings, (
+        f"one string where the other notes are lists: {', '.join(strings)}. A branch from"
+        " before the list form brought it: turn it into a list with"
+        " `uv run python tests/upstream_sync_note_entries.py`"
+    )
 
 
 # --------------------------------------------------------------------------------------
