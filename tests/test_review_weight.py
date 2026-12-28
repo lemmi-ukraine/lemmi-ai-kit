@@ -9,6 +9,7 @@ stop that must not be; the ids are those of the spec's test plan.
 """
 
 import ast
+import importlib.util
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -1463,3 +1465,241 @@ def test_tc12_a_moved_limit_is_reported() -> None:
     moved = text.replace("from 300 lines on", "from 250 lines on", 1)
     assert set(_text_limits(moved)) != {_script_limit()}
     assert 250 in _text_limits(moved)
+
+
+# --- who gets a second reader -------------------------------------------------------------------
+# The list of "The fresh reader", as far as a name or the size shows it (TC-19, TC-40): one planted
+# path for each word, and names that look alike and are none.
+
+
+def _weight_module() -> ModuleType:
+    """The script loaded from its path as a module of its own, as it runs."""
+    name = "review_weight_reader_copy"
+    spec = importlib.util.spec_from_file_location(name, _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_SIGN_IN = "sign-in or permissions"
+_AGENTS = "text that agents follow"
+_KINDS = [
+    *(
+        (f"src/{word}/a.py", _SIGN_IN)
+        for word in (
+            "auth",
+            "auth2",
+            "oauth",
+            "oauth2",
+            "authn",
+            "authz",
+            "authentication",
+            "authorization",
+            "login",
+            "logout",
+            "signin",
+            "signup",
+            "signout",
+            "signon",
+            "password",
+            "passwords",
+            "passkey",
+            "passkeys",
+            "jwt",
+            "sso",
+            "permission",
+            "permissions",
+            "role",
+            "roles",
+            "log-in",
+            "sign_in",
+        )
+    ),
+    ("api/AuthController.cs", _SIGN_IN),
+    ("web/LoginPage.tsx", _SIGN_IN),
+    ("api/SSOLogin.cs", _SIGN_IN),
+    ("src/password_reset.py", _SIGN_IN),
+    ("api/OAuth2Client.cs", _SIGN_IN),
+    (".env.example", "secrets"),
+    ("config/credentials.py", "secrets"),
+    ("src/my_secret_store.py", "secrets"),
+    *(
+        (f"src/{word}/a.py", "money")
+        for word in (
+            "payment",
+            "payments",
+            "billing",
+            "invoice",
+            "invoices",
+            "checkout",
+        )
+    ),
+    ("scripts/delete_users.py", "deletion"),
+    ("tools/purge-cache.sh", "deletion"),
+    ("db/delete_old.sql", "deletion"),
+    ("db/migrate/1.sql", "a change of already stored data"),
+    ("app/migrations/0002_names.py", "a change of already stored data"),
+    ("alembic/versions/a1.py", "a change of already stored data"),
+    ("scripts/migrate_names.py", "a change of already stored data"),
+    ("AGENTS.md", _AGENTS),
+    ("CLAUDE.md", _AGENTS),
+    ("x/skills/y/SKILL.md", _AGENTS),
+    ("x/skills/y/page.md", _AGENTS),
+    (".claude/rules/a.md", _AGENTS),
+    (".ai/review-rules.md", _AGENTS),
+    (".ai/templates/spec.md", _AGENTS),
+    ("hooks/a.py", "hooks"),
+    (".githooks/pre-push", "hooks"),
+    (".husky/pre-commit", "hooks"),
+    ("hooks.json", "hooks"),
+    (".pre-commit-config.yaml", "hooks"),
+    (".claude/settings.json", "hooks"),
+    (".claude/settings.local.json", "hooks"),
+    (".github/workflows/a.yml", "pipeline and deploy"),
+    ("Dockerfile", "pipeline and deploy"),
+    ("docker-compose.dev.yml", "pipeline and deploy"),
+    ("cloudbuild-production.yaml", "pipeline and deploy"),
+    (".gitlab-ci.yml", "pipeline and deploy"),
+    ("Jenkinsfile", "pipeline and deploy"),
+    ("deploy/run.sh", "pipeline and deploy"),
+    ("infra/a.tf", "pipeline and deploy"),
+    ("terraform/main.tf", "pipeline and deploy"),
+    ("k8s/app.yaml", "pipeline and deploy"),
+    ("helm/values.yaml", "pipeline and deploy"),
+    ("package.json", "dependency files"),
+    ("pyproject.toml", "dependency files"),
+    ("requirements-dev.txt", "dependency files"),
+    ("go.mod", "dependency files"),
+    ("Cargo.toml", "dependency files"),
+    ("api/Api.csproj", "dependency files"),
+    ("uv.lock", "dependency files"),
+    ("package-lock.json", "dependency files"),
+    ("authors.md", None),
+    ("rolesheet.css", None),
+    ("hooks/useCart.ts", None),
+    ("token_count.py", None),
+    ("src/session.py", None),
+    ("src/labels.py", None),
+    ("docs/setup.md", None),
+    ("CHANGELOG.md", None),
+]
+
+
+@pytest.mark.parametrize(("path", "kind"), _KINDS)
+def test_tc19_each_word_of_the_list_names_its_kind(path: str, kind: str | None) -> None:
+    assert _weight_module().reader_kind(path) == kind
+
+
+def test_tc19_the_first_kind_of_the_list_is_the_one_named() -> None:
+    weight = _weight_module()
+    found = [
+        ("hooks", "hooks/a.py"),
+        (_SIGN_IN, "src/login.py"),
+        ("hooks", "a/hooks.json"),
+    ]
+    assert weight.owed_reason(found, 1, False) == f"{_SIGN_IN}: src/login.py"
+    assert weight.owed_reason(
+        [("hooks", "b/hooks.json"), ("hooks", "a/hooks.json")], 1, False
+    ) == ("hooks: a/hooks.json")
+
+
+@pytest.mark.parametrize(
+    ("lines", "tests_only", "owed"),
+    [
+        (100, False, None),
+        (101, False, "101 lines"),
+        (1, True, "only tests"),
+        (0, False, None),
+    ],
+)
+def test_tc02_tc19_the_lines_from_101_and_only_tests_owe_a_reader(
+    lines: int, tests_only: bool, owed: str | None
+) -> None:
+    assert _weight_module().owed_reason([], lines, tests_only) == owed
+
+
+def _seeded(tmp_path: Path) -> tuple[Path, str]:
+    root = _repo(tmp_path)
+    _write(root, "pyproject.toml", '[project]\nname = "demo"\nversion = "1.0.0"\n')
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "seed")
+    return root, _git(root, "rev-parse", "HEAD").strip()
+
+
+def test_tc19_a_test_and_a_version_line_are_not_tried(tmp_path: Path) -> None:
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    _write(root, "tests/test_login.py", "x = 1\n")
+    _write(
+        root,
+        "pyproject.toml",
+        '[project]\nname = "demo"\nversion = "1.0.1"\n',
+    )
+    size = weight.measure(root, base, [])
+    assert (size.tests, size.tried, weight.reader_kinds(size)) == (True, [], [])
+    _write(root, "hooks/a.py", "x = 1\n")  # counted or not, a changed path is tried
+    _write(root, "uv.lock", "lock\n")
+    size = weight.measure(root, base, [])
+    assert sorted(weight.reader_kinds(size)) == [
+        ("dependency files", "uv.lock"),
+        ("hooks", "hooks/a.py"),
+    ]
+    assert sorted(size.paths) == [
+        "hooks/a.py",
+        "pyproject.toml",
+        "tests/test_login.py",
+        "uv.lock",
+    ]
+
+
+def _prompts(tmp_path: Path, text: str) -> list[str]:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "AGENTS.md").write_text(text, encoding="utf-8")
+    return _weight_module().prompt_folders(tmp_path)
+
+
+def test_tc40_the_prompt_line_is_read_wherever_it_stands_outside_a_code_block(
+    tmp_path: Path,
+) -> None:
+    under = "# A\n\n### Project rules\n\nPrompt folders: backend/prompts/\n"
+    assert _prompts(tmp_path / "under", under) == ["backend/prompts"]
+    plain = "# A\n\nSome text.\n\nPrompt folders: backend/prompts/\n"
+    assert _prompts(tmp_path / "plain", plain) == ["backend/prompts"]
+    fenced = "# A\n\n```text\nPrompt folders: backend/prompts/\n```\n"
+    assert _prompts(tmp_path / "fenced", fenced) == []
+    tilde = "~~~~\nPrompt folders: a/\n~~~\nstill inside\n~~~~\nPrompt folders: b/\n"
+    assert _prompts(tmp_path / "tilde", tilde) == ["b"]
+    marked = (
+        "- `Prompt folders: `prompts/`, `api/prompts/``\n* Prompt folders: ./more/\n"
+    )
+    assert _prompts(tmp_path / "marked", marked) == ["prompts", "api/prompts", "more"]
+    assert _weight_module().prompt_folders(tmp_path / "none") == []
+
+
+def test_tc40_a_file_in_a_prompt_folder_is_text_that_agents_follow() -> None:
+    weight = _weight_module()
+    folders = ["backend/prompts"]
+    assert weight.reader_kind("backend/prompts/hint.txt", folders) == _AGENTS
+    assert weight.reader_kind("backend/prompts_old/hint.txt", folders) is None
+    assert weight.reader_kind("backend/prompts/hint.txt") is None
+    # git lists an ignored folder so
+    assert weight.in_prompt_folder("backend/", folders)
+    assert not weight.in_prompt_folder("front/", folders)
+
+
+def test_tc40_a_prompt_that_git_ignores_is_tried(tmp_path: Path) -> None:
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    (root / ".gitignore").write_text("backend/prompts/\n", encoding="utf-8")
+    _git(root, "add", ".gitignore")
+    _git(root, "commit", "-q", "-m", "ignore")
+    base = _git(root, "rev-parse", "HEAD").strip()
+    _write(root, "backend/prompts/hint.txt", "hint\n")
+    size = weight.measure(root, base, [":(literal)backend"])
+    assert size.lines == 0 and not size.changed
+    assert weight.reader_kinds(size, ["backend/prompts"]) == [
+        (_AGENTS, "backend/prompts/")
+    ]
+    assert weight.reader_kinds(size) == []
