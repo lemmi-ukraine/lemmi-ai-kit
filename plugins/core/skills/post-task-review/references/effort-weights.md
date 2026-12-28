@@ -193,7 +193,9 @@ session picks for itself becomes the default.
    folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
    whether the report `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed
-   file and every file that `--paths` names. Any `Reader:` line but a pass or a waiver makes the last line
+   file and every file that `--paths` names. A task file or hand-off that git ignores and that is written
+   after the pass makes the pass old when `--paths` names it: leave it out of `--paths`, or set its status
+   before the reader. Any `Reader:` line but a pass or a waiver makes the last line
    `no`, and a task with a `spec.md` gets neither line. Name a file the task deleted or moved away even
    once its removal is committed: with `--finished` a name that the commit the size is measured from
    holds is taken. Inside a named folder only the files that differ are aged: name a file there that
@@ -213,11 +215,11 @@ repository or of the kit project means no `Size:` line at all.
 
 | The place | One place | One place, `--base` | Several places | Several places, its own `--base` |
 |---|---|---|---|---|
-| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`); or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand` | 0 lines | 0 lines |
+| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`); or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand`; when nothing differs from that commit, as in the row "No change" | 0 lines | 0 lines; when nothing differs from its base, said or quiet, as in the row "No change" |
 | Counted lines differ, committed or not | from 300 lines `Size: <n> lines outside tests since <commit>, <m> of them in <file>: more than a small task`; else nothing | the same with `given by hand` after the commit; below 300 `Size: <n> lines outside tests, measured from <commit>, given by hand` | its lines | its lines |
 | Only tests or uncounted files differ, and one of them is committed since the base | nothing | as the first row | 0 lines | 0 lines |
 | Only tests or uncounted files differ, and none is committed | `Size: could not measure: only tests or uncounted files changed against origin/main; give --base <commit before the work>` | as the first row | said or quiet (below) | 0 lines |
-| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | `Size: could not measure: nothing differs from <commit>; give --base <commit before the work>` | said or quiet | said or quiet, as with one place |
+| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | `Size: could not measure: nothing differs from <commit>: give an earlier commit, or leave out what the task did not change` | said or quiet | said or quiet, as with one place |
 | It cannot be measured: git cannot read it, its default branch is not known, the base is no commit, a file in it cannot be read, it holds a repository the line does not measure, a folder in a task folder cannot be listed, or its start record cannot be read, or it does not hold this worktree, and the branch left the default branch at a commit that none of the recorded ones holds, so earlier work may be missing (not seen: earlier work merged after the commit this worktree started from, as when nobody fetched, is left out without a word until the default branch is merged in and `--base` is given) | `Size: could not measure: <why>` | the same, unless the base cures it | `Size: could not measure: <name>: <why>` | the same, unless the base cures it |
 
 With several places, the first that cannot be measured decides the line; else the first one said; else the

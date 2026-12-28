@@ -1144,12 +1144,18 @@ def unfenced_lines(lines: Iterable[str]) -> Iterator[str]:
     backquotes or tildes and closes only at a marker of the same sign that is at least as long, so
     a shorter one or one of the other sign inside it is a line of the block. The reader's report is
     read by the same rule (`close_state.unfenced`)."""
+    for _, line in unfenced_numbered(lines):
+        yield line
+
+
+def unfenced_numbered(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """`unfenced_lines`, each line with its index in `lines`."""
     fence = ""
-    for line in lines:
+    for number, line in enumerate(lines):
         opened = FENCE.match(line)
         if opened is None:
             if not fence:
-                yield line
+                yield number, line
             continue
         mark = opened[1]
         if not fence:

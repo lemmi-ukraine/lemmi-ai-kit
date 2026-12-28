@@ -43,8 +43,10 @@ while a pattern such as `src/*.py` is not expanded, so it matches nothing unless
 very name. For more than one file give the folder, or name each file. A deleted file is named
 until its removal is committed; after that its name matches nothing any more, and only `--finished`
 takes it, as a name that the commit the size is measured from holds (THE FRESH READER, below), so
-that its removal is still tried on the reader's list; else give a folder above it. Without quotes the shell expands the pattern, and leaves
-out a deleted file and one in a folder further down. Git would read a path that starts with `:` as an
+that its removal is still tried on the reader's list. A folder above it works also where the name is
+refused: in a repository below the folder, written with ./ or as an absolute path, or without --base
+where the size needs one. Without quotes the shell expands the pattern, and leaves out a deleted file
+and one in a folder further down. Git would read a path that starts with `:` as an
 instruction (`:!docs` is everything but `docs`), so one is refused, unless a file or folder on disk,
 in the index or in the last commit has exactly that name. Refused too are an empty path, and one that
 goes up with `..` from a link or from a folder that is not there, which the disk and git read as two
@@ -242,9 +244,11 @@ as one. A folder in a task folder that cannot be listed makes the size "could no
 line stands above the last one: from 300 lines, "Size: <n> lines outside tests since <commit>, <n> of
 them in <file>: more than a small task. Owed: the full closing review"; with `--base`, "Size: <n> lines
 outside tests, measured from <commit>, given by hand", and when nothing at all differs from that
-commit "Size: could not measure: nothing differs from <commit>; give --base <commit before the work>";
-with no change, only tests or uncounted files
-changed and none of them committed since the base (once one is, it counts 0 lines), no known default branch, an unknown base or a git failure, "Size: could not measure: <why>.
+commit, also where every task path names a file that never counts, "Size: could not measure:
+nothing differs from <commit>: give an earlier commit, or leave out what the task did not change";
+with no change, only tests or uncounted files changed and none of them committed since the base
+(once one is, it counts 0 lines), no known default branch, an unknown base or a git failure, "Size:
+could not measure: <why>.
 Owed: the full closing review". Several repositories are added up, "in <n> repositories", and one that
 cannot be measured makes the task so. A task whose `.specs/<slug>/` holds `spec.md` or
 `requirements.md`, in a measured repository or in the kit project, gets no size line and no reader
@@ -264,22 +268,29 @@ outside one is tried as a secrets, migration, hook, pipeline, dependency or prom
 line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignores too), more than 100
 lines outside tests, only tests changed, or a size that could not be measured. The last line of the
 report that starts at the margin with `Verdict:`, `Waiting for:` or `Waived:`, outside a fenced
-block and an HTML comment, counts: `Verdict: pass` counts when the report is newer than every changed
-path and every file that `--paths` names itself, changed or not (for one that is gone, the folder it
-stood in); `Waived: "<words>" (<YYYY-MM-DD>)` counts and shows the words, unless they stand in `<` and
-`>`, as the page's form does. A report that is there counts where no reader is owed too; one that is
-no regular file, or cannot be read, is no verdict. Limits: inside a folder that `--paths` names, only
-the files that differ from the base are aged, because a branch switch gives unchanged files a new time:
-a file there changed back to its base after the report is seen only when it is named itself, and a new
-file added and deleted again after the report is not seen at all. The report counts by its file
-time alone, so a report of another task copied to this name, or an old pass to which any line is
-added, passes; the script cannot know who wrote it. One line stands below the size's:
+block and an HTML comment, counts; a line below it that starts with `Verdict:` or `Waiting for:` once
+stripped, in a block or a comment too, makes the report no verdict. `Verdict: pass` counts when the
+report is newer than every changed path and every file that `--paths` names itself, changed or not
+(for one that is gone, the folder it stood in); `Waived: "<words>" (<YYYY-MM-DD>)` counts and shows
+the words, unless they stand in `<` and `>`, as the page's form does. A report that is there counts
+where no reader is owed too; one that is no regular file, or cannot be read, is no verdict. Limits:
+inside a folder that `--paths` names, only the files that differ from the base are aged, because a
+branch switch gives unchanged files a new time: a file there changed back to its base after the report
+is seen only when it is named itself, and a new file added and deleted again after the report is not
+seen at all. The report counts by its file time alone, so a report of another task copied to this
+name, or an old pass to which any line is added, passes; the script cannot know who wrote it. A verdict that Markdown hides still counts in a few
+forms: in a block after a marker with words behind it or indented by four spaces, which ends the block
+for the script and not for Markdown; in a comment that opens in the middle of a line or after another
+on the same line; and in `<pre>`. A folder that git ignores whole and that a task path names whole
+is tried on the reader's list by its own name only, not by the files in it: name such a file itself.
+One line stands below the size's:
 
     Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
     Reader: owed (<why>, or what the change does) by <who>, the review is not written yet (<report>)
     Reader: pass (<report>)
     Reader: open - <the words of the verdict> (<report>)
     Reader: no verdict in <report>
+    Reader: no verdict in <report>: write the verdict as the last line, at the start of a line
     Reader: the report is older than the last change (<path>)
     Reader: waived by a person: "<words>" (<date>)
 
@@ -544,8 +555,9 @@ def nothing_matches(paths: list[str]) -> str:
         )
     else:
         hint = (
-            "check the name, or give a folder above it; a file whose removal is committed is "
-            "taken with --finished, where the commit the size is measured from holds it"
+            "check the name, or give a folder above it: for a deleted file that works also where "
+            "its own name is refused, in a repository below the folder, written with ./ or as an "
+            "absolute path, or without --base where the size needs one"
         )
     return f"task path matches nothing: {', '.join(paths)} ({hint})"
 
@@ -2879,6 +2891,11 @@ def size_lines(
 Seen = dict[int, tuple[Any, list[str]]]
 
 
+# What to do when nothing differs from a base by hand: `--base` was given, so asking for it again
+# cannot help, and a task path the task did not change is the other way it comes about.
+EARLIER = "give an earlier commit, or leave out what the task did not change"
+
+
 def measured_size(
     review_weight: ModuleType,
     slug: str,
@@ -2890,7 +2907,8 @@ def measured_size(
     needs (`reader_needs`): each place in the first row of the table that fits it, then the first
     one that cannot be measured, else the first "no change" that is `said`, else the sum. A place
     whose task paths name only files that never count asks git nothing for its size; the reader's
-    list is still tried on it (`named_size`)."""
+    list is still tried on it (`named_size`), and where nothing differs from its base by hand it
+    is said as a counted place is."""
     seen: Seen = {}
     lines = 0
     top, top_lines = "", 0
@@ -2906,13 +2924,19 @@ def measured_size(
                     raise review_weight.Unmeasured(place.note)
                 prompts = review_weight.prompt_folders(place.folder)
                 if review_weight.named_uncounted(place.folder, place.paths):
+                    given = None
                     if place.given is not None:
-                        bases.append(review_weight.commit_of(place.folder, place.given))
-                    seen[id(place)] = (
-                        named_size(review_weight, place, slug, looked),
-                        prompts,
-                    )
+                        given = review_weight.commit_of(place.folder, place.given)
+                        bases.append(given)
+                    named_files = named_size(review_weight, place, slug, looked)
+                    seen[id(place)] = (named_files, prompts)
                     answers.append((place, False))
+                    if given and place.pathspecs and not named_files.touched:
+                        # As below: a base by hand from which nothing differs is a wrong base.
+                        why = f"nothing differs from {given[:8]}: {EARLIER}"
+                        silent.append(
+                            (place, f"{place.name}: {why}" if named else why, answers)
+                        )
                     continue
                 base, against = review_weight.size_base(
                     place.folder, place.given, slug, looked
@@ -2947,7 +2971,7 @@ def measured_size(
                 # A base by hand from which nothing differs is a wrong base, not 0 lines: the commit
                 # of the work itself is an easy mistake where no `origin` names a default branch.
                 if place.given is not None:
-                    why = f"nothing differs from {base[:8]}; {advice}"
+                    why = f"nothing differs from {base[:8]}: {EARLIER}"
                 elif size.touched:
                     why = f"only tests or uncounted files changed against {against}; {advice}"
                 else:
@@ -3090,24 +3114,28 @@ UNFILLED = re.compile(r"\s*<.*>\s*")
 OPEN = re.compile(r"Verdict: open - (.*\S.*)")
 WAITING = re.compile(r"Waiting for: (.*\S.*)")
 MARKS = ("Verdict:", "Waiting for:", "Waived:")
+# A line below the verdict that counts which, once stripped, starts so makes it no verdict.
+LATER_MARKS = ("Verdict:", "Waiting for:")
+AT_THE_END = "write the verdict as the last line, at the start of a line"
 
 
-def unfenced(text: str) -> list[str]:
-    """The lines of a report that can carry its verdict, their ends stripped: outside its fenced
-    code blocks, which close as `review_weight.unfenced_lines` says, and its HTML comments. A
-    verdict that a block or a comment quotes, such as the brief's form, is no verdict, and nor is one
-    that does not start at the margin (a line indented by four spaces is code)."""
+def unfenced(text: str) -> list[tuple[int, str]]:
+    """The lines of a report that can carry its verdict, their ends stripped, each with its index
+    in `text.splitlines()`: outside its fenced code blocks, which close as
+    `review_weight.unfenced_lines` says, and its HTML comments. A verdict that a block or a comment
+    quotes, such as the brief's form, is no verdict, and nor is one that does not start at the margin
+    (a line indented by four spaces is code)."""
     import review_weight  # the neighbour in this folder, which Python searches first
 
-    lines: list[str] = []
+    lines: list[tuple[int, str]] = []
     comment = False
-    for line in review_weight.unfenced_lines(text.splitlines()):
+    for number, line in review_weight.unfenced_numbered(text.splitlines()):
         if not comment and line.lstrip().startswith("<!--"):
             comment, line = True, line.split("<!--", 1)[1]
         if comment:
             comment = "-->" not in line
             continue
-        lines.append(line.rstrip())
+        lines.append((number, line.rstrip()))
     return lines
 
 
@@ -3208,10 +3236,12 @@ def reader_state(
 ) -> tuple[list[str], str | None, str | None]:
     """The `Reader:` line (none or one), the reason for `no` it brings, and the note `finished…`
     that stands first among the notes. The last line of the report outside a fenced block that
-    starts at the margin with `Verdict:`, `Waiting for:` or `Waived:` counts (`unfenced`), a waiver
-    only with words of a person, not the form's `<…>`, and a real day; a pass counts only when the
-    report is newer than every changed file and every file `--paths` names. A report that is there
-    counts where no reader is owed too; one that is no regular file is not read."""
+    starts at the margin with `Verdict:`, `Waiting for:` or `Waived:` counts (`unfenced`), unless a
+    line below it, in a block or a comment too, starts with `Verdict:` or `Waiting for:` once
+    stripped: then there is no verdict. A waiver counts only with words of a person, not the form's
+    `<…>`, and a real day; a pass counts only when the report is newer than every changed file and
+    every file `--paths` names. A report that is there counts where no reader is owed too; one that
+    is no regular file is not read."""
     if not finish.checked:
         return [], None, None
     if finish.spec:
@@ -3228,8 +3258,15 @@ def reader_state(
         return [line], NO_PASS, "finished"
     except OSError:
         return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
-    marks = [line for line in unfenced(text) if line.startswith(MARKS)]
-    last = marks[-1] if marks else ""
+    marks = [
+        (number, line) for number, line in unfenced(text) if line.startswith(MARKS)
+    ]
+    number, last = marks[-1] if marks else (0, "")
+    # A verdict below the one that counts, indented, in a block or in a comment, may be the later
+    # word of the same reader: which one stands is not known, so neither counts.
+    below = text.splitlines()[number + 1 :]
+    if marks and any(line.strip().startswith(LATER_MARKS) for line in below):
+        return [f"Reader: no verdict in {shown}: {AT_THE_END}"], NO_PASS, "finished"
     waived = WAIVED.fullmatch(last)
     if waived and a_day(waived[2]) and not UNFILLED.fullmatch(waived[1]):
         words, day = waived[1].strip(), waived[2]

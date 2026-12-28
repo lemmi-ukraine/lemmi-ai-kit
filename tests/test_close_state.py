@@ -3048,8 +3048,9 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
     hint = (
-        "check the name, or give a folder above it; a file whose removal is committed is taken "
-        "with --finished, where the commit the size is measured from holds it"
+        "check the name, or give a folder above it: for a deleted file that works also where "
+        "its own name is refused, in a repository below the folder, written with ./ or as an "
+        "absolute path, or without --base where the size needs one"
     )
     _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
     _git(root, "add", "-A")
@@ -5480,8 +5481,8 @@ def test_row5_a_team_folder_git_does_not_see_is_said_with_a_base_too_and_its_nam
         "give --base <commit before the work>"
     )
     assert _size_line(_service_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
-        f"Size: could not measure: team: nothing differs from {_head(team)[:8]}; "
-        "give --base <commit before the work>"
+        f"Size: could not measure: team: nothing differs from {_head(team)[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
     )
     named = _service_close(tmp_path, "--paths", "tasks", ".ai/handoffs")
     assert _size_line(named) == (
@@ -5518,8 +5519,8 @@ def test_rows3_and_4_with_a_base_are_0_lines_and_row5_says_nothing_differs(
     measured = f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
     # Row 5: no change.
     assert _size_line(_finished(root, "--base", base)) == (
-        f"Size: could not measure: nothing differs from {base[:8]}; "
-        "give --base <commit before the work>"
+        f"Size: could not measure: nothing differs from {base[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
     )
     # Row 4: a test changed and not committed.
     _lines(root, "tests/test_a.py", 50)
@@ -6581,6 +6582,8 @@ def test_tc18_a_waiver_with_a_day_that_does_not_exist_is_none(tmp_path: Path) ->
 
 
 def test_tc17_a_verdict_quoted_in_a_code_block_does_not_count(tmp_path: Path) -> None:
+    """The quoted pass does not count; standing below the open verdict, it makes that one none too,
+    as any verdict below the one that counts does."""
     root = _hook_change(tmp_path)
     _report(
         root,
@@ -6592,7 +6595,10 @@ def test_tc17_a_verdict_quoted_in_a_code_block_does_not_count(tmp_path: Path) ->
         age=100,
     )
     reader, last = _reader(_finished(root))
-    assert reader == f"Reader: open - the hook deletes data ({_REPORT})"
+    assert reader == (
+        f"Reader: no verdict in {_REPORT}: "
+        "write the verdict as the last line, at the start of a line"
+    )
     assert last.startswith(_NO_PASS), last
 
 
@@ -6714,8 +6720,8 @@ def test_tc09_a_base_by_hand_that_nothing_differs_from_cannot_be_measured(
     head = _head(root)
     done = _finished(root, "--base", "HEAD")
     assert _size_line(done) == (
-        f"Size: could not measure: nothing differs from {head[:8]}; "
-        "give --base <commit before the work>"
+        f"Size: could not measure: nothing differs from {head[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
     )
     reader, last = _reader(done)
     assert (
@@ -6886,3 +6892,97 @@ def test_tc17_the_report_is_no_change_of_its_own_where_git_sees_it(
     assert last.startswith("Safe to close: no - "), (
         last
     )  # the report itself is uncommitted
+
+
+_LAST_LINE = "write the verdict as the last line, at the start of a line"
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        ["", "- the second look", "  Verdict: open - the hook runs twice"],
+        ["   Waiting for: Bo"],
+        ["````", "```", "Verdict: open - the hook runs twice"],
+        ["````", "```", "Waiting for: Bo"],
+        ["<!--", "Verdict: open - the hook runs twice"],
+        ["<!--", "Waiting for: Bo"],
+    ],
+    ids=[
+        "indented-open",
+        "indented-waiting",
+        "block-open",
+        "block-waiting",
+        "comment-open",
+        "comment-waiting",
+    ],
+)
+def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
+    tmp_path: Path, later: list[str]
+) -> None:
+    """A later verdict that does not start at the margin, or that a block or an unclosed comment
+    holds, may be the reader's last word: the pass above it does not count, and the line says
+    where to write the verdict."""
+    root = _hook_change(tmp_path)
+    _report(root, "The hook read.", "Verdict: pass", *later, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}: {_LAST_LINE}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["The hook read.", "Verdict: pass"],
+        ["The hook read.", "Verdict: pass", "", "The form asks for Verdict: open too."],
+    ],
+    ids=["plain", "words-after"],
+)
+def test_tc17_a_pass_with_no_verdict_below_it_still_counts(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+
+
+@pytest.mark.parametrize("named", [".ai/review-rules.md", "uv.lock", "tests/test_a.py"])
+def test_tc09_a_base_nothing_differs_from_cannot_be_measured_for_names_that_never_count(
+    tmp_path: Path, named: str
+) -> None:
+    """The commit of the work given as the base, where every task path names a file that never
+    counts: nothing differs, so the size is unknown and a reader is owed, not 0 lines and none."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, named, 3)
+    _commit_all(root)
+    head = _head(root)
+    done = _run(root, "--paths", named, "--base", "HEAD", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: could not measure: nothing differs from {head[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
+    )
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed ("), reader
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc09_the_right_base_for_a_name_that_never_counts_still_owes_its_reader(
+    tmp_path: Path,
+) -> None:
+    """Control: the commit before the work, given by hand, measures 0 lines and the rules file
+    still owes a reader by its kind."""
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root)
+    _lines(root, ".ai/review-rules.md", 3)
+    _commit_all(root)
+    flags = ("--paths", ".ai/review-rules.md", "--base", base, "--no-fetch")
+    done = _run(root, *flags, "--finished")
+    assert _size_line(done) == (
+        f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+    reader, last = _reader(done)
+    assert reader == (
+        "Reader: owed (text that agents follow: .ai/review-rules.md) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
