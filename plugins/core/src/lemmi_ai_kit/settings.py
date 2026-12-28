@@ -58,13 +58,24 @@ class KitSettings(NamedTuple):
 
 
 def settings_match(path: str, pattern: str) -> bool:
-    """`*` is any text; without one: that file, or all that is below that folder."""
+    """`*` is any text; without one: that file, or all that is below that folder. The parts
+    between the stars are looked for from the left, each once, so that no pattern can make the
+    match take longer than one pass over the path."""
     path = path.lower()
     pattern = pattern.strip().removeprefix("./").strip("/").lower()
-    if "*" in pattern:
-        parts = pattern.replace("**/", "*").split("*")
-        return re.fullmatch(".*".join(map(re.escape, parts)), path, re.S) is not None
-    return f"{path}/".startswith(f"{pattern}/")
+    if "*" not in pattern:
+        return f"{path}/".startswith(f"{pattern}/")
+    first, *middle, last = pattern.replace("**/", "*").split("*")
+    end = len(path) - len(last)
+    if end < len(first) or not path.startswith(first) or not path.endswith(last):
+        return False
+    at = len(first)
+    for part in middle:
+        found = path.find(part, at, end)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return True
 
 
 def _settings_fit(name: str, value: object) -> bool:
@@ -229,9 +240,9 @@ def _paths_shown(paths: list[str], files: list[str]) -> str:
     return ", ".join(shown)
 
 
-def _decided_elsewhere(project: Path) -> list[str]:
-    """What other files decide, shown only: each switch file of `.ai/` and the labelled lines of
-    the root `AGENTS.md`."""
+def _decided_elsewhere(project: Path, here: Path) -> list[str]:
+    """What other files decide, shown only: each switch file of `.ai/` in the kit project
+    `project` and the labelled lines of the root `AGENTS.md` of `here`."""
     folder = project / ".ai"
     named = sorted(each.name for each in folder.glob("*-hook.json"))
     named += [name for name in ("compaction-card.json", "kit-usage.toml")]
@@ -241,7 +252,7 @@ def _decided_elsewhere(project: Path) -> list[str]:
         if not path.is_file():
             continue
         lines.append(f"  .ai/{name}: {_switch_state(path)}")
-    labels = _labels(project)
+    labels = _labels(here)
     agents = [label for label in labels if label in AGENT_LABELS]
     if agents:
         lines.append(
@@ -268,12 +279,19 @@ def _switch_state(path: Path) -> str:
     return "on" if cast("dict[str, object]", data).get("enabled") is True else "off"
 
 
-def report(project: Path) -> tuple[list[str], int]:
-    """The lines of the command `settings` for `project`, and its exit code: 0, or 1 when a line
-    does not count. It writes nothing."""
+def report(
+    project: Path, here: Path | None = None, note: str = ""
+) -> tuple[list[str], int]:
+    """The lines of the command `settings` for the kit project `project`, and its exit code: 0, or
+    1 when a line does not count. It writes nothing. `here` is the folder asked about when it is
+    not `project` (a listed service), and `note` names `project` then: the team's file and the
+    switch files are `project`'s, the root `AGENTS.md` and the files that `risk-paths` finds are
+    those of `here`, as the close reads them."""
+    here = here or project
     settings = load_settings(str(project))
     lines = [
         f"Settings of the kit in {project.name}",
+        *([f"  {note}"] if note else []),
         "  for everybody: .ai/team-kit.toml",
         "  only for you, in every project: ~/.lemmi-ai-kit.toml",
         "",
@@ -285,18 +303,18 @@ def report(project: Path) -> tuple[list[str], int]:
     for name, meaning in MEANING.items():
         value, whose = settings.value(name, KIT_VALUES[name])
         words = _whose(settings, name, whose)
-        if name == "small-tasks" and value != "full" and _short_way_off(project):
+        if name == "small-tasks" and value != "full" and _short_way_off(here):
             words += (
                 "; but AGENTS.md says that the short way is off, and that counts more"
             )
         if name == "risk-paths":
             if value:
-                files = _repository_files(project) if files is None else files
+                files = _repository_files(here) if files is None else files
                 value = _paths_shown(cast("list[str]", value), files)
             else:
                 value = "not set"
         lines += [f"{name} = {value}   ({words})", f"  {meaning}"]
-    elsewhere = _decided_elsewhere(project)
+    elsewhere = _decided_elsewhere(project, here)
     if elsewhere:
         lines += ["", "Decided elsewhere, shown only:", *elsewhere]
     lines += [

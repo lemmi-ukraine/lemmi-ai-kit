@@ -312,8 +312,8 @@ each different one once, the brackets naming the project's folder:
     Setting (<project>): small-tasks = <value> (yours; the team's file says <value>)
 
 Where names and size owe no reader, a setting can: `(risk-paths: <path>)` for a changed file that a
-path of the team's matches, `(the team's settings: .ai/team-kit.toml)` for a change of that file,
-`(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
+path of the team's matches, `(the team's settings: .ai/team-kit.toml)` for a change of that file
+since the base, committed or not, whatever the task paths name, `(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
 that cannot be used makes `small-tasks` count as `full` until it is repaired.
 
 EXIT CODES
@@ -2912,6 +2912,9 @@ def size_lines(
 # What `measured_size` found in each place for the reader (`reader_needs`), by `id` of the place:
 # the place's `review_weight.Size` and the prompt folders its `AGENTS.md` names.
 Seen = dict[int, tuple[Any, list[str]]]
+# The team's files (`.ai/team-kit.toml`) that changed since a place's base, whatever its task paths
+# name, by `id` of the place: they count for the settings (`settings_lines`).
+Teams = dict[int, list[str]]
 
 
 # What to do when nothing differs from a base by hand: `--base` was given, so asking for it again
@@ -2933,6 +2936,7 @@ def measured_size(
     list is still tried on it (`named_size`), and where nothing differs from its base by hand it
     is said as a counted place is."""
     seen: Seen = {}
+    teams: Teams = {}
     lines = 0
     top, top_lines = "", 0
     bases: list[str] = []
@@ -2953,6 +2957,7 @@ def measured_size(
                         bases.append(given)
                     named_files = named_size(review_weight, place, slug, looked)
                     seen[id(place)] = (named_files, prompts)
+                    teams[id(place)] = team_changes(review_weight, place, slug, looked)
                     answers.append((place, False))
                     if given and place.pathspecs and not named_files.touched:
                         # As below: a base by hand from which nothing differs is a wrong base.
@@ -2965,6 +2970,8 @@ def measured_size(
                     place.folder, place.given, slug, looked
                 )
                 size = review_weight.measure(place.folder, base, place.pathspecs)
+                # A team's file changed outside the task paths still counts for the settings.
+                teams[id(place)] = review_weight.team_file_changes(place.folder, base)
                 committed = (
                     not size.changed
                     and size.touched
@@ -2981,6 +2988,7 @@ def measured_size(
                     seen,
                     f"Size: could not measure: {why}",
                     unknown=True,
+                    teams=teams,
                 )
             seen[id(place)] = (size, prompts)
             bases.append(base)
@@ -3010,6 +3018,7 @@ def measured_size(
                 seen,
                 f"Size: could not measure: {why}",
                 unknown=True,
+                teams=teams,
             )
     by_hand = any(place.given is not None for place in places)
     hand = ", given by hand" if by_hand else ""
@@ -3031,7 +3040,7 @@ def measured_size(
             else f"from {bases[0][:8]}"
         )
         line = f"Size: {lines} lines outside tests, measured {measured}{hand}"
-    return reader_needs(review_weight, places, seen, line, lines)
+    return reader_needs(review_weight, places, seen, line, lines, teams=teams)
 
 
 def named_size(
@@ -3058,6 +3067,18 @@ def named_size(
         )
 
 
+def team_changes(
+    review_weight: ModuleType, place: Place, slug: str, looked: list[Path]
+) -> list[str]:
+    """The team's files that changed since the base of a place whose task paths name only files that
+    never count, where the size asks git nothing (`review_weight.team_file_changes`); none where the
+    base cannot be told, as for a place that cannot be measured."""
+    try:
+        base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
+        return review_weight.team_file_changes(place.folder, base)
+    except review_weight.Unmeasured:
+        return []
+
 def reader_needs(
     review_weight: ModuleType,
     places: list[Place],
@@ -3066,6 +3087,7 @@ def reader_needs(
     lines: int = 0,
     *,
     unknown: bool = False,
+    teams: Teams | None = None,
 ) -> Finished:
     """The `Finished` of the size line `line` ("" for none): the kinds of the list on what each
     place changed (`seen`), each changed path for the age of the reader's report, and why a reader
@@ -3075,6 +3097,7 @@ def reader_needs(
     paths: list[tuple[str, Path]] = []
     # For the settings: each place, its changed files from its top, and its name (`Finished.places`).
     touched: list[tuple[Path, list[str], str]] = []
+    teams = teams or {}
     tests = any_changed = False
     for place in places:
         named = len(places) > 1 or place.role != TOP
@@ -3084,7 +3107,11 @@ def reader_needs(
 
         spare = [spec for spec in place.pathspecs if spec.startswith(":(exclude")]
         result = seen.get(id(place))
-        own = [*place.paths, *(result[0].paths if result is not None else ())]
+        own = [
+            *place.paths,
+            *(result[0].paths if result is not None else ()),
+            *teams.get(id(place), ()),
+        ]
         touched.append(
             (place.folder, list(dict.fromkeys(own)), f"{place.name}/" if named else "")
         )

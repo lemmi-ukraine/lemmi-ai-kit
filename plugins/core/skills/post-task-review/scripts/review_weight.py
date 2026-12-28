@@ -1306,13 +1306,24 @@ class KitSettings(NamedTuple):
 
 
 def settings_match(path: str, pattern: str) -> bool:
-    """`*` is any text; without one: that file, or all that is below that folder."""
+    """`*` is any text; without one: that file, or all that is below that folder. The parts
+    between the stars are looked for from the left, each once, so that no pattern can make the
+    match take longer than one pass over the path."""
     path = path.lower()
     pattern = pattern.strip().removeprefix("./").strip("/").lower()
-    if "*" in pattern:
-        parts = pattern.replace("**/", "*").split("*")
-        return re.fullmatch(".*".join(map(re.escape, parts)), path, re.S) is not None
-    return f"{path}/".startswith(f"{pattern}/")
+    if "*" not in pattern:
+        return f"{path}/".startswith(f"{pattern}/")
+    first, *middle, last = pattern.replace("**/", "*").split("*")
+    end = len(path) - len(last)
+    if end < len(first) or not path.startswith(first) or not path.endswith(last):
+        return False
+    at = len(first)
+    for part in middle:
+        found = path.find(part, at, end)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return True
 
 
 def _settings_fit(name: str, value: object) -> bool:
@@ -1400,6 +1411,24 @@ def settings_at_close(
             if settings_match(path, pattern):
                 return lines, f"{why}: {shown_as}{path}"
     return lines, "" if value == "short" else f"small-tasks = {value}, {whose}"
+
+
+TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
+
+
+def team_file_changes(folder: Path, base: str) -> list[str]:
+    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from `base`,
+    committed or not, taken away, or new and not ignored, from its top. Who changes one can take a
+    check away, so the close looks for it whatever the task paths name."""
+    found = nul_fields(
+        git(folder, "diff", "--name-only", "-z", "--no-renames", base, "--", TEAM_FILES)
+    )
+    found += nul_fields(
+        git(
+            folder, "ls-files", "-z", "--others", "--exclude-standard", "--", TEAM_FILES
+        )
+    )
+    return list(dict.fromkeys(found))
 
 
 def default_branch_ref(folder: Path) -> str:

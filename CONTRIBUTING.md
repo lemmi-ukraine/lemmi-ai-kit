@@ -483,7 +483,8 @@ Then, in this order:
    that a new setting is seen in the review.
 2. **The name** in the block of `plugins/core/src/lemmi_ai_kit/settings.py`, between the lines `# --- kit settings: begin` and
    `# --- kit settings: end`: in `SETTINGS` with what it takes, in `SETTINGS_PERSON` when a person may set it alone, and its
-   check in `_settings_fit`. Copy the block into every other file of the list `COPIES` in the test.
+   check in `_settings_fit`. Copy the block into every other file of the list `COPIES` in the test. Below the block, the kit's
+   own value in `KIT_VALUES`, which the command `settings` shows.
 3. **The script** asks `value, whose = load_settings(<kit project>).value("<name>", <the kit's own value>)` at the moment it
    acts, and keeps nothing. A script without the block gets a copy, with its imports, and a place in `COPIES`; never a
    `gate_*` hook.

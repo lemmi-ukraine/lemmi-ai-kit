@@ -22,6 +22,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from test_kit_project import specs_team_layout
 
 from lemmi_ai_kit import settings, team_project
 from lemmi_ai_kit.cli import main
@@ -159,22 +160,55 @@ def test_every_name_has_its_effect_its_sentence_and_its_row_on_the_page() -> Non
 def test_a_planted_name_is_named_for_its_effect_its_sentence_and_its_row() -> None:
     effects = [row[0] for row in EFFECTS]
     rows = page_rows(PAGE.read_text(encoding="utf-8"))
-    names = [*settings.SETTINGS, "say-hello"]
+    names = [*settings.SETTINGS, "no-such-setting"]
     assert missing_places(names, effects, list(settings.MEANING), rows) == [
-        "say-hello: not in NAMES of tests/test_settings.py",
-        "say-hello: no row in EFFECTS of tests/test_settings.py",
-        "say-hello: no sentence in MEANING of settings.py",
-        f"say-hello: no row in the table of {PAGE.name}",
+        "no-such-setting: not in NAMES of tests/test_settings.py",
+        "no-such-setting: no row in EFFECTS of tests/test_settings.py",
+        "no-such-setting: no sentence in MEANING of settings.py",
+        f"no-such-setting: no row in the table of {PAGE.name}",
     ]
+
+
+def effect_problems(
+    tmp_path: Path, home: Path, row: tuple[str, str, str, Effect]
+) -> list[str]:
+    """What a row of `EFFECTS` lacks: each value taken by the block, and two results that differ.
+    Both projects have the same folder name, because every `Setting (<project>)` line names it: two
+    folders of different names would make any two results differ."""
+    name, first, second, effect = row
+    found: list[str] = []
+    results: list[tuple[Any, ...]] = []
+    for folder, value in (("one", first), ("two", second)):
+        project = tmp_path / folder / "p"
+        results.append(effect(project, home, value))
+        taken = load(REVIEW_WEIGHT).load_settings(str(project)).problems
+        found += [f"{name} = {value}: {problem}" for problem in taken]
+    if results[0] == results[1]:
+        found.append(f"{name}: {first} and {second} give the same")
+    return found
 
 
 @pytest.mark.parametrize(("name", "first", "second", "effect"), EFFECTS)
 def test_each_setting_changes_what_its_script_gives(
     tmp_path: Path, home: Path, name: str, first: str, second: str, effect: Effect
 ) -> None:
-    one = effect(tmp_path / "one", home, first)
-    two = effect(tmp_path / "two", home, second)
-    assert one != two, name
+    assert effect_problems(tmp_path, home, (name, first, second, effect)) == []
+
+
+def test_a_setting_whose_check_refuses_both_values_is_named(
+    tmp_path: Path, home: Path
+) -> None:
+    # As if the check of a new setting were missing in `_settings_fit`: both values are refused,
+    # so the setting does nothing, and only the folder's name could tell the two results apart.
+    row = ("small-tasks", "tiny", "huge", _small_tasks)
+    takes = (
+        '.ai/team-kit.toml, line 2: \'small-tasks\' takes "short", "reader" or "full"'
+    )
+    assert effect_problems(tmp_path, home, row) == [
+        f"small-tasks = tiny: {takes}",
+        f"small-tasks = huge: {takes}",
+        "small-tasks: tiny and huge give the same",
+    ]
 
 
 # --- the copies of the block ----------------------------------------------------------------------
@@ -443,12 +477,43 @@ def test_the_teams_commands_read_the_same_values_with_and_without_the_table(
         ("*Token*", "Core/TokenService.cs", True),
         ("*Token*", "core/session.py", False),
         ("app/session/s.py", "APP/Session/S.py", True),
+        ("ab*ba", "aba", False),
+        ("a*b*c", "aXbYc", True),
+        ("*a*a*", "a", False),
+        ("*.yaml", ".yaml", True),
+        ("**/**/*.yaml", "a/b/c.yaml", True),
     ],
 )
 def test_a_pattern_finds_its_file_or_folder_and_a_star_is_any_text(
     pattern: str, path: str, found: bool
 ) -> None:
     assert settings.settings_match(path, pattern) is found
+    assert load(REVIEW_WEIGHT).settings_match(path, pattern) is found
+
+
+def test_a_pattern_with_many_stars_ends_at_once_in_both_copies() -> None:
+    # Run apart, so that a match that backtracks fails by the time limit instead of hanging.
+    script = (
+        "import importlib.util, sys\n"
+        "from lemmi_ai_kit import settings\n"
+        "spec = importlib.util.spec_from_file_location('copy', sys.argv[1])\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "path = 'app/' + 'deep/' * 28 + 'file.txt'\n"
+        "cases = [(path, '**/' * 6 + '*.yaml'), ('a' * 40, '*a' * 12 + '*b')]\n"
+        "print([f(p, c) for f in (settings.settings_match, module.settings_match)"
+        " for p, c in cases])\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", script, str(REPO_ROOT / REVIEW_WEIGHT)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    assert (done.returncode, done.stdout) == (0, "[False, False, False, False]\n"), (
+        done.stderr
+    )
 
 
 # --- the command ----------------------------------------------------------------------------------
@@ -578,6 +643,24 @@ def test_a_label_in_a_code_block_is_not_shown_and_nothing_decided_elsewhere_leav
     code, out = command(tmp_path, capsys)
     assert code == 0
     assert "Decided elsewhere" not in out
+
+
+def test_in_a_listed_service_the_command_reads_its_team_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = specs_team_layout(tmp_path)
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "full"\n')
+    code, out = command(orders, capsys)
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[:3] == [
+        "Settings of the kit in specs",
+        f"  kit project: {specs} (team project of service orders)",
+        "  for everybody: .ai/team-kit.toml",
+    ]
+    assert "small-tasks = full   (the team's)" in lines
+    assert not (orders / ".ai").exists()
 
 
 def test_a_persons_value_that_counts_names_the_teams(
@@ -802,6 +885,25 @@ def test_a_change_of_the_teams_file_owes_a_reader_without_any_setting(
         owed("the team's settings: .ai/team-kit.toml"),
         "no",
     ]
+
+
+def test_a_change_of_the_teams_file_outside_the_task_paths_owes_a_reader(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='[settings]\nsmall-tasks = "full"\n')
+    changed(root, "harmless")
+    team(root, '[settings]\nsmall-tasks = "short"\n')  # lowered, not committed
+    reader = [owed("the team's settings: .ai/team-kit.toml"), "no"]
+    assert close(root, "--paths", "src") == reader
+    commit(root)  # lowered on the branch since the base
+    assert close(root, "--paths", "src") == reader
+    git(root, "rm", "-q", ".ai/team-kit.toml")  # taken away, the removal committed
+    commit(root)
+    assert close(root, "--paths", "src") == reader
+    other = seeded(tmp_path, "other")
+    changed(other, "harmless")
+    team(other, '[settings]\nsmall-tasks = "short"\n')  # new, git does not hold it yet
+    assert close(other, "--paths", "src") == reader
 
 
 def test_a_mistake_in_the_teams_file_makes_small_tasks_strict_and_a_persons_only_that_line(

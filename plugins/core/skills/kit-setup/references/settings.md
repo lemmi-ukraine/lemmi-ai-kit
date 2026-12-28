@@ -10,13 +10,15 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 `${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; it holds `src/`. When the shell does
-not know the name, write the path itself. Show what the command prints, as it is.
+not know the name, write the path itself. Show what the command prints, as it is. In a service of a team the settings are those of the team
+project: the second line then names it, `kit project: <path> (team project of service <name>)`.
 
 ## Change one
 
 1. Ask only when it is not clear: for **everybody** in this project, or **only for this person**? For everybody and `small-tasks`, ask whether
    it shall be locked too: without the lock a person's own value counts, and only that person sees the line that says so.
-2. Everybody: `.ai/team-kit.toml` in the project. Only this person, in all projects on this computer: `~/.lemmi-ai-kit.toml`.
+2. Everybody: `.ai/team-kit.toml` in the project, or in the folder that the line `kit project:` names; never create `.ai/` in a service,
+   because that makes the service a project of its own. Only this person, in all projects on this computer: `~/.lemmi-ai-kit.toml`.
 3. Show the line and the file. Write it on a yes, below the line `[settings]`; when there is none, add that line at the end of the file.
    `release`, `packs` and `docs-home` stay above it.
 4. Run the command again. It must print the new value, and no line that starts with `Does not count`.

@@ -1440,8 +1440,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "Prints each setting of the kit in one project: its value, whose it is (the kit's, "
             "the team's in .ai/team-kit.toml, or yours in ~/.lemmi-ai-kit.toml), what it "
             "changes, and each line that does not count; below them what other files decide, "
-            "shown only. Writes nothing. Exit 0 printed, 1 a line does not count, 2 a usage "
-            "error."
+            "shown only. The team's file is that of the project's kit project, in a service of "
+            "a team its team project, named on the second line. Writes nothing. Exit 0 "
+            "printed, 1 a line does not count, 2 a usage error or a kit project that cannot be "
+            "resolved."
         ),
     )
     settings_p.add_argument(
@@ -4002,8 +4004,11 @@ def _cmd_usage(args: argparse.Namespace) -> int:
 
 
 def _cmd_settings(args: argparse.Namespace) -> int:
-    """Print every setting of the kit in one project; read-only."""
-    lines, code = settings.report(_project_root(cast("str | None", args.project)))
+    """Print every setting of the kit in one project; read-only. The settings are those of its kit
+    project, as the close reads them (`_learnings_root`): in a listed service, its team project."""
+    given = _project_root(cast("str | None", args.project))
+    root, note = _learnings_root(given)
+    lines, code = settings.report(root, given, note)
     for line in lines:
         _print_as_typed(line)
     return code
