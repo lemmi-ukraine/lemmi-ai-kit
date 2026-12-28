@@ -310,6 +310,12 @@ each different one once, the brackets naming the project's folder:
     Setting (<project>): does not count: <file>, line <n>: <problem>
     Setting (<project>): small-tasks = full (<whose>). Owed: the full closing review
     Setting (<project>): small-tasks = <value> (yours; the team's file says <value>)
+    Setting (<project>): the settings of the team project <name> do not count here, because
+        <project> has an .ai/ folder of its own
+
+The last comes in a service that a team map lists and that holds `.ai/` of its own, which comes
+first (`kit_project`), when that team project has a setting or a line that cannot be used. A
+change of a team's file also makes a reader's report written before it too old.
 
 Where names and size owe no reader, a setting can: `(risk-paths: <path>)` for a changed file that a
 path of the team's matches, `(the team's settings: .ai/team-kit.toml)` for a change of that file
@@ -3109,14 +3115,17 @@ def reader_needs(
 
         spare = [spec for spec in place.pathspecs if spec.startswith(":(exclude")]
         result = seen.get(id(place))
+        # The task paths as given stand for the change only where it was not measured.
         own = [
-            *place.paths,
+            *(place.paths if result is None else ()),
             *(result[0].paths if result is not None else ()),
             *teams.get(id(place), ()),
         ]
         touched.append(
             (place.folder, list(dict.fromkeys(own)), f"{place.name}/" if named else "")
         )
+        # A team's file changed after the reader's pass is newer than the report, wherever it lies.
+        paths += [(shown(path), place.folder / path) for path in teams.get(id(place), ())]
         if result is None or not result[0].paths:
             # Not measured, or nothing differs: the task paths as given stand for the change.
             paths += [
@@ -3167,8 +3176,10 @@ def settings_lines(finish: Finished) -> Finished:
     """The project's settings at a finished task without a spec, for each measured place: its kit
     project (`kit_project`; the place itself when it has none or it cannot be measured) and its
     changed files; a kit project that is no measured place is asked for a change of its team's
-    file (`kit_team_file_changes`). Their `Setting` lines come first, each different one once; a reader that a
-    setting owes counts only where names and size owe none, so a setting can only add."""
+    file (`kit_team_file_changes`), which then counts for the age of the reader's report too. Their
+    `Setting` lines come first, each different one once, with one for a team project whose settings
+    do not count (`unread_team_project`); a reader that a setting owes counts only where names and
+    size owe none, so a setting can only add."""
     if not finish.checked or finish.spec:
         return finish
     import review_weight  # the neighbour in this folder, which Python searches first
@@ -3190,6 +3201,14 @@ def settings_lines(finish: Finished) -> Finished:
                 moved = []
             name = os.path.basename(project)
             why = why or next((f"the team's settings: {name}/{p}" for p in moved), "")
+            finish.changed += [(f"{name}/{p}", Path(project, p)) for p in moved]
+        unread = unread_team_project(project)
+        if unread is not None:
+            here = os.path.basename(project)
+            lines.append(
+                f"Setting ({here}): the settings of the team project {os.path.basename(unread)} "
+                f"do not count here, because {here} has an .ai/ folder of its own"
+            )
         found, reason = review_weight.settings_at_close(project, changed, shown_as)
         lines += found
         why = why or reason
@@ -3197,6 +3216,29 @@ def settings_lines(finish: Finished) -> Finished:
     if finish.owed is None and why:
         finish.owed = one_line(why)
     return finish
+
+
+def unread_team_project(project: str) -> str | None:
+    """The team project whose settings do not count in the kit project `project`: a service that a
+    team map lists and that holds `.ai/` of its own, which comes first (`kit_project`). Only when
+    that team project has a setting that would count, or a line that cannot be used; None when no
+    map lists it or that cannot be told."""
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    chain = [os.path.realpath(project)]
+    while os.path.dirname(chain[-1]) != chain[-1]:
+        chain.append(os.path.dirname(chain[-1]))
+    top = next((up for up in chain if _kp_marks(up, ".git")), None)
+    if top is None or not _kp_marks(chain[0], ".ai"):
+        return None
+    try:
+        listed = _kp_listing(top)
+    except KitProjectUnknown:
+        return None
+    if listed is None or os.path.realpath(listed) == chain[0]:
+        return None
+    there = review_weight.load_settings(listed)
+    return listed if there.team or there.unsure else None
 
 
 READERS = (".ai", "tmp", "readers")

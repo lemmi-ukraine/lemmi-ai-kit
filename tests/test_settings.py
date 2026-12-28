@@ -16,6 +16,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -437,17 +438,75 @@ def test_a_line_of_a_persons_file_that_cannot_be_used_leaves_out_only_that_line(
     assert not found.unsure
 
 
-def test_a_byte_order_mark_and_crlf_lines_are_no_problem(tmp_path: Path) -> None:
-    path = tmp_path / ".ai" / "team-kit.toml"
-    path.parent.mkdir(parents=True)
-    path.write_bytes(
-        b'\xef\xbb\xbfrelease = "1.6.0"\r\n\r\n[settings]\r\nsmall-tasks = "reader"\r\n'
-    )
-    found = settings.load_settings(str(tmp_path))
+def test_crlf_lines_are_no_problem_and_a_byte_order_mark_is_refused_as_the_teams_commands_do(
+    tmp_path: Path,
+) -> None:
+    body = b'release = "1.6.0"\r\n\r\n[settings]\r\nsmall-tasks = "reader"\r\n'
+    crlf, marked = tmp_path / "crlf", tmp_path / "marked"
+    for project, data in ((crlf, body), (marked, b"\xef\xbb\xbf" + body)):
+        (project / ".ai").mkdir(parents=True)
+        (project / ".ai" / "team-kit.toml").write_bytes(data)
+    found = settings.load_settings(str(crlf))
     assert (found.problems, found.value("small-tasks", "short")) == (
         [],
         ("reader", "the team's"),
     )
+    assert team_project.read_team_kit(crlf).release == "1.6.0"
+    found = settings.load_settings(str(marked))
+    assert [problem.split(": ")[0] for problem in found.problems] == [
+        ".ai/team-kit.toml"
+    ]
+    assert found.value("small-tasks", "short") == (
+        "full",
+        "the team's file has a mistake",
+    )
+    assert (
+        team_project.read_team_kit(marked).release is None
+    )  # the same file, refused there too
+
+
+def test_a_team_file_that_is_a_link_is_refused_and_makes_small_tasks_strict(
+    tmp_path: Path, home: Path
+) -> None:
+    target = write(tmp_path / "elsewhere.toml", '[settings]\nsmall-tasks = "short"\n')
+    project = tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    try:
+        (project / ".ai" / "team-kit.toml").symlink_to(target)
+    except OSError:
+        pytest.skip("no right to make links on this machine")
+    found = settings.load_settings(str(project))
+    assert found.problems == [
+        ".ai/team-kit.toml: is a link; only the file itself is read"
+    ]
+    assert found.value("small-tasks", "short") == (
+        "full",
+        "the team's file has a mistake",
+    )
+    # A person's file may be a link, as in a folder of one's own files: it is read.
+    (home / ".lemmi-ai-kit.toml").symlink_to(target)
+    team(tmp_path / "plain", '[settings]\nsmall-tasks = "reader"\n')
+    found = settings.load_settings(str(tmp_path / "plain"))
+    assert (found.problems, found.value("small-tasks")) == ([], ("short", "yours"))
+
+
+@pytest.mark.parametrize(
+    ("body", "line"),
+    [
+        ('[settings]\nlocked = [\n  "small-tasks",\n]\nsmall-tasks = "r"\n', 5),
+        ('[settings]\nlocked = [\n  "small-tasks"]\nsmall-tasks = "r"\n', 4),
+        ('settings = {small-tasks = "r"}\n', 1),
+        ('settings = {locked = ["small-tasks"], small-tasks = "r"}\n', 1),
+        ('settings.small-tasks = "r"\n', 1),
+        ('[settings]\n"small-tasks" = "r"\n', 2),
+    ],
+)
+def test_the_line_named_is_that_of_the_key_never_a_value_in_a_list_above_it(
+    tmp_path: Path, body: str, line: int
+) -> None:
+    team(tmp_path, body)
+    found = settings.load_settings(str(tmp_path))
+    assert found.problems == [f".ai/team-kit.toml, line {line}: 'small-tasks' {TAKES}"]
 
 
 def test_the_teams_commands_read_the_same_values_with_and_without_the_table(
@@ -1029,3 +1088,166 @@ def test_without_a_line_of_ours_the_closing_lines_are_those_without_settings(
             outputs.append(done.stdout.replace(root.name, "<repo>"))
         assert outputs[0] == outputs[1]
         assert "Setting" not in outputs[0]
+
+
+def test_a_change_of_a_team_file_in_a_folder_below_owes_a_reader_too(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path)
+    changed(root, "harmless")
+    team(root / "services" / "billing", '[settings]\nsmall-tasks = "short"\n')
+    commit(root)
+    assert close(root, "--paths", "src") == [
+        owed("the team's settings: services/billing/.ai/team-kit.toml"),
+        "no",
+    ]
+
+
+def passed_before(report: Path, *changed_files: Path) -> None:
+    """A reader's pass at `report`, written after each of `changed_files` and before now."""
+    then = time.time() - 100
+    for path in changed_files:
+        os.utime(path, (then - 100, then - 100))
+    write(report, "Verdict: pass\n")
+    os.utime(report, (then, then))
+
+
+def test_a_change_of_the_teams_file_after_the_readers_pass_makes_the_report_too_old(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='[settings]\nsmall-tasks = "reader"\n')
+    changed(root, "harmless")
+    passed_before(root / REPORT, root / "src" / "app.py")
+    assert close(root, "--paths", "src")[-1] == "yes"
+    team(root, '[settings]\nsmall-tasks = "short"\n')  # lowered after the pass
+    commit(root)
+    assert close(root, "--paths", "src")[-2:] == [
+        "Reader: the report is older than the last change (.ai/team-kit.toml)",
+        "no",
+    ]
+    ws = specs_team_layout(tmp_path / "team")
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "reader"\n')
+    for repository in (specs, orders):
+        with_origin(repository, tmp_path)
+    changed(orders, "harmless")
+    passed_before(specs / REPORT, orders / "src" / "app.py")
+    assert close(orders, "--paths", "src")[-1] == "yes"
+    team(
+        specs, '[settings]\nsmall-tasks = "short"\n'
+    )  # lowered after the pass, not committed
+    assert close(orders, "--paths", "src")[-2:] == [
+        "Reader: the report is older than the last change (specs/.ai/team-kit.toml)",
+        "no",
+    ]
+
+
+def test_task_paths_that_did_not_change_are_not_matched_by_a_path_of_the_team(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='[settings]\nrisk-paths = ["prompts"]\n')
+    write(root / "prompts" / "a.md", "a prompt\n")
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    changed(root, "harmless")
+    assert close(root, "--paths", "src", "prompts") == ["yes"]
+    lines_into(root, "prompts/a.md", 1)
+    commit(root)
+    assert close(root, "--paths", "src", "prompts") == [
+        owed("risk-paths: prompts/a.md"),
+        "no",
+    ]
+
+
+def test_a_change_of_the_teams_file_merged_before_the_branch_left_main_owes_no_reader(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='release = "1.6.0"\n')
+    started = subprocess.run(
+        [sys.executable, "-B", str(REPO_ROOT / REVIEW_WEIGHT), "start", "--slug", SLUG],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert started.returncode == 0, (started.stdout, started.stderr)
+    team(root, 'release = "1.7.0"\n')  # merged on main after the task's start record
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    changed(root, "harmless")
+    assert close(root, "--paths", "src") == ["yes"]
+    team(root, 'release = "1.8.0"\n')  # this branch's own change still owes one
+    assert close(root, "--paths", "src") == [
+        owed("the team's settings: .ai/team-kit.toml"),
+        "no",
+    ]
+
+
+def test_in_a_service_with_its_own_ai_folder_the_close_and_the_command_name_the_unread_settings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = specs_team_layout(tmp_path)
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "full"\nlocked = ["small-tasks"]\n')
+    for repository in (specs, orders):
+        with_origin(repository, tmp_path)
+    changed(orders, "harmless")
+    assert close(orders, "--paths", "src")[-1] == "no"
+    (orders / ".ai").mkdir()  # the service becomes a project of its own
+    assert close(orders, "--paths", "src") == [
+        "Setting (orders): the settings of the team project specs do not count here, "
+        "because orders has an .ai/ folder of its own",
+        "yes",
+    ]
+    code, out = command(orders, capsys)
+    assert code == 0
+    assert out.splitlines()[:2] == [
+        "Settings of the kit in orders",
+        f"  the settings of the team project {specs} do not count here, because this "
+        "project has an .ai/ folder of its own",
+    ]
+    team(specs, 'release = "1.6.0"\n')  # no setting there: nothing to say
+    assert close(orders, "--paths", "src") == ["yes"]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_in_place_of_a_settings_file_holds_neither_the_close_nor_the_command(
+    tmp_path: Path, home: Path
+) -> None:
+    for whose, shown in (
+        ("person", "~/.lemmi-ai-kit.toml"),
+        ("team", ".ai/team-kit.toml"),
+    ):
+        root = seeded(tmp_path, whose)
+        changed(root, "harmless")
+        pipe = home / ".lemmi-ai-kit.toml" if whose == "person" else root / shown
+        os.mkfifo(pipe)
+        for asked in (
+            [
+                str(CLOSE_STATE),
+                "--slug",
+                SLUG,
+                "--no-fetch",
+                "--finished",
+                "--paths",
+                "src",
+            ],
+            ["-m", "lemmi_ai_kit", "settings", "--project", str(root)],
+        ):
+            done = subprocess.run(
+                [sys.executable, "-B", *asked],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=20,
+            )
+            problem = f"{shown}: not a regular file"
+            assert any(line.endswith(problem) for line in done.stdout.splitlines()), (
+                whose,
+                asked[0],
+                done.stdout,
+                done.stderr,
+            )
+        pipe.unlink()

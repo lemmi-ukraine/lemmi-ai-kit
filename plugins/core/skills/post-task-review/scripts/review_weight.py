@@ -1336,21 +1336,36 @@ def _settings_fit(name: str, value: object) -> bool:
 
 
 def _settings_read(
-    path: str, shown: str, names: Iterable[str], problems: list[str]
+    path: str, shown: str, names: Iterable[str], problems: list[str], link: bool = True
 ) -> dict[str, Any]:
-    """The lines below `[settings]` that can be used; the others go into `problems`."""
+    """The lines below `[settings]` that can be used; the others go into `problems`. Only a regular
+    file is read, opened without waiting, so that a named pipe or a device never holds a script;
+    with `link=False` a link is refused too. The text is UTF-8 without a byte-order mark, as the
+    commands of a team project read it."""
     if not os.path.lexists(path):
         return {}
+    if not link and os.path.islink(path):
+        problems.append(f"{shown}: is a link; only the file itself is read")
+        return {}
     try:
-        with open(path, encoding="utf-8-sig") as file:
-            text = file.read()
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with open(os.open(path, flags), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise OSError(0, "not a regular file")
+            text = file.read().decode("utf-8")
         whole = tomllib.loads(text)
     except (OSError, ValueError, RecursionError) as error:
         problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
         return {}
 
     def refuse(name: str, why: str) -> None:
-        found = rf"[\[\s'\"]*(settings\.)?{re.escape(name)}(?![\w-])"
+        # The line of the key: a table's head, a key, or a key of an inline table, never a value.
+        key = rf"{re.escape(name)}['\"]?\s*"
+        found = (
+            rf"\s*\[+\s*['\"]?(settings\.)?{key}[\].]"
+            rf"|\s*['\"]?(settings\.)?{key}[=.]"
+            rf"|.*[{{,]\s*['\"]?{key}[=.]"
+        )
         lines = enumerate(text.split("\n"), 1)
         at = next((n for n, one in lines if re.match(found, one)), "?")
         problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
@@ -1377,7 +1392,8 @@ def load_settings(kit_project: str) -> KitSettings:
     """Both files, read anew at each call. It does not raise for what a file holds."""
     problems: list[str] = []
     shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
-    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems)
+    # A link's target can change where git sees no change of the team's file: refused.
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems, False)
     unsure = bool(problems)
     person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
     return KitSettings(team, person, problems, unsure)
@@ -1417,9 +1433,16 @@ TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
 
 
 def team_file_changes(folder: Path, base: str) -> list[str]:
-    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from `base`,
-    committed or not, taken away, or new and not ignored, from its top. Who changes one can take a
-    check away, so the close looks for it whatever the task paths name."""
+    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from where
+    HEAD left the default branch (from `base` when that branch is not known), committed or not,
+    taken away, or new and not ignored, from its top. Who changes one can take a check away, so the
+    close looks for it whatever the task paths name; a start record older than that point would
+    count a change that others merged since."""
+    try:
+        branch = default_branch_ref(folder)
+        base = text(git(folder, "merge-base", "HEAD", branch)).strip()
+    except Unmeasured:
+        pass  # no known default branch: the base of the size
     found = nul_fields(
         git(folder, "diff", "--name-only", "-z", "--no-renames", base, "--", TEAM_FILES)
     )

@@ -18,15 +18,19 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 
+from lemmi_ai_kit import workspace
+from lemmi_ai_kit.checks import marks_a_project
 from lemmi_ai_kit.git_objects import (
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
 )
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 
 # --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
 SETTINGS = {  # each setting, and what it takes
@@ -88,21 +92,36 @@ def _settings_fit(name: str, value: object) -> bool:
 
 
 def _settings_read(
-    path: str, shown: str, names: Iterable[str], problems: list[str]
+    path: str, shown: str, names: Iterable[str], problems: list[str], link: bool = True
 ) -> dict[str, Any]:
-    """The lines below `[settings]` that can be used; the others go into `problems`."""
+    """The lines below `[settings]` that can be used; the others go into `problems`. Only a regular
+    file is read, opened without waiting, so that a named pipe or a device never holds a script;
+    with `link=False` a link is refused too. The text is UTF-8 without a byte-order mark, as the
+    commands of a team project read it."""
     if not os.path.lexists(path):
         return {}
+    if not link and os.path.islink(path):
+        problems.append(f"{shown}: is a link; only the file itself is read")
+        return {}
     try:
-        with open(path, encoding="utf-8-sig") as file:
-            text = file.read()
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with open(os.open(path, flags), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise OSError(0, "not a regular file")
+            text = file.read().decode("utf-8")
         whole = tomllib.loads(text)
     except (OSError, ValueError, RecursionError) as error:
         problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
         return {}
 
     def refuse(name: str, why: str) -> None:
-        found = rf"[\[\s'\"]*(settings\.)?{re.escape(name)}(?![\w-])"
+        # The line of the key: a table's head, a key, or a key of an inline table, never a value.
+        key = rf"{re.escape(name)}['\"]?\s*"
+        found = (
+            rf"\s*\[+\s*['\"]?(settings\.)?{key}[\].]"
+            rf"|\s*['\"]?(settings\.)?{key}[=.]"
+            rf"|.*[{{,]\s*['\"]?{key}[=.]"
+        )
         lines = enumerate(text.split("\n"), 1)
         at = next((n for n, one in lines if re.match(found, one)), "?")
         problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
@@ -129,7 +148,8 @@ def load_settings(kit_project: str) -> KitSettings:
     """Both files, read anew at each call. It does not raise for what a file holds."""
     problems: list[str] = []
     shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
-    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems)
+    # A link's target can change where git sees no change of the team's file: refused.
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems, False)
     unsure = bool(problems)
     person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
     return KitSettings(team, person, problems, unsure)
@@ -279,6 +299,25 @@ def _switch_state(path: Path) -> str:
     return "on" if cast("dict[str, object]", data).get("enabled") is True else "off"
 
 
+def unread_team_project(project: Path) -> Path | None:
+    """The team project whose settings do not count in `project`: a service that a team map lists
+    and that holds `.ai/` of its own, which comes first (`workspace.resolve_kit_project`). Only when
+    that team project has a setting that would count, or a line that cannot be used; None when no
+    map lists it or that cannot be told."""
+    chain = (project, *project.parents)
+    top = next((up for up in chain if marks_a_project(up / ".git")), None)
+    if top is None or not (project / ".ai").is_dir():
+        return None
+    try:
+        listed = workspace.listing_team_project(top)
+    except (CouldNotMeasure, OSError):
+        return None
+    if listed is None or workspace.same_path(listed, project):
+        return None
+    there = load_settings(str(listed))
+    return listed if there.team or there.unsure else None
+
+
 def report(
     project: Path, here: Path | None = None, note: str = ""
 ) -> tuple[list[str], int]:
@@ -286,8 +325,14 @@ def report(
     1 when a line does not count. It writes nothing. `here` is the folder asked about when it is
     not `project` (a listed service), and `note` names `project` then: the team's file and the
     switch files are `project`'s, the root `AGENTS.md` and the files that `risk-paths` finds are
-    those of `here`, as the close reads them."""
+    those of `here`, as the close reads them. Without `note`, a team project whose settings do not
+    count in `project` (`unread_team_project`) is named there."""
     here = here or project
+    if not note and (unread := unread_team_project(project)) is not None:
+        note = (
+            f"the settings of the team project {unread} do not count here, because this "
+            "project has an .ai/ folder of its own"
+        )
     settings = load_settings(str(project))
     lines = [
         f"Settings of the kit in {project.name}",
