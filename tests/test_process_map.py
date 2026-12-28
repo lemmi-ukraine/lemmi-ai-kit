@@ -21,6 +21,7 @@ from process_map import (
     problems,
     read_records,
     render,
+    skill_text,
     write,
 )
 
@@ -269,6 +270,42 @@ def test_each_defect_is_named_once(
 )
 def test_an_allowed_entry_is_no_defect(skills: Sequence[Skill]) -> None:
     assert problems(_PHASES, skills, _GAPS) == []
+
+
+def _skill_folder(root: Path) -> Path:
+    """A made-up skill whose short first page links one page of its references and not another."""
+    (root / "references").mkdir(parents=True)
+    (root / "SKILL.md").write_text(
+        "---\nname: make-plan\n---\n\n# Make a plan\n\n"
+        "Anything more than a small plan: [the whole way](references/whole-way.md#steps).\n",
+        encoding="utf-8",
+    )
+    (root / "references" / "whole-way.md").write_text(
+        "# The whole way\n\n## Steps\n\nRun check-plan.\n", encoding="utf-8"
+    )
+    (root / "references" / "notes.md").write_text("Run end-task.\n", encoding="utf-8")
+    return root
+
+
+def test_a_skill_named_on_a_page_the_skill_md_links_counts(tmp_path: Path) -> None:
+    text = skill_text(_skill_folder(tmp_path / "make-plan"))
+
+    assert problems(_PHASES, _with_skill("make-plan", text=text), _GAPS) == []
+
+
+def test_a_skill_named_only_on_a_page_the_skill_md_does_not_link_is_named(
+    tmp_path: Path,
+) -> None:
+    text = skill_text(_skill_folder(tmp_path / "make-plan"))
+
+    found = problems(
+        _PHASES,
+        _with_skill("make-plan", runs=("check-plan", "end-task"), text=text),
+        _GAPS,
+    )
+
+    assert len(found) == 1, found
+    assert "'end-task'" in found[0] and "name it in the text" in found[0]
 
 
 # --- the command -----------------------------------------------------------------------------
