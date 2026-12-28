@@ -77,12 +77,12 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   monorepo, whose service folders are part of it, only with a clone URL); a file under a local-only
   folder, at any depth, other than that folder's own `.gitignore`; a file that is refused for its
   name (`secret_forms.refused_name`); a file, a commit's message or header, or the name of a file or
-  a submodule holding a key or a token of a known form (`secret_forms.FORMS`); a file, or a commit's
-  message or header, holding an http or
-  https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and each slash may be escaped, as JSON can write it); one holding a password, a token or a
-  secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which the name of a file or a branch
-  is refused for too; one holding an absolute home path
+  a submodule holding a key or a token of a known form (`secret_forms.FORMS`), or the lower part
+  of an SSH2 or PuTTY key file (`secret_forms.KEY_TAIL`); a file, or a commit's message or header,
+  holding an http or https URL with user information or any URL with a password (an ssh user such
+  as `git@` is allowed, and each slash may be escaped, as JSON can write it); one holding a
+  password, a token or a secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which
+  the name of a file or a branch is refused for too; one holding an absolute home path
   (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
   named `home` or `Users`, at any depth, on any host and in a URL of any scheme but http and https;
   a relative path or an http or https address that does so is none, though a value in the address's
