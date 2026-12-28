@@ -5353,6 +5353,22 @@ def test_a_file_that_must_stay_here_and_is_only_staged_says_so(
     assert refused(check(capsys, member)) == [in_local_only(path, folder, STAGED)]
 
 
+def test_a_key_file_that_has_lost_its_first_line_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    member = pushed_member(tmp_path)
+    mac = "a7" * 20
+    write(member / "a.txt", "private part\nPrivate-" + f"MAC: {mac}\n")
+    write(member / "b.txt", "body\n---- END SSH2 " + "PRIVATE KEY ----\n")
+    run = check(capsys, member)
+    said = "holds a private key block; "
+    assert [line.split(said)[0] for line in refused(run)] == [
+        "refused: a.txt:2: ",
+        "refused: b.txt:2: ",
+    ], run.out
+    assert run.code == 1 and mac not in run.out, run.out
+
+
 @pytest.mark.parametrize("line_end", ["\n", "\\n"], ids=["key file", "JSON"])
 def test_the_placeholder_takes_the_place_of_a_whole_key_block(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], line_end: str

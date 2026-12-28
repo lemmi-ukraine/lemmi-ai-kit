@@ -12,6 +12,18 @@
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: `team-project preflight` finds an address pasted into zsh and the lower part of an SSH2 or PuTTY key file, and no longer stops on a `sed` group or a JavaScript test of an address
+- **What:**
+  - a value in the query of an address is found also when a `\` stands before the `=`, as zsh writes an address pasted at its prompt (`\?token\=`), two as JSON writes it. The limit that `preflight` printed for it is gone;
+  - the END line of an SSH2 private key and the `Private-Lines`, `Private-MAC` and `Private-Hash` lines of a PuTTY key file are refused as a private key block, so a file that has lost the first line of its key is stopped;
+  - a group of `sed` in the place of a value in a query, and a JavaScript expression that reads one and ends with `$`, pass: neither is a value.
+- **Why:** `preflight` let a value or a part of a key go out in the first two cases, and ordinary code stopped a push in the third.
+- **Limits:**
+  - a PEM or PGP key that has lost its BEGIN line is still not found;
+  - the session report masks an SSH2 or PuTTY key from its first line to its last, as before, and not the lower part alone.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `secret_forms.py`, `team_project.py` (docstring), `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`
+- **Affected workflows:** publishing a team project (`kit-setup`), which runs `preflight`.
+
 ### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
 - **What:** `pre_switch_backup.py` lists the untracked files with `git --no-literal-pathspecs ls-files --others --exclude-standard --full-name -- :/` in place of a listing of the current folder.
 - **Why:** started in a subfolder, the backup's inventory held only the names below it (the limit that the 2026-12-27 entry on this script left open).
