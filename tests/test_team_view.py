@@ -2077,6 +2077,52 @@ def test_an_extra_checkout_that_is_asked_itself_names_the_folder_of_the_services
     )
 
 
+CLOSES = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="needs a folder the user cannot read"
+)
+
+
+@CLOSES
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_closed_folder_beside_an_extra_checkout_does_not_stop_the_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The run is given the extra checkout. A folder nobody may read beside it, such as the data folder
+    of a database that runs in a container, has no service's name, so it can hold no service of the
+    map: the answer is the one without it, from the main checkout."""
+    _, project = local_team(tmp_path, capsys, layout)
+    extra = extra_checkout(project, tmp_path / "elsewhere" / "change")
+    here = Team(capsys, extra, extra)
+    asked = here.printed(), here.view().rows, scan_of(capsys, extra)
+    closed = extra.parent / "pgdata"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        assert (here.printed(), here.view().rows, scan_of(capsys, extra)) == asked
+    finally:
+        closed.chmod(0o755)
+
+
+@CLOSES
+def test_a_closed_folder_with_a_services_name_beside_an_extra_checkout_is_not_passed_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The specs layout. A folder beside the extra checkout under the name of a service may be its
+    clone in a second workspace, so nothing is answered from the main checkout instead."""
+    _, project = local_team(tmp_path, capsys, "specs")
+    extra = extra_checkout(project, tmp_path / "elsewhere" / "change")
+    closed = extra.parent / "orders"
+    closed.mkdir()
+    closed.chmod(0)
+    try:
+        code, lines = scan_of(capsys, extra)
+        said = Team(capsys, extra, extra).printed("--service", "billing")
+    finally:
+        closed.chmod(0o755)
+    assert code == 2 and "orders: could not measure" in "\n".join(lines), lines
+    assert "freshness billing: unknown: orders: could not measure" in "\n".join(said)
+
+
 def test_an_extra_checkout_of_a_monorepo_answers_for_its_own_folders(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

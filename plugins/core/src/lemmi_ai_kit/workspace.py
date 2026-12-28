@@ -291,11 +291,14 @@ def _marks_a_repository(folder: Path) -> bool:
     return marks_a_project(folder / ".git")
 
 
-def _children(workspace: Path) -> tuple[list[Repository], list[str]]:
+def _children(
+    workspace: Path, only: Collection[str] | None = None
+) -> tuple[list[Repository], list[str]]:
     """Every child repository (a folder holding `.git`), and every child link skipped.
 
     A child the run may not look into is could not measure, naming it: it could hold a
-    repository, so neither direction of the scan can be trusted without it."""
+    repository, so neither direction of the scan can be trusted without it. With `only`, the children
+    of these folder names alone are looked into."""
     try:
         with os.scandir(workspace) as entries:
             children = sorted(entries, key=lambda entry: entry.name)
@@ -308,6 +311,8 @@ def _children(workspace: Path) -> tuple[list[Repository], list[str]]:
     repositories: list[Repository] = []
     links: list[str] = []
     for entry in children:
+        if only is not None and entry.name not in only:
+            continue
         path = Path(entry.path)
         try:
             if is_link(path):
@@ -329,11 +334,14 @@ def same_path(first: Path, second: Path) -> bool:
 
 
 def scan_workspace(
-    workspace: Path, tracked_location: Path | None = None
+    workspace: Path,
+    tracked_location: Path | None = None,
+    only: Collection[str] | None = None,
 ) -> WorkspaceScan:
     """The workspace's child repositories, with the tracked location's specs repository set
-    apart when `tracked_location` is one of them (the checks never count it as a service)."""
-    repositories, links = _children(workspace)
+    apart when `tracked_location` is one of them (the checks never count it as a service).
+    `only` as in `_children`: for a caller that asks about these folder names and no other."""
+    repositories, links = _children(workspace, only)
     specs = None
     if tracked_location is not None:
         specs = next(

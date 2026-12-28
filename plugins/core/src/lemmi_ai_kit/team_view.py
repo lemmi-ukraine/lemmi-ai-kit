@@ -151,9 +151,12 @@ def services_of(
     `team_project.services_at_main` are."""
     tracked = block.tracked_location
 
+    names = frozenset(row.service for row in rows)
+
     def holds_a_service(place: Path) -> bool:
-        found = workspace.scan_workspace(place, tracked).repositories
-        return not {one.name for one in found}.isdisjoint(row.service for row in rows)
+        # A folder of another name can be no service of the map, so it is not opened: one that
+        # nobody may read, beside or in an extra checkout, must not stop the answer.
+        return bool(workspace.scan_workspace(place, tracked, names).repositories)
 
     if not holds_a_service(folder):
         place = team_project.services_at_main(block, rows)
