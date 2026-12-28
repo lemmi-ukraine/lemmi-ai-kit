@@ -544,7 +544,9 @@ stopped halfway, as at the end of a short headless run, keeps what it wrote, and
 rest. That rest can wait: a project that only ever runs short headless sessions (`claude -p`) may end each
 run while the counter still reads the same long session, which goes first as the longest quiet, so that no
 session after it is counted until a longer session runs there or the retrospective's sweep counts them. A
-start with nothing to count writes nothing. The first start after an update counts every session that Claude Code still keeps, by default those
+start with nothing to count writes nothing. One that finds the folder a stopped run left,
+`.ai/tmp/usage-recorder/`, removes it as a count does, with the ignore file and the lock that a count places;
+where git does not ignore the ledger, the folder stays, and git ignores it by its own ignore file. The first start after an update counts every session that Claude Code still keeps, by default those
 of the last 30 days ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)),
 and in a busy project it works for some minutes.
 
@@ -559,10 +561,17 @@ as a folder of its own: a start there counts its sessions, into the same ledger.
 counts into the nearest folder above it that holds `.ai/`, as a hand-off there would: where your home folder
 holds an `.ai/`, a session in a plain folder below it is counted in your home folder's ledger.
 
-**One folder for two projects.** Two projects whose paths differ only in signs, as `shop-api` and
-`shop_api`, share one folder of transcripts in Claude Code, and each counts the sessions of both. Claude Code's
-pages name that folder `projects/<project>/` and do not say how `<project>` is made from the path: the
-folder named by the path with `-` for every sign but a letter or a digit was read on a Mac, not on a page.
+**One folder for two projects.** Claude Code keeps the transcripts of a folder in `projects/<project>/`,
+named by its path with `-` for every sign but a letter or a digit ([where Claude Code keeps
+them](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored)). So two projects whose paths
+differ only in signs, as `shop-api` and `shop_api`, share one folder of transcripts, and each counts the
+sessions of both. Two limits follow from the same page. A name longer than 200 signs Claude Code cuts at 200
+and ends with a hash of the path, and the counter does not cut it: such a folder is not found from another
+worktree, so the sessions of a worktree placed elsewhere with a path that long are counted only by a start
+in it, and so are those of a main folder with a path that long. And with
+[`CLAUDE_CODE_PROJECT_DIR_NAME`](https://code.claude.com/docs/en/sessions#name-the-project-directory-yourself)
+every project started under one configuration keeps its transcripts in one folder, so each counts the
+sessions of all.
 
 **Hook runs are not counted.** A transcript names a hook when it failed, was cancelled, refused a call or
 added text, and after `Stop` hooks it holds a line that says how many ran; the kit has no `Stop` hook, and
@@ -577,13 +586,15 @@ a team that shares its records (`share = true`), the next hand-off, task close, 
 these too: every session of this month and the last, also one that nobody closed.**
 
 **Switch it off** for a project with one line in `.ai/kit-usage.toml`: `collect = false`. Then the hook
-counts nothing, and a count already going stops before its next session. The line holds in the folder whose
-file holds it, whichever folder a session opens in: in the main folder for every worktree, in a worktree, a
-worktree of a team's service too, for that worktree's sessions. Written in the folder a session opens in, it
-stops the hook before it starts git. A hand-off, a sweep that somebody runs and the close of a task with a spec or a hand-off still
+counts nothing, and a count already going stops before its next session. The line is read in one place, the
+folder whose ledger takes the sessions: the repository's main folder, for all its worktrees, and in a team the
+team project, for all its services. A line in a worktree or in a service of a team is not read. Do not make an
+`.ai/` folder there for it: a folder whose `.ai/` holds that file becomes a project of its own, so its lessons,
+its hand-offs and the records of its hand-offs and closes stay there, out of the main folder or the team
+project, and can go with a worktree when it is removed. A hand-off, a sweep that somebody runs and the close of a task with a spec or a hand-off still
 record; the close of a smaller task records nothing, so its sessions wait for a sweep. A file
 that cannot be read counts as off. For yourself alone, leave that line uncommitted in your own copy
-of the main folder, or set Claude Code's `disableAllHooks` to `true` in your user settings. That switches off
+of the main folder or of the team project, or set Claude Code's `disableAllHooks` to `true` in your user settings. That switches off
 every hook of every plugin, the kit's guard of the learnings store among them; and it does not hold in a
 project whose own settings set it to `false`, nor for the hooks an administrator set
 ([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#disable-or-remove-hooks)).

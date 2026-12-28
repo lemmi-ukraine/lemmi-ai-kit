@@ -31,15 +31,18 @@ the repository can read them.
   the word in its line, to `removed` for example, and keep the line; and delete the team file before
   it is committed, so that the next share writes it again from your ledger. Never delete the ledger
   line: the counter takes a session with no record for one not yet counted, writes the line back at
-  the next start, and the next share sends it to the team. A session that goes on after the change is
-  counted anew, its line with the word again, so look once more after it. One already shared goes as
+  the next start, and the next share sends it to the team. A session that goes on after the change, or
+  that a hand-off, a close or a sweep records again, is counted anew, its line with the word again, so
+  look once more after it. One already shared goes as
   [Removing records](#removing-records) says.
 - Which sessions: in Claude Code every session in the team's folders, closed or not, because Core
   [counts each one by itself](../plugins/core/README.md#the-session-counter) after it ended. A team
   that shared before this release tells its members again. A member can switch that off for
-  themselves with `collect = false` in `.ai/kit-usage.toml` in their own copy of the main folder, left
-  uncommitted. What they hand off or sweep is still recorded and shared, and so is the close of a
-  task with a spec or a hand-off; the close of a smaller task records nothing there.
+  themselves with `collect = false` in `.ai/kit-usage.toml` in their own copy of the main folder, or of
+  the team project where the team has services, left uncommitted. A line in a worktree or in a service
+  is not read, and they make no `.ai/` there for it. What they hand off or sweep is still recorded and
+  shared, and so is the close of a task with a spec or a hand-off; the close of a smaller task records
+  nothing there.
 - Who can read it: everyone with access to the team repository, and its git host. The commit that
   adds a file names its author, so the file's records are tied to the member who committed it.
 - What the first share takes: each member's records of this month and the month before. Older
