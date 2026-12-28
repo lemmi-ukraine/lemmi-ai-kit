@@ -77,12 +77,12 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   monorepo, whose service folders are part of it, only with a clone URL); a file under a local-only
   folder, at any depth, other than that folder's own `.gitignore`; a file that is refused for its
   name (`secret_forms.refused_name`); a file, a commit's message or header, or the name of a file or
-  a submodule holding a key or a token of a known form (`secret_forms.FORMS`); a file, or a commit's
-  message or header, holding an http or
-  https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and each slash may be escaped, as JSON can write it); one holding a password, a token or a
-  secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which the name of a file or a branch
-  is refused for too; one holding an absolute home path
+  a submodule holding a key or a token of a known form (`secret_forms.FORMS`), or the lower part
+  of an SSH2 or PuTTY key file (`secret_forms.KEY_TAIL`); a file, or a commit's message or header,
+  holding an http or https URL with user information or any URL with a password (an ssh user such
+  as `git@` is allowed, and each slash may be escaped, as JSON can write it); one holding a
+  password, a token or a secret in the query of an address (`leak_check.HOLDS_A_QUERY`), which
+  the name of a file or a branch is refused for too; one holding an absolute home path
   (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
   named `home` or `Users`, at any depth, on any host and in a URL of any scheme but http and https;
   a relative path or an http or https address that does so is none, though a value in the address's
@@ -1123,6 +1123,11 @@ def compared_remote(checkout: Path, url: str) -> ServiceState:
 # An entry of git's list of files, `index`: ten numbers (the first and the third are the times at
 # which git wrote the file, the seventh its kind), then the id, the flags and the name.
 _ENTRY_NUMBERS = struct.Struct(">10I")
+# What a clone's line says when its list of files is split (`_never_written`).
+_SPLIT_LIST = (
+    "whether all its files are there was not checked, since git keeps a part of its list of files "
+    "in a second file (core.splitIndex); `git status` there lists as deleted each one that is missing"
+)
 _FLAGS = struct.Struct(">H")
 _MORE_FLAGS = 0x4000
 # Of the second flags: a sparse checkout keeps the file off the disk, or `git add -N` named it.
@@ -1132,14 +1137,14 @@ _IN_CONFLICT = 0x3000
 
 def _never_written(
     folder: Path, index: bytes, id_length: int
-) -> tuple[list[str], bool]:
+) -> tuple[list[str], bool] | None:
     """The files that git's list `index` of the clone `folder` names, that are not there and that git
     never wrote: their entries hold no time, which git notes when it writes a file or finds it. A file
     that was deleted keeps its time until the deletion is staged and taken back. And whether these are
     all the files of the list that belong in the folder. Not read, and then no file is named: a list in
-    git's version 4, which a setting asks for, and one that is damaged. With `core.splitIndex` a part of
-    the list lies in a second file, which is not read: files there are missed, and whether all are
-    missing is told of the rest alone."""
+    git's version 4, which a setting asks for, and one that is damaged. None for a list that
+    `core.splitIndex` keeps partly in a second file, which is not read either: the part that is here
+    tells nothing about the whole."""
     found: list[str] = []
     every = True
     if index[:4] != b"DIRC" or int.from_bytes(index[4:8]) not in (2, 3):
@@ -1169,7 +1174,18 @@ def _never_written(
             every = False
         else:
             found.append(name)
-    return found, every
+    return None if _is_split(index, start, id_length) else (found, every)
+
+
+def _is_split(index: bytes, at: int, id_length: int) -> bool:
+    """Whether the parts after the entries of git's list `index`, which start at `at`, hold `link`,
+    the one that names the second file of a split list. Each part is a name of 4 bytes, its length
+    in 4 bytes and as many bytes; an id of the list itself ends the file."""
+    while at + 8 <= len(index) - id_length:
+        if index[at : at + 4] == b"link":
+            return True
+        at += 8 + int.from_bytes(index[at + 4 : at + 8])
+    return False
 
 
 def _refs_in(store: Path) -> set[bytes]:
@@ -1254,48 +1270,57 @@ def _fetch_and_switch(config: Path) -> str:
 
 
 def _has_packs(store: Path) -> bool:
-    """Whether the git folder `store` holds a pack, or the part of one that a killed fetch left. A folder
-    that may not be listed raises the system's error, which stops the run: `Path.glob` gives nothing for
-    it, on some versions of Python below a closed folder too, and the clone would be called ready."""
+    """Whether the git folder `store` holds a pack, or the part of one that a killed fetch left. Could
+    not measure for a folder that may not be listed: `Path.glob` gives nothing for it, on some versions
+    of Python below a closed folder too, and the clone would be called ready."""
+    packs = store / "objects" / "pack"
     try:
-        return any("pack" in name for name in os.listdir(store / "objects" / "pack"))
+        return any("pack" in name for name in os.listdir(packs))
     except (FileNotFoundError, NotADirectoryError):
         return False
+    except OSError as error:
+        raise CouldNotMeasure(
+            packs, None, f"it could not be listed ({type(error).__name__})"
+        ) from None
 
 
-def _unfinished(folder: Path) -> str:
+def _unfinished(folder: Path) -> tuple[str, str]:
     """The way out of a clone in `folder` that git did not finish, or "" for one it did, read from its
-    `.git` with no git run. git writes its list of files, `index`, at the end of a checkout, so a clone
-    that ended with "Clone succeeded, but checkout failed" has none, nor has one made with
-    `--no-checkout` or one killed in its fetch. With the list there, `git read-tree` may have written
-    it and no file: so a file it names is looked for too (`_never_written`), as long as nothing else was
-    done in the clone (`_since_clone`), or none of them is there and `HEAD` is where the clone left it.
-    A clone of a repository with no commit lacks no file. Not seen: a clone without the list whose
-    branches git keeps in `reftable`; one that lacks a part of its files after `git add`, `git reset`,
-    `git stash`, a forced checkout or a new branch, or whose log of `HEAD` is switched off or has
-    expired; a file that was cut off; and what `_never_written` does not read. A finished new clone is
-    taken for such a one after a deletion that was staged, or stashed where git does not note it
-    (`_since_clone`), and taken back; the text names that cause."""
+    `.git` with no git run; and, for a clone that could not be checked, why, or "". git writes its
+    list of files, `index`, at the end of a checkout, so a clone that ended with "Clone succeeded, but
+    checkout failed" has none, nor has one made with `--no-checkout` or one killed in its fetch. With
+    the list there, `git read-tree` may have written it and no file: so a file it names is looked for
+    too (`_never_written`), as long as nothing else was done in the clone (`_since_clone`), or none of
+    them is there and `HEAD` is where the clone left it. A clone of a repository with no commit lacks
+    no file. Not seen: a clone without the list whose branches git keeps in `reftable`; one that lacks
+    a part of its files after `git add`, `git reset`, `git stash`, a forced checkout or a new branch,
+    or whose log of `HEAD` is switched off or has expired; a file that was cut off; and what
+    `_never_written` does not read, of which a split list is named where the clone would be judged.
+    A finished new clone is taken for such a one after a deletion that was staged, or stashed where
+    git does not note it (`_since_clone`), and taken back; the text names that cause."""
     store = folder / ".git"
     settings = _plain_settings(store / "config")
     if settings.get(("extensions", "worktreeconfig")) == "true":
         settings |= _plain_settings(store / "config.worktree")
     if settings.get(("core", "bare")) == "true":
-        return ""
+        return "", ""
     index = _read(store / "index")
     if index is not None:
         long_ids = settings.get(("extensions", "objectformat")) == "sha256"
-        files, every = _never_written(folder, index, 32 if long_ids else 20)
+        listed = _never_written(folder, index, 32 if long_ids else 20)
         untouched, same_commit = _since_clone(store)
+        if listed is None:
+            return "", _SPLIT_LIST if untouched or same_commit else ""
+        files, every = listed
         if not files or not (untouched or (every and same_commit)):
-            return ""
+            return "", ""
         return (
             f"{len(files)} of the files git lists are not there, {_named(printed(files[0]))} first: "
             "git did not write them, or somebody deleted them here, and then leave it so; to write "
             f"them {_REPAIR_START}{_REPAIR_END}"
-        )
+        ), ""
     if workspace.present(store / "reftable"):
-        return ""
+        return "", ""
     busy = (
         "; `.git/index.lock` is there: wait while git still works in the folder, and remove that "
         "file when none does"
@@ -1309,7 +1334,7 @@ def _unfinished(folder: Path) -> str:
         return (
             f"git stopped before all of them were written; {_REPAIR_START}`git read-tree HEAD`, "
             f"{_REPAIR_END}{busy}"
-        )
+        ), ""
     # git gives `HEAD` this name while a clone fetches; an older git leaves only what it fetched.
     fetching = branch == b"refs/heads/.invalid"
     if refs or fetching or _has_packs(store):
@@ -1317,18 +1342,18 @@ def _unfinished(folder: Path) -> str:
             "git stopped before it checked a branch out; wait while a git clone still runs in the "
             "folder, then "
             f"{_fetch_and_switch(store / 'config')}{busy}"
-        )
-    return ""
+        ), ""
+    return "", ""
 
 
-def _present(path: Path, url: str | None) -> ServiceState:
-    """The state of a folder that is there; it reads files of the folder's `.git` and nothing
-    else, and runs no git in it."""
+def _present(path: Path, url: str | None) -> tuple[ServiceState, str]:
+    """The state of a folder that is there and what its line says besides, or ""; it reads files of
+    the folder's `.git` and nothing else, and runs no git in it."""
     if not workspace.is_folder(path):
-        return ServiceState.NOT_A_REPOSITORY
+        return ServiceState.NOT_A_REPOSITORY, ""
     marker = path / ".git"
     if not workspace.present(marker):
-        return ServiceState.NOT_A_REPOSITORY
+        return ServiceState.NOT_A_REPOSITORY, ""
     if not workspace.is_folder(marker):
         raise CouldNotMeasure(
             marker,
@@ -1341,9 +1366,10 @@ def _present(path: Path, url: str | None) -> ServiceState:
         if url is None
         else _compared_remote(repository_remotes(path), url)
     )
-    if state is ServiceState.PRESENT and _unfinished(path):
-        return ServiceState.NO_FILES
-    return state
+    if state is not ServiceState.PRESENT:
+        return state, ""
+    repair, unchecked = _unfinished(path)
+    return (ServiceState.NO_FILES, repair) if repair else (state, unchecked)
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:
@@ -1375,9 +1401,7 @@ def judge_service(
     path = folder / name
     try:
         if workspace.present(path):
-            state = _present(path, url)
-            detail = _unfinished(path) if state is ServiceState.NO_FILES else ""
-            return Service(name, state, detail)
+            return Service(name, *_present(path, url))
     except CouldNotMeasure as problem:
         return Service(name, ServiceState.NOT_MEASURED, _where(problem, folder))
     if url is None:
@@ -1405,7 +1429,7 @@ def _held_elsewhere(
         if entry.startswith(".") or entry.casefold() in named:
             continue
         try:
-            if not workspace.is_link(path) and _present(path, url) in (
+            if not workspace.is_link(path) and _present(path, url)[0] in (
                 ServiceState.PRESENT,
                 ServiceState.NO_FILES,
             ):
@@ -1465,11 +1489,11 @@ def _with_own_folder(folder: Path, service: Service) -> Service:
             return service
     except CouldNotMeasure:
         return service  # The writes stop there, so nothing is kept.
-    return replace(
-        service,
-        detail="sessions there use its own .ai/ folder for lessons and usage, not the team "
-        "project's (not counted as left)",
+    own = (
+        "sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)"
     )
+    return replace(service, detail="; ".join(filter(None, (service.detail, own))))
 
 
 def _service_line(service: Service) -> str:
@@ -1746,7 +1770,7 @@ def _own_clone_line(project: Path) -> str | None:
     is a file, and no clone made it."""
     if not workspace.is_folder(project / ".git"):
         return None
-    repair = _unfinished(project)
+    repair, _ = _unfinished(project)
     if not repair:
         return None
     return f"team project: {ServiceState.NO_FILES.value}: {repair}"

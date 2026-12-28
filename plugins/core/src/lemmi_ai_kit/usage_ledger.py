@@ -10,7 +10,9 @@ The rules this module owns, each a returned value and never a print or an exit:
   lock file are ignored (two calls), or no `.git` may sit in the folder or above it. Git saying
   it would track either path, any other git answer, and no `git` at all write nothing:
   cannot-measure is never a pass. The repository around the folder answers, whatever one a hook's
-  `GIT_DIR` names (`checks.git_environment`); a refusal then says that the variable is not used.
+  `GIT_DIR` names (`checks.git_environment`). A refusal then says that the variable is not used,
+  and so does a write made outside every checkout, or one that `checks.another_git_dir` cannot
+  give to the named folder's own.
 - **Append-only.** A record is never changed or removed. The writer opens the file for append
   only, so a torn file is never truncated. A newer measured `session` record for one (session,
   slug) supersedes the older one for every reader; a `measured: false` record never does.
@@ -62,13 +64,14 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import cast
 
 from lemmi_ai_kit.checks import (
     LEARNING_TITLE_RE,
+    another_git_dir,
     entity_values,
     fields_of,
     git_environment,
@@ -987,12 +990,14 @@ class AppendStatus(Enum):
 
 @dataclass(frozen=True)
 class AppendOutcome:
-    """The status, the records written, a printable sentence, and the first malformed line."""
+    """The status, the records written, a printable sentence, and the first malformed line.
+    `unused` is what the printed line of a write adds: empty, or that `GIT_DIR` was not used."""
 
     status: AppendStatus
     written: int
     reason: str
     malformed_line: int | None = None
+    unused: str = ""
 
 
 def _encode(records: Sequence[Mapping[str, object]]) -> bytes:
@@ -1099,6 +1104,12 @@ def append_records(
             f"could not tell whether git ignores {LEDGER_RELATIVE_PATH} "
             f"({verdict.detail}); nothing written",
         )
+    # The repository that allowed the write may not be the project's: `GIT_DIR`, which was left
+    # out, may name the project's own git folder, which tracks the ledger. Outside every checkout
+    # nothing asked that folder either.
+    unused = ""
+    if verdict.verdict is IgnoreVerdict.NO_GIT or another_git_dir(folder):
+        unused = unused_git_dir()
     lock = lock_path(folder)
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
@@ -1126,7 +1137,10 @@ def append_records(
                 f"{LOCK_TIMEOUT_SECONDS:g} s; nothing written",
             )
         try:
-            return _append_under_lock(folder, decide)
+            outcome = _append_under_lock(folder, decide)
+            if outcome.status is AppendStatus.WRITTEN:
+                return replace(outcome, unused=unused)
+            return outcome
         finally:
             # A failure to let go is ignored: the OS releases the lock when this process ends.
             with contextlib.suppress(OSError):

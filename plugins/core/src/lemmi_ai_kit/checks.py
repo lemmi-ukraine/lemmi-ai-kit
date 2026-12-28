@@ -2213,23 +2213,32 @@ def another_git_dir(root: Path) -> bool:
     if given is None:
         return False
     kept = git_environment()
-    question = ("rev-parse", "--show-prefix", "--absolute-git-dir")
+    question = ("rev-parse", "--show-prefix", "--absolute-git-dir", "--show-toplevel")
+
+    def answer(folder: str | Path | None, env: dict[str, str]) -> list[str]:
+        return subprocess.run(
+            [find_program("git"), *question],
+            cwd=folder,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="surrogateescape",
+            timeout=_GIT_TIMEOUT_SECONDS,
+        ).stdout.split("\n")
+
     try:
-        # A relative `GIT_DIR` counts from the folder this process runs in.
-        own, named = (
-            subprocess.run(
-                [find_program("git"), *question],
-                cwd=folder,
-                env=env,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="surrogateescape",
-                timeout=_GIT_TIMEOUT_SECONDS,
-            ).stdout.split("\n")
-            for folder, env in ((root, kept), (None, {**kept, "GIT_DIR": given}))
-        )
-        return own[0] != "" and not os.path.samefile(own[1], named[1])
+        own = answer(root, kept)
+        if own[0] == "":
+            return False
+        theirs = {**kept, "GIT_DIR": given}
+        # A relative `GIT_DIR` counts from the folder this process runs in. Git also hands a hook
+        # one that counts from the top of the work tree, which names nothing once the hook has
+        # gone into a subfolder: then it is asked from that top.
+        named = answer(None, theirs)
+        if len(named) == 1 and not os.path.isabs(given):
+            named = answer(own[2], theirs)
+        return not os.path.samefile(own[1], named[1])
     except (OSError, subprocess.SubprocessError, IndexError):
         return True  # `GIT_DIR` names no git folder
 
@@ -4793,27 +4802,90 @@ def _indentation(line: SourceLine) -> int:
     return len(text) - len(text.lstrip())
 
 
+# The HTML blocks of CommonMark in which a fence line is no fence, comments apart. A block of a
+# tag that holds raw text runs to the line with such a closing tag. Every other one runs to a blank
+# line: it opens with a tag that starts a block, or with a whole tag of any name alone on its line,
+# which does not break into a paragraph.
+_RAW_HTML_TAGS = "pre|script|style|textarea"
+_RAW_HTML_START_RE = re.compile(rf"\s*<(?:{_RAW_HTML_TAGS})(?=\s|>|$)", re.IGNORECASE)
+_RAW_HTML_END_RE = re.compile(rf"</(?:{_RAW_HTML_TAGS})>", re.IGNORECASE)
+_BLOCK_HTML_START_RE = re.compile(
+    r"\s*</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|"
+    r"details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|"
+    r"head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|"
+    r"option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)"
+    r"(?=\s|/?>|$)",
+    re.IGNORECASE,
+)
+_LONE_HTML_TAG_RE = re.compile(r"\s*</?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?/?>\s*")
+_BLANK_LINE_RE = re.compile(r"\A\s*\Z")
+_IN_HTML_BLOCK = "starts in the block of an HTML tag that ends inside it"
+
+
+def _html_block_end(
+    line: SourceLine, above: SourceLine | None
+) -> re.Pattern[str] | None:
+    """What a line has to hold to end the HTML block that `line` opens below the line `above`;
+    None when `line` opens none."""
+    if _RAW_HTML_START_RE.match(line.text):
+        return _RAW_HTML_END_RE
+    if _BLOCK_HTML_START_RE.match(line.text):
+        return _BLANK_LINE_RE
+    in_paragraph = (
+        above is not None
+        and not above.fenced
+        and bool(above.text.strip())
+        and not above.text.lstrip().startswith(("#", "<"))
+    )
+    if not in_paragraph and _LONE_HTML_TAG_RE.fullmatch(line.text):
+        return _BLANK_LINE_RE
+    return None
+
+
+def _closes_nothing(opening: SourceLine, closing: SourceLine) -> bool:
+    """Whether `closing`, a fence line to `fences`, is a line of code to Markdown. A block is closed
+    only by a fence indented at most three columns past what holds the block, and that is never
+    further right than `opening`."""
+    return _indentation(closing) >= _indentation(opening) + 4
+
+
 def _paired_otherwise(document: Document) -> dict[int, str]:
     """The closed code blocks whose two fences belong to no one block in Markdown, by opening line,
     each with its cause. `fences` pairs the fence lines alone, while Markdown ends a block with the
-    list item that holds it, and reads no fence in an HTML comment. A block that is indented in no
-    list item is sound with a line indented less, and is named here too: a NOTE is the safe side."""
+    list item that holds it, reads no fence in an HTML comment or in the block of an HTML tag, and
+    closes none with a line indented four or more columns past the opening one. A block that is
+    indented in no list item is sound with a line indented less, and is named here too: a NOTE is
+    the safe side."""
     blocks = {block.open_line: block for block in fences(document)}
     found: dict[int, str] = {}
     commented = False
+    html_end: re.Pattern[str] | None = None  # set in the block of an HTML tag
+    above: SourceLine | None = None
     for line in document.lines:
         block = blocks.get(line.number)
+        previous, above = above, line
         if block is None:
             if not line.fenced:
                 starts = line.text.lstrip().startswith("<!--")
                 commented = (commented or starts) and "-->" not in line.text
+                if html_end is None and not commented:
+                    html_end = _html_block_end(line, previous)
+                if html_end is not None and html_end.search(line.text):
+                    html_end = None
             continue
         rest = document.lines[line.number : block.close_line]  # its closing fence too
         if commented and any("-->" in shown.text for shown in (line, *rest)):
             found[line.number] = "starts in an HTML comment that ends inside it"
             commented = False
+        elif html_end is not None and any(html_end.search(n.text) for n in rest):
+            found[line.number] = _IN_HTML_BLOCK
+            html_end = None
         elif any(n.text.strip() and _indentation(n) < _indentation(line) for n in rest):
             found[line.number] = "has a line indented less than its opening fence"
+        elif rest and _closes_nothing(line, rest[-1]):
+            found[line.number] = (
+                "has a closing fence indented four or more columns past its opening one"
+            )
     return found
 
 
@@ -4834,7 +4906,9 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
     language, and down to the next heading when a line in it may be the heading of what stands
     below. A `# ` line below the last opening fence shown is a comment in the block shown. The
     closing fence of a block that Markdown pairs otherwise may open a block there, which a line
-    indented less than that fence ends, so the stretch runs on to that line.
+    indented less than that fence ends, so the stretch runs on to that line. It runs to the end of
+    the file below a closing fence that closes nothing (`_closes_nothing`), which opens nothing
+    either, and below a block that starts in the block of an HTML tag.
 
     A block named as a cause can be sound: the fault may stand anywhere from the first line on,
     or above it.
@@ -4847,9 +4921,11 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
 
     Without a doubtful block, a name between two paired fences is an example: a skill on disk that
     only it names is not listed, and one that exists nowhere is no ghost. Of the ways in which
-    Markdown pairs fences otherwise, the two of `_paired_otherwise` are seen. Others are not, and
-    there a listed name can pass as an example: a fence in the lines of another HTML tag, and a
-    closing fence indented by four or more, which closes nothing.
+    Markdown pairs fences otherwise, those of `_paired_otherwise` are seen. Others are not, and
+    there a listed name can pass as an example: a fence in an HTML block that opens with `<?`,
+    `<![CDATA[` or `<!` and a letter, or behind a list marker, and in no list item a closing
+    fence indented four to six columns below an opening one indented one to three; and there too
+    a fence indented four or more, which Markdown takes for a line of code.
     """
     blocks = fences(document)
     otherwise = _paired_otherwise(document)
@@ -4863,7 +4939,13 @@ def _doubtful_lines(document: Document) -> tuple[int, int, tuple[str, ...]] | No
                 otherwise[block.open_line]
                 + ", so Markdown does not pair its two fences"
             )
-            least = _indentation(document.lines[end - 1])
+            closing = document.lines[end - 1]
+            least = _indentation(closing)
+            opening_line = document.lines[block.open_line - 1]
+            if _closes_nothing(opening_line, closing):
+                least = 0  # it opens nothing either: every fence below trades its role
+            elif otherwise[block.open_line] == _IN_HTML_BLOCK:
+                least = 0  # it may open a block that no less indented line ends
             below = (
                 n
                 for n in document.lines[end:]

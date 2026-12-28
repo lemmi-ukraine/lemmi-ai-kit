@@ -45,7 +45,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard, cast
 
-from lemmi_ai_kit import workspace
+from lemmi_ai_kit import link_text, workspace
 from lemmi_ai_kit.spec_tables import BYTE_ORDER_MARK, UNPRINTABLE_RE, CouldNotMeasure
 
 FILE_NAME = "accepted-findings.json"
@@ -438,6 +438,9 @@ def serialized(entries: Mapping[Key, int]) -> bytes:
 
 
 def write(workspace_folder: Path, path: Path, entries: Mapping[Key, int]) -> None:
-    """Write the whole file through the workspace guard. A path the guard turns away, or a write
-    the system refuses, is could not measure naming the file."""
+    """Write the whole file through the workspace guard. A path the guard turns away, a write the
+    system refuses, or a name that git keeps as a link and this checkout holds as text (`link_text`),
+    also one deleted without a commit, is could not measure naming the file."""
+    if link_text.takes_no_write(path):
+        raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     workspace.write_file(workspace_folder, path, serialized(entries))
