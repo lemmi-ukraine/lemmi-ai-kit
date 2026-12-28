@@ -481,7 +481,9 @@ prints the one-line `CLAUDE.md` that keeps its own `AGENTS.md` loading under the
 `CLAUDE.md`, for you to add. The
 [adoption guide](adoption-guide.md#several-service-repositories-workspace-mode) walks
 through the steps. A lesson written in a service that has no `.ai/` of its own lands in the
-team project, where the whole team sees it.
+team project, where the whole team sees it. An `.ai/` that holds only working files (`tmp`,
+`handoffs`, `retrospectives`, `tasks`) does not count; `.ai/learnings/` keeps the lessons in the
+service.
 
 ## How does the rest of my team get the team project?
 

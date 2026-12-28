@@ -627,7 +627,8 @@ failed, is counted where the text places it.
 
 **Rule actions (v9).** A project lists the actions its rules forbid in `.ai/rule-actions.json`,
 read once per run from the **kit project the extractor names** (`kit project: <path>` on stderr;
-for a service a team map lists, with no `.ai/` of its own, the team project), else from the
+for a service a team map lists, with no `.ai/` of its own or one of working files only, the
+team project), else from the
 **working directory of the run**: the project the extractor is started from, whatever folder a
 session started in. The kit ships no list: one project's rules read as
 every project's would be wrong for the rest, so a project writes its own, for example:

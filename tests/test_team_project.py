@@ -424,13 +424,16 @@ def test_status_names_the_services_whose_lessons_stay_in_them(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The team-status-blind-spots task: `status` names a service exactly when `learnings-file`,
-    run there, picks a file inside it: an `.ai/` with one empty folder, and one git ignores. It
-    counts neither as left. The control has no `.ai/`."""
-    names = ("plain", "empty", "ignored")
+    run there, picks a file inside it: an `.ai/` with one empty folder of a name the kit does not
+    know, and one git ignores. It counts neither as left. The controls: `plain` has no `.ai/`, and
+    `working` one with only task notes, which is passed over (kit-project-local-only#TC-10), so
+    neither is named and the lessons of both go to the team project."""
+    names = ("plain", "empty", "ignored", "working")
     project = team(tmp_path, [(name, url(name)) for name in names])
     for name in names:
         repository(project / name, origin=url(name), commit=True)
-    (project / "empty" / ".ai" / "tasks").mkdir(parents=True)
+    (project / "empty" / ".ai" / "notes").mkdir(parents=True)
+    (project / "working" / ".ai" / "tasks").mkdir(parents=True)
     write(project / "ignored" / ".gitignore", ".ai/\n")
     write(project / "ignored" / ".ai" / "note.md", "a note\n")
     with_team_block(project, *names)
@@ -2836,6 +2839,17 @@ def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
     """team-project-collaboration#TC-96, the folder list: `preflight` refuses a file under the
     same local-only folders the scaffold seeds, two copies of one fact held equal."""
     assert team_project.LOCAL_ONLY_FOLDERS == scaffold._LOCAL_ONLY_FOLDERS  # pyright: ignore[reportPrivateUsage]
+
+
+def test_each_local_only_folder_is_a_working_folder_or_one_the_service_keeps() -> None:
+    """kit-project-local-only#TC-09: a `.ai/` that holds only working folders is passed over
+    (`workspace.WORKING_FOLDERS`). Every local-only folder is one of them, or one of the two named
+    here, which stay the service's own: a usage ledger and a record of an approved drain. `tasks`
+    is the one working folder from outside that list. A local-only folder added later fails here
+    until somebody decides about it."""
+    local = frozenset(team_project.LOCAL_ONLY_FOLDERS)
+    assert local - workspace.WORKING_FOLDERS == {"usage", "consolidation-gates"}
+    assert workspace.WORKING_FOLDERS - local == {"tasks"}
 
 
 # --- the command contacts no remote (Function) ----------------------------------------------

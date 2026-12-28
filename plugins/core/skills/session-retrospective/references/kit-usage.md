@@ -17,8 +17,8 @@ that have neither a transcript nor a ledger record, and the table names them.
 Both take the window of the report's Period: `--since` is its first day, `--until` its last (today, when the
 run was given none), as `YYYY-MM-DD` dates. `--project` is the absolute project root, the folder the
 retrospective runs in. Each command reads that folder and every repository directly inside it, one ledger and
-one session store each. In a service that a team map lists and that has no `.ai/` of its own, pass the team
-folder, the folder that holds the services, to both commands: the records are kept in the team project, and
+one session store each. In a service that a team map lists and that has no `.ai/` of its own (none, or one that
+holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), pass the team folder, the folder that holds the services, to both commands: the records are kept in the team project, and
 given the service alone the table names that project and finds no ledger data, and the sweep records its
 sessions without their task. Run each as its own command, so that a failure of one never hides the other.
 

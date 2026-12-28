@@ -1063,6 +1063,13 @@ def guard(workspace: Path, cited: str | Path, base: Path | None = None) -> Guard
 # The two entries the kit project's rules look for: the kit's own folder and git's.
 KIT_FOLDER = ".ai"
 GIT_ENTRY = ".git"
+# The working folders of a `.ai/`: scratch files, hand-off notes, reports of past sessions and task
+# notes. A `.ai/` whose every entry is one of them, `FINDER_FILE` left out, is passed over by rules
+# 1 and 2 of `resolve_kit_project` (`_working_only`). `usage` and `consolidation-gates` are kept
+# out on purpose: a usage ledger and a record of an approved drain are the service's own.
+WORKING_FOLDERS = frozenset({"handoffs", "retrospectives", "tasks", "tmp"})
+# What macOS writes in a folder that somebody opened in Finder: no sign of a set-up.
+FINDER_FILE = ".DS_Store"
 # A sign of a team in a folder that holds no `.ai/`: the block `parent-claude --write` places in
 # its `CLAUDE.md`, by the kit's marker syntax (`MARKER_RE`).
 CLAUDE_FILE = "CLAUDE.md"
@@ -1090,10 +1097,19 @@ class TeamMapAt:
 class KitProject:
     """The kit project of a folder (`resolve_kit_project`). `path` is None when no folder from it
     up holds `.ai/` or `.git`. `service` is the folder name of the listed service whose team
-    project `path` is, when the team map gave the answer; empty otherwise."""
+    project `path` is, when the team map gave the answer; empty otherwise.
+
+    `passed_over` is the nearest folder whose `.ai/` holds only working files and was passed over
+    (`_working_only`), `working` the names it holds, sorted, and `keep` the folder in which a
+    `.ai/learnings/` keeps the lessons out of `path`: the folder passed over, or for a linked
+    worktree's main folder the worktree. All three are empty when nothing was passed over, and when
+    rule 3 answered: that answer is the one the rules gave before such a folder was passed over."""
 
     path: Path | None
     service: str = ""
+    passed_over: Path | None = None
+    working: tuple[str, ...] = ()
+    keep: Path | None = None
 
 
 def _holds_git_entry(folder: Path) -> bool:
@@ -1288,6 +1304,19 @@ def _holds_kit_folder(folder: Path) -> bool:
         return stat.S_ISDIR(os.stat(folder / KIT_FOLDER).st_mode)
     except OSError:
         return False
+
+
+def _working_only(folder: Path) -> tuple[str, ...]:
+    """The names in `folder`'s `.ai/`, sorted, `FINDER_FILE` left out, when there is at least one
+    and every one is in `WORKING_FOLDERS`; empty otherwise: with no `.ai/` folder, with one that
+    cannot be listed (unknown is never a reason to share), and with an empty one, which git never
+    brings, so somebody made or emptied it here. Names only: one listing, no file opened."""
+    try:
+        with os.scandir(folder / KIT_FOLDER) as entries:
+            names = sorted({entry.name for entry in entries} - {FINDER_FILE})
+    except OSError:
+        return ()
+    return tuple(names) if names and WORKING_FOLDERS.issuperset(names) else ()
 
 
 def _claude_holds_team_block(folder: Path) -> bool:
@@ -1491,13 +1520,14 @@ def resolve_kit_project(folder: Path) -> KitProject:
     folder from `folder` up holding `.git` (a folder, or a worktree's or submodule's file). No
     git is run.
 
-    1. The nearest folder from `folder` up to `T`, both included, that holds `.ai/`: a service
-       or a monorepo's service folder set up with its own `.ai/` is its own kit project.
+    1. The nearest folder from `folder` up to `T`, both included, that holds a `.ai/` of its own
+       (`_working_only`): a service or a monorepo's service folder set up with its own `.ai/`
+       is its own kit project. A `.ai/` that holds only working files is passed over.
     2. The tracked location of the one team map that counts at `T`'s parent and lists `T`'s
        folder name as a service (`listing_team_project`): the team project. When none lists `T`
        and `T` is a linked worktree, the same of its main folder (`main_worktree`), unless that
-       holds `.ai/` and so is a kit project of its own: a worktree of a listed service belongs
-       to the team project its service does, wherever it stands.
+       holds a `.ai/` of its own and so is a kit project of its own: a worktree of a listed
+       service belongs to the team project its service does, wherever it stands.
     3. Otherwise `checks.find_project_root(folder)`; with no `T`, rule 3 alone.
 
     Could not measure when rule 2 meets an entry it cannot read at a parent that shows a team, a
@@ -1508,19 +1538,42 @@ def resolve_kit_project(folder: Path) -> KitProject:
     top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
     if top is None:
         return KitProject(find_project_root(start))
-    below_top = chain[: chain.index(top) + 1]
-    own = next((up for up in below_top if marks_a_project(up / KIT_FOLDER)), None)
-    if own is not None:
-        return KitProject(own)
+    passed: Path | None = None
+    working: tuple[str, ...] = ()
+    for up in chain[: chain.index(top) + 1]:
+        if not marks_a_project(up / KIT_FOLDER):
+            continue
+        names = _working_only(up)
+        if not names:
+            return _passing(KitProject(up), passed, working, passed)
+        if passed is None:
+            passed, working = up, names
     listing = listing_team_project(top)
     if listing is not None:
-        return KitProject(listing, top.name)
+        return _passing(KitProject(listing, top.name), passed, working, passed)
     main = main_worktree(top)
-    if main is not None and not marks_a_project(main / KIT_FOLDER):
+    held = main is not None and marks_a_project(main / KIT_FOLDER)
+    main_working = _working_only(main) if main is not None and held else ()
+    if main is not None and (main_working or not held):
         listing = listing_team_project(main)
         if listing is not None:
-            return KitProject(listing, main.name)
+            found = KitProject(listing, main.name)
+            if passed is not None:
+                return _passing(found, passed, working, passed)
+            # A `.ai/learnings/` in the worktree's own folder keeps its lessons there.
+            return _passing(found, main, main_working, top)
     return KitProject(find_project_root(start))
+
+
+def _passing(
+    found: KitProject, passed: Path | None, working: tuple[str, ...], keep: Path | None
+) -> KitProject:
+    """`found` with the folder `resolve_kit_project` passed over, its names and the folder whose
+    `.ai/learnings/` keeps lessons out of `found`; `found` as it is when nothing was passed over:
+    no folder, or one whose names are none (it holds no `.ai/`)."""
+    if passed is None or not working:
+        return found
+    return KitProject(found.path, found.service, passed, working, keep)
 
 
 def kit_project(folder: Path) -> Path | None:
