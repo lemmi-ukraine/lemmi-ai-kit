@@ -2281,26 +2281,29 @@ def group_kit(slug: str) -> tuple[Path, str, str | None]:
 
 def group_nested(
     folder: str, paths: list[str]
-) -> tuple[dict[Path, list[str]], list[Path], list[str], list[str]]:
+) -> tuple[dict[Path, list[str]], list[Path], list[str], list[str], str]:
     """For the size, as `report` takes them for one repository: the repositories below a group
     that `group_state` measures, with their task paths; those inside its task folders that it
-    names as not measured; its task paths as git spells them, the lessons left out; and the notes
-    on a folder in them that cannot be listed. Where git cannot read the group, which
-    `group_state` names, the paths as given and nothing else."""
+    names as not measured; its task paths as git spells them, the lessons left out; the notes on a
+    folder in them that cannot be listed; and why git cannot read the group ("" when it can).
+    Where git cannot read the group, which `group_state` names `state unknown`, that reason and
+    nothing else, so that the size of a folder inside another repository is never measured as
+    that repository's; where the listing fails otherwise, the paths as given and nothing else."""
     real = os.path.realpath(folder)
     try:
         held = held_paths(folder, os.path.dirname(real))
         if held.returncode != 0:
-            return {}, [], paths, []
+            return {}, [], paths, [], f"state unknown: {first_error_line(held)}"
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, _, unmeasured, unlisted = nested_groups(Path(real), task_paths)
     except (Unmeasured, subprocess.TimeoutExpired):
-        return {}, [], paths, []
+        return {}, [], paths, [], ""
     return (
         {Path(folder) / each.relative_to(real): inside for each, inside in nested.items()},
         [Path(folder) / each.relative_to(real) for each in unmeasured],
         asked,
         unlisted,
+        "",
     )
 
 
@@ -2345,7 +2348,7 @@ def group_sizes(
     unmeasured: list[str] = []
     unlisted: list[str] = []
     for number, ((folder, paths), name, given) in enumerate(joined_groups):
-        nested, deeper, spelled, closed = group_nested(folder, paths)
+        nested, deeper, spelled, closed, unread = group_nested(folder, paths)
         others = [
             other
             for index, (other, _) in enumerate(groups)
@@ -2360,6 +2363,9 @@ def group_sizes(
         if len(set(given)) > 1:
             twice = f"{name} is given twice with two --base: give it once"
             families.append([Place(name, Path(folder), [], [], None, twice, TOP)])
+            continue
+        if unread:  # cannot be measured, so the task's size is unknown and a reader is owed
+            families.append([Place(name, Path(folder), [], [], None, unread, TOP)])
             continue
         base = given[0] if given else None
         families.append(

@@ -6094,6 +6094,74 @@ def test_tc09_a_size_that_cannot_be_measured_owes_a_reader(tmp_path: Path) -> No
     assert last.startswith(_NO_PASS), last
 
 
+@pytest.mark.parametrize("default_known", [True, False], ids=["measured", "by-name"])
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("tests/test_a.py", "only tests"),
+        ("uv.lock", "dependency files: uv.lock"),
+        (".ai/review-rules.md", "text that agents follow: .ai/review-rules.md"),
+    ],
+)
+def test_tc19_a_named_path_that_never_counts_still_shows_its_kind(
+    tmp_path: Path, path: str, expected: str, default_known: bool
+) -> None:
+    """A task path that names only a file that never counts asks git nothing for the size, and so
+    prints no `Size:` line; the reader's list is still tried on it. When git cannot tell what
+    differs (no known default branch), the path as named is tried."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, path, 1)
+    _commit_all(root)
+    if not default_known:
+        _git(root, "remote", "set-head", "origin", "-d")
+    done = _run(root, "--paths", path, "--no-fetch", "--finished")
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    assert (
+        reader == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc19_a_named_folder_that_never_counts_owes_nothing_for_an_unlisted_kind(
+    tmp_path: Path,
+) -> None:
+    """Control: `.ai` named whole, where only a hand-off changed, is tried on what changed, not on
+    every file it holds, so its `review-rules.md` from before owes no reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, ".ai/review-rules.md", 1)
+    _commit_all(root, "rules")
+    _git(root, "push", "-q", "origin", "HEAD:main")
+    _git(root, "fetch", "-q", "origin")
+    _lines(root, ".ai/handoffs/note.md", 1)
+    _commit_all(root)
+    reader, last = _reader(_run(root, "--paths", ".ai", "--no-fetch", "--finished"))
+    assert reader is None, reader
+    assert last.startswith(_NONE_OWED), last
+
+
+def test_tc09_a_group_git_cannot_read_owes_a_reader(tmp_path: Path) -> None:
+    """A `--repo` that is a folder inside a repository, not its top, is `state unknown` for the
+    close; its size is not measured as that repository's, so it could not be measured and owes a
+    reader, and no note says that none is owed."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "svc/x.py", 1)
+    _commit_all(root)
+    done = _run(
+        root, "--repo", str(root / "svc"), "--paths", "x.py", "--no-fetch", "--finished"
+    )
+    size = _size_line(done)
+    assert size is not None and size.startswith(
+        "Size: could not measure: state unknown: "
+    ), done.stdout
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (not measured) by a fresh agent, no report at "
+    ), done.stdout
+    assert last.startswith(f"{_NO_PASS}svc: state unknown: "), last
+    assert "no reader owed" not in last, last
+
+
 def _version_bump(root: Path) -> None:
     pyproject = root / "pyproject.toml"
     pyproject.write_text(
