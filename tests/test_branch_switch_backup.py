@@ -144,7 +144,36 @@ def test_the_backup_is_of_the_repository_that_a_checkout_in_the_same_shell_moves
     assert (printed / "unstaged-tracked.patch").read_bytes() == _git(
         named, "diff", "--binary"
     ).stdout
+    assert (printed / "untracked-inventory.txt").read_bytes() == b"untracked.txt\n"
     assert not (here / ".git" / "pre-switch-backups").exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{}, {"GIT_LITERAL_PATHSPECS": "1"}],
+    ids=["no-setting", "literal-pathspecs"],
+)
+def test_a_backup_started_in_a_subfolder_holds_what_one_at_the_top_holds(
+    tmp_path: Path, extra: dict[str, str]
+) -> None:
+    """`git ls-files` by itself lists only what is below the folder it starts in, so the inventory
+    of a switch made from a subfolder left out the untracked files above and beside it. With
+    `GIT_LITERAL_PATHSPECS` set, git reads `:/` as a name and lists nothing, with exit 0."""
+    repo = _working_repo(tmp_path)
+    for name in ("sub/deep/below.txt", "other/beside.txt"):
+        (repo / name).parent.mkdir(parents=True)
+        (repo / name).write_text("loose\n", encoding="utf-8")
+    done = _backup(repo / "sub", {**os.environ, **extra})
+    assert done.returncode == 0, done.stderr
+    printed = _folder(repo)
+    inventory = (printed / "untracked-inventory.txt").read_text(encoding="utf-8")
+    assert inventory.splitlines() == [
+        "other/beside.txt",
+        "sub/deep/below.txt",
+        "untracked.txt",
+    ]
+    for name, args in _EXPECTED.items():
+        assert (printed / name).read_bytes() == _git(repo, *args).stdout, name
 
 
 def test_a_changed_binary_file_is_saved_as_a_patch_that_can_restore_it(

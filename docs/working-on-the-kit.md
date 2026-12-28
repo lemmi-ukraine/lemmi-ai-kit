@@ -1275,9 +1275,9 @@ build stamp moves. A release-version bump touches these files, all in one commit
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
-The same pull request rewrites the README's section "What is new in <release>": what the release brings, what
-a person has to do and what was not tried, in the words of the release notes. Its heading names the release, so
-the old heading leaves its anchor behind (`<a id="what-is-new-in-150"></a>`).
+The README does not say what a release brings: that part of the README was a second copy to keep up. The release
+notes on GitHub say what is new, what a person has to do and what was not tried, and the README's section
+"Update" links to them. What nobody has verified yet stands in the adoption guide, under "Not verified".
 
 `plugins/_template/` is the exception. It carries a `{{VERSION}}` placeholder that
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would

@@ -24,6 +24,12 @@
 - **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `secret_forms.py`, `team_project.py` (docstring), `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`
 - **Affected workflows:** publishing a team project (`kit-setup`), which runs `preflight`.
 
+### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
+- **What:** `pre_switch_backup.py` lists the untracked files with `git --no-literal-pathspecs ls-files --others --exclude-standard --full-name -- :/` in place of a listing of the current folder.
+- **Why:** started in a subfolder, the backup's inventory held only the names below it (the limit that the 2026-12-27 entry on this script left open).
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `tests/test_branch_switch_backup.py`
+- **Affected workflows:** `branch-switch`, its mandatory backup
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.
