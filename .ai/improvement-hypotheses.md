@@ -27,6 +27,14 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-28 — an agent runs the tests a change can reach and leaves the whole suite to CI
 
+### [INFRA-ADDED] a test fails when a patch to an upstream-origin skill has no later note in the sync record
+- **Category:** Quality
+- **Hypothesis:** By failing the suite when a commit changes an upstream-origin skill and no later commit changes its row in the sync record, we expect no such commit to reach main without a note after it, because until now no test read the note and 9 commits to two skills stood on main with none after them at `e9ce9358`.
+- **Signal:** From the landing to 2027-01-31: the test on the kit's own history passes at main's tip, and main's history in that window holds at least one commit that changes an upstream-origin skill (so the window tested the rule). The session that runs `hypothesis-validator` takes both by that day, with one run of `tests/test_upstream_sync_notes.py` at main's tip and `git log` over the upstream-origin skills' folders since the landing commit.
+- **Risk:** an entry about another change covers a patch too, so main can pass while a note says nothing of the patch it covers; a merge made without the suite would pass the rule by.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a test fails when a patch to an upstream-origin skill has no later note in the sync record
+
 ## 2026-12-27
 
 ### [SKILL-MODIFIED] the search for the old wording has one home, and the other pages point to it

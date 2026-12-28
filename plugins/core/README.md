@@ -11,13 +11,13 @@ The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newe
 
 ## FFF file search
 
-Core bundles [FFF v0.10.6](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
+Core bundles [FFF v0.12.1](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
 for Claude Code and Codex (Codex: unverified). The declaration names the launcher through
 `${CLAUDE_PLUGIN_ROOT}`; Codex's MCP page, read on 2026-12-15 and not run, gives no variable for a
 plugin server's arguments and no default working folder for it, and no run of FFF in Codex is on
 record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
-on x64 and ARM64, adding about 78 MB to the plugin payload.
+on x64 and ARM64, adding about 69 MB to the plugin payload.
 
 The launcher uses the kit's existing `uv` runtime, uv 0.5.26 or newer, which must be available
 to the agent client. The declaration starts it with `uv tool run --python "~=3.11" python -B -E`,
@@ -86,15 +86,16 @@ script through `uv`, which must be available to the agent client, as for the res
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
 (`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
-`.ai/`; else, for a service a team map lists or a linked worktree of one, its team project; else the
-nearest folder above that holds `.ai/`. So a switch file in a parent folder also governs a repository
+an `.ai/` of its own, which an `.ai/` holding only `tmp`, `handoffs`, `retrospectives` or `tasks` is not; else,
+for a service a team map lists or a linked worktree of one, its team project; else the nearest folder
+from there up that holds `.ai/`. So a switch file in a parent folder also governs a repository
 below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
 `"enabled": false`. That gives it an `.ai/`: its lessons and usage records then stay in it, and no
 other switch file of the parent folder reaches it. A linked worktree of a bare repository, of a
 submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
 keeps its own usage records, and from its first record on, which gives it an `.ai/`, its lessons too.
-In any linked worktree the compaction card hook looks in the worktree and its
-main worktree first ([its section](#the-compaction-card-hook)).
+The compaction card hook looks in the folder the session started in first, and in a linked
+worktree in its main worktree next ([its section](#the-compaction-card-hook)).
 
 ### Hooks per host
 
@@ -475,12 +476,13 @@ that would take it past the cap, so a shorter line after it may still be kept; a
 the item quoted with it are kept or skipped together. A last line says how many lines were left out.
 
 It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`; outside a linked
-worktree, the kit project of `CLAUDE_PROJECT_DIR`, which for a service a team map lists, with no
-`.ai/` of its own, is its team project) and then, when that folder is a linked worktree, the main
+worktree, then its kit project when that is another folder, which for a service a team map lists,
+with no `.ai/` of its own (none, or one that holds only working files), is its team project) and
+then, when that folder is a linked worktree, the main
 worktree: a file git does not track is in its own worktree
 alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
 records written in the main worktree are not in a linked one. When that main worktree holds no
-`.ai/`, it reads the linked worktree's kit project last, for a listed service its team project, where
+`.ai/` of its own, it reads the linked worktree's kit project last, for a listed service its team project, where
 the session's notes and records then go. Of two notes the session wrote, or
 of two that only list it, the one in the folder read first wins over a newer one; a note
 the session wrote, in any of them, wins over one that only lists it. It finds the main worktree
@@ -493,10 +495,12 @@ nothing.
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/compaction-card.json` with
 `{"enabled": true}`; the first folder it reads that holds the file decides. Switched
-off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
-the `commondir` file and the main worktree's switch file; outside one, where no folder up to the git
-top holds `.ai/`, and in one where the main worktree holds none either, finding the kit project also
-lists the folder above the git top, in a linked worktree the one above the main worktree too, and
+off it starts no process and opens only the switch file of each folder it reads, and in a linked
+worktree also its `.git` file and the `commondir` file. Finding the kit project lists each `.ai/` it
+meets, to tell whether it holds only working files: once, but in a linked worktree the main worktree's
+up to twice. Outside a linked worktree, where no folder up to the git top holds an `.ai/` of its own,
+and in one where the main worktree holds none either, it also lists the folder above the git top, in
+a linked worktree the one above the main worktree too, and
 reads the team map files there. The file is read at every compaction, so a
 change takes effect at the next one and deleting the file switches the hook off. A file the hook
 cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than

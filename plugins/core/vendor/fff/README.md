@@ -1,9 +1,11 @@
 # Bundled FFF MCP server
 
-These are unmodified binaries from [FFF v0.10.6](https://github.com/dmtrKovalenko/fff/releases/tag/v0.10.6).
-The [upstream source](https://github.com/dmtrKovalenko/fff/tree/v0.10.6) is licensed
+These are unmodified binaries from [FFF v0.12.1](https://github.com/dmtrKovalenko/fff/releases/tag/v0.12.1).
+The [upstream source](https://github.com/dmtrKovalenko/fff/tree/v0.12.1) is licensed
 under the included MIT [LICENSE](LICENSE). `SHA256SUMS` contains the release asset
-digests, also pinned in the upstream installation scripts.
+digests. Upstream's `install-mcp.sh` pins the same six from
+[commit 31eee1e8](https://github.com/dmtrKovalenko/fff/commit/31eee1e8), made just after
+the release; the script at the `v0.12.1` tag still pins v0.12.0.
 
 The six targets cover macOS, Linux and Windows on x64 and ARM64. Linux uses the
 static musl builds. The Core launcher selects and checks the appropriate file;

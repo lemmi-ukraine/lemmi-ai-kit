@@ -4,15 +4,19 @@ card holds, and why, is in the Core README ("The compaction card hook"); this te
 maintainer of this file.
 
 - Off, the default, it costs the launcher's start and nothing more: it starts no process and
-  reads only the switch file and, in a linked worktree, its `.git` file, the `commondir` file of
-  the git folder that one names, and the main worktree's switch file. Git is never started: those
+  opens only switch files and, in a linked worktree, its `.git` file and the `commondir` file of
+  the git folder that one names. Git is never started: those
   two files name the main worktree, which alone holds what a project keeps out of git, such as
-  its notes and records. Outside a linked worktree the switch file is the one in the kit project
-  of `CLAUDE_PROJECT_DIR` (`kit_folder`), and a linked worktree whose main worktree holds no `.ai/`
-  reads that one last: where no folder from it up to its git top holds `.ai/`, finding it lists
-  the folder above the git top, for a linked worktree also the one above the main worktree, and
-  reads the team map files there (and that folder's `CLAUDE.md` when an entry there cannot be
-  read).
+  its notes and records. Outside a linked worktree it reads `CLAUDE_PROJECT_DIR`, then its kit
+  project (`kit_folder`) when that is another folder, whose switch file is then a second one; a
+  linked worktree reads itself, then its main worktree, and when that holds no `.ai/` of its own
+  (`_kp_own`: none, or one of working files only) the kit project last. Finding it lists
+  each `.ai/` it meets, to tell whether that holds only working files: once, but in a linked
+  worktree the main worktree's up to twice (`decide` asks `_kp_own(main)`, then rule 2 of
+  `kit_project` asks again). Where no folder from it up to its git top holds a `.ai/` of its own,
+  it also lists the folder above the git top, for a linked worktree also the one above the main
+  worktree, and reads the team map files there (and that folder's `CLAUDE.md` when an entry there
+  cannot be read).
 - Every file is read through `read_capped`: a regular file within a cap, opened without waiting,
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
@@ -406,10 +410,10 @@ def _warning(problems: list[str]) -> str:
 
 
 # --- kit project: begin ---------------------------------------------------------------------------
-# A copy of the support CLI's lemmi_ai_kit.workspace.kit_project, byte for byte the same in eight
-# standalone files (two skill scripts and six hooks), each of which imports only the standard
-# library. tests/test_kit_project.py holds the eight equal to one another and their answers equal to
-# the support CLI's. Edit all eight together, or none.
+# A copy of the support CLI's lemmi_ai_kit.workspace.kit_project, byte for byte the same in every
+# standalone file that holds this block (skill scripts and hooks), each of which imports only the
+# standard library. tests/test_kit_project.py names them, holds them equal to one another and their
+# answers equal to the support CLI's. Edit all of them together, or none.
 class KitProjectUnknown(Exception):
     """The kit project cannot be measured: `path` names what could not be read, `what` says why.
     Which project a session's lessons and usage belong in is then unknown."""
@@ -442,6 +446,10 @@ _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]
 _KP_FENCE = r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)"
 _KP_DELIMITER = r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?"
 _KP_PIPE = r"(?<!\\)\|"
+# The working folders of a `.ai/`, and what macOS writes in a folder opened in Finder
+# (workspace.WORKING_FOLDERS, workspace.FINDER_FILE).
+_KP_WORKING = frozenset({"handoffs", "retrospectives", "tasks", "tmp"})
+_KP_FINDER = ".DS_Store"
 
 
 def _kp_marks(folder: str, entry: str) -> bool:
@@ -449,6 +457,20 @@ def _kp_marks(folder: str, entry: str) -> bool:
     folder or a worktree's file (checks.marks_a_project)."""
     path = os.path.join(folder, entry)
     return os.path.isdir(path) or (entry == ".git" and os.path.isfile(path))
+
+
+def _kp_own(folder: str) -> bool:
+    """Whether `folder` holds a `.ai/` folder of its own for rules 1 and 2: one that is empty,
+    cannot be listed, or holds a name besides `.DS_Store` that is no working folder. One that
+    holds only working folders is passed over (workspace._working_only)."""
+    if not _kp_marks(folder, ".ai"):
+        return False
+    try:
+        with os.scandir(os.path.join(folder, ".ai")) as entries:
+            names = {entry.name for entry in entries} - {_KP_FINDER}
+    except OSError:
+        return True
+    return not names or not names <= _KP_WORKING
 
 
 def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
@@ -972,9 +994,10 @@ def _kp_find_project_root(chain: list[str]) -> str | None:
 def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
-    from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
-    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    from `folder` up to `T` holding a `.ai/` of its own (`_kp_own`); (2) the tracked location of
+    the one team map at `T`'s parent that counts there and lists `T`'s folder name, or, when none
+    does and `T` is a linked worktree whose main folder holds no `.ai/` of its own, the same of
+    its main folder; (3) else the nearest
     folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
     KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
@@ -983,15 +1006,13 @@ def kit_project(folder: str) -> str | None:
     top = next((up for up in chain if _kp_marks(up, ".git")), None)
     if top is None:
         return _kp_find_project_root(chain)
-    own = next(
-        (up for up in chain[: chain.index(top) + 1] if _kp_marks(up, ".ai")), None
-    )
+    own = next((up for up in chain[: chain.index(top) + 1] if _kp_own(up)), None)
     if own is not None:
         return own
     found = _kp_listing(top)
     if found is None:
         main = _kp_main_worktree(top)
-        if main is not None and not _kp_marks(main, ".ai"):
+        if main is not None and not _kp_own(main):
             found = _kp_listing(main)
     return found or _kp_find_project_root(chain)
 
@@ -1032,8 +1053,9 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     main = main_worktree(project)
     launched = environ.get("CLAUDE_PROJECT_DIR")
     if main is None:
-        folders = [kit_folder(project, launched)]
-    elif _kp_marks(main, ".ai"):  # the main worktree is a kit project of its own
+        # the start folder first, as in a linked worktree, then its kit project
+        folders = list(dict.fromkeys([project, kit_folder(project, launched)]))
+    elif _kp_own(main):  # the main worktree is a kit project of its own
         folders = [project, main]
     else:  # one of a listed service: its notes and records go to the team project
         folders = list(dict.fromkeys([project, main, kit_folder(project, launched)]))

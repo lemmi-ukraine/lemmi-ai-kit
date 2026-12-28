@@ -144,8 +144,8 @@ Worth knowing, none of it a vulnerability report:
    every edit and shell call is blocked instead), and the skills' scripts do not
    start. Run `uv --version` and update. Up to release 1.3.0 the hooks, the
    server and the skill scripts used `uv run`: a project could make them run a
-   program of its own. Release 1.4.0 is the first with this fix: update to it,
-   or for a pinned install follow
+   program of its own. Release 1.4.0 is the first with this fix: update to it or
+   a later release, or for a pinned install follow
    [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
    What can still run a project's program:
    - **Your agent itself.** A folder you trust, or one where your agent asks no
@@ -171,9 +171,11 @@ Worth knowing, none of it a vulnerability report:
      `.ai/readme-reminder-hook.json` switches it on. A repository with no `.ai/`
      of its own follows another project's file, and git then starts in that
      repository: a service that a team map lists, or a linked worktree of one,
-     follows its team project's, and any other the one in the nearest folder
-     above it that holds `.ai/`. That one call switches off the two ways we found
-     for a program to start there, git's file monitor and the fetch of a missing
+     follows its team project's, also when its `.ai/` holds only working files
+     (`tmp`, `handoffs`, `retrospectives`, `tasks`), and any other with no `.ai/`
+     the one in the nearest folder above it that holds `.ai/`. That one call
+     switches off the two ways we found for a program to start there, git's file
+     monitor and the fetch of a missing
      object. `learnings-file` switches off both, and every content filter.
      Some commands that work on a team project run git in it and in the
      services that its team map lists: `team-map`, `spec-check`, `team-docs stale`,

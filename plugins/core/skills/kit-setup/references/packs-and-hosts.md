@@ -53,9 +53,9 @@ A team project records the release its members work on, and the packs, in `.ai/t
 (`release = "<release>"`, `packs = [...]`). Workspace mode's scaffold seeds it at team setup
 ([workspace-mode.md](workspace-mode.md), step 4); the lead edits `release` to move the team.
 
-**Never move the team to 1.4.0 or an earlier release.** The 1.4.0 tag has none of the team project's
-steps, so every machine of the team needs a kit release later than 1.4.0, and tags up to 1.3.0 also
-carry the interpreter issue that the kit's SECURITY.md describes.
+**Never move the team to 1.4.0 or an earlier release.** The team project's steps arrived in release
+1.5.0, so every machine of the team needs 1.5.0 or later; tags up to 1.3.0 also carry the
+interpreter issue that the kit's SECURITY.md describes.
 
 The `status` action of `team-project` compares a member's installed kit with it and, when they
 differ, prints the commands below with the team's release and packs filled in. Committed project settings cannot hold
