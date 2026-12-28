@@ -60,7 +60,7 @@ writing; "none" is an answer.
 5. What did I not look at? Name it and what would settle it. Run again the command behind every number you report.
 6. A lesson? Did something cost you time that will cost others? Ask for your file:
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --task <slug> --project "<absolute project root>"`
-   Under its `## Common Pitfalls`: `### [YYYY-MM-DD] <finding in one line>` and five items: `- **Context**: <slug>`, Finding, Impact (what to do next time), Category (pitfall), Entity (none). Run `lint learnings` the same way.
+   Under its `## Common Pitfalls`: `### [YYYY-MM-DD] <finding in one line>` and five items: `- **Context**: <slug>`, Finding, Impact (what to do next time), Category (pitfall), Entity (none). Run `lint learnings` the same way, with `--project`.
 
 ## The fresh reader
 
