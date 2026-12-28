@@ -1632,11 +1632,23 @@ upstream-origin skills with no note while every gate was green.
 The note is a list of dated entries, one entry a line: write a patch's entry as one more line at the
 end of the row's `note` list, never into another entry. Two branches that each add an entry to one
 note then conflict on their two added lines only, and the merge keeps both, ours then theirs.
-`tests/test_upstream_sync.py` fails on a list note laid out otherwise, `note = ["a", "b"]` among
-them, because two such branches would conflict on that whole line again. A branch from before the
-list form adds a sentence to a one-line string, which still loads: when it joins main, keep main's
-list and append the sentence as one entry. `uv run python tests/upstream_sync_note_entries.py`
+
+Settle any conflict on a note sentence by sentence, never by taking a side: each sentence of either
+side stands in the result exactly once, each dated entry on a line of its own, and an entry that one
+side changed stands once as changed, in place of the old one, so that the old guidance does not come
+back beside its correction. A branch from before the list form adds a sentence to a one-line string,
+which still loads: when it joins main, keep main's list, append the sentence as one entry, and carry
+any word it changed inside the string into the entry that holds that word. Then compare words: each
+word of either side stands in the result and no other word does, but for the words a changed entry
+replaced; print this check and the exact-once check. No test sees a lost sentence: on a trial join
+that kept main's list of one note and dropped the branch's new sentence, every test passed.
+
+`tests/test_upstream_sync.py` checks the form only. It fails on a list note laid out otherwise,
+`note = ["a", "b"]` among them, because two such branches would conflict on that whole line again,
+and on a string note beside list notes, which a branch from before the list form leaves when it adds
+a row or a first note and merges with no conflict. `uv run python tests/upstream_sync_note_entries.py`
 turns every string note into a list, cutting it before each `Local override, <date>` and
 `Carried <date>:` that starts a sentence, and writes only after it has checked that each note's
-entries, joined, hold its old words and that no other line changed; with `--check` it writes
-nothing and exits 1 while a note is still a string or laid out otherwise.
+entries, joined, hold its old words and that no other line changed; it writes nothing when a comment
+stands among a note's lines, which it would drop. With `--check` it writes nothing and exits 1 while
+a note is still a string or laid out otherwise.

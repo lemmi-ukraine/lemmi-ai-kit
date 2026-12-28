@@ -2,11 +2,17 @@
 #
 # Each skill's `note` is a list of dated entries, one entry a line: `Local override, <date>: ...` for
 # a kit patch, `Carried <date>: <upstream ref>` for upstream text carried by hand. Add to a note by
-# appending one entry at the end of its list. Two branches that each append to one note conflict on
-# their added lines only: keep both, ours then theirs. A branch from before the list form adds a
-# sentence to a one-line string instead: keep the list and append that sentence as one entry. Then
-# run `uv run python tests/upstream_sync_note_entries.py --check`, which exits 0 when every note is a
-# list laid out one entry a line, and run `tests/test_upstream_sync.py` before committing.
+# appending one entry at the end of its list. Settle a conflict on a note sentence by sentence, never
+# by taking a side: each sentence of either side stands in the result exactly once, each dated entry
+# on a line of its own, and an entry that one side changed stands once as changed, in place of the
+# old one. Two branches that each append to one note conflict on their added lines only: keep both,
+# ours then theirs. A branch from before the list form adds a sentence to a one-line string: keep
+# the list, append that sentence as one entry, and carry any word it changed inside the string into
+# the entry that holds that word. Then compare words: each word of either side stands in the result
+# and no other word does, but for the words a changed entry replaced; print this check and the
+# exact-once check. Neither check below sees a lost sentence, only the form: run
+# `uv run python tests/upstream_sync_note_entries.py --check`, which exits 0 when every note is a
+# list laid out one entry a line, and `tests/test_upstream_sync.py`, before committing.
 #
 # The pack was extracted from a private source project once and refreshed once. This
 # file is the machine-readable record of *what it was refreshed from*, so that "how far
