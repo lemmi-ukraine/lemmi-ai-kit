@@ -5290,6 +5290,33 @@ def test_a_spec_in_the_kit_project_takes_the_size_line_away(tmp_path: Path) -> N
     assert _size_line(_run(tmp_path, *flags)) is None
 
 
+def test_a_close_step_with_a_spec_and_no_base_reads_the_task_paths_and_adds_one_line(
+    tmp_path: Path,
+) -> None:
+    # No origin, so no base can be measured: the task paths as given stand for the change.
+    root = _repo(tmp_path)
+    spec = root / ".specs" / _SLUG / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# Spec\n", encoding="utf-8")
+    team = root / ".ai" / "team-kit.toml"
+    flags = ("--paths", "task.py", "--no-fetch", "--finished")
+    team.write_text("[settings]\n", encoding="utf-8", newline="\n")
+    _commit_all(root)
+    before = _run(root, *flags)
+    team.write_text(
+        '[settings]\n\n[[settings.close-steps]]\nwhen = ["task.py"]\ndo = "Check it."\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    _commit_all(root)
+    after = _run(root, *flags)
+    assert (before.returncode, after.returncode) == (0, 0), after.stderr
+    assert after.stdout.splitlines() == [
+        "Project step (task.py): Check it. Say what came of it.",
+        *before.stdout.splitlines(),
+    ]
+
+
 @_NOT_ROOT
 def test_a_folder_that_cannot_be_listed_in_a_task_folder_cannot_be_measured(
     tmp_path: Path,

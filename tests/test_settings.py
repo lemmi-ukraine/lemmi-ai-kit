@@ -140,6 +140,14 @@ def _remind_retrospective(project: Path, home: Path, value: str) -> tuple[Any, .
     return _at_start(project, f"[settings]\nremind-retrospective = {value}\n")
 
 
+def _close_steps(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    team(
+        project,
+        f'[settings]\n\n[[settings.close-steps]]\nwhen = ["{value}"]\ndo = "Run it."\n',
+    )
+    return tuple(load(REVIEW_WEIGHT).project_steps(str(project), ["app/a.py"]))
+
+
 Effect = Callable[[Path, Path, str], tuple[Any, ...]]
 EFFECTS: list[tuple[str, str, str, Effect]] = [
     ("small-tasks", "short", "reader", _small_tasks),
@@ -147,6 +155,7 @@ EFFECTS: list[tuple[str, str, str, Effect]] = [
     ("locked", "", '"small-tasks"', _locked),
     ("remind-lessons", "0", '"off"', _remind_lessons),
     ("remind-retrospective", "21", '"off"', _remind_retrospective),
+    ("close-steps", "docs", "app", _close_steps),
 ]
 
 
@@ -1199,6 +1208,125 @@ def test_without_a_line_of_ours_the_closing_lines_are_those_without_settings(
             outputs.append(done.stdout.replace(root.name, "<repo>"))
         assert outputs[0] == outputs[1]
         assert "Setting" not in outputs[0]
+
+
+# --- the project's own close steps ----------------------------------------------------------------
+
+
+def step(when: str, do: str) -> str:
+    return f'\n[[settings.close-steps]]\nwhen = ["{when}"]\ndo = "{do}"\n'
+
+
+def said(where: str, do: str) -> str:
+    return f"Project step ({where}): {do} Say what came of it."
+
+
+REVIEW = "Run the project skill review-prompts."
+
+
+def test_a_close_step_prints_its_sentence_once_for_the_files_it_matches(
+    tmp_path: Path,
+) -> None:
+    text = f"[settings]\n{step('prompts/', REVIEW)}"
+    none = seeded(tmp_path, "none", team_text=text)
+    changed(none, "harmless")
+    one = seeded(tmp_path, "one", team_text=text)
+    lines_into(one, "prompts/a.yaml", 2)
+    commit(one)
+    three = seeded(tmp_path, "three", team_text=text)
+    for name in ("prompts/a.yaml", "prompts/b.yaml", "prompts/x/c.md"):
+        lines_into(three, name, 1)
+    commit(three)
+    two = seeded(
+        tmp_path,
+        "two",
+        team_text=f"[settings]\n{step('prompts', REVIEW)}{step('*.yaml', 'Lint it.')}",
+    )
+    lines_into(two, "prompts/a.yaml", 2)
+    commit(two)
+
+    assert close(none, "--paths", ".") == ["yes"]
+    assert close(one, "--paths", ".") == [said("prompts/a.yaml", REVIEW), "yes"]
+    assert close(three, "--paths", ".") == [
+        said("prompts/a.yaml and 2 more", REVIEW),
+        "yes",
+    ]
+    assert close(two, "--paths", ".") == [
+        said("prompts/a.yaml", REVIEW),
+        said("prompts/a.yaml", "Lint it."),
+        "yes",
+    ]
+
+
+def test_a_close_step_comes_right_above_the_last_line_and_changes_no_other(
+    tmp_path: Path,
+) -> None:
+    root = seeded(
+        tmp_path, team_text=f"[settings]\n{step('.githooks', 'Run the hook check.')}"
+    )
+    changed(root, "hook")
+    assert close(root, "--paths", ".") == [
+        owed("hooks: .githooks/pre-commit"),
+        said(".githooks/pre-commit", "Run the hook check."),
+        "no",
+    ]
+    spec = seeded(tmp_path, "spec", team_text=f"[settings]\n{step('src', REVIEW)}")
+    changed(spec, "spec")
+    assert close(spec, "--paths", ".") == [said("src/app.py", REVIEW), "yes"]
+
+
+def test_a_close_step_runs_nothing_and_says_nothing_without_finished(
+    tmp_path: Path,
+) -> None:
+    root = seeded(
+        tmp_path, team_text=f"[settings]\n{step('src', 'touch made-by-a-step.txt')}"
+    )
+    changed(root, "harmless")
+    assert close(root, "--paths", ".") == [
+        said("src/app.py", "touch made-by-a-step.txt"),
+        "yes",
+    ]
+    assert not (root / "made-by-a-step.txt").exists()
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(CLOSE_STATE),
+            "--slug",
+            SLUG,
+            "--no-fetch",
+            "--paths",
+            ".",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "Project step" not in done.stdout
+    assert done.stdout.splitlines()[-1].startswith("Safe to close: ")
+
+
+def test_a_close_step_of_each_repository_sees_only_its_own_files(
+    tmp_path: Path,
+) -> None:
+    first = seeded(tmp_path, "first", team_text=f"[settings]\n{step('a', 'Do A.')}")
+    second = seeded(tmp_path, "second", team_text=f"[settings]\n{step('b', 'Do B.')}")
+    for root, names in ((first, ("a/x.py", "b/y.py")), (second, ("a/w.py", "b/z.py"))):
+        for name in names:
+            lines_into(root, name, 1)
+        commit(root)
+    found = close(
+        tmp_path, "--repo", "first", "--paths", ".", "--repo", "second", "--paths", "."
+    )
+    assert found == [
+        said("first/a/x.py", "Do A."),
+        said("second/b/z.py", "Do B."),
+        "yes",
+    ]
 
 
 def test_a_change_of_a_team_file_in_a_folder_below_owes_a_reader_too(

@@ -263,7 +263,8 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`; the file is read at every session start, so a change takes effect at the next
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
+when at least one of the two is on. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
 warning message says what is wrong with the file, and nothing else is checked.
@@ -280,8 +281,8 @@ With no drain recorded the age rule stays quiet, and a store over the entry coun
 `no drain recorded` in place of the age. A part of the store it cannot read (a file it cannot open,
 a file where the folder `.ai/learnings/` should be, a folder it cannot list) is never counted as
 empty or skipped: the drain arm prints `intake not counted: <path> cannot be read` for the first
-such part in that order, and no count. It reads no stash, branch or backup copy of the store, and a
-project cannot change these numbers.
+such part in that order, and no count. It reads no stash, branch or backup copy of the store. The setting
+`remind-lessons` puts one number in place of both.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
 writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a
@@ -289,7 +290,7 @@ real day, dates a report, and the newest date wins; the modification time is nev
 copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
 consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
 as today. The arm
-speaks when the newest report is 14 days old or more, the default window of `session-retrospective`,
+speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
 without such a name counts as no report. A folder it cannot list (the path is a file, for
 example) silences this arm alone: the drain line is still printed and the exit code is still 0.

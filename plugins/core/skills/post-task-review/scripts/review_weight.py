@@ -1447,6 +1447,27 @@ def settings_at_close(
     return lines, "" if value == "short" else f"small-tasks = {value}, {whose}"
 
 
+def project_steps(
+    kit_project: str, changed: list[str], shown_as: str = ""
+) -> list[str]:
+    """The project's own sentences (`close-steps` of the team's file) for these files, one line
+    for each step that a changed file matches. Nothing is started here. `shown_as` goes before
+    the path, as the closing lines name the repository."""
+    lines: list[str] = []
+    for step in load_settings(kit_project).team.get("close-steps", ()):
+        hit = [
+            path
+            for path in changed
+            if any(settings_match(path, one) for one in step["when"])
+        ]
+        if hit:
+            more = f" and {len(hit) - 1} more" if len(hit) > 1 else ""
+            lines.append(
+                f"Project step ({shown_as}{hit[0]}{more}): {step['do']} Say what came of it."
+            )
+    return lines
+
+
 TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
 
 

@@ -324,6 +324,14 @@ repository of its own, `(the team's settings: <project>/.ai/team-kit.toml)`, sin
 default branch, or only uncommitted when that branch is not known), `(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
 that cannot be used makes `small-tasks` count as `full` until it is repaired.
 
+With `--finished`, with a spec or without, each `[[settings.close-steps]]` of the team's file whose
+`when` paths a changed file of that place matches prints its sentence right above the last line,
+each different line once (`project_steps` in `review_weight.py`):
+
+    Project step (<path> and <n> more): <do> Say what came of it.
+
+It runs nothing and changes no other line.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, --slug or --paths given twice, a task
@@ -2521,7 +2529,7 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
         reasons.insert(0, missing_pass)
     if finished is not None:
         notes.insert(0, finished)
-    for line in [*size.lines, *reader]:
+    for line in [*size.lines, *reader, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2701,7 +2709,7 @@ def report(args: argparse.Namespace) -> int:
         )
     if finished is not None:
         notes.insert(0, finished)
-    for line in [*size.lines, *reader]:
+    for line in [*size.lines, *reader, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2886,12 +2894,6 @@ def size_lines(
 
     looked = [place.folder for family in families for place in family]
     looked = list(dict.fromkeys(looked + ([kit] if kit else [])))
-    if any(
-        os.path.isfile(folder / ".specs" / slug / name)
-        for folder in looked
-        for name in ("spec.md", "requirements.md")
-    ):
-        return Finished([], spec=True)
     # A top whose task paths all stand in repositories below it is no place of its own.
     families = [
         [place for place in family if place.pathspecs or place.note] or family[:1]
@@ -2899,6 +2901,20 @@ def size_lines(
         if family
     ]
     places = [place for family in families for place in family]
+    if any(
+        os.path.isfile(folder / ".specs" / slug / name)
+        for folder in looked
+        for name in ("spec.md", "requirements.md")
+    ):
+        many = len(places) > 1
+        return Finished(
+            [],
+            spec=True,
+            places=[
+                spec_place(place, many or place.role != TOP, slug, looked)
+                for place in places
+            ],
+        )
     if unmeasured:
         many = len(unmeasured) > 1
         line = (
@@ -3216,6 +3232,42 @@ def settings_lines(finish: Finished) -> Finished:
     if finish.owed is None and why:
         finish.owed = one_line(why)
     return finish
+
+
+def spec_place(
+    place: Place, named: bool, slug: str, looked: Sequence[Path]
+) -> tuple[Path, list[str], str]:
+    """A place of a task with a spec, whose size is not measured, as `Finished.places` holds it:
+    its changed files from its top, for the project's own close steps; where they cannot be
+    measured, the task paths as given."""
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    paths = list(place.paths)
+    try:
+        if place.pathspecs:
+            base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
+            paths += review_weight.measure(place.folder, base, place.pathspecs).paths
+    except review_weight.Unmeasured:
+        pass  # the task paths as given stand for the change
+    return place.folder, list(dict.fromkeys(paths)), f"{place.name}/" if named else ""
+
+
+def project_step_lines(finish: Finished) -> list[str]:
+    """The project's own close steps (`close-steps` in the team's file of each place's kit
+    project) whose paths a changed file matches, each different line once, with or without a
+    spec. They run nothing and change no other line."""
+    if not finish.checked:
+        return []
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    lines: list[str] = []
+    for folder, changed, shown_as in finish.places:
+        try:
+            project = kit_project(str(folder)) or str(folder)
+        except KitProjectUnknown:
+            project = str(folder)
+        lines += review_weight.project_steps(project, changed, shown_as)
+    return list(map(one_line, dict.fromkeys(lines)))
 
 
 def unread_team_project(project: str) -> str | None:
