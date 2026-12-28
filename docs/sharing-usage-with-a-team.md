@@ -18,19 +18,28 @@ the repository can read them.
 
 - What a team file holds. Each line is a copy of a line of their own ledger: one record per session
   and task (the session's id, the task's slug, its day and time, the kit and Claude Code versions,
-  and counts of the kit's skills and commands, tools, shell programs, Workflow kinds and tokens), and
+  and counts of skills and commands, tools, shell programs, Workflow kinds and tokens), and
   one record per learnings entry (its key, its task's slug, its date and the kit ids it names). No
-  message text, no user name, and no path but a kit skill script's own `<skill>/<file>.py`.
+  message text, no user name, and no path but a skill script's own `<skill>/<file>.py`. The names of
+  the project's own skills and commands are kept as they are, those that name a person or a client
+  too, and so is a script of a project's own skill as `<skill>/<file>.py`.
   A tool's name holds the name of its MCP server, which can name a client. But a program's name can
   be a password, when somebody typed one where a command stands in a form the masking does not know,
-  such as alone on a line of its own: so before the first share each member looks over the
-  names under `programs` in their ledger, changes a password found there and deletes its line; one
-  already shared goes as [Removing records](#removing-records) says.
+  such as alone on a line of its own. So before each commit of a team file, not only the first, the
+  member who commits it looks over the names under `programs` in it: each share now takes sessions
+  that nobody closed or read. Where one is a password, change that password; in your ledger change
+  the word in its line, to `removed` for example, and keep the line; and delete the team file before
+  it is committed, so that the next share writes it again from your ledger. Never delete the ledger
+  line: the counter takes a session with no record for one not yet counted, writes the line back at
+  the next start, and the next share sends it to the team. A session that goes on after the change is
+  counted anew, its line with the word again, so look once more after it. One already shared goes as
+  [Removing records](#removing-records) says.
 - Which sessions: in Claude Code every session in the team's folders, closed or not, because Core
   [counts each one by itself](../plugins/core/README.md#the-session-counter) after it ended. A team
   that shared before this release tells its members again. A member can switch that off for
   themselves with `collect = false` in `.ai/kit-usage.toml` in their own copy of the main folder, left
-  uncommitted. What they hand off, close or sweep is still recorded and shared.
+  uncommitted. What they hand off or sweep is still recorded and shared, and so is the close of a
+  task with a spec or a hand-off; the close of a smaller task records nothing there.
 - Who can read it: everyone with access to the team repository, and its git host. The commit that
   adds a file names its author, so the file's records are tied to the member who committed it.
 - What the first share takes: each member's records of this month and the month before. Older

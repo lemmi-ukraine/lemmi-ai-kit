@@ -531,18 +531,27 @@ session, and Windows. Not established: whether a session reads its notes less of
 
 Each session is counted after it ended, with nobody asking: which tools, skills, commands, programs and
 Workflow runs it used and how often, and its tokens. When a session opens, the hook starts in the
-background, so the session does not wait for it. It looks for transcripts of the folder the session opens in,
+background ([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)),
+so the session does not wait for it; nor does its registration's `timeout` of 600 seconds stop it, because
+Claude Code cancels no background command hook at its timeout. It looks for transcripts of the folder the session opens in,
 and of the same folder in the repository's other worktrees, that changed after their session's newest
 record and were quiet for 10 minutes, and writes one record for each to `.ai/usage/ledger.jsonl`, the
-longest quiet first. So the last session of a day is counted at the next start. A session that goes on after
+longest quiet first. A session changes when its helpers write too: Claude Code keeps their transcripts under
+`<session>/subagents/` beside the session's own ([where Claude Code keeps
+them](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically)). So the last session of a day is counted at the next start. A session that goes on after
 its record is counted again, and the newer record replaces the older one for every reader. A start that is
 stopped halfway, as at the end of a short headless run, keeps what it wrote, and the next start does the
-rest. The first start after an update counts every session that Claude Code still keeps, by default those
-of the last 30 days, and in a busy project it works for some minutes.
+rest. That rest can wait: a project that only ever runs short headless sessions (`claude -p`) may end each
+run while the counter still reads the same long session, which goes first as the longest quiet, so that no
+session after it is counted until a longer session runs there or the retrospective's sweep counts them. A
+start with nothing to count writes nothing. The first start after an update counts every session that Claude Code still keeps, by default those
+of the last 30 days ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)),
+and in a busy project it works for some minutes.
 
 **Git worktrees.** The sessions of all worktrees of a repository are counted together, in the ledger of its
 main folder, because a worktree's own ledger goes when the worktree is removed. That takes in each worktree
-that git lists and each one that `claude --worktree` made, also after Claude Code removed it. A worktree that
+that git lists and each one that `claude --worktree` made under `.claude/worktrees/`, also after Claude Code
+removed it ([Claude Code's worktrees page](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)). A worktree that
 you placed elsewhere and removed before the next start is not counted, and the retrospective's sweep does
 not find it either. Where the main folder holds no `.ai/`, a worktree counts its own sessions alone.
 So does a start in a subfolder that the main folder lacks. A subfolder that you start Claude Code in counts
@@ -551,7 +560,9 @@ counts into the nearest folder above it that holds `.ai/`, as a hand-off there w
 holds an `.ai/`, a session in a plain folder below it is counted in your home folder's ledger.
 
 **One folder for two projects.** Two projects whose paths differ only in signs, as `shop-api` and
-`shop_api`, share one folder of transcripts in Claude Code, and each counts the sessions of both.
+`shop_api`, share one folder of transcripts in Claude Code, and each counts the sessions of both. Claude Code's
+pages name that folder `projects/<project>/` and do not say how `<project>` is made from the path: the
+folder named by the path with `-` for every sign but a letter or a digit was read on a Mac, not on a page.
 
 **Hook runs are not counted.** A transcript names a hook when it failed, was cancelled, refused a call or
 added text, and after `Stop` hooks it holds a line that says how many ran; the kit has no `Stop` hook, and
@@ -566,10 +577,16 @@ a team that shares its records (`share = true`), the next hand-off, task close, 
 these too: every session of this month and the last, also one that nobody closed.**
 
 **Switch it off** for a project with one line in `.ai/kit-usage.toml`: `collect = false`. Then the hook
-counts nothing, and a count already going stops before its next session; a hand-off, a task's close and a
-sweep that somebody runs still record, as before. A file
+counts nothing, and a count already going stops before its next session. The line holds in the folder whose
+file holds it, whichever folder a session opens in: in the main folder for every worktree, in a worktree, a
+worktree of a team's service too, for that worktree's sessions. Written in the folder a session opens in, it
+stops the hook before it starts git. A hand-off, a sweep that somebody runs and the close of a task with a spec or a hand-off still
+record; the close of a smaller task records nothing, so its sessions wait for a sweep. A file
 that cannot be read counts as off. For yourself alone, leave that line uncommitted in your own copy
-of the main folder, or use Claude Code's `disableAllHooks`, which stops every hook.
+of the main folder, or set Claude Code's `disableAllHooks` to `true` in your user settings. That switches off
+every hook of every plugin, the kit's guard of the learnings store among them; and it does not hold in a
+project whose own settings set it to `false`, nor for the hooks an administrator set
+([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#disable-or-remove-hooks)).
 
 ### Registration
 

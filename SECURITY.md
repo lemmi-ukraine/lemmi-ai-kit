@@ -181,8 +181,10 @@ Worth knowing, none of it a vulnerability report:
      the one in the nearest folder above it that holds `.ai/`. That one call
      switches off the two ways we found for a program to start there, git's file
      monitor and the fetch of a missing
-     object. The session counter runs git when a session opens, in a project that
-     holds `.ai/`, with the same two switched off. `learnings-file` switches off
+     object. The session counter runs git when a session opens, only in a project
+     that holds `.ai/` or in a worktree of one, and not where `collect = false`
+     stands in the folder the session opens in, with the same two switched off.
+     It looks for `.ai/` first, in files alone. `learnings-file` switches off
      both, and every content filter.
      Some commands that work on a team project run git in it and in the
      services that its team map lists: `team-map`, `spec-check`, `team-docs stale`,
