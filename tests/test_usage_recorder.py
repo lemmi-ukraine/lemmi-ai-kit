@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
+from test_kit_project import team_layout
 
 from lemmi_ai_kit import usage_recorder, usage_sweep
 from lemmi_ai_kit.usage_ledger import (
+    SESSION_TYPE,
     append_records,
     ledger_path,
     only_recorder,
@@ -75,9 +77,12 @@ class _Place(NamedTuple):
             "cwd": str(self.project),
         }
 
-    def start(self, said: bytes | None = None) -> "subprocess.CompletedProcess[bytes]":
+    def start(
+        self, said: bytes | None = None, **variables: str
+    ) -> "subprocess.CompletedProcess[bytes]":
         env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)}
         env.pop("CLAUDE_PROJECT_DIR", None)
+        env |= variables
         return subprocess.run(
             [sys.executable, "-B", "-E", "-P", str(_HOOK)],
             input=json.dumps(self.event()).encode() if said is None else said,
@@ -526,3 +531,164 @@ def test_switched_off_during_a_run_it_stops_before_the_next_session(
     place.session(_B, "Bash", quiet=2 * _HOUR)
     usage_recorder.record_ended(place.event(), time.time())
     assert [(r["session"], r["measured"]) for r in place.records()] == [(_B, False)]
+
+
+@pytest.mark.parametrize("where", ["../beside", ".claude/worktrees/w1"])
+def test_a_worktree_switched_off_is_counted_by_no_start(
+    place: _Place, where: str
+) -> None:
+    """`collect = false` in the worktree's own `.ai/kit-usage.toml`, not in the main folder's:
+    neither a start there nor one in the main folder counts the worktree's sessions."""
+    worktree = _worktree(place, where)
+    (worktree.project / ".ai").mkdir()
+    (worktree.project / ".ai/kit-usage.toml").write_text("collect = false\n")
+    place.session(_A, "Bash")
+    worktree.session(_B, "Read")
+    worktree.start()
+    assert not (place.project / ".ai/usage").exists()
+    place.start()
+    assert [r["session"] for r in place.records()] == [_A]
+
+
+def test_a_switch_in_the_main_folder_holds_for_a_start_in_a_worktree(
+    place: _Place,
+) -> None:
+    """The main folder's own `.ai/kit-usage.toml`, which the worktree does not hold."""
+    worktree = _worktree(place, "../beside")
+    (worktree.project / ".ai").mkdir()
+    (place.project / ".ai/kit-usage.toml").write_text("collect = false\n")
+    place.session(_A, "Bash")
+    worktree.session(_B, "Read")
+    worktree.start()
+    assert not (place.project / ".ai/usage").exists()
+    assert not (worktree.project / ".ai/usage").exists()
+
+
+def test_a_worktree_of_a_teams_service_switched_off_counts_nothing(
+    tmp_path: Path,
+) -> None:
+    """The team's ledger takes the sessions of a service's worktree, unless the worktree says no."""
+    team = team_layout(tmp_path / "team")
+    orders = team / "orders"
+    who = ("-c", "user.name=a", "-c", "user.email=a@example.invalid")
+    git = ("git", "-C", str(orders), *who)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    folder = (tmp_path / "orders-worktree").resolve()
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(folder)], check=True)
+    (folder / ".ai").mkdir()
+    (folder / ".ai/kit-usage.toml").write_text("collect = false\n")
+    home = tmp_path / "home"
+    worktree = _Place(folder, _store(home, folder), home)
+    worktree.session(_A, "Bash")
+    done = worktree.start()
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert not (team / ".ai/usage").exists()
+    assert not (folder / ".ai/usage").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in git is a shell script")
+@pytest.mark.parametrize("where", ["no kit", "switched off", "the kit"])
+def test_git_runs_only_where_the_counter_may_count(
+    place: _Place, tmp_path: Path, where: str
+) -> None:
+    """A stand-in `git` first on the hook's PATH notes each call; the last row shows it sees one."""
+    calls = tmp_path / "git-calls"
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    real = shutil.which("git")
+    assert real is not None
+    stand_in = folder / "git"
+    stand_in.write_text(f"#!/bin/sh\necho \"$*\" >> '{calls}'\nexec '{real}' \"$@\"\n")
+    stand_in.chmod(0o755)
+    if where == "no kit":
+        (place.project / ".ai").rmdir()
+    if where == "switched off":
+        (place.project / ".ai/kit-usage.toml").write_text("collect = false\n")
+    place.session(_A, "Bash")
+    done = place.start(PATH=f"{folder}{os.pathsep}{os.environ['PATH']}")
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert calls.exists() is (where == "the kit")
+
+
+def test_what_helpers_wrote_after_the_record_makes_the_session_due(
+    place: _Place,
+) -> None:
+    """Claude Code keeps a helper's transcript under `<session>/subagents/`, and the main
+    transcript can stay quiet while the helpers work on. They wrote after the record: due once
+    they were quiet for ten minutes too."""
+    now = time.time()
+    place.session(_A, "Bash", quiet=2 * _HOUR)
+    at = datetime.fromtimestamp(now - _HOUR, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    recorded: dict[str, object] = {"type": SESSION_TYPE, "session": _A, "at": at}
+    helper = place.store / _A / "subagents" / "agent-a1.jsonl"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("{}\n")
+
+    def due(helper_quiet: float) -> list[str]:
+        os.utime(helper, (now - helper_quiet, now - helper_quiet))
+        found = usage_recorder.due_sessions([place.store], _NOW, [recorded], now)
+        return [path.stem for path in found]
+
+    assert due(2 * _HOUR) == []
+    assert due(20 * 60) == [_A]
+    assert due(5 * 60) == []
+
+
+def test_a_start_with_nothing_to_count_writes_nothing(place: _Place) -> None:
+    """Not the ignore file, not the counter's lock: a `.ai/` that another tool made stays as it
+    was until a session is due."""
+    place.session(_NOW, "Bash")
+    place.session(_A, "Bash", quiet=60)
+    done = place.start()
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert list((place.project / ".ai").iterdir()) == []
+
+
+def test_what_a_killed_run_left_goes_at_a_start_with_nothing_to_count(
+    place: _Place,
+) -> None:
+    left = place.project / ".ai/tmp/usage-recorder/sessions"
+    left.mkdir(parents=True)
+    (left / "notes.md").write_text("PRIVATE WORDS")
+    place.start()
+    assert not (place.project / ".ai/tmp/usage-recorder").exists()
+    assert place.records() == []
+
+
+def test_a_session_written_less_than_ten_minutes_ago_is_not_yet_due(
+    place: _Place,
+) -> None:
+    """Ten minutes as such, not a share of the counter's own figure: a pause of nine goes on."""
+    now = time.time()
+    place.session(_A, "Bash", quiet=9 * 60)
+    place.session(_B, "Bash", quiet=11 * 60)
+    due = usage_recorder.due_sessions([place.store], _NOW, [], now)
+    assert [path.stem for path in due] == [_B]
+
+
+def test_the_project_folder_claude_code_names_comes_before_the_inputs_cwd(
+    place: _Place, tmp_path: Path
+) -> None:
+    """`CLAUDE_PROJECT_DIR` names the project; the input's `cwd` here lies outside it."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    place.session(_A, "Bash")
+    said = json.dumps({**place.event(), "cwd": str(elsewhere)}).encode()
+    done = place.start(said, CLAUDE_PROJECT_DIR=str(place.project))
+    assert (done.returncode, done.stdout, done.stderr) == (0, b"", b"")
+    assert [r["session"] for r in place.records()] == [_A]
+
+
+def test_a_handoff_in_a_worktree_gives_the_session_its_task(place: _Place) -> None:
+    """The hand-off lies in the worktree alone, as one not yet merged does."""
+    worktree = _worktree(place, "../beside")
+    notes = worktree.project / ".ai" / "handoffs"
+    notes.mkdir(parents=True)
+    (notes / "2026-01-02-refund-status.md").write_text(
+        f"# Hand-off\n\nTask: refund-status\nSessions: {_B}\n\n## State\n"
+    )
+    worktree.session(_B, "Read")
+    worktree.start()
+    assert [(r["session"], r["slug"]) for r in place.records()] == [
+        (_B, "refund-status")
+    ]

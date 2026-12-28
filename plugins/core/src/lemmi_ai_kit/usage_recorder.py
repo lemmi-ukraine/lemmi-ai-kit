@@ -18,10 +18,12 @@ leaves whole records only, the rest to the next start.
   output holds redacted text of a session; it is removed when the run ends.
 - **Nothing is shared.** The next hand-off, close or sweep shares what the ledger holds. A share
   from here would leave a file to be committed that nobody asked for.
-- **Off** with `collect = false` in `.ai/kit-usage.toml` (`collects`), in a folder whose project
-  holds no `.ai/`, and where a link stands in the place of what it writes (`_linked`).
+- **Off** with `collect = false` in `.ai/kit-usage.toml` (`collects`), read in the ledger's
+  folder, in the folder the session opens in and in each worktree (`_switched_on`); in a folder
+  whose project holds no `.ai/`, where git is not even started (`_kit_nearby`); and where a link
+  stands in the place of what it writes (`_linked`).
 
-It prints nothing and never fails a session's start.
+It prints nothing, writes nothing while no session is due, and never fails a session's start.
 """
 
 from __future__ import annotations
@@ -41,7 +43,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
 
+from lemmi_ai_kit.checks import marks_a_project
 from lemmi_ai_kit.scaffold import _SELF_IGNORING  # pyright: ignore[reportPrivateUsage]
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_commands import (
     _clock,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
@@ -78,7 +82,7 @@ from lemmi_ai_kit.usage_sweep import (
     run_extractor,
     sweep_place,
 )
-from lemmi_ai_kit.workspace import is_link
+from lemmi_ai_kit.workspace import GIT_ENTRY, is_link, main_worktree
 
 QUIET_SECONDS = 600.0
 RECORDER_OUTPUT = ".ai/tmp/usage-recorder/"
@@ -102,10 +106,39 @@ def collects(folder: Path) -> bool:
     return data.get(COLLECT_KEY, True) is True
 
 
+def _switched_on(folder: Path) -> bool:
+    """`collects` of `folder` and of its project, which can be another folder (`sweep_place`):
+    the switch holds where it is written, in a worktree too, not only in the ledger's folder. A
+    project that cannot be resolved counts as off, as a file that cannot be read does."""
+    try:
+        own = sweep_place(folder, ".")
+    except CouldNotMeasure:
+        return False
+    return all(map(collects, dict.fromkeys((folder, own.kit, own.ledger))))
+
+
+def _kit_nearby(folder: Path) -> bool:
+    """Whether `folder`'s project, or the same folder in the main folder of the worktree that
+    holds it, has `.ai/`, read from git's files with no git run: elsewhere the counter writes
+    nothing, so git is not started there."""
+    chain = (folder, *folder.parents)
+    top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
+    main = None if top is None else main_worktree(top)
+    there = (
+        [folder]
+        if main is None or top is None
+        else [folder, main / folder.relative_to(top)]
+    )
+    return any((sweep_place(place, ".").ledger / ".ai").is_dir() for place in there)
+
+
 def _places(folder: Path) -> list[Path]:
     """`folder` in each worktree that git lists for its repository, the main one first, because
     its ledger outlives the others; `folder` alone where git lists none, where the main one
-    holds no `.ai/`, or where the way to it passes a link, which `_linked` does not look at."""
+    holds no `.ai/`, or where the way to it passes a link, which `_linked` does not look at.
+    Git is asked only where `.ai/` is near (`_kit_nearby`)."""
+    if not _kit_nearby(folder):
+        return [folder]
     listed = ""
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         listed = _run_git(folder, "worktree", "list", "--porcelain").stdout
@@ -126,13 +159,21 @@ def _places(folder: Path) -> list[Path]:
     return places if kept else [folder]
 
 
-def _stores(own: Path, places: Iterable[Path]) -> list[Path]:
-    """The transcript folders of `places`, `own` among them. Claude Code names each by its path,
-    with `-` for every sign but a letter or a digit. A worktree that `claude --worktree` made and
-    removed again is in no list of git's, so its folder is found by that name."""
-    names = [re.sub(r"[^A-Za-z0-9]", "-", str(place)) for place in places]
+def _store_name(place: Path) -> str:
+    """The name of `place`'s transcript folder: Claude Code names each by its path, with `-` for
+    every sign but a letter or a digit."""
+    return re.sub(r"[^A-Za-z0-9]", "-", str(place))
+
+
+def _stores(own: Path, places: Iterable[Path], off: Iterable[Path] = ()) -> list[Path]:
+    """The transcript folders of `places`, `own` among them, but those of the places `off`, which
+    are switched off. A worktree that `claude --worktree` made and removed again is in no list of
+    git's, so its folder is found by its name."""
+    names = [_store_name(place) for place in places]
     removed = own.parent.glob(f"{names[0]}--claude-worktrees-*")
-    return list(dict.fromkeys([own, *(own.parent / name for name in names), *removed]))
+    found = dict.fromkeys([own, *(own.parent / name for name in names), *removed])
+    left_out = {_store_name(place) for place in off}
+    return [store for store in found if store.name not in left_out]
 
 
 def _linked(folder: Path, *written: str) -> bool:
@@ -176,12 +217,26 @@ def _written_at(at: object) -> float:
     return 0.0
 
 
+def _changed(transcript: Path) -> float:
+    """When the session last wrote: its transcript, or a file under `<session>/` beside it,
+    where Claude Code keeps what the session's helpers write, also after the transcript's last
+    line. A link there is not followed."""
+    newest = transcript.stat().st_mtime
+    for top, _, files in os.walk(transcript.with_suffix("")):
+        for name in files:
+            with contextlib.suppress(OSError):
+                written = os.stat(os.path.join(top, name), follow_symlinks=False)
+                newest = max(newest, written.st_mtime)
+    return newest
+
+
 def due_sessions(
     stores: Iterable[Path], current: str, records: Iterable[LedgerRecord], now: float
 ) -> list[Path]:
     """The transcripts of the ended sessions in `stores` that changed after their session's
-    newest record, measured or not, the longest quiet first. A file whose name is no session id
-    is left out: no record can name it, so it would be due at every start."""
+    newest record, measured or not, the longest quiet first; a session changes when its helpers
+    write too (`_changed`). A file whose name is no session id is left out: no record can name
+    it, so it would be due at every start."""
     recorded: dict[str, float] = {}
     for record in records:
         session = record.get("session")
@@ -191,7 +246,7 @@ def due_sessions(
     due: list[tuple[float, Path]] = []
     for transcript in (path for store in stores for path in store.glob("*.jsonl")):
         with contextlib.suppress(OSError):
-            changed = transcript.stat().st_mtime
+            changed = _changed(transcript)
             session = transcript.stem
             if (
                 session != current
@@ -255,7 +310,10 @@ def record_ended(event: Mapping[str, object], now: float) -> None:
         and isinstance(where, str)
     ):
         return
-    places = _places(Path(where).resolve())
+    opened = Path(where).resolve()
+    if not _switched_on(opened):
+        return
+    places = _places(opened)
     folder = places[0]
     place = sweep_place(folder, ".")
     ledger = place.ledger
@@ -263,16 +321,23 @@ def record_ended(event: Mapping[str, object], now: float) -> None:
         return
     if _linked(ledger, *LEDGER_FILES) or _linked(place.kit, RECORDER_OUTPUT):
         return
+    place = replace(place, output=place.kit / RECORDER_OUTPUT)
+    off = [other for other in places[1:] if not _switched_on(other)]
+    stores = _stores(Path(transcript).parent, places, off)
+    # With no session due nothing is written, not even the ignore file or the lock; what a
+    # stopped run left is removed all the same.
+    if not os.path.lexists(place.output) and not due_sessions(
+        stores, current, read_ledger(ledger).records, now
+    ):
+        return
     if not ignore_usage_folder(ledger):
         return
-    place = replace(place, output=place.kit / RECORDER_OUTPUT)
     with only_recorder(ledger) as alone:
         if not alone:
             return
         try:
             read = read_ledger(ledger)
             # A ledger with a line that does not parse takes no record: the next close names it.
-            stores = _stores(Path(transcript).parent, places)
             due = due_sessions(stores, current, read.records, now)
             if not due or read.malformed_lines:
                 return
