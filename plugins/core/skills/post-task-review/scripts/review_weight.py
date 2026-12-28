@@ -101,10 +101,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NamedTuple, NoReturn, cast
 
 GIT_SECONDS = 60
 VERSION = 1
@@ -1268,6 +1269,137 @@ def owed_reason(
     if lines > READER_LINES:
         return f"{lines} lines"
     return "only tests" if tests_only else None
+
+
+# --- the settings of a project at the close ------------------------------------------------------
+# `close_state.py --finished` asks here what the team's and the person's settings add: they only
+# add to the list above, never take a reader away. See the page `references/settings.md` of the
+# `kit-setup` skill.
+
+# --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
+SETTINGS = {  # each setting, and what it takes
+    "small-tasks": '"short", "reader" or "full"',
+    "risk-paths": "a list of paths",
+    "locked": 'a list of names such as ["small-tasks"]',
+}
+SETTINGS_PERSON = ("small-tasks",)
+
+
+class KitSettings(NamedTuple):
+    """The lines that can be used, and the others in words."""
+
+    team: dict[str, Any]
+    person: dict[str, Any]
+    problems: list[str]
+    unsure: bool  # a line of the team's file cannot be used: its wish is not known
+
+    def value(self, name: str, kit: Any = None) -> tuple[Any, str]:
+        """The value that counts, and whose it is. `kit` is the kit's own."""
+        if self.unsure and name == "small-tasks":
+            return "full", "the team's file has a mistake"
+        locked = self.unsure or name in self.team.get("locked", ())
+        if name in self.person and not locked:
+            return self.person[name], "yours"
+        if name in self.team:
+            return self.team[name], "the team's"
+        return kit, "the kit's own"
+
+
+def settings_match(path: str, pattern: str) -> bool:
+    """`*` is any text; without one: that file, or all that is below that folder."""
+    path = path.lower()
+    pattern = pattern.strip().removeprefix("./").strip("/").lower()
+    if "*" in pattern:
+        parts = pattern.replace("**/", "*").split("*")
+        return re.fullmatch(".*".join(map(re.escape, parts)), path, re.S) is not None
+    return f"{path}/".startswith(f"{pattern}/")
+
+
+def _settings_fit(name: str, value: object) -> bool:
+    if name == "small-tasks":
+        return value in ("short", "reader", "full")
+    some = cast("list[object]", value) if isinstance(value, list) else [""]
+    if name == "locked":
+        return all(one in SETTINGS_PERSON for one in some)
+    return all(isinstance(one, str) and one.strip("./ ") != "" for one in some)
+
+
+def _settings_read(
+    path: str, shown: str, names: Iterable[str], problems: list[str]
+) -> dict[str, Any]:
+    """The lines below `[settings]` that can be used; the others go into `problems`."""
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            text = file.read()
+        whole = tomllib.loads(text)
+    except (OSError, ValueError, RecursionError) as error:
+        problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
+        return {}
+
+    def refuse(name: str, why: str) -> None:
+        found = rf"[\[\s'\"]*(settings\.)?{re.escape(name)}(?![\w-])"
+        lines = enumerate(text.split("\n"), 1)
+        at = next((n for n, one in lines if re.match(found, one)), "?")
+        problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
+
+    found = whole.pop("settings", {})
+    table = (
+        cast("dict[str, Any]", found) if isinstance(found, dict) else {"settings": 0}
+    )
+    for name in whole:
+        if name not in ("release", "packs", "docs-home"):
+            refuse(name, "is not known here")
+    good: dict[str, Any] = {}
+    for name, value in table.items():
+        if name not in names:
+            refuse(name, "is not known here")
+        elif not _settings_fit(name, value):
+            refuse(name, f"takes {SETTINGS[name]}")
+        else:
+            good[name] = value
+    return good
+
+
+def load_settings(kit_project: str) -> KitSettings:
+    """Both files, read anew at each call. It does not raise for what a file holds."""
+    problems: list[str] = []
+    shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems)
+    unsure = bool(problems)
+    person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
+    return KitSettings(team, person, problems, unsure)
+
+
+# --- kit settings: end
+
+
+def settings_at_close(
+    kit_project: str, changed: list[str], shown_as: str = ""
+) -> tuple[list[str], str]:
+    """For one repository: the lines to print, and why a setting owes a reader, or "". `changed`
+    holds its changed files from its top; `shown_as` goes before a path in the reason, as the
+    closing lines name the repository."""
+    settings = load_settings(kit_project)
+    at = f"Setting ({os.path.basename(kit_project)}):"
+    lines = [f"{at} does not count: {problem}" for problem in settings.problems]
+    value, whose = settings.value("small-tasks", "short")
+    team = settings.team.get("small-tasks", "short")
+    if value == "full":
+        lines.append(f"{at} small-tasks = full ({whose}). {OWED_FULL}")
+    elif value != team and team != "short":
+        lines.append(
+            f"{at} small-tasks = {value} ({whose}; the team's file says {team})"
+        )
+    # Who changes the team's file can take a check away, so that file always owes a reader.
+    rows = [("the team's settings", "*.ai/team-kit.toml")]
+    rows += [("risk-paths", one) for one in settings.team.get("risk-paths", ())]
+    for why, pattern in rows:
+        for path in changed:
+            if settings_match(path, pattern):
+                return lines, f"{why}: {shown_as}{path}"
+    return lines, "" if value == "short" else f"small-tasks = {value}, {whose}"
 
 
 def default_branch_ref(folder: Path) -> str:

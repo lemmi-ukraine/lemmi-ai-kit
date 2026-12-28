@@ -299,6 +299,23 @@ owed and no report is there, else "finished". Any `Reader:` line but a pass or a
 reason "the fresh reader's pass is missing" before every other reason. What a change does, which no
 name shows, outranks this list on the first page of `post-task-review`; the script cannot see it.
 
+THE PROJECT'S SETTINGS AT A FINISHED TASK
+-----------------------------------------
+Without a spec, `--finished` also reads the settings of each measured repository's kit project
+(`kit_project`; the repository itself when it has none): `[settings]` in its `.ai/team-kit.toml`
+and in `~/.lemmi-ai-kit.toml` (`settings_at_close` in `review_weight.py`; the page
+`references/settings.md` of the `kit-setup` skill). Only when something differs, lines stand first,
+each different one once, the brackets naming the project's folder:
+
+    Setting (<project>): does not count: <file>, line <n>: <problem>
+    Setting (<project>): small-tasks = full (<whose>). Owed: the full closing review
+    Setting (<project>): small-tasks = <value> (yours; the team's file says <value>)
+
+Where names and size owe no reader, a setting can: `(risk-paths: <path>)` for a changed file that a
+path of the team's matches, `(the team's settings: .ai/team-kit.toml)` for a change of that file,
+`(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
+that cannot be used makes `small-tasks` count as `full` until it is repaired.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, --slug or --paths given twice, a task
@@ -2484,8 +2501,8 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     families, unmeasured, unlisted = (
         group_sizes(groups, names, args.bases) if args.finished else ([], [], [])
     )
-    size = size_lines(
-        args.finished, slug, families, unmeasured, kit=kit, unlisted=unlisted
+    size = settings_lines(
+        size_lines(args.finished, slug, families, unmeasured, kit=kit, unlisted=unlisted)
     )
     first = Path(groups[0][0])
     report_file = report_place(first, kit, slug) if size.checked else first
@@ -2643,13 +2660,15 @@ def report(args: argparse.Namespace) -> int:
         lessons, refused = lessons_note(root, args.slug, kit)
         reasons += [refused] if refused is not None else []
     pushed = push_note(root, fetch=not args.no_fetch)
-    size = size_lines(
-        args.finished,
-        args.slug,
-        [size_family((root.name, root, asked, args.bases.get(-1)), nested)],
-        [each.relative_to(root).as_posix() for each in unmeasured],
-        kit=kit,
-        unlisted=unlisted,
+    size = settings_lines(
+        size_lines(
+            args.finished,
+            args.slug,
+            [size_family((root.name, root, asked, args.bases.get(-1)), nested)],
+            [each.relative_to(root).as_posix() for each in unmeasured],
+            kit=kit,
+            unlisted=unlisted,
+        )
     )
     report_file = report_place(root, kit, args.slug) if size.checked else root
     reader, missing_pass, finished = reader_state(
@@ -2812,9 +2831,11 @@ def said(place: Place, family: list[tuple[Place, bool]]) -> bool:
 
 class Finished:
     """What `--finished` found: the lines above the last one that the size prints, why a reader is
-    owed by names and size (None for none), whether a spec takes the size and the reader away, and
-    each changed path, as the lines name it and where it lies, for the age of the reader's report.
-    Without `--finished` only the line `Not checked: …`, and nothing else is checked."""
+    owed by names and size (None for none), whether a spec takes the size and the reader away,
+    each changed path, as the lines name it and where it lies, for the age of the reader's report,
+    and each measured place with its changed files from its top and the name the lines give it,
+    for the project's settings (`settings_lines`). Without `--finished` only the line
+    `Not checked: …`, and nothing else is checked."""
 
     def __init__(
         self,
@@ -2824,12 +2845,14 @@ class Finished:
         owed: str | None = None,
         spec: bool = False,
         changed: Sequence[tuple[str, Path]] = (),
+        places: Sequence[tuple[Path, list[str], str]] = (),
     ) -> None:
         self.lines = lines
         self.checked = checked
         self.owed = owed
         self.spec = spec
         self.changed = list(changed)
+        self.places = list(places)
 
 
 def size_lines(
@@ -3050,6 +3073,8 @@ def reader_needs(
     reader, `not measured` unless a kind is named."""
     kinds: list[tuple[str, str]] = []
     paths: list[tuple[str, Path]] = []
+    # For the settings: each place, its changed files from its top, and its name (`Finished.places`).
+    touched: list[tuple[Path, list[str], str]] = []
     tests = any_changed = False
     for place in places:
         named = len(places) > 1 or place.role != TOP
@@ -3059,6 +3084,10 @@ def reader_needs(
 
         spare = [spec for spec in place.pathspecs if spec.startswith(":(exclude")]
         result = seen.get(id(place))
+        own = [*place.paths, *(result[0].paths if result is not None else ())]
+        touched.append(
+            (place.folder, list(dict.fromkeys(own)), f"{place.name}/" if named else "")
+        )
         if result is None or not result[0].paths:
             # Not measured, or nothing differs: the task paths as given stand for the change.
             paths += [
@@ -3098,9 +3127,36 @@ def reader_needs(
     if unknown:
         owed = review_weight.owed_reason(kinds, 0, tests_only) or "not measured"
         line = f"{line}. {review_weight.OWED_FULL}"
-        return Finished([one_line(line)], owed=owed, changed=paths)
+        return Finished([one_line(line)], owed=owed, changed=paths, places=touched)
     owed = review_weight.owed_reason(kinds, lines, tests_only)
-    return Finished([one_line(line)] if line else [], owed=owed, changed=paths)
+    return Finished(
+        [one_line(line)] if line else [], owed=owed, changed=paths, places=touched
+    )
+
+
+def settings_lines(finish: Finished) -> Finished:
+    """The project's settings at a finished task without a spec, for each measured place: its kit
+    project (`kit_project`; the place itself when it has none or it cannot be measured) and its
+    changed files. Their `Setting` lines come first, each different one once; a reader that a
+    setting owes counts only where names and size owe none, so a setting can only add."""
+    if not finish.checked or finish.spec:
+        return finish
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    lines: list[str] = []
+    why = ""
+    for folder, changed, shown_as in finish.places:
+        try:
+            project = kit_project(str(folder)) or str(folder)
+        except KitProjectUnknown:
+            project = str(folder)
+        found, reason = review_weight.settings_at_close(project, changed, shown_as)
+        lines += found
+        why = why or reason
+    finish.lines = [*map(one_line, dict.fromkeys(lines)), *finish.lines]
+    if finish.owed is None and why:
+        finish.owed = one_line(why)
+    return finish
 
 
 READERS = (".ai", "tmp", "readers")
