@@ -311,7 +311,7 @@ rule on closing in a `CLAUDE.md` that loads `AGENTS.md`, and a document that `AG
 to: [Migrating to 1.6.0](migrating-to-1.6.0.md) says what to do with each. A project whose product
 prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try it once, change one
 word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
-print `Reader: owed (…: <that file>)`. Take the word back afterwards.
+print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Take the word back afterwards.
 
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 

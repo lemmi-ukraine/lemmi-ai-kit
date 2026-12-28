@@ -50,7 +50,7 @@ when git does not hold the file. Uploading a prompt is a yes to question 4 of th
 revert in git does not take it back.
 
 **Try it once:** change one word in one prompt, run the closing command of `post-task-review` with
-`--finished` and that file in `--paths`; it must print `Reader: owed (…: <that file>)`. Then
+`--finished` and that file in `--paths`; it must print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Then
 take the word back. A wrong folder name gives no warning.
 
 ## Switching the short way off
