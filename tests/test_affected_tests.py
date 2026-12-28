@@ -268,6 +268,16 @@ def test_the_folder_of_a_side_by_side_process_does_not_say_popen(
 
 
 _IDENTITY = "[user]\n\tname = Planted Name\n\temail = planted@example.invalid\n"
+_GIT_TEST = (
+    "import subprocess\n\n\ndef test_git(tmp_path) -> None:\n"
+    "    done = subprocess.run(['git', 'config', '--get-regexp', '.'],"
+    " capture_output=True, text=True, check=False)\n"
+    "    print('SETTINGS', sorted(done.stdout.splitlines()))\n"
+    "    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)\n"
+    "    commit = subprocess.run(['git', '-C', str(tmp_path), 'commit', '-q',"
+    " '--allow-empty', '-m', 'x'], capture_output=True, check=False)\n"
+    "    print('COMMIT', commit.returncode)\n"
+)
 
 
 def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
@@ -281,16 +291,7 @@ def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
     suite = _plant(
         tmp_path,
         {
-            "test_git.py": (
-                "import subprocess\n\n\ndef test_git(tmp_path) -> None:\n"
-                "    done = subprocess.run(['git', 'config', '--get-regexp', '.'],"
-                " capture_output=True, text=True, check=False)\n"
-                "    print('SETTINGS', sorted(done.stdout.splitlines()))\n"
-                "    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)\n"
-                "    commit = subprocess.run(['git', '-C', str(tmp_path), 'commit', '-q',"
-                " '--allow-empty', '-m', 'x'], capture_output=True, check=False)\n"
-                "    print('COMMIT', commit.returncode)\n"
-            )
+            "test_git.py": _GIT_TEST,
         },
     )
     env = _child_env(home) | {
@@ -312,6 +313,27 @@ def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
         "SETTINGS ['maintenance.auto false', 'user.useconfigonly true']"
     ], run.tail()
     assert "COMMIT 128" in run.lines, run.tail()
+
+
+def test_git_settings_given_to_the_run_are_kept_beside_those_of_the_tests(
+    tmp_path: Path,
+) -> None:
+    # A setting given through the environment by the pipeline or a script counts from 0: the tests add theirs after it.
+    suite = _plant(tmp_path, {"test_git.py": _GIT_TEST})
+    env = _child_env() | {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "planted.setting",
+        "GIT_CONFIG_VALUE_0": "kept",
+        "GIT_CEILING_DIRECTORIES": str(tmp_path),
+    }
+
+    run = _run(suite, env=env, basetemp=tmp_path / "pt")
+
+    settings = [line for line in run.lines if line.startswith("SETTINGS ")]
+    assert run.returncode == 0, run.tail()
+    assert settings == [
+        "SETTINGS ['maintenance.auto false', 'planted.setting kept', 'user.useconfigonly true']"
+    ], run.tail()
 
 
 # The area: `choose` on planted trees, the script in a planted repository, and `choose` on the real tree.
@@ -607,6 +629,57 @@ def test_a_test_file_that_another_imports_brings_the_importer_and_a_data_file_it
     assert "tests/test_bystander.py" not in loader
 
 
+# Four rules whose loss would leave a test out with no word: in each case another test is still chosen, so
+# without the rule the area only shrinks and no whole suite runs.
+
+_MARKED = "import pytest\n\npytestmark = pytest.mark.whole_surface\n"
+_BYSTANDER = "def test_one() -> None:\n    pass\n"
+
+
+def test_the_first_file_of_a_package_is_named_by_its_folder() -> None:
+    sources = {
+        "tests/test_package.py": "from lemmi_ai_kit import planted_pkg\n",
+        "tests/test_init_files.py": "NAME = '__init__.py'\n",
+        "tests/test_bystander.py": _BYSTANDER,
+    }
+
+    chosen, _ = _area([f"{_PACKAGE}/planted_pkg/__init__.py"], sources)
+
+    assert chosen == {"tests/test_package.py": "names planted_pkg"}
+
+
+def test_a_file_of_a_fixture_folder_is_named_by_that_folder() -> None:
+    sources = {
+        "tests/test_tree.py": "TREE = FIXTURES / 'planted_tree'\n",
+        "tests/test_surface.py": _MARKED,
+        "tests/test_bystander.py": _BYSTANDER,
+    }
+
+    chosen, _ = _area(["tests/fixtures/planted_tree/notes.md"], sources)
+
+    assert chosen == {
+        "tests/test_surface.py": "reads every shipped file",
+        "tests/test_tree.py": "names planted_tree",
+    }
+
+
+def test_a_name_is_followed_through_two_helper_modules() -> None:
+    sources = {
+        "tests/helper_first.py": "MODULES = ['alpha_mod']\n",
+        "tests/helper_second.py": "from helper_first import MODULES\n",
+        "tests/test_direct.py": "MODULE = 'alpha_mod'\n",
+        "tests/test_through_two.py": "import helper_second\n",
+        "tests/test_bystander.py": _BYSTANDER,
+    }
+
+    chosen, _ = _area([f"{_PACKAGE}/alpha_mod.py"], sources)
+
+    assert chosen == {
+        "tests/test_direct.py": "names alpha_mod",
+        "tests/test_through_two.py": "names helper_second",
+    }
+
+
 # The eleven faults planted in the real tree on 2026-12-27: each turned the named tests red, and
 # the script chose them (or the whole suite). The table is in the spec of this script's change.
 # A changed file is written in two parts that `_real_path` joins: this file is a test that the
@@ -790,6 +863,29 @@ def test_a_branch_on_another_names_it_and_runs_only_its_own_area(
     assert f"base lower at {_git(repo, 'rev-parse', 'lower')}" in named.stderr
     assert (unnamed.returncode, unnamed.stdout) == (0, "")
     assert "whole suite: shared set-up changed (pyproject.toml)" in unnamed.stderr
+
+
+def test_a_renamed_module_brings_the_tests_of_its_old_name(tmp_path: Path) -> None:
+    # git would report the rename under its new name only, and only a test of the new name would run.
+    repo = _repository(tmp_path)
+    _git(repo, "switch", "-q", "-c", "work")
+    _git(
+        repo,
+        "mv",
+        "plugins/core/src/lemmi_ai_kit/first_module.py",
+        "plugins/core/src/lemmi_ai_kit/renamed_module.py",
+    )
+    (repo / "tests" / "test_second.py").write_text(
+        "MODULE = 'second_module'\nRENAMED = 'renamed_module'\n", encoding="utf-8"
+    )
+    _git(repo, "commit", "-q", "-am", "rename")
+
+    done = _script(repo)
+
+    assert (done.returncode, done.stdout) == (
+        0,
+        "tests/test_first.py\ntests/test_second.py\n",
+    ), done.stderr
 
 
 @pytest.mark.parametrize(
