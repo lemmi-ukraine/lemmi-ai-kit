@@ -4406,7 +4406,7 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     inside the one that quotes it."""
     if not workspace.present(path):
         return ()
-    if link_text.is_text(path) or link_text.holds_a_saved_line(path):
+    if link_text.is_text(path):
         raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     if workspace.is_link(path):
         raise CouldNotMeasure(
@@ -4417,6 +4417,9 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
+    # Asked of a file that passed the checks above alone, since it is read for the answer.
+    if link_text.holds_a_saved_line(path):
+        raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     document = read_document(path, opened)
     for first, last in workspace.conflict_hunks(document):
         raise CouldNotMeasure(

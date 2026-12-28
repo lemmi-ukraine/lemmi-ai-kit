@@ -114,6 +114,8 @@ def holds_a_saved_line(path: Path) -> bool:
     """Whether the file at `path` is one that git keeps as a link and holds a single line, as the
     link's text does once an editor has saved it with a line end: a reader would take the path for
     what the file says. git is asked only about a file of one line."""
+    if workspace.is_link(path):
+        return False
     try:
         status = os.stat(path)
         if not stat.S_ISREG(status.st_mode) or status.st_size > _LONGEST:

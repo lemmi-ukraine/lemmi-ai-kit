@@ -1421,9 +1421,8 @@ def _held_elsewhere(
     folder: Path, entries: Sequence[str], named: Collection[str], url: str
 ) -> tuple[list[str], list[str]]:
     """The folders of `folder`, none of them named by a row (`named`, case folded), that are a
-    clone of `url`, and those that are clones whose git settings cannot be read, so each of them may
-    be one. Any other folder that cannot be measured, a worktree's included, is no clone to
-    name."""
+    clone of `url`, and those whose `.git` folder cannot be read in full, so each of them may be
+    one. Any other folder that cannot be measured, a worktree's included, is no clone to name."""
     found: list[str] = []
     unread: list[str] = []
     for entry in sorted(entries):
@@ -1437,7 +1436,7 @@ def _held_elsewhere(
             ):
                 found.append(entry)
         except CouldNotMeasure as problem:
-            if problem.path == path / ".git" / "config":
+            if path / ".git" in problem.path.parents:
                 unread.append(entry)
     return found, unread
 
@@ -1478,8 +1477,9 @@ def judge_services(
                 service = replace(
                     service,
                     detail=f"{', '.join(map(_named, unread))}: {'its' if one else 'their'} git "
-                    f"settings could not be read, so {'it' if one else 'one of them'} may be a "
-                    "clone of this service; look before you run the clone command",
+                    f"{'folder' if one else 'folders'} could not be read, so "
+                    f"{'it' if one else 'one of them'} may be a clone of this service; look before "
+                    "you run the clone command",
                 )
         judged.append(service)
     return judged
