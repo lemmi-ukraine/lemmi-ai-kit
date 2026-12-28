@@ -4007,7 +4007,7 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     """Print every setting of the kit in one project; read-only. The settings are those of its kit
     project, as the close reads them (`_learnings_root`): in a listed service, its team project."""
     given = _project_root(cast("str | None", args.project))
-    root, note = _learnings_root(given)
+    root, note, _ = _learnings_root(given)
     lines, code = settings.report(root, given, note)
     for line in lines:
         _print_as_typed(line)
