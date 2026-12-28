@@ -406,6 +406,33 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     assert clone_commands(two) == [], two.out
 
 
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 does not stop root, and Windows has no such mode",
+)
+def test_a_clone_whose_settings_cannot_be_read_is_named_before_a_second_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone under another folder name whose `.git/config` may not be read can be the service:
+    the line names it, and the clone command stays. A plain folder and one whose `.git` is a file,
+    as a worktree's is, are not named."""
+    project = team(tmp_path, [("billing", url("billing"))])
+    config = repository(project / "bill", origin=url("billing")) / ".git" / "config"
+    (project / "notes").mkdir()
+    write(project / "other" / ".git", "gitdir: ../elsewhere\n")
+    before = config.stat().st_mode
+    config.chmod(0)
+    try:
+        run = cli(capsys, "status", project)
+    finally:
+        config.chmod(before)
+    assert service_line(run, "billing") == (
+        "billing: missing: bill: its git settings could not be read, so it may be a clone of this "
+        "service; look before you run the clone command"
+    ), run.out
+    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]], run.out
+
+
 def test_a_folder_name_that_does_not_print_says_so(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1010,10 +1037,6 @@ def unborn(orders: Path) -> None:
     git(orders, "switch", "-q", "--orphan", "new")
 
 
-def split_list(orders: Path) -> None:
-    git(orders, "update-index", "--split-index")
-    (orders / "a.txt").unlink()
-
 
 def cut_list(orders: Path) -> None:
     index = orders / ".git" / "index"
@@ -1055,7 +1078,6 @@ def submodule_not_fetched(orders: Path) -> None:
         sparse,
         in_conflict,
         unborn,
-        split_list,
         cut_list,
         empty_list,
         bare_with_worktrees,
@@ -1204,9 +1226,13 @@ def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_lis
     tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str, mode: int
 ) -> None:
     """The part of a pack is all that such a clone has. The answer is one on every version of Python:
-    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too."""
-    project = ready_team(tmp_path)
+    `Path.glob` gives nothing for a folder it may not list, from 3.13 on below a closed one too. The
+    folder is named on that service's line, and the run goes on to the other services."""
+    project = team(tmp_path, [("orders", url("orders")), ("billing", url("billing"))])
     orders = project / "orders"
+    repository(orders, origin=url("orders"))
+    repository(project / "billing", origin=url("billing"))
+    with_team_block(project, "orders", "billing")
     assert cli(capsys, "status", project).lines[-1] == "status: ready"
     killed_by_an_older_git(orders / ".git")
     line = service_line(cli(capsys, "status", project))
@@ -1218,8 +1244,12 @@ def test_a_clone_killed_in_its_fetch_is_not_ready_where_its_packs_may_not_be_lis
         run = cli(capsys, "status", project)
     finally:
         closed.chmod(before)
-    packs = (orders / ".git" / "objects" / "pack").resolve()
-    assert run.lines == [f"error: [Errno 13] Permission denied: '{packs}'"], run.out
+    assert service_line(run) == (
+        "orders: could not measure: orders/.git/objects/pack: it could not be listed "
+        "(PermissionError)"
+    ), run.out
+    assert service_line(run, "billing") == "billing: present", run.out
+    assert run.lines[-1] == "status: could not measure", run.out
     assert run.code == 2, run.out
 
 
@@ -1308,6 +1338,38 @@ def test_a_clone_without_a_checkout_is_named_wherever_its_commit_is_noted(
         line.startswith("orders: present, without its files: ") for line in run.lines
     ), run.out
     assert run.code == 1
+
+
+SPLIT = (
+    "orders: present: whether all its files are there was not checked, since git keeps a part of "
+    "its list of files in a second file (core.splitIndex); `git status` there lists as deleted "
+    "each one that is missing"
+)
+
+
+@pytest.mark.parametrize("half", [True, False])
+def test_a_split_list_of_files_is_not_taken_for_the_whole_list(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], half: bool
+) -> None:
+    """With `core.splitIndex` the names of the files lie partly in a second file, which the kit does
+    not read. It then says nothing about which files are there, for a clone whose checkout failed and
+    for a finished one alike, and says that it did not check."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = project / "orders"
+    broken = ["-c", "filter.broken.required=true", "-c", "filter.broken.smudge=false"]
+    done = subprocess.run(
+        ["git", *(broken if half else []), "clone", "-q", str(shared(tmp_path)), str(orders)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ("Clone succeeded, but checkout failed" in done.stderr) is half, done.stderr
+    # git writes a clone's first list whole; a later write of the list, this one or any, splits it.
+    git(orders, "update-index", "--split-index")
+    assert list((orders / ".git").glob("sharedindex.*")), "no split list to test with"
+    git(orders, "remote", "set-url", "origin", url("orders"))
+    run = cli(capsys, "status", project)
+    assert service_line(run) == SPLIT, run.out
 
 
 def test_a_clone_of_a_repository_with_no_commit_lacks_no_file(
