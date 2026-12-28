@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+- **Category:** Quality
+- **Hypothesis:** By having `close_state.py --finished` print a `Reader:` line from one list of names and the size, and say `no` until a fresh reader passes or a person waives, we expect the Small tasks the list names to be read by a second agent before they are called finished, because the closing line no longer says `yes` without that verdict.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec and printed `Reader: owed`, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share that end with `Reader: pass` or a waiver before the task is reported finished. There is no baseline, because no close asked before. Confirmed: over at least 20 such closes, at least 9 in 10. Refuted: fewer than 6 in 10. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** A list of names is never complete: a change to sign-in in a file no name shows owes no reader by the script, and only the page's text catches it; a reader that passes too easily makes the line green without a real read.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+
 ### [SKILL-MODIFIED] four questions size a task, and the close measures its lines
 - **Category:** Quality
 - **Hypothesis:** By sizing a task with four questions (area, blast radius, uncertainty, risk) in place of a count of files, and having `close_state.py --finished` measure its lines at the close, we expect few tasks that went the small way, with no spec, to end as more than a small task, because the questions ask before the first edit what a count of files cannot see.
