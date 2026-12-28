@@ -466,6 +466,33 @@ you did.
    not see is how "35 language-agnostic skills" stayed on the landing page,
    wrong, with the suite green.
 
+## Adding a setting
+
+A setting costs everybody one more thing to understand, so ask first, and answer in the pull request:
+
+- **Who would write this line this month, and for what?**
+- **Which script acts on it?** Without one it is a sentence in a project's `AGENTS.md` and no setting.
+- **What does the kit do without it?** Exactly what it did before.
+- **Can it take a check away?** Then the closing lines must say so each time. No setting switches off a guard hook, a
+  permission rule, a skill, or the second reader for a risky change.
+
+Then, in this order:
+
+1. **The test.** In `tests/test_settings.py`, a row in `EFFECTS`: the name, two values, and what the script that acts on it
+   gives for each. The two results must differ. Put the name into `NAMES` too: that list is written by hand on purpose, so
+   that a new setting is seen in the review.
+2. **The name** in the block of `plugins/core/src/lemmi_ai_kit/settings.py`, between the lines `# --- kit settings: begin` and
+   `# --- kit settings: end`: in `SETTINGS` with what it takes, in `SETTINGS_PERSON` when a person may set it alone, and its
+   check in `_settings_fit`. Copy the block into every other file of the list `COPIES` in the test.
+3. **The script** asks `value, whose = load_settings(<kit project>).value("<name>", <the kit's own value>)` at the moment it
+   acts, and keeps nothing. A script without the block gets a copy, with its imports, and a place in `COPIES`; never a
+   `gate_*` hook.
+4. **The text:** one sentence in `MEANING`, below the block in `settings.py`; the same words in a row of the table in
+   `plugins/core/skills/kit-setup/references/settings.md`, and there a paragraph with what goes wrong when it is set badly.
+
+`uv run pytest -q tests/test_settings.py` names what is missing. Then the version stamp and the changelog entry, as for every
+change of a pack. To take a setting out, remove the same places; a line that a project still has is then named as unknown.
+
 ## Contributing a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own per-host

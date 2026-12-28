@@ -175,7 +175,7 @@ project uses itself, such as `tasks` or `AGENTS.md`. The commands below refuse a
 renames the folder, or names another one. What is in a folder that exists stays as it is, and none of it
 counts as a team doc until someone gives it the header lines that `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
 `docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
-the list, before the second command, which stops when the file names another folder. A last line
+the list, above its first line in square brackets, before the second command, which stops when the file names another folder. A last line
 `not recorded:` in its report says that no team kit file names the docs home, and what to do.
 
 ```bash

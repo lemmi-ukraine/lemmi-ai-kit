@@ -224,6 +224,7 @@ def files_with_the_block() -> list[str]:
     return sorted(found)
 
 
+@pytest.mark.whole_surface
 def test_the_block_stands_in_exactly_the_files_of_copies_and_is_the_same_in_each() -> (
     None
 ):

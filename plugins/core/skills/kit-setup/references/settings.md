@@ -1,0 +1,73 @@
+# Settings of the kit
+
+Read this for `/lemmi-ai-kit-core:kit-setup settings`: somebody wants to see or change a setting. Do only what stands here, none of the steps
+of the setup.
+
+## Show them
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit settings --project "<absolute project root>"
+```
+
+`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; it holds `src/`. When the shell does
+not know the name, write the path itself. Show what the command prints, as it is.
+
+## Change one
+
+1. Ask only when it is not clear: for **everybody** in this project, or **only for this person**? For everybody and `small-tasks`, ask whether
+   it shall be locked too: without the lock a person's own value counts, and only that person sees the line that says so.
+2. Everybody: `.ai/team-kit.toml` in the project. Only this person, in all projects on this computer: `~/.lemmi-ai-kit.toml`.
+3. Show the line and the file. Write it on a yes, below the line `[settings]`; when there is none, add that line at the end of the file.
+   `release`, `packs` and `docs-home` stay above it.
+4. Run the command again. It must print the new value, and no line that starts with `Does not count`.
+
+To take a setting back, delete its line. Without any line everything is as if there were no settings. The team's file changes by a branch and a
+pull request, like any file, and a change to it always owes a second reader.
+
+## The settings
+
+| Setting | Values | What changes | Where |
+|---|---|---|---|
+| `small-tasks` | `"short"`, `"reader"`, `"full"` | what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review | both files |
+| `risk-paths` | a list of paths | a small task that touches one owes a second reader | team file |
+| `locked` | a list of names, `["small-tasks"]` | for these the person's own file does not count. Lock a name only together with a value | team file |
+
+- **`small-tasks`.** `short` is the kit's own way: a second reader where the change is risky. `reader`: always a second reader. `full`: a second
+  reader and the full closing review. *Use `reader`* where nobody else reads the pull requests, *`full`* when small changes went wrong several
+  times. *Goes wrong:* `full` everywhere, and each typo-sized fix takes the long way. No value takes the reader for risky changes away. A change
+  that is called tiny runs no command, so no setting reaches it. `full` acts at the close only. To have no short way at all, use in `AGENTS.md` the
+  line that begins `**The short way for small tasks is off.**`; the whole line stands in the kit's `docs/migrating-to-1.6.0.md`. It counts more than
+  this setting.
+- **`risk-paths`.** For files that are risky and whose names do not show it: a session, a token, a price list. *Goes wrong:* a path that
+  matches nothing. The command says how many files each path matches. Files are counted in the repository of `--project`.
+
+**Paths** start at the top of the repository. `app/session` is that file, or everything below that folder. `*` is any text: `*Token*` finds
+`TokenService.cs` in every folder. Capital and small letters count as the same.
+
+```toml
+release = "1.6.0"
+
+[settings]
+small-tasks = "reader"
+risk-paths = ["app/session", "*Token*"]
+locked = ["small-tasks"]
+```
+
+**Who wins:** the kit's own value, then the team's, then the person's; the last one that is there counts, unless the team locked it. A lock is an
+agreement: it stops the file, not a person who tells the agent to work differently.
+
+## When a line does not count
+
+The message names the file and the line. `is not known here`: a typing mistake (`[settings]` has small letters), or the right word in the wrong
+place, or a line for a newer kit. `takes …`: write one of the values it names.
+
+**A mistake in the team's file makes small tasks strict:** nobody knows what the team wants, so until it is repaired nobody's own values count and
+each finished small task owes the full closing review and a second reader. A mistake in a person's file leaves out that line only.
+
+## Not a setting
+
+- **A pack on or off:** your host does it. Claude Code: `/plugin`. Codex: `enabled = false` below `[plugins."lemmi-ai-kit-<pack>@lemmi"]` in
+  `~/.codex/config.toml`.
+- **A permission, a guard, or one skill off:** the kit has no setting for it.
+- **Which tests run before "done", and all else that no script can check:** one sentence under `### Project rules` in `AGENTS.md`, such as "Run
+  the whole test suite before you call work done". An agent can overlook it.

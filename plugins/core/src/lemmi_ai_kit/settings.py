@@ -18,11 +18,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple, cast
+
+from lemmi_ai_kit.git_objects import (
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
+)
 
 # --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
 SETTINGS = {  # each setting, and what it takes
@@ -143,8 +147,6 @@ LABEL_LINE = re.compile(
     r"\s*(?:(?:[-*+]|\d+[.)])\s+)?(\*\*|__)?(Test command|Tests in CI|Prompt folders):"
 )
 FENCE = re.compile(r"\s*(`{3,}|~{3,})")
-GIT_SECONDS = 60
-PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
 def _whose(settings: KitSettings, name: str, whose: str) -> str:
@@ -196,45 +198,24 @@ def _labels(project: Path) -> list[str]:
 
 
 def _repository_files(project: Path) -> list[str]:
-    """The files of the repository that holds `project`, from its top, as git holds or sees them;
-    without git, every file below `project`, `.git` aside."""
-    env = {key: value for key, value in os.environ.items() if key not in PINNED}
+    """The files of the repository that holds `project`, from its top (the nearest folder from
+    `project` up that holds `.git`), as git holds or sees them, read only; where git cannot list
+    them, every file below that folder, `.git` aside."""
+    top = next(
+        (up for up in (project, *project.parents) if os.path.lexists(up / ".git")),
+        project,
+    )
     try:
-        top = subprocess.run(
-            ["git", "-C", str(project), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=GIT_SECONDS,
-            check=False,
-        )
-        if top.returncode == 0:
-            listed = subprocess.run(
-                [
-                    "git",
-                    "--no-optional-locks",
-                    "-C",
-                    top.stdout.strip(),
-                    "ls-files",
-                    "-z",
-                    "--cached",
-                    "--others",
-                    "--exclude-standard",
-                ],
-                capture_output=True,
-                env=env,
-                timeout=GIT_SECONDS,
-                check=False,
-            )
-            if listed.returncode == 0:
-                raw = listed.stdout.decode(errors="surrogateescape")
-                return [name for name in raw.split("\0") if name]
-    except (OSError, subprocess.TimeoutExpired):
+        raw = _git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+        return [
+            name for name in raw.decode(errors="surrogateescape").split("\0") if name
+        ]
+    except _GitFailed:
         pass
     found: list[str] = []
-    for here, names, files in os.walk(project):
+    for here, names, files in os.walk(top):
         names[:] = [name for name in names if name != ".git"]
-        found += [Path(here, name).relative_to(project).as_posix() for name in files]
+        found += [Path(here, name).relative_to(top).as_posix() for name in files]
     return found
 
 
