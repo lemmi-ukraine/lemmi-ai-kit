@@ -19,6 +19,14 @@
 
 ## 2026-12-27
 
+### [SKILL-MODIFIED] the search for the old wording has one home, and the other pages point to it
+- **Category:** Consistency
+- **Hypothesis:** By keeping how to search for the old wording in one section of `post-task-review`'s `references/rule-text-review.md` and turning the other statements into pointers, we expect the next lessons about that search to be written into that section or beside a pointer to it, not as a new statement of the method on another page, because a promotion that looks for the rule's home now finds one named section where it found 13 partial copies.
+- **Signal:** The commits on `main` after the merge commit that lands this change, up to the earlier of 2027-02-28 and the second learnings drain after it (a commit whose subject names a drain or a consolidation), so that the change's own pointers never count: the lines they add under `plugins/` or to `docs/working-on-the-kit.md` that hold `old wording`, `old words` or `old claim`, outside the section itself, read from `git log -p <that merge commit>..origin/main -- plugins docs/working-on-the-kit.md` with each added hunk's lines joined first, so that a phrase split by a line wrap is seen. Leave out every added line whose text, whitespace collapsed, already stood under `plugins/` or in the guide at the merge commit (a move, such as `small-task-path` moving `post-task-review/SKILL.md`'s text into a new reference), and every line of a page whose spec records it as its own short form of this search, naming that spec. Confirmed: at least one counted line, and every counted line that says where, how or when to search names "Searching for the old wording". Refuted: two or more counted lines that say where, how or when to search (the whole tree, the wording family, a line wrap, names or ids) and name no section. Otherwise (no counted line, or only one that names no section): INCONCLUSIVE, the lines quoted.
+- **Risk:** A reader at a pointer may skip the section and search less carefully than the old copy told it; the pointers keep the trigger and the places, and the method is one link away.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — the search for the old wording has one home, and the other pages point to it
+
 ### [SKILL-MODIFIED] a shell call that writes a file counts as a write beside a redirect, and the kit's pages say how an install fills the plugin cache
 - **Category:** Quality
 - **Hypothesis:** By telling a session to search the Bash calls of its peers and their sub-agents for a file's name, and to list `cp`, `mv`, `tee` and in-place edits beside redirects, we expect a dirty path or a stray write of a read-only worker to be traced to the call that made it more often, because until now the pages read only redirects and Write and Edit calls, and every write in one trial went through Bash.

@@ -651,8 +651,8 @@ These are the ways a mutation run or a planted control here read as proof while 
   at the scan, before the assertion it was aimed at, and a caught mutant reads as a miss. Name the
   message or the `path:line` the case will really give, or split the literal so that no source line
   holds the whole form, and build plants at run time.
-- When a plan or a commit rewords a printed line, search every instrument that reads printed output
-  for the old wording in the same step, `tests/` and `.ai/improvement-hypotheses.md` included (a
+- When a plan or a commit rewords a printed line, search for the old wording in the same step, as
+  [Searching for the old wording](../plugins/core/skills/post-task-review/references/rule-text-review.md#searching-for-the-old-wording) says, every instrument that reads printed output included, `tests/` and `.ai/improvement-hypotheses.md` among them (a
   pending hypothesis counts runs by the old line and would read zero with every test green), keep the
   line or change its readers in the same change, and keep firing controls that expect a named reason,
   not just a count. Before a printed command moves, search the pack for the title of the section that
