@@ -495,10 +495,10 @@ def _classify(
         tally.unmapped += candidate.unmapped
 
 
-def _append_lines(tally: _Tally, skipped: int) -> list[str]:
+def _append_lines(tally: _Tally, skipped: int, unused: str) -> list[str]:
     lines = [
         f"usage: appended {tally.appended}, already present {tally.already_present}, "
-        f"not measured {tally.not_measured}",
+        f"not measured {tally.not_measured}{unused}",
         f"usage: sessions measured {tally.measured}, not measured {tally.not_measured}; "
         f"records not counted {tally.uncounted}; names unmapped {tally.unmapped}",
     ]
@@ -568,7 +568,7 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
         return _writer_refused(error)
     if outcome.status is not AppendStatus.WRITTEN:
         return _refused(outcome)
-    return _append_lines(tally, skipped)
+    return _append_lines(tally, skipped, outcome.unused)
 
 
 def _shared(
@@ -770,9 +770,9 @@ def _known_slugs(project: Path) -> tuple[set[str], int]:
 
 
 def _lesson_lines(
-    recorded: int, already: int, skipped: int, unreadable: int
+    recorded: int, already: int, skipped: int, unreadable: int, unused: str = ""
 ) -> list[str]:
-    lines = [f"usage lessons: recorded {recorded}, already recorded {already}"]
+    lines = [f"usage lessons: recorded {recorded}, already recorded {already}{unused}"]
     if skipped:
         lines.append(
             f"usage lessons: skipped {skipped} entr{'y' if skipped == 1 else 'ies'} "
@@ -848,7 +848,7 @@ def _lessons(project: str) -> list[str]:
         return _writer_refused(error)
     if outcome.status not in (AppendStatus.WRITTEN, AppendStatus.NOTHING_TO_WRITE):
         return _refused(outcome)
-    return _lesson_lines(recorded, already, skipped, unreadable)
+    return _lesson_lines(recorded, already, skipped, unreadable, outcome.unused)
 
 
 def record_lessons(*, project: str) -> list[str]:
