@@ -25,7 +25,8 @@ project: the second line then names it, `kit project: <path> (team project of se
 
 To take a setting back, delete its line. Without any line everything is as if there were no settings. The team's file changes by a branch and a
 pull request, like any file, and a change to it always owes a second reader. When the task's start record is older than a colleague's change of
-that file, merged since, that change owes one in the task too.
+that file, merged since, that change owes one in the task too. Not seen: in a team project that is a repository of its own, a change of its file
+made on that repository's default branch and pushed.
 
 ## The settings
 
