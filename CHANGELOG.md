@@ -37,6 +37,14 @@ blocks.
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: a closed folder beside an extra checkout of the team project no longer stops the team map's answer
+- **What:** asked in an extra checkout (a git worktree) of the team project, `team-map`, `team-map --view` and `spec-check` open only the folders that the team map's rows name when they ask whether the folder beside it holds services of its own. In the specs layout one folder there that may not be read ended `spec-check` in `could not measure`, and left `team-map` with `unknown` or `not measured` for the services.
+- **Why:** a folder of another name, such as the data folder of a database that runs in a container, can be no service of the map, so it had no bearing on the answer.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` and `workspace.py`, `tests/test_team_view.py`, the build stamps of Core.
+- **Affected workflows:** the team map's lookup and view, and `spec-check`, in a team project.
+- **Adopter action:** none.
+- **Limits:** a folder under a service's name that may not be read still stops the answer, and so does one in the folder that was given to the run, as in any workspace.
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.
