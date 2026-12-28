@@ -339,7 +339,7 @@ reads.
   that `CLAUDE.md`: make each a file of its own to take the block. A link that git wrote as a small text
   file, as it can on Windows, is left too, and an `AGENTS.md`, `.ai/team-map.md` or `.ai/team-rules.md` of
   that kind stops the run, also once somebody has saved the file or deleted it without a commit (a rules file
-  saved with more than one line is read as the rules). `spec-check --write-baseline` writes no
+  saved with more than one line is read as the rules). A run that records a baseline writes no
   `accepted-findings.json` of that kind either. Making it a plain file takes two
   commits: note the path that the text holds, delete the file and commit that; then write what stands at
   that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),

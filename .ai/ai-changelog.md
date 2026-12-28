@@ -15,7 +15,7 @@
 ### INFRA-MODIFIED: team map and team project: a clone and a link held as text that the checks could not judge are named
 - **What:** `team-project status` names a clone it could not check (a closed pack folder, a split list of files, a git folder that cannot be read) and goes on; `scaffold`, the team rules reader, the baseline writer and the dry run of `service-index` treat a link held as text as a link in the cases that they missed; the way out says what to write and to `git add` it.
 - **Why:** the Minor findings that reviews of the team map and the team project left open. Each was reproduced by a test that failed before its repair.
-- **Files:** Core's `team_project.py`, `link_text.py`, `scaffold.py`, `service_index.py`, `accepted_findings.py`, `cli.py`, kit-setup's `team-project.md` and `workspace-mode.md`, their tests, the build stamps of Core.
+- **Files:** Core's `team_project.py`, `link_text.py`, `scaffold.py`, `service_index.py`, `accepted_findings.py`, `cli.py`, kit-setup's `SKILL.md`, `team-project.md` and `workspace-mode.md`, their tests, the build stamps of Core.
 - **Affected workflows:** `team-project status`, `scaffold`, `service-index`, `spec-check`, `brief-check`.
 
 ### INFRA-MODIFIED: a closed folder beside an extra checkout of the team project no longer stops the team map's answer

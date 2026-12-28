@@ -326,7 +326,8 @@ class Report:
         ]
 
     def diagnosed_seeds(self) -> list[tuple[str, SeedDiagnosis]]:
-        """The kept seeds that lack what kit-setup works on, each with what it lacks."""
+        """The kept seeds that kit-setup works on, each with what it lacks or why no line may be
+        added to it."""
         return [
             (r.relative, r.diagnosis) for r in self.results if r.diagnosis is not None
         ]
@@ -923,10 +924,11 @@ def _is_same_file(first: Path, second: Path) -> bool:
 def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis | None:
     """Read a kept AGENTS.md or CLAUDE.md to say what it lacks. Reads only, also on a dry run.
 
-    A seed the run writes, and one equal to the kit's bytes, is the kit's own file and has
-    nothing to say, unless the second is a link held as text. Nor has a CLAUDE.md that is the same file as AGENTS.md: Claude Code
-    reads that content once, and it holds no import to lack. A file that git keeps as a link and
-    holds as text (`link_text`) gets the way out in place of what it lacks, since no line may be
+    A seed the run writes has nothing to say, nor has one equal to the kit's bytes, the kit's
+    own file, unless it is a link held as text. Nor has a CLAUDE.md that is the same file as
+    AGENTS.md: Claude Code reads that content once, and it holds no import to lack. A file that
+    git keeps as a link and holds as text (`link_text`) gets the way out in place of what it
+    lacks, since no line may be
     added to it, and also when it lacks nothing: the next commit makes what it holds the place the
     link leads to. That holds for the text of a link to AGENTS.md too: Claude Code reads the text
     there and not AGENTS.md.
