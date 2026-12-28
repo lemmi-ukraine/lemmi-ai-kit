@@ -78,12 +78,12 @@ def _child_env(home: Path | None = None) -> dict[str, str]:
     return env
 
 
-def _plant(workdir: Path, files: dict[str, str]) -> Path:
+def _plant(workdir: Path, files: dict[str, str], conftest_folder: str = ".") -> Path:
     suite = workdir / "suite"
-    suite.mkdir()
+    (suite / conftest_folder).mkdir(parents=True)
     # An empty configuration of its own: neither the kit's pyproject.toml nor a file above the folder applies.
     (suite / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-    shutil.copyfile(_CONFTEST, suite / "conftest.py")
+    shutil.copyfile(_CONFTEST, suite / conftest_folder / "conftest.py")
     for name, text in files.items():
         (suite / name).parent.mkdir(parents=True, exist_ok=True)
         (suite / name).write_text(text, encoding="utf-8")
@@ -180,6 +180,32 @@ def test_a_collected_test_without_a_result_turns_the_run_red(
     assert run.returncode == 1, run.tail()
     assert run.counts() == [(1, 2)], run.tail()
     assert "NO RESULT: lost/test_lost.py::test_dropped" in run.lines, run.tail()
+
+
+@pytest.mark.parametrize("side_by_side", [False, True], ids=["plain", "side-by-side"])
+def test_a_run_counts_the_tests_outside_the_folder_of_the_count(
+    tmp_path: Path, side_by_side: bool
+) -> None:
+    # As `tests/` and a test inside a pack, named in one command: a hook of a conftest sees only its own folder.
+    suite = _plant(
+        tmp_path,
+        {
+            "tests/test_inside.py": "def test_inside() -> None:\n    pass\n",
+            "pack/test_outside.py": "def test_outside() -> None:\n    pass\n",
+        },
+        conftest_folder="tests",
+    )
+
+    run = _run(
+        suite,
+        *(_SIDE_BY_SIDE if side_by_side else ()),
+        "tests/test_inside.py",
+        "pack/test_outside.py",
+        basetemp=tmp_path / "pt",
+    )
+
+    assert run.returncode == 0, run.tail()
+    assert run.counts() == [(2, 2)], run.tail()
 
 
 def test_a_test_that_kills_its_process_turns_a_side_by_side_run_red(
