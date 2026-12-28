@@ -965,6 +965,22 @@ def test_a_change_of_the_teams_file_outside_the_task_paths_owes_a_reader(
     assert close(other, "--paths", "src") == reader
 
 
+
+def test_a_change_of_the_teams_file_owes_a_reader_where_the_task_paths_never_count(
+    tmp_path: Path,
+) -> None:
+    """Task paths that name only files that never count ask git nothing for the size; the team's
+    file changed beside them is still asked for."""
+    root = seeded(tmp_path, team_text='[settings]\nrisk-paths = ["app/session"]\n')
+    write(root / "tasks" / "FEATURE-x.md", "# Task\n")
+    commit(root)
+    assert close(root, "--paths", "tasks")[-1] == "yes"
+    team(root, "[settings]\n")  # a path taken away, not committed
+    assert close(root, "--paths", "tasks") == [
+        owed("the team's settings: .ai/team-kit.toml"),
+        "no",
+    ]
+
 def with_origin(root: Path, outside: Path) -> None:
     """Commits all of the repository `root` on `main`, pushes it to a bare origin in `outside`,
     and goes on on the branch `work`."""
