@@ -906,6 +906,53 @@ def test_a_change_of_the_teams_file_outside_the_task_paths_owes_a_reader(
     assert close(other, "--paths", "src") == reader
 
 
+def with_origin(root: Path, outside: Path) -> None:
+    """Commits all of the repository `root` on `main`, pushes it to a bare origin in `outside`,
+    and goes on on the branch `work`."""
+    git(root, "config", "user.name", "fixture")
+    git(root, "config", "user.email", "fixture@example.invalid")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    git(root, "branch", "-M", "main")
+    bare = outside / f"{root.name}-origin.git"
+    git(outside, "init", "-q", "--bare", str(bare))
+    git(root, "remote", "add", "origin", str(bare))
+    git(root, "push", "-q", "origin", "main")
+    git(root, "fetch", "-q", "origin")
+    git(root, "remote", "set-head", "origin", "main")
+    git(root, "switch", "-q", "-c", "work")
+
+
+def test_a_change_of_the_team_projects_file_owes_a_reader_at_a_close_in_a_service(
+    tmp_path: Path,
+) -> None:
+    ws = specs_team_layout(tmp_path)
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "full"\n')
+    for root in (specs, orders):
+        with_origin(root, tmp_path)
+    changed(orders, "harmless")
+    strict = close(orders, "--paths", "src")
+    assert strict[0] == f"Setting (specs): small-tasks = full (the team's). {OWED}"
+    assert strict[-1] == "no"
+    reader = (
+        "Reader: owed (the team's settings: specs/.ai/team-kit.toml) by a fresh agent"
+    )
+    team(specs, '[settings]\nsmall-tasks = "short"\n')  # lowered, not committed
+    found = close(orders, "--paths", "src")
+    assert (found[0].startswith(reader), found[-1]) == (True, "no"), found
+    commit(specs)  # lowered on the team project's branch since its base
+    found = close(orders, "--paths", "src")
+    assert (found[0].startswith(reader), found[-1]) == (True, "no"), found
+    git(specs, "rm", "-q", ".ai/team-kit.toml")  # taken away, the removal committed
+    commit(specs)
+    found = close(orders, "--paths", "src")
+    assert (found[0].startswith(reader), found[-1]) == (True, "no"), found
+    git(specs, "push", "-q", "origin", "work:main")  # merged: no change of this task
+    git(specs, "fetch", "-q", "origin")
+    assert close(orders, "--paths", "src") == ["yes"]
+
+
 def test_a_mistake_in_the_teams_file_makes_small_tasks_strict_and_a_persons_only_that_line(
     tmp_path: Path, home: Path
 ) -> None:

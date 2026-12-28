@@ -313,7 +313,9 @@ each different one once, the brackets naming the project's folder:
 
 Where names and size owe no reader, a setting can: `(risk-paths: <path>)` for a changed file that a
 path of the team's matches, `(the team's settings: .ai/team-kit.toml)` for a change of that file
-since the base, committed or not, whatever the task paths name, `(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
+since the base, committed or not, whatever the task paths name (in a kit project that is a
+repository of its own, `(the team's settings: <project>/.ai/team-kit.toml)`, since HEAD left its
+default branch, or only uncommitted when that branch is not known), `(small-tasks = reader, <whose>)`. A setting never takes a reader away. A line of the team's file
 that cannot be used makes `small-tasks` count as `full` until it is repaired.
 
 EXIT CODES
@@ -3164,7 +3166,8 @@ def reader_needs(
 def settings_lines(finish: Finished) -> Finished:
     """The project's settings at a finished task without a spec, for each measured place: its kit
     project (`kit_project`; the place itself when it has none or it cannot be measured) and its
-    changed files. Their `Setting` lines come first, each different one once; a reader that a
+    changed files; a kit project that is no measured place is asked for a change of its team's
+    file (`kit_team_file_changes`). Their `Setting` lines come first, each different one once; a reader that a
     setting owes counts only where names and size owe none, so a setting can only add."""
     if not finish.checked or finish.spec:
         return finish
@@ -3172,11 +3175,21 @@ def settings_lines(finish: Finished) -> Finished:
 
     lines: list[str] = []
     why = ""
+    measured = {os.path.realpath(folder) for folder, _, _ in finish.places}
     for folder, changed, shown_as in finish.places:
         try:
             project = kit_project(str(folder)) or str(folder)
         except KitProjectUnknown:
             project = str(folder)
+        if os.path.realpath(project) not in measured:
+            # The team project in a repository of its own: a change of its file still owes one.
+            measured.add(os.path.realpath(project))
+            try:
+                moved = review_weight.kit_team_file_changes(Path(project))
+            except review_weight.Unmeasured:  # no repository: nothing to compare the file with
+                moved = []
+            name = os.path.basename(project)
+            why = why or next((f"the team's settings: {name}/{p}" for p in moved), "")
         found, reason = review_weight.settings_at_close(project, changed, shown_as)
         lines += found
         why = why or reason

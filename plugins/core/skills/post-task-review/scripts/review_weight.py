@@ -1431,6 +1431,28 @@ def team_file_changes(folder: Path, base: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def kit_team_file_changes(project: Path) -> list[str]:
+    """The team's file of a kit project that no measured place holds (a team project in its own
+    repository), when it differs: uncommitted, new and not ignored, or committed since HEAD left
+    the default branch, when that branch is known. Raises Unmeasured when git cannot read it."""
+    shown = ".ai/team-kit.toml"
+    found = nul_fields(
+        git(
+            project, "status", "--porcelain", "-z", "--untracked-files=all", "--", shown
+        )
+    )
+    try:
+        branch = default_branch_ref(project)
+    except Unmeasured:
+        # No known default branch: only what is not committed can be told.
+        return [shown] if found else []
+    fork = text(git(project, "merge-base", "HEAD", branch)).strip()
+    found += nul_fields(
+        git(project, "diff", "--name-only", "-z", "--no-renames", fork, "--", shown)
+    )
+    return [shown] if found else []
+
+
 def default_branch_ref(folder: Path) -> str:
     """The remote-tracking ref that `refs/remotes/origin/HEAD` names, never guessed."""
     named = text(
