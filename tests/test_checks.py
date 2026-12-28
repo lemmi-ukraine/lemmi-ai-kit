@@ -4170,6 +4170,56 @@ def test_a_finding_on_an_index_with_a_doubtful_block_holds_whichever_lines_are_c
             [],
             id="the-comment-ends-on-the-line-of-the-fence",
         ),
+        pytest.param(
+            "- own-skill\n\n<div>\n```\n</div>\n\n- made-up\n\n<div>\n```\n</div>\n",
+            "8 to 15",
+            "starts in the block of an HTML tag that ends inside it",
+            [],
+            id="two-html-blocks-that-each-hold-one-fence",
+        ),
+        pytest.param(
+            "- own-skill\n\n<example>\n```\n</example>\n\n- made-up\n\n"
+            "<example>\n```\n</example>\n",
+            "8 to 15",
+            "starts in the block of an HTML tag that ends inside it",
+            [],
+            id="a-tag-of-any-name-alone-on-its-line",
+        ),
+        pytest.param(
+            "- own-skill\n\n<pre>\n```\n</pre>\n- made-up\n<pre>\n```\n</pre>\n",
+            "8 to 13",
+            "starts in the block of an HTML tag that ends inside it",
+            [],
+            id="a-raw-text-block-that-ends-on-its-closing-tag",
+        ),
+        pytest.param(
+            "- own-skill\n\n```\n    ```\n```\nwords\n\n- made-up\n\n    ```\n",
+            "7 to 14",
+            "has a closing fence indented four or more columns past its opening one",
+            [],
+            id="a-closing-fence-indented-by-four-closes-nothing",
+        ),
+        pytest.param(
+            "- own-skill\n\n```\n    ```\n```\n- made-up\n```\n",
+            "7 to 11",
+            "has a closing fence indented four or more columns past its opening one",
+            [],
+            id="one-such-line-turns-every-fence-below-it",
+        ),
+        pytest.param(
+            "- own-skill\n\n  ```\nx\n      ```\n```\n- made-up\n```\n",
+            "7 to 12",
+            "has a line indented less than its opening fence",
+            [],
+            id="such-a-line-in-a-block-named-for-another-cause",
+        ),
+        pytest.param(
+            "- own-skill\n\n<div>\n```\n\n  ```\n```\n- made-up\n```\n",
+            "8 to 13",
+            "starts in the block of an HTML tag that ends inside it",
+            [],
+            id="an-indented-fence-below-an-html-block-opens-one-to-the-end",
+        ),
     ],
 )
 def test_a_listed_name_between_two_fences_that_markdown_does_not_pair_is_never_passed_over(
@@ -4204,6 +4254,31 @@ def test_a_listed_name_between_two_fences_that_markdown_does_not_pair_is_never_p
             id="shows-an-arrow-below-a-comment-mark-in-a-sentence",
         ),
         pytest.param("<!-- x -->\n```\nA --> B\n```\n", id="below-a-comment"),
+        pytest.param(
+            "<div>\n```\n- made-up\n```\n</div>\n", id="whole-in-an-html-block"
+        ),
+        pytest.param(
+            "<details>\n<summary>x</summary>\n\n```\n- made-up\n\n```\n</details>\n",
+            id="below-the-blank-line-that-ends-an-html-block",
+        ),
+        pytest.param(
+            "<pre>x</pre>\n```\n- made-up\n\n```\n",
+            id="below-a-raw-text-block-of-one-line",
+        ),
+        pytest.param(
+            "Words\n<span>\n```\n- made-up\n\n```\n",
+            id="below-a-lone-tag-that-runs-on-from-a-paragraph",
+        ),
+        pytest.param(
+            "<https://example.com>\n```\n- made-up\n\n```\n", id="below-an-autolink"
+        ),
+        pytest.param(
+            "```html\n<div>\n```\n\n```\n- made-up\n\n```\n", id="shows-an-html-tag"
+        ),
+        pytest.param(
+            "- See:\n\n  ```\n  - made-up\n     ```\n",
+            id="closing-fence-three-past-the-opening-one-in-a-list-item",
+        ),
     ],
 )
 def test_a_code_block_whose_fences_belong_together_gets_no_finding(
