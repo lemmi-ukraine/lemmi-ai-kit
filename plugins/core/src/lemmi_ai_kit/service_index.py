@@ -4406,7 +4406,7 @@ def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
     inside the one that quotes it."""
     if not workspace.present(path):
         return ()
-    if link_text.is_text(path):
+    if link_text.is_text(path) or link_text.holds_a_saved_line(path):
         raise CouldNotMeasure(path, None, f"it {link_text.AS_TEXT}")
     if workspace.is_link(path):
         raise CouldNotMeasure(
@@ -6579,6 +6579,12 @@ def _skills_index_said(root: Path, path: Path, tracked: Path) -> str:
     not said."""
     if _same_folder(str(path), tracked / RULES_FILE):
         return ""
+    if link_text.is_text(path):
+        # A link that git wrote as a text file is read through, as one on this disk is.
+        led = link_text.to_open(tracked, path)
+        if led is None or _same_folder(str(led), tracked / RULES_FILE):
+            return ""
+        path = led
     data = _current(root, path)
     if data is None:
         return ""

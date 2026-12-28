@@ -430,7 +430,9 @@ def test_a_clone_whose_settings_cannot_be_read_is_named_before_a_second_one(
         "billing: missing: bill: its git settings could not be read, so it may be a clone of this "
         "service; look before you run the clone command"
     ), run.out
-    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]], run.out
+    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]], (
+        run.out
+    )
 
 
 def test_a_folder_name_that_does_not_print_says_so(
@@ -1037,7 +1039,6 @@ def unborn(orders: Path) -> None:
     git(orders, "switch", "-q", "--orphan", "new")
 
 
-
 def cut_list(orders: Path) -> None:
     index = orders / ".git" / "index"
     index.write_bytes(index.read_bytes()[:90])
@@ -1358,7 +1359,14 @@ def test_a_split_list_of_files_is_not_taken_for_the_whole_list(
     orders = project / "orders"
     broken = ["-c", "filter.broken.required=true", "-c", "filter.broken.smudge=false"]
     done = subprocess.run(
-        ["git", *(broken if half else []), "clone", "-q", str(shared(tmp_path)), str(orders)],
+        [
+            "git",
+            *(broken if half else []),
+            "clone",
+            "-q",
+            str(shared(tmp_path)),
+            str(orders),
+        ],
         capture_output=True,
         text=True,
         check=False,
