@@ -92,8 +92,11 @@ from there up that holds `.ai/`. So a switch file in a parent folder also govern
 below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
 `"enabled": false`. That gives it an `.ai/`: its lessons and usage records then stay in it, and no
 other switch file of the parent folder reaches it. A linked worktree of a bare repository, of a
-submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
-keeps its own usage records, and from its first record on, which gives it an `.ai/`, its lessons too.
+submodule or of a repository whose git folder lies elsewhere under a name other than `.git` is not
+taken for a listed service's: it keeps its own usage records, and from its first record on, which
+gives it an `.ai/`, its lessons too. Two such worktrees are taken for the listed service's all the
+same: one that is itself the folder the map lists (`orders.git` with its worktree at `orders`), and
+one of a bare repository kept as that folder's `.git` (`orders/.git`).
 The compaction card hook looks in the folder the session started in first, and in a linked
 worktree in its main worktree next ([its section](#the-compaction-card-hook)).
 
