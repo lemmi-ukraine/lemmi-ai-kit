@@ -48,11 +48,13 @@ made on that repository's default branch and pushed.
 - **`risk-paths`.** For files that are risky and whose names do not show it: a session, a token, a price list. *Goes wrong:* a path that
   matches nothing. The command says how many files each path matches. Files are counted in the repository of `--project`.
 - **`remind-lessons`, `remind-retrospective`.** Without them the file `.ai/drain-nudge-hook.json` decides, as before: off, or on with 25 lessons
-  (or 7 days since the last consolidation) and 14 days. A number switches the line on and counts alone. You do not use the Learning pack: `"off"`
-  for both. *Goes wrong:* `"off"` where lessons are written and nobody sorts them.
+  (or 7 days since the last consolidation) and 14 days. A number switches the line on and counts alone. Nobody sorts the lessons here: `"off"`
+  for both. The line about a waiting kit update comes only while at least one of the two is on. *Goes wrong:* `"off"` where lessons are written
+  and nobody sorts them.
 - **`close-steps`.** For what your project does after certain files change: run a check of your own, restart a service. The command that closes a
   task prints the sentence. It runs nothing and cannot see whether it was done. *Goes wrong:* ten sentences for every change, and nobody reads them.
-- **A new setting:** first everybody updates the kit, then the line goes into the team's file. On an older kit it counts as a mistake.
+- **A new setting:** first everybody updates the kit, then the line goes into the team's file. A kit that reads settings but not this one counts
+  it as a mistake; a kit from before the settings reads no line and says nothing, so who has it closes without the team's settings.
 
 **Paths** start at the top of the repository. `app/session` is that file, or everything below that folder. `*` is any text: `*Token*` finds
 `TokenService.cs` in every folder. Capital and small letters count as the same.
