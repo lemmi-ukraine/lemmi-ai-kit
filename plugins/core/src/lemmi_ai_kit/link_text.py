@@ -9,8 +9,8 @@ Git's index says which file is a link, never the text alone. A reader asks git o
 can be one: short, and without a line end. So most checkouts start no git to read. A writer asks about
 every file it is to write (`takes_no_write`), since `git add` keeps the kind that the index has,
 whatever the file holds by then. Within `one_run` each repository is asked once. Where git does not
-answer, the file is read, and written, as it is. Nothing outside the repository is opened because of
-such a text.
+answer, the file is read, and written, as it is; the set-up alone leaves a file that holds just the
+path of another one (`may_be_text`). Nothing outside the repository is opened because of such a text.
 """
 
 from __future__ import annotations
@@ -45,8 +45,15 @@ NOT_FOLLOWED = "a link that leads to no file of its repository; not opened"
 # enough to take the link out of the index alone: `git commit <file>`, `git reset` and GitHub Desktop,
 # which starts each commit with a reset, take the kind from the last commit again.
 AS_TEXT = (
-    "is a link that git wrote as a text file: git still keeps it as a link, so first delete it "
-    "and commit that, then write it as a file of its own and commit again"
+    "is a link that git wrote as a text file: git still keeps it as a link, so first note the "
+    "path it holds, delete it and commit that, then write it as a file of its own with the text "
+    "that stands at that path, `git add` it and commit again"
+)
+
+# What a write says of a file that may be such a text, where git cannot be asked (`may_be_text`).
+MAY_BE_TEXT = (
+    "holds only the path of another file, as a link that git wrote as a text file does, and git "
+    "does not say here whether it is one: run this again where git answers"
 )
 
 _LONGEST = 4096  # bytes: Linux holds no longer text of a link
@@ -82,6 +89,41 @@ class _Held:
             return None
         inside = workspace.guard(self.top, name).path
         return None if inside is None else _text(inside)
+
+
+def may_be_text(path: Path) -> bool:
+    """Whether the file at `path` holds just the path of another file that is there, as a link held as
+    text does, and git cannot be asked about its repository: it is not found, it does not trust the
+    folder's owner, or its index does not read. git is started only for such a file."""
+    if workspace.is_link(path):
+        return False
+    held = _text(path)
+    if held is None or os.path.isabs(held) or not os.path.isfile(path.parent / held):
+        return False
+    top = _top_of(path)
+    if top is None:
+        return False
+    try:
+        _index_entries(top)
+    except _GitFailed:
+        return True
+    return False
+
+
+def holds_a_saved_line(path: Path) -> bool:
+    """Whether the file at `path` is one that git keeps as a link and holds a single line, as the
+    link's text does once an editor has saved it with a line end: a reader would take the path for
+    what the file says. git is asked only about a file of one line."""
+    if workspace.is_link(path):
+        return False
+    try:
+        status = os.stat(path)
+        if not stat.S_ISREG(status.st_mode) or status.st_size > _LONGEST:
+            return False
+        line = path.read_bytes().rstrip(b"\r\n")
+    except OSError:
+        return False
+    return b"\n" not in line and takes_no_write(path)
 
 
 def to_open(folder: Path, path: Path) -> Path | None:
@@ -148,14 +190,20 @@ def _is_another(first: Path, second: Path) -> bool:
         return os.path.lexists(first)
 
 
+def _top_of(path: Path) -> Path | None:
+    """The top folder of the repository that holds `path`; None outside of any."""
+    return next(
+        (top for top in path.parents if os.path.lexists(top / workspace.GIT_ENTRY)),
+        None,
+    )
+
+
 def _repository_of(path: Path) -> _Held | None:
     """The links of the repository that holds `path`, whether or not `path` is one of them; None
     outside of any. A folder on the way that the system cannot look into, such as a link that loops,
     holds no repository here: whoever writes names it."""
-    for top in path.parents:
-        if os.path.lexists(top / workspace.GIT_ENTRY):
-            break
-    else:
+    top = _top_of(path)
+    if top is None:
         return None
     said = _said.get()
     links = None if said is None else said.get(top)

@@ -284,6 +284,31 @@ def test_reseed_keeps_the_claude_md_that_agents_md_links_to_in_other_letter_case
     assert _result(report, CLAUDE).link_reason == READ_AS_AGENTS
 
 
+@pytest.mark.parametrize(
+    "folder_too", [False, True], ids=["the name", "the folder and the name"]
+)
+def test_a_first_run_makes_no_claude_md_that_agents_md_links_to_in_other_letters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder_too: bool
+) -> None:
+    """AGENTS.md links to `claude.md`, which is not there yet, on a disk that ignores letter case:
+    the CLAUDE.md of a first run would be that very file, and import itself."""
+    root = tmp_path / "project"
+    root.mkdir()
+    if not _ignores_letter_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the layout cannot be made")
+    end = str(tmp_path / "PROJECT" / "claude.md") if folder_too else CLAUDE.lower()
+    _symlink(end, root / AGENTS)
+
+    code, out = _run(root, capsys)
+
+    assert not os.path.lexists(root / CLAUDE)
+    assert code == 0
+    assert _skipped_links(out) == [
+        _item(AGENTS, SYMBOLIC),
+        _item(CLAUDE, READ_AS_AGENTS),
+    ], out
+
+
 def test_a_first_run_makes_no_claude_md_that_agents_md_already_links_to(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
