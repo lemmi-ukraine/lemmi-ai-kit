@@ -5387,7 +5387,7 @@ def _team_and_service(tmp_path: Path, lines: int = 401) -> tuple[Path, Path]:
 _TEAM_DOCUMENTS = ("tasks/FEATURE-x.md", ".ai/handoffs/2026-12-28-x.md", "CHANGELOG.md")
 
 
-def _team_close(folder: Path, *team: str) -> subprocess.CompletedProcess[str]:
+def _service_close(folder: Path, *team: str) -> subprocess.CompletedProcess[str]:
     return _run(
         folder,
         "--repo",
@@ -5417,18 +5417,18 @@ def test_row1_row3_a_team_close_with_documents_only_gives_the_services_lines(
     )
     # Row 1: task paths that name only uncounted files, uncommitted.
     named = ("--paths", *_TEAM_DOCUMENTS, lessons_file)
-    assert _size_line(_team_close(tmp_path, *named)) == known
+    assert _size_line(_service_close(tmp_path, *named)) == known
     # Row 1: a group with only a lessons path has no task path left, and counts 0.
-    assert _size_line(_team_close(tmp_path, "--paths", lessons_file)) == known
+    assert _size_line(_service_close(tmp_path, "--paths", lessons_file)) == known
     # Row 1 with a base by hand: 0 lines in the sum, and the line says so.
     by_hand = (
         "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
         f"svc/src/a.py: {_SIZE_NOTE}"
     )
-    assert _size_line(_team_close(tmp_path, *named, "--base", "HEAD")) == by_hand
+    assert _size_line(_service_close(tmp_path, *named, "--base", "HEAD")) == by_hand
     # Row 3: given as a folder, the documents committed since the base.
     _commit_all(team)
-    assert _size_line(_team_close(tmp_path, "--paths", ".")) == known
+    assert _size_line(_service_close(tmp_path, "--paths", ".")) == known
 
 
 def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
@@ -5441,11 +5441,11 @@ def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
     _lines(team, "tasks/FEATURE-x.md", 3)
     _lines(team, ".ai/handoffs/2026-12-28-x.md", 3)
     # Row 5, said: given as `.`, the folder may hold code, and git sees nothing in it.
-    assert _size_line(_team_close(tmp_path, "--paths", ".")) == (
+    assert _size_line(_service_close(tmp_path, "--paths", ".")) == (
         "Size: could not measure: team: no change against origin/main; "
         "give --base <commit before the work>"
     )
-    assert _size_line(_team_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
+    assert _size_line(_service_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
         "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
         f"svc/src/a.py: {_SIZE_NOTE}"
     )
