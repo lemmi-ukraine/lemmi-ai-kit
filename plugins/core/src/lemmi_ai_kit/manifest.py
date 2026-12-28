@@ -14,7 +14,13 @@ from typing import Literal, cast
 
 Invocation = Literal["user", "auto", "internal"]
 Pack = Literal[
-    "core", "learning", "skill-authoring", "research", "orchestration", "python", "prior-art"
+    "core",
+    "learning",
+    "skill-authoring",
+    "research",
+    "orchestration",
+    "python",
+    "prior-art",
 ]
 # What a registry id names: a skill, or a subcommand of the support CLI.
 Kind = Literal["skill", "command"]

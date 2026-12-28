@@ -123,9 +123,7 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
     ),
     # Secret-redaction regexes (`authorization:\s`) and a comment about runtime
     # Windows path normalization trip the drive-letter pattern.
-    "skills/task-learnings/scripts/extract_sessions.py": (
-        "Windows drive-letter path",
-    ),
+    "skills/task-learnings/scripts/extract_sessions.py": ("Windows drive-letter path",),
     # Path-encoding test fixtures (the rule's explicit "redaction-test fixtures" exception).
     "skills/task-learnings/scripts/test_extract_sessions.py": (
         "absolute macOS home path",
