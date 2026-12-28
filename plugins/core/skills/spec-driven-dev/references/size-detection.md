@@ -24,13 +24,14 @@ The score table of `SKILL.md` is read only after three times yes, to tell Medium
 
 | Total Score | Size | Workflow |
 |-------------|------|----------|
-| 0–2 | Small | Direct implementation |
-| 3–6 | Medium | Lightweight spec (spec + tasks + test plan) |
+| 0–6 | Medium | Lightweight spec (spec + tasks + test plan) |
 | 7+ | Large | Full spec (requirements + design + tasks + verification plan) |
 
 ## Concrete Examples
 
-### Small Tasks (Score 0–2)
+### Small Tasks (by the four questions)
+
+The four questions made these tasks Small; their sums are only shown.
 
 **"Add a new field to an existing feature's response model"**
 - Questions: area no, blast radius no, uncertainty no, risk yes (a plain revert leaves the column behind) → Small, wait for a yes

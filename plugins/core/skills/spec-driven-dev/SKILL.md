@@ -58,7 +58,7 @@ The four questions in `references/size-detection.md` decide whether a task is Sm
 | **Cross-feature communication** | None | Reads from another feature | New integration |
 | **Architectural decisions** | None | Minor (pattern choice) | Major (new pattern) |
 
-**Classification:**
+**Classification** (after three times yes a sum of 0 to 2 is Medium; the first line below is the one the `AGENTS.md` files still quote):
 - Total score 0–2 → **Small** — direct implementation, no spec needed
 - Total score 3–6 → **Medium** — lightweight spec (spec + tasks + test plan)
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)

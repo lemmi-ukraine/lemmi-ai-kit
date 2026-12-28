@@ -182,8 +182,10 @@ session picks for itself becomes the default.
 6. At the task's own close, add `--finished` to the `close_state.py` line. It measures the lines added and
    removed in the task paths outside tests since the branch left the default branch (work committed before
    `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
-   300 of section 2. `Size: could not measure: …` names what is missing; give `--base <commit before the
-   work>` then. Without `--finished` the line `Not checked: size` stands above the last line instead.
+   same number as in section 2, but text files count here. `Size: could not measure: …` names what is
+   missing; give `--base <commit before the work>` then. Give folders, not files, when the task deleted or
+   moved a file: a removed file's name is refused once its removal is committed. Without `--finished` the
+   line `Not checked: size` stands above the last line instead.
 
 The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
