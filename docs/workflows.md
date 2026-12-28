@@ -190,10 +190,10 @@ remain subject to your authorization.
 
 ### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
+- **When:** Work at any completion event: a finished task, but for a tiny change such as a typo, a precondition stop, a gate report, a hand-off; a Small task closes on the skill's first page, with six written checks and a fresh reader only where its risk list asks; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
 - **Skill:** Core · [post-task-review](../plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
-- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
+- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git; for a Small task, the six checks answered in writing, a fresh reader's verdict when one is owed, and the same line
 
 <details><summary>See the flow</summary>
 
@@ -201,6 +201,7 @@ remain subject to your authorization.
 flowchart TB
     w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
     w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
+    s["a Small task: six checks, and a fresh reader where its risk list asks"] --> g
     l --> g
     a --> b["code and convention review, with fixes"]
     b --> c["documentation impact, with doc updates"]

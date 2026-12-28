@@ -42,7 +42,8 @@ Four more differences:
 
 - **What is read.** A pasted prompt goes into the context whole. A skill is one `SKILL.md`, and the
   detail of most sits in `references/`, read only when a step needs it.
-- **How much checking.** Review effort follows risk: a script decides whether a stop gets the full review
+- **How much checking.** Review effort follows risk: the size decides how long the close is, so a small task
+  gets the first page's written checks and a reader only where it touches a risk, a script decides whether a stop gets the full review
   or a light close, a code patch of 300 or more changed lines gets two readers who do not see each other's
   findings, and a research run asks before it goes past its cap of agents.
 - **Which skills get used.** The kit counts its own use per task in a file on your machine that git ignores.

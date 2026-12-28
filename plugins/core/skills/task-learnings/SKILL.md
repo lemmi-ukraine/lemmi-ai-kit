@@ -7,7 +7,7 @@ description: >
   Extract and record project learnings after task completion. Captures architecture
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
   Automatically updates the learnings store and relevant project rules. Use at the close of
-  every task, whatever its kind or size (code, documentation, a plan, an audit, a report),
+  every task but a tiny change (code, documentation, a plan, an audit, a report),
   at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
   discovers something non-obvious about the project.
 ---
@@ -18,7 +18,7 @@ description: >
 
 Run the learnings extraction process when any of these occur:
 
-- A task of any kind or size is completed, or stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
+- At the close of every task but a tiny change, or when a task stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
 - A surprising or non-obvious behavior is discovered in the codebase
 - The human corrects the AI's approach or assumption
 - An external API or service behaves unexpectedly
@@ -27,7 +27,7 @@ Run the learnings extraction process when any of these occur:
 
 ## Learnings Extraction Process
 
-Follow these steps in order at the close of every task and at each event above:
+Follow these steps in order at the close of every task but a tiny change and at each event above:
 
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
@@ -41,10 +41,10 @@ Steps 1–8 extract from **recollection**, which is the weakest available eviden
 afterwards. This step measures instead, for the one class of finding recollection is worst at —
 how the human and the agent actually interacted.
 
-**At a hand-off and at the task's close, Step 0 always runs the extractor (items 1 to 5) and then
+**At a hand-off and at the close of a task that is not small, Step 0 always runs the extractor (items 1 to 5) and then
 usage append (the Counts paragraph after item 5), whatever the gate below decides.** The gate decides
 only whether the INTERACTION entries (items 6 to 8) are written: the counts are the kit's usage
-record, and a short clean session has uses to count too. A sub-agent runs neither (item 1's note).
+record, and a short clean session has uses to count too. A sub-agent runs neither (item 1's note). A Small task that the first page of `post-task-review` closes answers that page's lesson question and runs no Step 0: the usage sweep of a later retrospective records its sessions.
 
 **Gate — skip the interaction entries (items 6 to 8) when ALL of these hold** (no digest is read):
 
