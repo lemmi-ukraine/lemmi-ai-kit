@@ -118,10 +118,10 @@ elsewhere: such a worktree keeps its own usage records, and from its first recor
 an `.ai/`, its lessons too; before that they go to the nearest folder above it that holds `.ai/`, as
 in the parent layout. There are two exceptions, whose kit project is the team project: a worktree
 that is itself the folder the map lists (`orders.git` with its worktree at `orders`), and a worktree
-of a bare repository kept as that folder's `.git` (`orders/.git`). And where a repository that is not
-bare keeps its git folder elsewhere under the name `.git`, a worktree that holds no `.ai/`, below a
-folder that holds one, records its usage in the folder that holds that `.git`, and its lessons stay
-with the folder above.
+of a bare repository kept as that folder's `.git` (`orders/.git`). One more does not keep its own
+records: where a repository that is not bare keeps its git folder elsewhere under the name `.git`, a
+worktree that holds no `.ai/`, below a folder that holds one, records its usage in the folder that
+holds that `.git`, and its lessons stay with the folder above.
 Every team map that counts for the folder
 holding the service is read: the folder's own map, and the map of each repository in it whose
 services sit in that folder, as in the specs layout. So two team repositories side by side each serve the services they list, and

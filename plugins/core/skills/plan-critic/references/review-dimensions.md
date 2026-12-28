@@ -75,11 +75,12 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - Did another plan, whose work is not finished, promise to leave alone a file or test file that this
   one changes? Search the specs and tasks of the project and of its workspace for each file's name,
   and for its folder's (`find -H .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`).
-  The search lists finished plans too. A plan is finished when the main branch holds its work: read
-  that in `git log` and `git grep`, not in the plan's status line, which goes stale; when you cannot
-  tell, count it unfinished. In each unfinished plan it lists, read the "Files NOT to modify" entries
-  and the requirements that promise unchanged output. A clash this document does not name is Major: a
-  yes to it changes the other plan too. A paper with ten repairs named one such plan; a fresh reader found a second.
+  The search lists finished plans too. A plan is finished when the main branch holds all its work:
+  read that in `git log` and `git grep`, not in the plan's status line, which goes stale; when you
+  cannot tell, count it unfinished. In each unfinished plan it lists, read the "Files NOT to modify"
+  entries and the requirements that promise unchanged output. A clash this document does not name is
+  Major: a yes to it changes the other plan too. A paper with ten repairs named one such plan; a
+  fresh reader found a second.
 - Does the plan answer test-planner's affected-area questions on the screens and roles that show or
   use the changed data and on backward compatibility (its `references/design-techniques.md`,
   questions 4, 5 and 7)? Minor, report-only.
