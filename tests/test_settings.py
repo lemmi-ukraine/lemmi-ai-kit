@@ -1493,3 +1493,17 @@ def test_a_named_pipe_in_place_of_a_settings_file_holds_neither_the_close_nor_th
                 done.stderr,
             )
         pipe.unlink()
+
+
+def test_task_paths_that_did_not_change_bring_no_close_step_with_a_spec_or_without(
+    tmp_path: Path,
+) -> None:
+    for kind in ("spec", "harmless"):
+        root = seeded(
+            tmp_path, kind, team_text=f"[settings]\n{step('prompts', REVIEW)}"
+        )
+        write(root / "prompts" / "a.md", "a prompt\n")
+        commit(root)
+        git(root, "push", "-q", "origin", "work:main")
+        changed(root, kind)
+        assert close(root, "--paths", "src", "prompts") == ["yes"], kind

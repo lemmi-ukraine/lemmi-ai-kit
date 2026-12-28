@@ -2325,6 +2325,7 @@ def test_remind_retrospective_sets_its_days_and_leaves_the_lessons_line_alone(
         (_ON, None, True),
         (_ON, 'remind-lessons = "off"\nremind-retrospective = "off"', False),
         (_ON, 'remind-lessons = "off"', True),
+        (_ON, 'remind-lessons = "off"\nremind-retrospective = "off"\nsmal = 1', False),
     ],
 )
 def test_the_update_line_comes_when_at_least_one_reminder_is_on(
@@ -2428,9 +2429,42 @@ def test_a_named_pipe_or_a_device_in_place_of_a_settings_file_does_not_hold_the_
     done = _run_as_script(_payload(project), project, timeout=10)
 
     assert (done.returncode, done.stderr) == (0, b"")
+    why = "not a regular file"
+    if put != "a named pipe" and whose.startswith(".ai"):
+        why = "is a link; only the file itself is read"
     assert _reply(done.stdout.decode("ascii")) == {
-        "systemMessage": f"{_NOTICE}{whose}: not a regular file{_SEE}"
+        "systemMessage": f"{_NOTICE}{whose}: {why}{_SEE}"
     }
     path.unlink()
     path.write_text("", encoding="utf-8")
     assert _decide(project) == ""
+
+
+def test_a_mistake_in_the_teams_file_keeps_a_persons_off_from_counting(
+    tmp_path: Path, home: Path
+) -> None:
+    project = _project(tmp_path / "p", entries=41, ledger=_drained(3))
+    _own_file(home, '[settings]\nremind-lessons = "off"\n')
+    assert _context(_decide(project)) == []
+    _team_file(project, "[settings]\nsmal = 1\n")  # nobody knows what the team wants
+
+    assert _context(_decide(project)) == [_expected(41, 3)]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_in_place_of_the_persons_file_leaves_the_teams_settings_counting(
+    tmp_path: Path, home: Path
+) -> None:
+    project = _project(tmp_path / "p", entries=5, ledger=_drained(3), switch=None)
+    _team_file(project, "[settings]\nremind-lessons = 1\n")
+    os.mkfifo(home / ".lemmi-ai-kit.toml")
+
+    done = _run_as_script(_payload(project), project, timeout=10)
+
+    assert (done.returncode, done.stderr) == (0, b"")
+    reply = _reply(done.stdout.decode("ascii"))
+    assert reply["systemMessage"].split("\n")[0] == (
+        f"{_NOTICE}~/.lemmi-ai-kit.toml: not a regular file{_SEE}"
+    )
+    lines = _context(done.stdout.decode("ascii"))  # a script counts the days from today
+    assert [line.split(", last drain ")[0] for line in lines] == ["intake at 5 entries"]

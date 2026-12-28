@@ -3246,7 +3246,7 @@ def spec_place(
     try:
         if place.pathspecs:
             base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
-            paths += review_weight.measure(place.folder, base, place.pathspecs).paths
+            paths = review_weight.measure(place.folder, base, place.pathspecs).paths
     except review_weight.Unmeasured:
         pass  # the task paths as given stand for the change
     return place.folder, list(dict.fromkeys(paths)), f"{place.name}/" if named else ""
