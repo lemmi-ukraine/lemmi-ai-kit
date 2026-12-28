@@ -57,12 +57,25 @@ anything once the folder is gone. Where the target of `refs` is a folder inside 
 `<folder>/x.md` counts in a file elsewhere only where that file holds the name of the folder around the
 target. Where the target is a file, its path or bare name in a line with `cd <folder>` is followed from that
 folder too.
+Where the target of `refs` is a file in a folder of an initiative, its path from the initiative, such as
+`briefs/x.md`, counts in a file elsewhere that names the initiative: as a whole word of its text, in the same
+letter case, or in its own path, as `tasks/BUG-<initiative>.md` and `.ai/handoffs/<date>-<initiative>.md` do. It
+counts too behind a name in capitals or in angle brackets that stands for the folder, `S/briefs/x.md` or
+`<spec folder>/briefs/x.md`; so it does in a file of the same initiative, where the plain path counts anyway. It
+does not where something of just that name is there: an initiative, or a file or folder in a folder around that
+file.
+The plain path does not count where it leads to something else from a folder around that file. Behind such a name
+it counts there too, since it is read from the folder that the name stands for. The line may still mean a copy of
+the file in another `.specs` folder, a longer path of the initiative (`CI/briefs/x.md`), or another initiative's
+file of that path. Where the file names that initiative too, or such a copy lies in a `.specs` around it, a line of
+its own below says `[the page may mean <the other file> instead: ...]`: read the page, for no text shows which of
+them is meant.
 For `refs`, `<folder>/x.py` that leads to something else, which is there, does not name the target. For
 `fundep` it does, since a program may be started in another folder. `../<folder>` in a file below the folder
 around the target counts for both, wherever it leads, since a line above may change the folder.
-A path that leads nowhere counts in three cases: it is the target's path from `.specs`, such as
-`<initiative>/x.md`; a program holds the end of the target's path behind a variable; or it is `./x.sh` in a
-file that names the folder of `x.sh`.
+A path that leads nowhere counts in four cases: `refs` counts a file's path from its initiative, as said above;
+it is the target's path from `.specs`, such as `<initiative>/x.md`; a program holds the end of the target's
+path behind a variable; or it is `./x.sh` in a file that names the folder of `x.sh`.
 A record settles only what it names in full or by such a path; where that path leads to a file nearer to
 the record, it settles that one.
 
@@ -88,10 +101,23 @@ see:
     program without an ending; a folder's name behind a variable with nothing after it (`"$S/<name>"`), or
     bare in a program that does not name the folder around it and is no shell script, Python or YAML; and a
     program of a type that the answer does not list.
-  * `refs`: a single FILE that a hand-off or a task file names from inside its initiative. It says "Spec:
-    `.specs/<initiative>/`" and further down "run `<folder>/x.md`": that line counts for the target
-    `.specs/<initiative>/<folder>`, and not for the target `.specs/<initiative>/<folder>/x.md`. Search for the
-    name of the file by hand before you delete it.
+  * `refs`, in a file elsewhere: a file's bare name (`x.md`, `S/x.md`), also where the file names the
+    initiative; the path of a file from its initiative (`<folder>/x.md`) where the file does not name the
+    initiative, or names only a page of it (`tasks/BUG-<initiative>.md`), where that path begins with `../` or
+    has a folder with a blank in its name, and where the spec folder is not called `.specs`; the rest of that
+    path where the file names a deeper folder: `.specs/<initiative>/eval/`, and further down `W4/x.md`; and a
+    target that is a FOLDER, behind a name that stands for the initiative's (`S/eval`) or, two or more levels
+    below its initiative, by its path from there: `eval/W4` or `eval/W4/x.md` for the target
+    `.specs/<initiative>/eval/W4`. Ask for each file in such a folder too. Search for the name of a file or a
+    folder by hand before you delete it.
+  * `refs`, in a file elsewhere: that path behind `.../`, the initiative's own name in brackets, a name that
+    something there has too, or any stand-in but a name in capitals or in angle brackets (`s/`, `Spec/`, `SPEC-DIR/`,
+    `{S}/`, `[S]/`, `**S**/`, `./S/`); in other letter case (`Briefs/x.md`), as `_<folder>/x.md_`, between `~~`,
+    with braces (`<folder>/{a,b}.md`), with a folder whose name holds a sign that ends a path (`br#x/`), or at the
+    start of a file with a byte order mark; and an initiative that is named in a link with `%` (`caf%C3%A9`), is
+    written in the decomposed Unicode form (NFD) or lies in a folder of its own below `.specs`
+    (`.specs/2026/<initiative>`). Once the target is gone, a file without an ending (`bin/run`) is taken for a
+    folder, and such a path to it is not seen: ask before you delete it.
   * `refs`: a path behind a variable (`"$SPEC/x.json"`) or made of parts (`os.path.join(...)`); a path or a
     bare name from the folder of a `cd` in a line above, of `pushd`, of `cd <repo>/...` or of a second `cd`
     that starts from the first; and a target that is a folder, from any `cd`. Ask `fundep` too, for programs.
@@ -731,6 +757,9 @@ _MODULE = re.compile(r"\.[cm]?[jt]sx?$")
 # `"$HERE"/x`, `HERE + "/x"`, `%HERE%\x`, `*/x`.
 _BUILT = tuple("$~})\"'`%*")
 
+# What a page sets for a folder and writes before a path from there: `S/x.md`, `<spec folder>/x.md`.
+_SIGN = re.compile(r"(?<![\w/])(?:[A-Z][A-Z0-9_]*|<[^<>/]+>)/")
+
 # A name that follows the target's own and goes on as the name of another folder: `-v2/` in `billing-v2/x`.
 # Only ASCII letters count, since a script without blanks sets its words right behind a path.
 _ANOTHER_FOLDER = re.compile(r"[-._]?[A-Za-z0-9][\w.-]*/")
@@ -830,6 +859,7 @@ class _Sweep:
     led: dict[str, bool] = field(default_factory=dict, init=False)  # places looked up
     links: list[Path] = field(default_factory=list, init=False)  # to the target
     short: set[str] = field(init=False)  # its path from `.specs`, unless it is one word
+    inner: list[tuple[Path, str, str]] = field(init=False)  # `.specs`, initiative, path
 
     def __post_init__(self) -> None:
         own = self.target.name
@@ -848,6 +878,12 @@ class _Sweep:
             for top in way.parents
             if top.name == ".specs" and top != way.parent
         }
+        self.inner = []
+        for way in dict.fromkeys((self.target, *self.leads)):
+            for top in way.parents:
+                name, _, inner = _forms(way.relative_to(top))[0].partition("/")
+                if top.name == ".specs" and "/" in inner:
+                    self.inner.append((top, name, inner))
 
     def files(self) -> Iterator[Path]:
         """Each file outside the target, once. Archives and scratch are left out by the path from the
@@ -1167,6 +1203,79 @@ class _Sweep:
             if one in line
         )
 
+    def is_about(self, name: str, text: str, path: Path) -> bool:
+        """Does the file `path`, which holds `text`, name the initiative `name`, there or in its own path? A task
+        page and a hand-off carry it so: `<PREFIX>-<name>.md`, `<date>-<name>--<part>.md`."""
+        top = next((one for one in self.folders if path.is_relative_to(one)), path)
+        own = path.relative_to(top).parts
+        return _stands_whole(text, name) or any(_is_called(one, name) for one in own)
+
+    def told_in(self, text: str, path: Path) -> set[str]:
+        """The path of the target, a file, from its initiative, such as `briefs/x.md`, where the file `path`
+        names that initiative; else nothing. A bare name is no such path."""
+        if self.is_folder():
+            return set()
+        return {
+            inner for _, name, inner in self.inner if self.is_about(name, text, path)
+        }
+
+    def is_told(self, line: str, path: Path, told: set[str]) -> bool:
+        """Does this line of the file `path` hold one of `told`, and does it lead to nothing else from the
+        folders around that file? What it leads to there is what it means. A sign for the folder of the
+        initiative may stand before it, `S/briefs/x.md`, unless something of just that name is there. Such a path
+        is read from the folder that the sign stands for, so what lies around the file says nothing of it."""
+        held = [
+            one
+            for one in path.parents
+            if any(one.is_relative_to(top) for top in self.folders)
+        ]
+        held += [specs for specs, _, _ in self.inner]
+
+        def behind(sign: re.Match[str]) -> str:
+            name = sign[0].strip("<>/")
+            real = any(
+                os.path.lexists(folder / name)
+                and name in _forms(Path(_as_listed(folder / name).name))
+                for folder in held
+            )
+            return sign[0] if real else "\2"
+
+        return any(
+            before not in ("$", "~")
+            and _forms(Path(way.lstrip("\2")))[0] in told
+            and not any(
+                os.path.lexists(folder / way) and not self._is_it(folder, way)
+                for folder in path.parents
+                if not way.startswith("\2")
+            )
+            for one in _readings(line)
+            for each in dict.fromkeys((one, _SIGN.sub(behind, one)))
+            for before, way, _ in self._paths_in(each)
+        )
+
+    def or_other(self, text: str, path: Path) -> str:
+        """What to say below a line that `is_told`: the files of that path in the initiatives that the file `path`
+        names, there and in the `.specs` of a folder around it, since the line may mean one of them. It stands
+        on a line of its own, where no text of a page can stand."""
+        tops = [specs for specs, _, _ in self.inner]
+        tops += [folder / ".specs" for folder in path.parents]
+        found = [
+            self.shown(specs / one / inner)
+            for specs in dict.fromkeys(tops)
+            if os.path.isdir(specs) and os.access(specs, os.R_OK)
+            for one in sorted(os.listdir(specs))
+            for inner in dict.fromkeys(inner for _, _, inner in self.inner)
+            if os.path.lexists(specs / one / inner)
+            and not self._is_it(specs, f"{one}/{inner}")
+            and self.is_about(one, text, path)
+        ]
+        if not found:
+            return ""
+        more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+        whose = "that initiative" if len(found) == 1 else "those initiatives"
+        note = f"the page may mean {', '.join(found[:3])}{more} instead: it names {whose} too"
+        return f"\n        [{note}]"
+
     def is_end(self, line: str, known: str) -> bool:
         """Does this line hold `known`, a path of the target, or an end of it as a path?
 
@@ -1353,6 +1462,12 @@ def _is_longer(before: str, one: str, path: Path) -> bool:
         for start in starts
         for folder in path.parents
     )
+
+
+def _is_called(part: str, name: str) -> bool:
+    """Is `part`, a name in the path of a page, that of the initiative `name`, as a page carries it?"""
+    before = r"(?:[A-Z]+-|\d{4}-\d\d-\d\d-)?"
+    return bool(re.fullmatch(rf"{before}{re.escape(name)}(?:--.+)?(?:\.\w+)?", part))
 
 
 def _is_in(path: Path, folder: Path) -> bool:
@@ -2445,10 +2560,21 @@ def cmd_refs(target: str, within: str | None = None, plan: str | None = None) ->
         if text is None or not sweep.may_name(text):
             continue
         named = _stands_whole(text, sweep.target.parent.name)
+        told = sweep.told_in(text, path)
+        other: str | None = (
+            None  # asked for once: a page may name the file in many lines
+        )
         for lineno, line in enumerate(text.splitlines(), 1):
-            if not sweep.may_name(line) or not sweep.is_named(line, path, named):
+            if not sweep.may_name(line):
                 continue
-            row = (path, lineno, line.strip()[:90])
+            said = ""
+            if not sweep.is_named(line, path, named):
+                if not told or not sweep.is_told(line, path, told):
+                    continue
+                if other is None:
+                    other = sweep.or_other(text, path)
+                said = other
+            row = (path, lineno, line.strip()[:90] + said)
             if path == own_plan:
                 expected.append(row)
                 continue
