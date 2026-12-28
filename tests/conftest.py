@@ -7,14 +7,15 @@ from pathlib import Path
 
 import pytest
 
-# Three settings go through the environment, so that they hold for the git a test starts and for the git a script
+# The git settings go through the environment, so that they hold for the git a test starts and for the git a script
 # under test starts. They do not reach a test that drops the GIT_* variables, nor the repository that receives a push:
 # git does not hand them on there.
 # - `maintenance.auto`: git starts `git maintenance run --auto` in the background after a commit, a merge or a fetch,
 #   and its lock file (`.git/objects/maintenance.lock`) then appears between two snapshots of a test that compares a
 #   repository before and after.
-# - `user.useConfigOnly` and an empty global file: a machine of the pipeline has no name and address for commits, so a
-#   test that forgets to set them would pass here and fail there.
+# - `user.useConfigOnly`, an empty global file, no system file and no identity variables: a machine of the pipeline
+#   has no name and address for commits, so a test that forgets to set them would pass here and fail there. The
+#   system file counts too: some builds of git ship one, and on some machines anyone may write it.
 _SETTINGS = {"maintenance.auto": "false", "user.useConfigOnly": "true"}
 _COUNT = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
 for _number, (_key, _value) in enumerate(_SETTINGS.items(), _COUNT):
@@ -22,6 +23,10 @@ for _number, (_key, _value) in enumerate(_SETTINGS.items(), _COUNT):
     os.environ[f"GIT_CONFIG_VALUE_{_number}"] = _value
 os.environ["GIT_CONFIG_COUNT"] = str(_COUNT + len(_SETTINGS))
 os.environ["GIT_CONFIG_GLOBAL"] = os.devnull
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+for _role in ("AUTHOR", "COMMITTER"):
+    for _part in ("NAME", "EMAIL"):
+        os.environ.pop(f"GIT_{_role}_{_part}", None)
 
 _collected: set[str] = set()
 _finished: set[str] = set()

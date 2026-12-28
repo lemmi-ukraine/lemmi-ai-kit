@@ -75,7 +75,6 @@ def _child_env(home: Path | None = None) -> dict[str, str]:
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     if home is not None:
         env["HOME"] = str(home)
-        env["GIT_CONFIG_NOSYSTEM"] = "1"
     return env
 
 
@@ -242,32 +241,51 @@ def test_the_folder_of_a_side_by_side_process_does_not_say_popen(
     assert "popen" not in folder, folder
 
 
+_IDENTITY = "[user]\n\tname = Planted Name\n\temail = planted@example.invalid\n"
+
+
 def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
+    # The user's global and system files each give a name, and so do the identity variables:
+    # none of them may reach a test, and a commit with no name of its own is refused.
     home = tmp_path / "home"
     home.mkdir()
-    (home / ".gitconfig").write_text(
-        "[user]\n\tname = Planted Name\n\temail = planted@example.invalid\n",
-        encoding="utf-8",
-    )
+    (home / ".gitconfig").write_text(_IDENTITY, encoding="utf-8")
+    system = tmp_path / "system-gitconfig"
+    system.write_text(_IDENTITY, encoding="utf-8")
     suite = _plant(
         tmp_path,
         {
             "test_git.py": (
-                "import subprocess\n\n\ndef test_git() -> None:\n"
+                "import subprocess\n\n\ndef test_git(tmp_path) -> None:\n"
                 "    done = subprocess.run(['git', 'config', '--get-regexp', '.'],"
                 " capture_output=True, text=True, check=False)\n"
                 "    print('SETTINGS', sorted(done.stdout.splitlines()))\n"
+                "    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)\n"
+                "    commit = subprocess.run(['git', '-C', str(tmp_path), 'commit', '-q',"
+                " '--allow-empty', '-m', 'x'], capture_output=True, check=False)\n"
+                "    print('COMMIT', commit.returncode)\n"
             )
         },
     )
+    env = _child_env(home) | {
+        "GIT_CONFIG_SYSTEM": str(system),
+        # A folder of the run inside a repository would show that repository's settings.
+        "GIT_CEILING_DIRECTORIES": str(tmp_path),
+        **{
+            f"GIT_{role}_{part}": value
+            for role in ("AUTHOR", "COMMITTER")
+            for part, value in (("NAME", "Env Name"), ("EMAIL", "env@example.invalid"))
+        },
+    }
 
-    run = _run(suite, env=_child_env(home), basetemp=tmp_path / "pt")
+    run = _run(suite, env=env, basetemp=tmp_path / "pt")
 
     settings = [line for line in run.lines if line.startswith("SETTINGS ")]
     assert run.returncode == 0, run.tail()
     assert settings == [
         "SETTINGS ['maintenance.auto false', 'user.useconfigonly true']"
     ], run.tail()
+    assert "COMMIT 128" in run.lines, run.tail()
 
 
 # The area: `choose` on planted trees, the script in a planted repository, and `choose` on the real tree.
@@ -363,6 +381,68 @@ def test_a_page_that_no_test_names_gives_only_the_marked_tests() -> None:
     chosen, _ = _area(["docs/a-new-page.md"], sources)
 
     assert chosen == {"tests/test_surface.py": "reads every shipped file"}
+
+
+_PACK_TEST = "plugins/core/skills/planted-skill/scripts/test_planted.py"
+
+
+def test_a_test_inside_a_pack_that_names_a_changed_file_brings_the_test_that_starts_it() -> (
+    None
+):
+    sources = {
+        "tests/test_names_util.py": "MODULE = 'path_util'\n",
+        _PACK_TEST: "run(['lemmi-ai-kit', 'path-util'])\n",
+        "tests/test_skill_script_tests.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area([f"{_PACKAGE}/path_util.py"], sources)
+
+    assert chosen == {
+        "tests/test_names_util.py": "names path_util",
+        "tests/test_skill_script_tests.py": f"starts {_PACK_TEST}, which names path-util",
+    }
+
+
+def test_a_changed_test_inside_a_pack_brings_the_marked_tests_and_the_two_that_always_follow() -> (
+    None
+):
+    sources = {
+        _PACK_TEST: "def test_one() -> None:\n    pass\n",
+        "tests/test_surface.py": "import pytest\n\npytestmark = pytest.mark.whole_surface\n",
+        "tests/test_commit_message_hygiene.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_skill_script_tests.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area([_PACK_TEST], sources)
+
+    assert chosen == {
+        "tests/test_commit_message_hygiene.py": "reads the commit messages",
+        "tests/test_skill_script_tests.py": "starts the tests inside the packs",
+        "tests/test_surface.py": "reads every shipped file",
+    }
+
+
+def test_the_script_and_its_own_test_do_not_count_as_tests_that_name_a_file() -> None:
+    # Both hold whole names of files they talk about; only a real test may keep a file out of the whole suite.
+    sources = {
+        "tests/affected_tests.py": "# `team-docs` is team_docs.py\n",
+        "tests/test_affected_tests.py": "import affected_tests\n\nCASE = 'team_docs.py'\n",
+        "tests/test_cmd.py": "run(['lemmi-ai-kit', 'docs-team'])\n",
+    }
+
+    chosen, summary = _area([f"{_PACKAGE}/team_docs.py"], sources)
+
+    assert chosen == {}
+    assert summary == f"whole suite: no test names {_PACKAGE}/team_docs.py"
+
+
+def test_a_change_that_chooses_no_test_file_says_the_whole_suite_runs() -> None:
+    chosen, summary = _area(["docs/page.md"], {"tests/test_a.py": "pass\n"})
+
+    assert chosen == {}
+    assert summary == "whole suite: no test file is chosen"
 
 
 _WHOLE = [
@@ -655,3 +735,31 @@ def test_the_log_names_the_tip_the_base_the_script_and_each_reason(
     assert dirty.stderr.splitlines()[0].startswith(
         f"tip {tip}, tree NOT clean, 1 files;"
     )
+
+
+def test_an_untracked_file_makes_the_tree_not_clean_whatever_the_user_set(
+    tmp_path: Path,
+) -> None:
+    repo = _repository(tmp_path)
+    _git(repo, "config", "status.showUntrackedFiles", "no")
+    (repo / "tests" / "test_new.py").write_text("pass\n", encoding="utf-8")
+
+    done = _script(repo)
+
+    assert done.stdout == "tests/test_new.py\n", done.stderr
+    assert ", tree NOT clean, 1 files;" in done.stderr.splitlines()[0], done.stderr
+
+
+def test_a_file_that_does_not_parse_runs_the_whole_suite_with_a_reason(
+    tmp_path: Path,
+) -> None:
+    repo = _repository(tmp_path)
+    (repo / "plugins/core/src/lemmi_ai_kit/wip.py").write_text(
+        "def broken(:\n", encoding="utf-8"
+    )
+
+    done = _script(repo)
+
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert done.stderr.startswith("whole suite: a file could not be read"), done.stderr
+    assert "Traceback" not in done.stderr, done.stderr

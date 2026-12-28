@@ -2,7 +2,7 @@
 
 ## Commands
 
-Run from the repository root. Every command below except `uv sync --dev` is a CI gate:
+Run from the repository root. Every command below except `uv sync --dev` and the run of `tests/affected_tests.py` is a CI gate:
 CI runs each as its own step, in this order, the last in a job of its own, and all must be green.
 `.github/workflows/ci.yaml` is the authority on which gates exist and what each runs,
 so none is counted here, and `tests/test_ci_gates_documented.py` fails if one goes missing.

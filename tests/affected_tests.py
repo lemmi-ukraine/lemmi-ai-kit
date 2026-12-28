@@ -16,7 +16,9 @@ this change. Chosen are:
   helper module of `tests/` that holds one;
 - every test file with the mark `whole_surface`, because those read all shipped text and name no file;
 - `test_commit_message_hygiene.py`, because no changed file stands for a commit message;
-- `test_skill_script_tests.py`, which starts the tests that live inside the packs, when a skill is reached.
+- `test_skill_script_tests.py`, which starts the tests that live inside the packs, when a skill is reached or
+  one of those tests holds such a name.
+This script and its own test do not count as tests that hold a name.
 The whole suite runs when something changed that this script cannot follow (`_SHARED`: the set-up that tests share, this
 script and every helper module of `tests/` too, and the pages of `plugins/_template/`, which a command copies), or a
 file that is no Markdown page and that no test names.
@@ -45,6 +47,7 @@ _MESSAGE_TESTS = "tests/test_commit_message_hygiene.py"
 _IN_PACK = re.compile(
     r"plugins/[^/]+/skills/(?:.*/)?test_[^/]+\.py"
 )  # what _SKILL_TESTS starts
+_SELF = ("tests/affected_tests.py", "tests/test_affected_tests.py")
 
 
 def own_names(path: str) -> set[str]:
@@ -108,6 +111,8 @@ def choose(
     and every Python file of the packs.
     """
     tests = [path for path in sources if _TEST.fullmatch(path)]
+    # This script and its test hold whole names of the files they speak of, and neither runs a test of them.
+    namers = {path: text for path, text in sources.items() if path not in _SELF}
     if not changed:
         return {}, "whole suite: nothing changed against the base"
     if shared := [path for path in changed if _SHARED.fullmatch(path)]:
@@ -122,16 +127,26 @@ def choose(
     for _ in range(2):
         names |= {
             Path(path).stem
-            for path in sources
-            if path not in tests and _held(names, sources[path])
+            for path in namers
+            if path not in tests and _held(names, namers[path])
         }
     for path in others:
         if (
             not path.endswith(".md")
             and not _IN_PACK.fullmatch(path)
-            and not any(_held(own_names(path), text) for text in sources.values())
+            and not any(_held(own_names(path), text) for text in namers.values())
         ):
             return {}, f"whole suite: no test names {path}"
+    # A test inside a pack that holds a name runs only through _SKILL_TESTS.
+    in_pack = next(
+        (
+            f"starts {path}, which names {name}"
+            for path in sorted(namers)
+            if _IN_PACK.fullmatch(path)
+            and (name := _held(names - {Path(path).stem}, namers[path]))
+        ),
+        "",
+    )
     chosen: dict[str, str] = {}
     for path in sorted(tests):
         if path in found:
@@ -142,8 +157,12 @@ def choose(
             chosen[path] = "reads the commit messages"
         elif path == _SKILL_TESTS and any(_SKILL.match(item) for item in found):
             chosen[path] = "starts the tests inside the packs"
+        elif path == _SKILL_TESTS and in_pack:
+            chosen[path] = in_pack
         elif name := _held(names, sources[path]):
             chosen[path] = f"names {name}"
+    if not chosen:
+        return {}, "whole suite: no test file is chosen"
     left = len(tests) - len(chosen)
     return (
         chosen,
@@ -189,13 +208,20 @@ def main(arguments: Sequence[str]) -> int:
         base = _git(root, "merge-base", name, "HEAD")[0]
         tip = _git(root, "rev-parse", "HEAD")[0]
         script = _git(root, "log", "-1", "--format=%h", "--", "tests/affected_tests.py")
-        dirty = _git(root, "status", "--porcelain", "-z", "--no-renames")
+        dirty = _git(
+            root, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"
+        )
         changed = _git(root, "diff", "--name-only", "--no-renames", "-z", base)
         changed += _git(root, "ls-files", "--others", "--exclude-standard", "-z")
     except (OSError, subprocess.CalledProcessError, IndexError) as error:
         print(f"whole suite: git could not name the change ({error})", file=sys.stderr)
         return 2
-    chosen, summary = choose(changed, *read(root))
+    try:
+        chosen, summary = choose(changed, *read(root))
+    # A half-written or undecodable file: the reason, not a traceback.
+    except (OSError, SyntaxError, ValueError) as error:
+        print(f"whole suite: a file could not be read ({error!r})", file=sys.stderr)
+        return 2
     tree = f"tree NOT clean, {len(dirty)} files" if dirty else "clean tree"
     print(
         f"tip {tip}, {tree}; base {name} at {base}; script {''.join(script) or 'not committed'}",
