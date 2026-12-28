@@ -11,13 +11,13 @@ The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newe
 
 ## FFF file search
 
-Core bundles [FFF v0.10.6](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
+Core bundles [FFF v0.12.1](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
 for Claude Code and Codex (Codex: unverified). The declaration names the launcher through
 `${CLAUDE_PLUGIN_ROOT}`; Codex's MCP page, read on 2026-12-15 and not run, gives no variable for a
 plugin server's arguments and no default working folder for it, and no run of FFF in Codex is on
 record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
-on x64 and ARM64, adding about 78 MB to the plugin payload.
+on x64 and ARM64, adding about 69 MB to the plugin payload.
 
 The launcher uses the kit's existing `uv` runtime, uv 0.5.26 or newer, which must be available
 to the agent client. The declaration starts it with `uv tool run --python "~=3.11" python -B -E`,

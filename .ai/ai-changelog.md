@@ -12,6 +12,12 @@
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: the bundled FFF file search is v0.12.1
+- **What:** replaced the six vendored FFF v0.10.6 binaries with the unmodified v0.12.1 release assets, with `SHA256SUMS`, the vendor record and the launcher test's version. The record now says which upstream commit pins the digests, since the script at the release tag still pins v0.12.0.
+- **Why:** upstream's fixes for two ways a search could miss matches (the `multi_grep` one reproduced here on the old binary, the other read in the old source and not reproduced); the owner chose to update now (2026-12-27).
+- **Files:** `plugins/core/vendor/fff/`, `tests/test_fff.py`, `plugins/core/README.md`, both Core native manifests, `CHANGELOG.md`.
+- **Affected workflows:** native file search: `grep` pages hold up to 100 lines (were 20) and the tools take new optional fields. The server's instructions to the model and the tool descriptions are upstream's new, shorter ones (the new fields add about as much text as that saves), and the server sizes `--max-cached-files` itself (was 30,000). No hypothesis: an upstream version update, and no search-quality or speed gain has been measured.
+
 ### INFRA-MODIFIED: a service whose `.ai/` holds only working files sends its new lessons to the team project
 - **What:**
   - the kit project's rules pass over an `.ai/` folder whose every entry is `tmp`, `handoffs`, `retrospectives` or `tasks` (a `.DS_Store` aside). In a service the team map lists, and in a linked worktree of one, new lessons, usage counts and session reports then go to the team project, and the hooks follow its switch files, as in a service with no `.ai/`. An empty `.ai/`, one that cannot be listed and one with any other entry, `usage`, `consolidation-gates` and a lessons folder among them, count as before. The support CLI, the six hooks and the two skill scripts give one answer.

@@ -37,6 +37,17 @@ blocks.
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: the bundled FFF file search is v0.12.1
+- **What:**
+  - the six binaries in `plugins/core/vendor/fff/` are those of the upstream [v0.12.1 release](https://github.com/dmtrKovalenko/fff/releases/tag/v0.12.1), unmodified, with `SHA256SUMS` and the vendor record to match. They take 69 MB of the plugin payload, where v0.10.6 took 78 MB;
+  - the tool names `find_files`, `grep` and `multi_grep` are the same. `grep` returns up to 100 lines a page, where it returned 20, and the tools take new optional fields, among them `path`, `case` and `definitions_only`;
+  - the server's instructions to the model and the descriptions of the three tools are upstream's new, shorter ones (the instructions are about 1,400 characters, where they were about 3,800). The new input fields add about as much text as the shorter wording saves;
+  - the server now sizes `--max-cached-files`, how many files' content it keeps in memory, from the number of files it scans, where the number was 30,000. Core's launcher does not pass the option.
+- **Why:** upstream fixed two ways a search could miss matches: `multi_grep` could drop a pattern with no pair of ASCII letters, such as a Cyrillic word, beside a pattern that has one, and a file that turned binary or empty while the index was built could hide the other files of its group. The first was reproduced here on macOS ARM64: with a Cyrillic word in one file and an ASCII word in another, `multi_grep` with both patterns returned only the ASCII line on v0.10.6 and both lines on v0.12.1. The second was read in v0.10.6's source and not reproduced.
+- **Files:** `plugins/core/vendor/fff/` (six binaries, `SHA256SUMS`, `README.md`), `tests/test_fff.py`, `plugins/core/README.md`, both Core manifests.
+- **Affected workflows:** file search in every project with Core.
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: a service whose `.ai/` holds only working files sends its new lessons to the team project
 - **What:**
   - the kit project's rules pass over an `.ai/` folder whose every entry is `tmp`, `handoffs`, `retrospectives` or `tasks` (a `.DS_Store` aside). In a service the team map lists, and in a linked worktree of one, new lessons, usage counts and session reports then go to the team project, and the hooks follow its switch files, as in a service with no `.ai/`. An empty `.ai/`, one that cannot be listed and one with any other entry, `usage`, `consolidation-gates` and a lessons folder among them, count as before. The support CLI, the six hooks and the two skill scripts give one answer.
