@@ -2402,3 +2402,35 @@ def test_one_line_that_does_not_count_says_no_more(tmp_path: Path, home: Path) -
             f"{_NOTICE}~/.lemmi-ai-kit.toml, line 2: 'risk-paths' is not known here{_SEE}"
         )
     }
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("put", ["a named pipe", "a link to the null device"])
+@pytest.mark.parametrize("whose", [".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"])
+def test_a_named_pipe_or_a_device_in_place_of_a_settings_file_does_not_hold_the_session_start(
+    whose: str, put: str, tmp_path: Path, home: Path
+) -> None:
+    """A plain `open` of a named pipe waits for its writer, and the host kills the hook 10 seconds
+    later: the session start waits and loses its lines. Neither file is read then, and the notice
+    names the one that is no regular file; a link to the null device is no empty file either. The
+    control is the same name as an empty regular file: silence."""
+    project = _project(tmp_path / "p", entries=None, switch=None)
+    path = (
+        project / ".ai" / "team-kit.toml"
+        if whose.startswith(".ai")
+        else home / whose[2:]
+    )
+    if put == "a named pipe":
+        os.mkfifo(path)
+    else:
+        os.symlink(os.devnull, path)
+
+    done = _run_as_script(_payload(project), project, timeout=10)
+
+    assert (done.returncode, done.stderr) == (0, b"")
+    assert _reply(done.stdout.decode("ascii")) == {
+        "systemMessage": f"{_NOTICE}{whose}: not a regular file{_SEE}"
+    }
+    path.unlink()
+    path.write_text("", encoding="utf-8")
+    assert _decide(project) == ""

@@ -75,7 +75,7 @@ agreement: it stops the file, not a person who tells the agent to work different
 
 ## When a line does not count
 
-The message names the file and the line. `is not known here`: a typing mistake (`[settings]` has small letters), or the right word in the wrong
+At a session start the first such line comes in a message of its own, `lemmi-ai-kit: a setting does not count: …`, with the count of the others. The message names the file and the line. `is not known here`: a typing mistake (`[settings]` has small letters), or the right word in the wrong
 place, or a line for a newer kit. `takes …`: write one of the values it names.
 
 **A mistake in the team's file makes small tasks strict:** nobody knows what the team wants, so until it is repaired nobody's own values count and

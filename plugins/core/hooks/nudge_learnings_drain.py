@@ -159,6 +159,7 @@ update arm, which leaves both other lines as they are.
 import json
 import os
 import re
+import stat
 import sys
 import tomllib
 from collections.abc import Iterable, Iterator, Mapping
@@ -1368,12 +1369,31 @@ SETTINGS_OFF = "off"
 SETTINGS_PAGE = "/lemmi-ai-kit-core:kit-setup settings"
 
 
+def _odd(path: str) -> bool:
+    """Whether something other than a regular file or a folder sits at `path`, a link followed. A
+    folder, a broken link or a file that cannot be read is left to the reader, which names it."""
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return not (stat.S_ISREG(mode) or stat.S_ISDIR(mode))
+
+
 def start_settings(kit: str) -> KitSettings | None:
     """The settings of the kit project `kit`, or None where it has no `.ai/` folder: a person's
-    file must not bring the reminders into every folder of the computer."""
+    file must not bring the reminders into every folder of the computer. A named pipe or a device
+    in place of either file is read by neither: the block's plain `open` would wait for a pipe's
+    writer, and the host would kill the hook; the notice names that file instead."""
     if not os.path.isdir(os.path.join(kit, ".ai")):
         return None
     try:
+        files = (
+            (os.path.join(kit, ".ai", "team-kit.toml"), ".ai/team-kit.toml"),
+            (os.path.expanduser("~/.lemmi-ai-kit.toml"), "~/.lemmi-ai-kit.toml"),
+        )
+        odd = [f"{shown}: not a regular file" for path, shown in files if _odd(path)]
+        if odd:
+            return KitSettings({}, {}, odd, True)
         return load_settings(kit)
     except (
         Exception
