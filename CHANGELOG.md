@@ -52,6 +52,54 @@ blocks.
 - **Affected workflows:** `post-task-review` (the skill audit), `learning-consolidator`, `flow-mapping`, `session-retrospective` (the usage ledger and share)
 - **Adopter action:** none.
 
+### SKILL-MODIFIED: the review script reads the changed names of a code file marked `-diff`
+- **What:** in `post-task-review`'s `review_core.py`, section 3 (dependents) reads the same diff as section 7: of the code extensions only, and as text. A changed name in a code file that git shows as binary (`.gitattributes` marks it `-diff` or `binary`, or gives it a binary diff driver) is now listed with its readers. A generated file gives names like any other: code written by hand reads them. A name that only a file git shows as binary gives is searched after the others, so that a large generated file pushes no other name past `--max-symbols`. Sections 3 and 7 now end a diff line at a line feed only, as git does: a form feed or a lone carriage return in a changed line no longer cuts it in two (the bytes of a binary file with a code extension could stop section 7 with `unreadable hunk header`, and a definition behind a form feed gave no name). The search for readers is unchanged: it passes over a file so marked, so a reader inside one is still not listed.
+- **Why:** such a file gave no name, and the section said `0 derived` for a change it had not read, while section 2 listed the file as `binary`.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`, `tests/test_review_core.py`, `tests/test_review_core_test_changes.py`, `docs/upstream-sync.toml`, Core's two plugin manifests.
+- **Affected workflows:** every close that runs `post-task-review` on a change to such a file. More names can be derived, so a large regenerated file can pass `--max-symbols` (default 30): the run then says `NOT CHECKED` with the count of the names it did not search and the first of them. A changed body alone gives a name that the cap does not count, so such a file can also add searches.
+- **Adopter action:** none.
+
+### SKILL-MODIFIED: three doc pages name the worktrees taken for a listed service's, and the plan review says which plans are finished
+- **What:** the pages on a team project now say that two linked worktrees that looked excluded are a listed service's: one that is itself the folder the team map lists, and one of a bare repository kept as that folder's `.git`. They also name one worktree that does not keep its own records: in a repository that is not bare and keeps its git folder elsewhere under the name `.git`, a worktree with no `.ai/` of its own, below a folder that holds one, records its usage in the folder that holds that `.git`. The limits of the path check in `docs/working-on-the-kit.md` now say that an erase-line code is refused like a colour code, and name what passes unsaid before: a home path written with backslashes and no drive letter, and a folder name that holds a bar, an angle bracket or a backtick. `plan-critic` Dimension 4 says how to tell a finished plan from an unfinished one.
+- **Why:** run against the code, the old sentences were wrong for those worktrees and for the erase-line code; and the plan review's search lists finished plans too, with nothing to tell them apart.
+- **Files:** `plugins/core/README.md`, `docs/working-as-a-team.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/plan-critic/references/review-dimensions.md`, `docs/upstream-sync.toml`; a new build stamp in both of Core's manifests
+- **Affected workflows:** `plan-critic`; no code and no behavior changes.
+- **Adopter action:** none.
+
+### SKILL-MODIFIED: `branch-switch` counts untracked files right when `GIT_LITERAL_PATHSPECS` is set
+- **What:** the command Step 2 prints to count untracked files now starts `git --no-literal-pathspecs ls-files`, and the step says why.
+- **Why:** with `GIT_LITERAL_PATHSPECS` set, git read the pathspec `:/` as a file name, so the count was 0 however many untracked files there were (0 of 6 in a test repository, git 2.54) and Step 2 then chose the stash command that takes untracked files along. With the glob or the ignore-case setting beside it, git refused the command and the pipe still printed 0.
+- **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `tests/test_branch_switch_stash_scope_wording.py`, `docs/upstream-sync.toml`, both Core manifests (build stamp), `.ai/ai-changelog.md`, `CHANGELOG.md`.
+- **Affected workflows:** `branch-switch`, Step 2.
+- **Adopter action:** none.
+
+### INFRA-MODIFIED: `team-project preflight` finds an address pasted into zsh and the lower part of an SSH2 or PuTTY key file, and no longer stops on a `sed` group or a JavaScript test of an address
+- **What:**
+  - a value in the query of an address is found also when a `\` stands before the `=`, as zsh writes an address pasted at its prompt (`\?token\=`), two as JSON writes it. The limit that `preflight` printed for it is gone;
+  - the END line of an SSH2 private key and the `Private-Lines`, `Private-MAC` and `Private-Hash` lines of a PuTTY key file are refused as a private key block, so a file that has lost the first line of its key is stopped;
+  - a group of `sed` in the place of a value in a query, and a JavaScript expression that reads one and ends with `$`, pass: neither is a value.
+- **Why:** `preflight` let a value or a part of a key go out in the first two cases, and ordinary code stopped a push in the third.
+- **Limits:**
+  - a PEM or PGP key that has lost its BEGIN line is still not found;
+  - the session report masks an SSH2 or PuTTY key from its first line to its last, as before, and not the lower part alone.
+- **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `secret_forms.py`, `team_project.py` (docstring), `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`
+- **Affected workflows:** publishing a team project (`kit-setup`), which runs `preflight`.
+- **Adopter action:** none.
+
+### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
+- **What:** `branch-switch`'s `pre_switch_backup.py` makes `untracked-inventory.txt` of the whole work tree, with names from its top, wherever in the tree it is started. It does so with `GIT_LITERAL_PATHSPECS` set too.
+- **Why:** `git ls-files` by itself lists only what is below the folder it runs in, so a switch made from a subfolder left the untracked files above and beside it out of the record, while the script said it saved their names. In a trial repository with four untracked files, the listing made from a subfolder named two.
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `tests/test_branch_switch_backup.py`, `docs/upstream-sync.toml`, Core's two manifests
+- **Affected workflows:** `branch-switch`, its mandatory backup
+- **Adopter action:** none.
+
+### INFRA-MODIFIED: the README no longer says what a release brings
+- **What:** the README's section "What is new in 1.5.0" and its link in the first navigation line are gone. The section "Update" now links to the releases page, whose notes list the steps after an update, and the team part links to "Not verified" in the adoption guide. The release instructions no longer ask for such a section.
+- **Why:** the release notes on GitHub hold the same news, steps and limits, so the README kept a second copy that each release had to write again.
+- **Files:** `README.md`, `docs/working-on-the-kit.md`, `CHANGELOG.md`.
+- **Affected workflows:** making a release: one text fewer to write.
+- **Adopter action:** none. An old link to the README's `#what-is-new-in-150` now opens the top of the page; the news is in the 1.5.0 release notes.
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.

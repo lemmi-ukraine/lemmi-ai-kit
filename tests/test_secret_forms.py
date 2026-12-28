@@ -38,6 +38,7 @@ from lemmi_ai_kit.leak_check import masked, masked_name
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
+    KEY_TAIL,
     LIMITS,
     REFUSED_NAMES,
     Finding,
@@ -263,8 +264,26 @@ def test_a_private_key_in_each_kind_of_key_file_is_found(name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "name", ["SSH2", "SSH2, not encrypted", "PuTTY 1", "PuTTY 2", "PuTTY 3", "lines"]
+)
+def test_an_ssh2_or_putty_key_without_its_first_line_is_found(name: str) -> None:
+    """A file can hold the lower part of a key alone: the END line of an SSH2 key, or the lines of a
+    PuTTY file that head its private part and end it."""
+    last = "Private-" + "Lines: 14" if name == "lines" else _KEY_FILES[name][1]
+    for around in ("{}", '  "key": "...\\n{}\\n",', "`{}`"):
+        text = _page(around.replace("{}", last))
+        for content in (text.encode(), text.encode("utf-16")):
+            assert secrets_in(content) == (Finding("private key block", 7),), around
+
+
+@pytest.mark.parametrize(
     "text",
     [
+        "the Private-Lines: <n> and Private-MAC: lines of a PuTTY file, and Private-Hash:",
+        "X-" + "Private-Hash: " + "a7" * 20,
+        "Non" + "Private-" + "Lines: 14",
+        "Private-" + "MAC: " + "0" * 40,
+        "---- END SSH2 PUBLIC KEY ----",
         "-----BEGIN PGP PUBLIC KEY BLOCK-----",
         "-----BEGIN PGP MESSAGE-----",
         "---- BEGIN SSH2 PUBLIC KEY ----",
@@ -1057,6 +1076,10 @@ def test_a_line_of_a_million_characters_takes_no_more_than_seconds(name: str) ->
         ("-----BEGIN ", "7"),
         ("", "PuTTY-User-Key-File-"),
         ("PuTTY-User-Key-File-", "7"),
+        ("", "---- END SSH2 "),
+        ("---- END SSH2 ", "PRIVATE KEY "),
+        ("", "Private-" + "Lines:"),
+        ("Private-" + "MAC:", " "),
         ("", "gh" + "p\\_"),
         ("", "gh" + "p\\\\_"),
         ("\\_", "\\"),
@@ -1147,7 +1170,7 @@ def _other_beginning(form: SecretForm) -> str | None:
     return None
 
 
-@pytest.mark.parametrize("form", FORMS, ids=lambda form: form.name)
+@pytest.mark.parametrize("form", (*FORMS, KEY_TAIL), ids=lambda form: form.name)
 def test_every_text_that_a_pattern_matches_begins_with_the_letters_of_its_form(
     form: SecretForm,
 ) -> None:

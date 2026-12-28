@@ -84,13 +84,14 @@ _STANDS_FOR_A_VALUE = (
 )
 # One of four names, whole, behind the `?` or `&` before it, and its value; `==` compares two values
 # in code. An address inside another writes those signs and the `=` as `%3F`, `%26` and `%3D`, XML
-# the `&` as `&amp;` and JSON as `\u0026`. A value ends at a space, a quote, `<`, `>`, `&`, `#`, `|`,
-# `,`, `;`, `)` or `]`, a line end that is written `\n`, or the next such name. So a password that
-# begins with one of these signs is not found, nor is one whose name stands behind a `;`, which parts
-# no names for today's clients.
+# the `&` as `&amp;` and JSON as `\u0026`. A shell such as zsh writes an address pasted at its prompt
+# with a `\` before each of them, two as JSON writes it. A value ends at a space, a quote, `<`, `>`,
+# `&`, `#`, `|`, `,`, `;`, `)` or `]`, a line end that is written `\n`, or the next such name. So a
+# password that begins with one of these signs is not found, nor is one whose name stands behind a
+# `;`, which parts no names for today's clients.
 _QUERY_NAME = (
     r"(?:[?&]|%3F|%26|&amp;|\\u00(?:3f|26))"
-    r"(?P<{0}>password|pwd|token|secret)(?:=(?!=)|%3D|\\u003d)"
+    r"(?P<{0}>password|pwd|token|secret)(?:\\{{0,2}}=(?!=)|%3D|\\u003d)"
 )
 _QUERY_RE = re.compile(
     _QUERY_NAME.format("name") + rf"(?P<value>(?:(?!{_QUERY_NAME.format('next')})"
@@ -107,13 +108,14 @@ _NAME_RE = re.compile(
 _ENCODED_RE = re.compile(r"%([2-7][0-9A-Fa-f])")
 # An encoded `$`, `:` or `@`.
 _ENCODED_SIGN_RE = re.compile(r"%(?:24|3[Aa]|40)")
-# How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+` and
-# `ey[A-Z]{20}`, or with its end, as in `/\?token=/i.test(url)`. Whatever follows is its next part or
-# its flags, so a password that begins so is not found.
+# How the text of a regular expression begins: with a class that is repeated, as in `[^&]*`, `\w+`
+# and `ey[A-Z]{20}`, also in a group and with the `\` that `sed` writes before `(`, `+` and `{`, or
+# with its end, as in `/\?token=/i.test(url)`, also when a `$` stands before that last `/`.
+# Whatever follows is its next part or its flags, so a password that begins so is not found.
 _EXPRESSION_RE = re.compile(
-    r"(?:\((?:\?(?::|P?<\w{1,80}>))?)?"
-    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:[*+]|\{{[0-9])"
-    r"|/[gimsuy]{0,6}\.(?:exec|test)\(",
+    r"(?:\\{0,2}\((?:\?(?::|P?<\w{1,80}>))?)?"
+    rf"(?:\.|\\{{1,2}}[dsw]|\w{{0,20}}{_BRACKETS})(?:\*|\\{{0,2}}(?:\+|\{{[0-9]))"
+    r"|\$?/[gimsuy]{0,6}\.(?:exec|test)\(",
     re.IGNORECASE,
 )
 # The flags behind what `sed` writes in the place of a value, as in `<your token>/g`, and behind the
@@ -138,7 +140,7 @@ HOLDS_A_KEY_BLOCK = "holds a private key block"
 # What of these is not found, for the run to print beside `secret_forms.LIMITS`.
 _QUERIES = (
     "In a query a value passes that reads as a variable ($NAME, $NAME!24, :name, @Name), begins as a regular"
-    " expression or with one of , ; ) ] ' \" ` | < > = & #, or stands behind \\?token\\= or &#38;token=."
+    " expression or with one of , ; ) ] ' \" ` | < > = & #, or stands behind &#38;token=."
 )
 _WIDE_TEXTS = "A URL, a query or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
@@ -291,7 +293,7 @@ def way_out(reason: str) -> str:
         return "; write it relative to the project, or with ~ in the place of the home folder"
     way = "; a placeholder is written <your token>, which passes"
     if reason == HOLDS_A_KEY_BLOCK:
-        # Its form is the BEGIN line, so the placeholder does not help below that.
+        # A line of the block is found, so a placeholder for part of the block does not help.
         way += " in the place of the whole block, its BEGIN and END lines too"
     return way
 
