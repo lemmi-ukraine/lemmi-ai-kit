@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: `branch-switch` counts untracked files right when `GIT_LITERAL_PATHSPECS` is set
+- **What:** the command Step 2 prints to count untracked files now starts `git --no-literal-pathspecs ls-files`, and the step says why.
+- **Why:** with `GIT_LITERAL_PATHSPECS` set, git read the pathspec `:/` as a file name, so the count was 0 however many untracked files there were (0 of 6 in a test repository, git 2.54) and Step 2 then chose the stash command that takes untracked files along. With the glob or the ignore-case setting beside it, git refused the command and the pipe still printed 0.
+- **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `tests/test_branch_switch_stash_scope_wording.py`, `docs/upstream-sync.toml`, both Core manifests (build stamp), `.ai/ai-changelog.md`, `CHANGELOG.md`.
+- **Affected workflows:** `branch-switch`, Step 2.
+- **Adopter action:** none.
+
 ### INFRA-MODIFIED: the README no longer says what a release brings
 - **What:** the README's section "What is new in 1.5.0" and its link in the first navigation line are gone. The section "Update" now links to the releases page, whose notes list the steps after an update, and the team part links to "Not verified" in the adoption guide. The release instructions no longer ask for such a section.
 - **Why:** the release notes on GitHub hold the same news, steps and limits, so the README kept a second copy that each release had to write again.
