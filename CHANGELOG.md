@@ -37,6 +37,20 @@ blocks.
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: the clean-up's `refs` counts more forms of a path from an initiative, and its gates stop for a link they cannot follow
+- **What:** in the script of `initiative-cleanup`,
+  - `refs` with a file of an initiative as the target also counts its path from the initiative with a mark glued before it (`_briefs/T4.md_`, `+briefs/T4.md`, a long dash or an arrow, also behind a word), behind several names that stand for folders (`S/L/briefs/T4.md`) and behind two slashes (`S//briefs/T4.md`). The path is read with its marks and without them, so a folder whose own name holds one (`_drafts/`) counts as before, and a file or a folder around the page of the name with its mark still counts as what the line means;
+  - `refs` asks the disk once a run about a name that may stand for a folder, not in each line that holds it;
+  - `refs`, `fundep` and `extraction` write out each control character of a line that they print (`\x1b`);
+  - `refs` and `fundep` say that they could not measure, exit 2, where the target is a link that leads into a folder this user may not open. Until now they passed a link that nothing names;
+  - a removed file without an ending, such as `scripts/run`, is taken for a file where git says it was one, so `refs` after the delete still counts its path from its initiative;
+  - behind a `cd`, a path written with two backslashes (`\\host\share`) is no longer asked of the disk, which on Windows asked that machine.
+- **Why:** follow-ups of the reviews of these gates. A log of 10,000 lines beside a folder `CI` took 155 s on a busy machine, and takes 8.5 s now; a page that glued a mark before a brief's path got a pass for a file that the next session is told to read; the sweep that follows a delete passed for a removed script without an ending; and a terminal acts on the control characters of a log.
+- **Limits:** in a page outside the initiative, `refs` still does not see a file's bare name, a folder two or more levels below its initiative by its path from there (`eval/W4`), a file that lies directly in the initiative's folder behind a name that stands for it (`S/run-log.md`), or the path from `.specs` with a mark glued before it (`_billing/briefs/T4.md_`). The script's `--help` has the list. The Windows case of `cd` is shown by a test that notes what is asked of the disk, not by a run on Windows.
+- **Files:** `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`, `tests/test_audit_cleanup_targets.py`, `docs/upstream-sync.toml`, both manifests of the orchestration pack
+- **Affected workflows:** `initiative-cleanup` (its `refs`, `fundep` and `extraction` gates).
+- **Adopter action:** none.
+
 ### INFRA-ADDED: a process map of every skill, and a page on changing steps
 - **What:** each skill's row in `manifest.toml` gains `phase`, and a workflow's row also `runs`, the skills it runs; new `[[phases]]` rows name the phases and new `[[gaps]]` rows the steps the kit does not have yet. `docs/process-map.md` is written from those rows by `uv run python -B tests/process_map.py` (`-B`, so the command leaves no bytecode in the Core pack), and a test fails when the page and the rows differ or a skill has no valid phase. `docs/changing-steps.md` says how a person, a team and the kit switch a pack or a skill off, add a step of their own or change one, on both hosts, and what does not work yet. The README's "How it works" links the map, and its "Documentation" table both pages.
 - **Why:** no page showed every step: on 2026-12-26, 31 of the 50 skills stood neither in the README's table nor in the `AGENTS.md` overview, and no page said which steps the kit lacks.
