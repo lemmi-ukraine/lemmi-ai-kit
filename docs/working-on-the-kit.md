@@ -389,8 +389,9 @@ a full run or a cold read's run found it, so the first full run on the integrate
 stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
 
 `uv run python -B tests/affected_tests.py [<base>]` prints the files of a targeted run. When your branch stands on another one that is not merged, `<base>` is that branch: without it the lower branch's files count as yours, and
-often force the whole suite. It follows a changed file to the tests that name or import it, step by step, but not through `cli.py`, which imports every command: a test that only starts the command line is not named. Nor is a
-test for a data file that only a program reads under a name no test says. Its log goes to standard error: the tip and whether its tree is clean, the base by name and commit, the commit of the script, and each file with the
+often force the whole suite. It follows a changed file to the tests that name or import it, step by step, but not through `cli.py`, which imports every command: a test that only starts the command line is not named when a
+module changes, only when `cli.py` itself does. Nor is a test that starts a command of two words, such as `lint body` for `body_lint.py`, since it holds no name of the module, nor a test for a data file
+that only a program reads under a name no test says. Search for those by hand. A changed skill also brings `tests/test_upstream_sync_notes.py`, and a bundled program the tests that name its folder. Its log goes to standard error: the tip and whether its tree is clean, the base by name and commit, the commit of the script, and each file with the
 reason. For a hand-over commit first, then keep the log with the run's own lines: put the pytest command of [AGENTS.md](../AGENTS.md) into `{ …; } > <scratch>/area.log 2>&1`.
 
 By hand, search `tests/` and `plugins/**/test_*.py` for each changed file's base name
@@ -710,8 +711,8 @@ These are the ways a mutation run or a planted control here read as proof while 
 - `PYTHONDONTWRITEBYTECODE=1 uv run pytest -n <half your cores> --dist loadfile` spreads whole test files over several processes, with one summary at the end; two tests of one file never run at the same time. Each run
   prints `<n> of <m> collected tests have a result` and turns red when one has none (`tests/conftest.py`). Do not write `-n auto` beside other work: it takes every core.
   Do not leave the variable out: `-B` does not reach the processes, and a cache file that one test leaves in `tests/fixtures/` turns `tests/test_publication_hygiene.py` red.
-  Start a suite in one part in the foreground or through the host's background option, never with `&`.
-  A bash script that starts the parts with `&` needs `set -m` at its top: without it each part ignores
+  Start a run in the foreground or through the host's background option, never with `&`.
+  A bash script that starts several pytest runs with `&` needs `set -m` at its top: without it each run ignores
   the interrupt signal, and so does each program a test starts. The interrupt test in
   `tests/test_check_pushed.py` failed in every such run until it set the signal itself: three tasks met
   it, and one recorded it as a timing test. When a test fails in every parallel run

@@ -66,7 +66,8 @@ uv run --locked --python 3.15 pytest                            # tests again, o
 The last one rebuilds `.venv` on Python 3.15, and the next plain `uv run` builds it again on
 3.11: to keep yours, set `UV_PROJECT_ENVIRONMENT` to a folder outside the repository for that
 one command. It takes about as long as the first test run, so before a pull request the tests that
-`uv run python -B tests/affected_tests.py` names are enough; CI runs the whole suite.
+`uv run python -B tests/affected_tests.py` names are enough; when it names none, run them all. CI runs the
+whole suite.
 
 **A pull request that changes a pack's files restamps that pack.** `publish-check` blocks any
 pack whose payload changed since the commit that set its version, so write one new version,

@@ -382,9 +382,9 @@ cost attached is the first one dropped.
   are on record where only a part of the tests would have run: in seven the chosen tests held the failing one, and
   the test of the eighth is always run today. One of the seven had shown only on GitHub; a setting in the tests now
   makes it show here too. Eleven faults planted on purpose showed six gaps; all are closed. So merge nothing before
-  `checks` and `newest-python` are green, and report both parts: `Tests here: affected area, <n> of <m> test files, 0
-  failed. Whole suite: not run here; checks and newest-python run it on the pull request.` Joined patches and a
-  release run the whole suite here.
+  `checks` and `newest-python` are green, and report both parts: `Tests here: the affected area, <n> tests in <a> of
+  <b> test files, 0 failed. The rest has NOT run yet: checks and newest-python run it in CI on the pull request. Look
+  at them before you merge.` Joined patches and a release run the whole suite here.
 - **The exception to running every gate: inside a batch of work, run them once on the first
   integrated tree and once on the final tree.** In between, a builder runs only the test files that
   read what it changed, and those include the tests that read every shipped file whenever it adds a
