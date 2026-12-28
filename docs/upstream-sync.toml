@@ -606,6 +606,7 @@ note = [
     "Local override, 2026-12-26 (open plans): references/review-dimensions.md asks in Dimension 4 whether another unfinished plan promised to leave a changed file alone (its search reads a linked .specs too), and in Dimension 5 whether each check reads the file its row speaks of; references/finding-format.md says a spec's reviews/ folder may be deleted with the spec, in place of is deleted. Re-apply on the next sync.",
     "Local override, 2026-12-26 (second run of a day): Step 2.9 names the task file with the number of the run and says that the findings below a refused --tasks file stand. Re-apply on the next sync.",
     "Local override, 2026-12-27 (Covered by trial, first half ended): references/dor-tables.md's `Covered by` row asks only whether each check the plan names for a risk row could fail, wherever the plan names it, and a row with no check, an accepted risk or a table with no such column raises nothing by itself; the row and references/finding-format.md date its trial from 2026-12-09. Re-apply on the next sync.",
+    "Local override, 2026-12-28 (finished plans): references/review-dimensions.md says in Dimension 4 how to tell a finished plan from an unfinished one: by the main branch in git log and git grep, not by the plan's status line, and unfinished when that does not tell. Re-apply on the next sync.",
 ]
 
 [[skills]]
