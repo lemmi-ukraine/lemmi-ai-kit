@@ -10,6 +10,33 @@ output.
 
 ---
 
+Take the sections that match your situation, more than one if more than one fits:
+
+| When | Read |
+|---|---|
+| you write a checker's positive and negative fixtures, a redactor's or secret detector's above all | [§1](#1-a-negative-fixture-must-resemble-the-target-and-still-pass) |
+| your checker has a pure part and a part that reads an external system, or you type its fixture data by hand | [§2](#2-the-probe-certifies-the-half-you-pointed-it-at--usually-the-wrong-half) |
+| you pin a fixture to a file a fix will change, write a word list and its fixture together, or check a written file against its writer | [§3](#3-two-ways-a-fixture-silently-comes-to-agree-with-its-author) |
+| a file lints clean and the checker opens only files that carry a marker, or a failed run exits 0 | [§4](#4-a-marker-gated-checker-returns-a-silent-zero-for-the-files-it-never-opened) |
+| your tool matches source text, reads a list another tool wrote or prints line numbers (line endings, odd white space, paths) | [§5](#5-a-tool-that-matches-source-text-must-normalise-line-endings-first) |
+| you search for a thing a person named | [§6](#6-a-compound-pattern-encodes-two-guesses-at-once-and-fails-silently-while-returning-results) |
+| your check takes two or more roots and `probe_checker.py` must probe it | [§7](#7-fixtures-must-be-files-so-a-multi-root-check-can-only-probe-one-root) |
+| `probe_checker.py` reports over-matching, or your checker prints a count or a summary line | [§8](#8-the-probes-counting-unit-is-output-lines-and-a-mismatch-accuses-the-innocent-party) |
+| a test sets inputs by hand, counts sum suspiciously exactly, or a hand run and the probe disagree | [§9](#9-a-fixture-must-model-the-real-confounder-not-a-stub-of-it) |
+| your guard runs `grep` or `git` and reads its exit code or count, or the shell may rewrite an argument | [§10](#10-a-shell-tool-that-cannot-parse-its-pattern-exits-2-and-rc--0-reads-as-no-match) |
+| a script replaces text in a file (CRLF, a second run, hand-wrapped prose) | [§11](#11-a-scripted-replacement-spliced-into-a-crlf-file-silently-makes-it-mixed-ending) |
+| on Windows, `git apply` outside a repository or Python's `write_text` writes files | [§11a](#11a-two-windows-writers-turn-an-lf-file-into-crlf-without-a-sign) |
+| your checker scans one span of a file (a block, a section, a command's lines) | [§12](#12-a-probe-certifies-the-matcher-never-the-region) |
+| your pattern can hit text that only mentions the thing (a documented absence, a comment) | [§13](#13-a-checker-keyed-on-text-cannot-tell-a-mention-from-a-use) |
+| you compare names between two sets and are about to act on the first count | [§14](#14-a-probe-tests-detection-not-normalisation) |
+| you sweep prose for a stale phrase, or check that numbers are carried over | [§15](#15-two-sweeps-that-cannot-see-what-they-certify-the-wrap-and-the-number) |
+| you change a guard, a refusal or code that imitates another program, and must prove its verdicts and its tests | [§16](#16-a-replay-tests-a-guards-verdicts-a-mutant-tests-its-tests) |
+| a guard relies on a scope, order, count or uniqueness rule, compares lists or records, or writes a baseline | [§17](#17-every-behaviour-a-guard-relies-on-needs-a-plant-that-only-that-behaviour-catches) |
+| your scan walks files or links, parses by hand, matches by pattern or compares signatures, and reads clean | [§18](#18-more-shapes-that-read-clean-while-blind-each-needing-a-plant-of-its-own) |
+| you rebase onto a moved fixture or layout, or fix commits below the tip | [§19](#19-a-rebase-and-fixes-found-after-the-commits-are-built) |
+
+---
+
 ## 1. A negative fixture must RESEMBLE the target and still pass
 
 "Something unrelated" proves nothing. The negative's whole job is to sit one step away from the
