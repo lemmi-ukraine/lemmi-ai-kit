@@ -53,6 +53,11 @@ skill, each registered by hand in step 4 below — there is no repeat form, and
 passing `--skill` twice is refused with exit 2. `--author` is a bare string
 (`--author "Some Team"`), paired with `--author-url`.
 
+**Keep the pack name to 15 letters.** `new-pack` takes a longer one, but the process map's
+command in step 4 stops on it: the map gives the pack's name a column of that width. Choose a
+shorter name, or raise `_LABEL_WIDTH` in `tests/process_map.py`, which widens that column in
+every box of the map.
+
 ### What the two manifests actually contain
 
 You will read both files in step 1 of registration, and they do **not** share a
@@ -124,7 +129,7 @@ tooling cannot see.
 | 1 | `.claude-plugin/marketplace.json` | an entry with `"source": "./plugins/<pack>"` — a bare string |
 | 2 | `.agents/plugins/marketplace.json` | the same pack with `"source": {"source": "local", "path": "./plugins/<pack>"}`, plus `policy` and `category` |
 | 3 | `plugins/core/src/lemmi_ai_kit/manifest.py` | the pack name in `Pack`, `PACKS` and `PACK_PLUGIN_NAMES`; and the pack's **profile**, which is its own name, in `PROFILES` (`pack_for_profile()` needs no edit) |
-| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill), the profile from step 3, `invocation` and `summary` |
+| 4 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | one `[[skills]]` entry per skill, each with `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill), the profile from step 3, `phase` (one of the `[[phases]]` ids; a workflow also gets `runs`), `invocation` and `summary`; then run `uv run python -B tests/process_map.py`, which puts the skills on the process map, `docs/process-map.md` |
 | 5 | `docs/upstream-sync.toml` | one row per skill, **sorted by name**, each with an explicit `upstream` (`""` when there is no counterpart) and a `direction` (`"kit-origin"` when `upstream` is empty) |
 | 6 | `README.md` | the skill counts |
 | 7 | `tests/test_upstream_sync.py` | each `kit-origin` skill: one line in the pinned set of `test_the_kit_origin_set_is_the_measured_one` |

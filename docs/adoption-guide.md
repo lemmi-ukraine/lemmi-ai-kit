@@ -1247,6 +1247,8 @@ To leave the kit, follow
 
 ## 8. Your project's own skills, on both hosts
 
+How such a skill becomes a step of your work: [Switch off, add or change a step](changing-steps.md#add-a-step-of-your-own).
+
 The kit's skills stay in the plugin; do not copy them into your repository. Skills you
 write for your own project are the opposite case: they belong in the repository, and the
 two hosts look for them in different folders. Claude Code reads

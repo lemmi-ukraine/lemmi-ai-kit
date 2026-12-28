@@ -4,13 +4,58 @@
 # id: a stable registry id, never reused. LAK-S + 3 digits for a skill, LAK-C + 3 digits for a
 #   support-CLI subcommand. A rename keeps the id and lists the old name in `aliases`.
 # aliases: other names this entity answered to (a list, empty when none).
+# phase: one of the ids in the [[phases]] rows; it places the skill on docs/process-map.md.
+# runs: on a workflow only, the skills it runs ([] for none).
+# [[phases]] rows: in the order of the map. aside: beside the line of arrows. loop: it takes from the first and leads back to the second.
+# [[gaps]] rows below the skills: the steps the kit does not have.
 # [[commands]] rows below the skills: one per subcommand of the support CLI.
+
+[[phases]]
+id = "shape"
+question = "Is this the right thing to build?"
+
+[[phases]]
+id = "plan"
+question = "What exactly, and how will we know that it works?"
+
+[[phases]]
+id = "build"
+question = "Write the code and its tests."
+
+[[phases]]
+id = "review"
+question = "What do other eyes see in a branch or pull request?"
+
+[[phases]]
+id = "close"
+question = "Is the task done, and what did it teach us?"
+
+[[phases]]
+id = "release"
+question = "May this version go out?"
+
+[[phases]]
+id = "operate"
+question = "Does it work for real users?"
+
+[[phases]]
+id = "learn"
+aside = true
+loop = ["close", "plan"]
+question = "Which lessons become rules and skills for the next task?"
+
+[[phases]]
+id = "support"
+aside = true
+question = "What helps in every phase?"
 
 [[skills]]
 name = "kit-setup"
 id = "LAK-S001"
 aliases = []
 profile = "core"
+phase = "support"
+runs = []
 invocation = "user"
 summary = "Seed or refresh project-owned AGENTS.md/CLAUDE.md/.ai files from plugin templates, placeholders filled from the detected project"
 
@@ -19,6 +64,7 @@ name = "commit-message"
 id = "LAK-S002"
 aliases = []
 profile = "core"
+phase = "close"
 invocation = "user"
 summary = "Generate conventional commit messages from the working diff"
 
@@ -27,6 +73,7 @@ name = "branch-switch"
 id = "LAK-S003"
 aliases = []
 profile = "core"
+phase = "support"
 invocation = "user"
 summary = "Safely stash, switch branch, and re-apply with conflict detection"
 
@@ -35,6 +82,8 @@ name = "spec-driven-dev"
 id = "LAK-S004"
 aliases = []
 profile = "core"
+phase = "plan"
+runs = ["test-planner", "plan-critic"]
 invocation = "user"
 summary = "Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates"
 
@@ -43,6 +92,7 @@ name = "test-planner"
 id = "LAK-S005"
 aliases = []
 profile = "core"
+phase = "plan"
 invocation = "user"
 summary = "Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR"
 
@@ -51,6 +101,8 @@ name = "post-task-review"
 id = "LAK-S006"
 aliases = []
 profile = "core"
+phase = "close"
+runs = ["task-learnings", "ai-changelog", "ai-improvement-tracker"]
 invocation = "user"
 summary = "Post-task review pipeline: blast radius, code review, documentation impact, learnings extraction, and a mandatory close self-challenge"
 
@@ -59,6 +111,8 @@ name = "learning-consolidator"
 id = "LAK-S007"
 aliases = []
 profile = "core"
+phase = "learn"
+runs = ["hypothesis-validator", "skill-creator", "skill-reviewer", "ai-changelog", "ai-improvement-tracker", "consolidation-critic"]
 invocation = "user"
 summary = "Periodically drain the learnings store's intake into rules, skills, READMEs, and comments"
 
@@ -67,6 +121,7 @@ name = "session-retrospective"
 id = "LAK-S008"
 aliases = []
 profile = "core"
+phase = "learn"
 invocation = "user"
 summary = "Analyze Claude Code session history for behavioral patterns and workflow friction"
 
@@ -75,6 +130,7 @@ name = "product-brief"
 id = "LAK-S009"
 aliases = []
 profile = "core"
+phase = "shape"
 invocation = "user"
 summary = "Shape a product idea into a team-readable task brief with assumption challenges and UX content"
 
@@ -83,6 +139,7 @@ name = "requirements-review"
 id = "LAK-S010"
 aliases = []
 profile = "core"
+phase = "shape"
 invocation = "user"
 summary = "Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts"
 
@@ -91,6 +148,7 @@ name = "test-case-review"
 id = "LAK-S011"
 aliases = []
 profile = "core"
+phase = "plan"
 invocation = "user"
 summary = "Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts"
 
@@ -99,6 +157,7 @@ name = "release-readiness"
 id = "LAK-S012"
 aliases = []
 profile = "core"
+phase = "release"
 invocation = "user"
 summary = "Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides"
 
@@ -107,6 +166,7 @@ name = "plan-critic"
 id = "LAK-S013"
 aliases = []
 profile = "core"
+phase = "plan"
 invocation = "internal"
 summary = "Self-review specs and plans for gaps before presenting them"
 
@@ -115,6 +175,7 @@ name = "task-learnings"
 id = "LAK-S014"
 aliases = []
 profile = "core"
+phase = "close"
 invocation = "internal"
 summary = "Extract and record project learnings after task completion"
 
@@ -123,6 +184,7 @@ name = "ai-changelog"
 id = "LAK-S015"
 aliases = []
 profile = "core"
+phase = "close"
 invocation = "internal"
 summary = "Append structured entries to the AI infrastructure changelog"
 
@@ -131,6 +193,7 @@ name = "consolidation-critic"
 id = "LAK-S016"
 aliases = []
 profile = "core"
+phase = "learn"
 invocation = "internal"
 summary = "Adversarial gate on a consolidation plan before it executes: challenges every promotion, archive and new-skill proposal, and audits that no drained entry lost its knowledge"
 
@@ -139,6 +202,7 @@ name = "hypothesis-validator"
 id = "LAK-S017"
 aliases = []
 profile = "core"
+phase = "learn"
 invocation = "internal"
 summary = "Close the improvement-hypothesis loop: window guardrail, evidence for and against, CONFIRMED/REFUTED/INCONCLUSIVE/SUPERSEDED verdicts, a ledger-state report each pass (terminal entries stay put; no archive) and meta-synthesis"
 
@@ -147,6 +211,7 @@ name = "ai-improvement-tracker"
 id = "LAK-S018"
 aliases = []
 profile = "core"
+phase = "close"
 invocation = "internal"
 summary = "Record testable improvement hypotheses for AI infrastructure changes"
 
@@ -155,6 +220,7 @@ name = "ai-docs-lookup"
 id = "LAK-S019"
 aliases = []
 profile = "core"
+phase = "support"
 invocation = "auto"
 summary = "Fetch official AI provider docs before answering questions about model internals"
 
@@ -163,6 +229,7 @@ name = "skill-creator"
 id = "LAK-S020"
 aliases = []
 profile = "skill-authoring"
+phase = "learn"
 invocation = "user"
 summary = "Interactive guide for building new Claude Code skills"
 
@@ -171,6 +238,8 @@ name = "skill-creation-workflow"
 id = "LAK-S021"
 aliases = []
 profile = "skill-authoring"
+phase = "learn"
+runs = ["skill-researcher", "skill-creator", "skill-reviewer", "skill-content-reviewer", "ai-changelog", "ai-improvement-tracker"]
 invocation = "user"
 summary = "Research-backed skill creation pipeline (research, build, structural and content review)"
 
@@ -179,6 +248,7 @@ name = "skill-reviewer"
 id = "LAK-S022"
 aliases = []
 profile = "skill-authoring"
+phase = "learn"
 invocation = "user"
 summary = "Audit skills against the Agent Skills spec and determine workflow placement"
 
@@ -187,6 +257,7 @@ name = "skill-researcher"
 id = "LAK-S023"
 aliases = []
 profile = "skill-authoring"
+phase = "learn"
 invocation = "internal"
 summary = "Deep domain research producing a brief for skill creation"
 
@@ -195,6 +266,7 @@ name = "skill-content-reviewer"
 id = "LAK-S024"
 aliases = []
 profile = "skill-authoring"
+phase = "learn"
 invocation = "internal"
 summary = "Verify skill content quality against its research brief"
 
@@ -203,6 +275,7 @@ name = "research-source-planner"
 id = "LAK-S025"
 aliases = []
 profile = "research"
+phase = "shape"
 invocation = "user"
 summary = "Build a deduplicated, single-owner source manifest before parallel research"
 
@@ -211,6 +284,7 @@ name = "research-source-claim"
 id = "LAK-S026"
 aliases = []
 profile = "research"
+phase = "shape"
 invocation = "user"
 summary = "Consumer protocol for fan-out agents: work only your assigned manifest sources"
 
@@ -219,6 +293,8 @@ name = "parallel-deep-research"
 id = "LAK-S027"
 aliases = []
 profile = "research"
+phase = "shape"
+runs = ["research-source-planner", "research-source-claim"]
 invocation = "user"
 summary = "One-command parallel deep research with disjoint source ownership and a cited report"
 
@@ -227,6 +303,8 @@ name = "orchestrate"
 id = "LAK-S028"
 aliases = []
 profile = "orchestration"
+phase = "build"
+runs = ["plan-critic", "stacked-pr-planner", "branch-diff-review", "pr-review-concise", "pr-comment-resolver"]
 invocation = "user"
 summary = "Orchestrator mode: decompose, delegate to native/external workers (codex, cursor-agent, grok), verify, synthesize"
 
@@ -235,6 +313,7 @@ name = "agent-delegate"
 id = "LAK-S029"
 aliases = []
 profile = "orchestration"
+phase = "build"
 invocation = "user"
 summary = "Delegate one scoped, verified task to a named worker (codex, cursor, grok, deep-reasoner, fast-worker)"
 
@@ -243,6 +322,8 @@ name = "scout-review"
 id = "LAK-S030"
 aliases = []
 profile = "orchestration"
+phase = "review"
+runs = []
 invocation = "user"
 summary = "DoorDash-style three-stage review: cheap lead scout, strong deep reviewers, adversarial disprove-it pass (fable or opus combo)"
 
@@ -251,6 +332,7 @@ name = "parallel-session-safety"
 id = "LAK-S031"
 aliases = []
 profile = "orchestration"
+phase = "build"
 invocation = "auto"
 summary = "One-tree/many-writers coordination: file-ownership partitioning, shared-artifact collisions, verify-don't-reapply, and why a suite verdict is untrustworthy in a contended checkout"
 
@@ -259,6 +341,8 @@ name = "initiative-cleanup"
 id = "LAK-S032"
 aliases = []
 profile = "orchestration"
+phase = "close"
+runs = ["plan-critic", "task-learnings", "ai-changelog", "ai-improvement-tracker"]
 invocation = "user"
 summary = "Retire a finished initiative's artifacts safely: per-file partition and exhaustiveness census, artifact-kind classification, evidence and reference gates before any delete, and a self-review gate"
 
@@ -267,6 +351,7 @@ name = "branch-diff-review"
 id = "LAK-S033"
 aliases = []
 profile = "orchestration"
+phase = "review"
 invocation = "user"
 summary = "Review a branch's committed diff against its base and emit a findings report: gates with exit codes and scope, explicit not-reviewed section, and per-finding verification that bans re-rating from judgment"
 
@@ -275,6 +360,7 @@ name = "pr-comment-resolver"
 id = "LAK-S034"
 aliases = []
 profile = "orchestration"
+phase = "review"
 invocation = "user"
 summary = "Resolve reviewer comments in the layer that owns the code: per-thread verdict, owning-layer lookup by introducing commit, backup tags and preflight before any authorized cascade"
 
@@ -283,6 +369,7 @@ name = "pr-review-concise"
 id = "LAK-S035"
 aliases = []
 profile = "orchestration"
+phase = "review"
 invocation = "user"
 summary = "Adversarially review a pull request under an enforced comment-length budget: severity-labelled inline findings routed to the PR that owns the code, posted in one atomic call"
 
@@ -291,6 +378,7 @@ name = "initiative-planner"
 id = "LAK-S036"
 aliases = []
 profile = "orchestration"
+phase = "plan"
 invocation = "user"
 summary = "Plan an initiative of several slices before work starts: level-1 charter (PDR or ADR), typed slice decomposition, derived concurrency, capability-tier routing, and the operator-only blockers"
 
@@ -299,6 +387,7 @@ name = "stacked-pr-planner"
 id = "LAK-S037"
 aliases = []
 profile = "orchestration"
+phase = "plan"
 invocation = "user"
 summary = "Plan branch/PR topology before the first commit: classify each deliverable by risk class and review lane, assign it to exactly one layer, emit a checkable layer table with re-plan triggers"
 
@@ -307,6 +396,7 @@ name = "python-conventions"
 id = "LAK-S038"
 aliases = []
 profile = "python"
+phase = "build"
 invocation = "auto"
 summary = "Python coding conventions (one class per file, typed models, DI at boundaries)"
 
@@ -315,6 +405,7 @@ name = "vertical-slice"
 id = "LAK-S039"
 aliases = []
 profile = "core"
+phase = "build"
 invocation = "auto"
 summary = "Vertical slice architecture patterns for feature-oriented codebases"
 
@@ -323,6 +414,7 @@ name = "test-conventions"
 id = "LAK-S040"
 aliases = []
 profile = "python"
+phase = "build"
 invocation = "auto"
 summary = "Testing conventions: Testcontainers integration tests, fakes only at sanctioned seams, test-first red then green"
 
@@ -331,6 +423,7 @@ name = "analyze-logs"
 id = "LAK-S041"
 aliases = []
 profile = "core"
+phase = "operate"
 invocation = "user"
 summary = "Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation"
 
@@ -339,6 +432,7 @@ name = "metric-validity-check"
 id = "LAK-S042"
 aliases = []
 profile = "core"
+phase = "operate"
 invocation = "user"
 summary = "Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT"
 
@@ -347,6 +441,7 @@ name = "flow-mapping"
 id = "LAK-S043"
 aliases = []
 profile = "core"
+phase = "support"
 invocation = "user"
 summary = "Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings"
 
@@ -355,6 +450,8 @@ name = "prior-art-review"
 id = "LAK-S044"
 aliases = []
 profile = "prior-art"
+phase = "learn"
+runs = ["practice-inventory", "practice-fit", "extension-plan", "rescan-compare", "plan-critic"]
 invocation = "user"
 summary = "Analyse an outside source (a repository, its latest N releases, a local agent harness or an article) against this kit or project, or a team's own skills against the installed kit: inventory every practice, judge each on cited evidence, and write the extension plan with what not to copy, in one capped run of sub-agents"
 
@@ -363,6 +460,7 @@ name = "practice-inventory"
 id = "LAK-S045"
 aliases = []
 profile = "prior-art"
+phase = "learn"
 invocation = "user"
 summary = "Acquire an outside source safely, take its census by host surface, map and partition it, and write one cited row per mechanism with its kind, carrier and evidence grade"
 
@@ -371,6 +469,7 @@ name = "practice-fit"
 id = "LAK-S046"
 aliases = []
 profile = "prior-art"
+phase = "learn"
 invocation = "user"
 summary = "Judge each inventoried practice against the target: kit status read at a cited line, an action with its reason, and a catalogue a checker script holds to the verdict rules"
 
@@ -379,6 +478,7 @@ name = "extension-plan"
 id = "LAK-S047"
 aliases = []
 profile = "prior-art"
+phase = "learn"
 invocation = "user"
 summary = "Turn a checked catalogue into the extension plan: one page the owner reads first, tiered suggestions that cover every planning row, what not to copy and why, and the next session's prompt"
 
@@ -387,6 +487,7 @@ name = "rescan-compare"
 id = "LAK-S048"
 aliases = []
 profile = "prior-art"
+phase = "learn"
 invocation = "user"
 summary = "Rescan a source analysed before, or take a repository's latest N releases: the delta between two pins, or a blind run scored against the earlier findings for recall and precision with a planted control"
 
@@ -395,6 +496,7 @@ name = "team-progress"
 id = "LAK-S049"
 aliases = []
 profile = "core"
+phase = "support"
 invocation = "user"
 summary = "Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page"
 
@@ -403,8 +505,64 @@ name = "team-docs"
 id = "LAK-S050"
 aliases = []
 profile = "core"
+phase = "support"
 invocation = "user"
 summary = "Add or change a doc a whole team shares, after a search for one that exists and a check of its facts against the code, each change through one pull request after a yes; name the docs that may be out of date"
+
+[[gaps]]
+id = "ui-design"
+phase = "plan"
+until = "Draw the screens with your design tool and your own skill, and link them in the spec. product-brief writes the words on the screen, nothing else."
+
+[[gaps]]
+id = "architecture-record"
+phase = "plan"
+until = "initiative-planner writes one for a technical initiative, as its charter. For any other lasting decision keep a page of its own, for example in docs/adr/; in a team project, team-docs writes such pages."
+
+[[gaps]]
+id = "code-conventions"
+phase = "build"
+until = "Only Python has a pack. For another language, write the rules under Project rules in AGENTS.md."
+
+[[gaps]]
+id = "code-security"
+phase = "review"
+until = "Run a security check of the finished code yourself: your pipeline's scanner, or Claude Code's /security-review (not tried with the kit). plan-critic asks about security in the plan only."
+
+[[gaps]]
+id = "ci-build"
+phase = "release"
+until = "Your own pipeline builds and tests. The kit leaves this to you on purpose."
+
+[[gaps]]
+id = "data-change"
+phase = "release"
+until = "Write the change to stored data and the way back in the spec, try both on a copy of the real data, and let a person run it. plan-critic asks for the way back; no skill tries it."
+
+[[gaps]]
+id = "deployment"
+phase = "release"
+until = "Your own pipeline or a person deploys, with the way back written down first. The kit leaves this to you on purpose; release-readiness only says whether a version may go out."
+
+[[gaps]]
+id = "monitoring"
+phase = "operate"
+until = "Set alerts and backups in your platform, and name in the spec what you will watch. plan-critic asks about logs and metrics; no skill reads them live."
+
+[[gaps]]
+id = "incident-response"
+phase = "operate"
+until = "Keep one page of your own: who is called, how to stop the damage, who looks back afterwards. analyze-logs finds the cause and ends with a bug task."
+
+[[gaps]]
+id = "dependency-updates"
+phase = "operate"
+until = "Let a bot open the updates, and let a person judge each one like any other change. No skill reads security notices."
+
+[[gaps]]
+id = "product-retirement"
+phase = "operate"
+until = "Plan it with spec-driven-dev: users, data, contracts. The kit leaves this to you on purpose; initiative-cleanup retires plans, not products."
 
 [[commands]]
 name = "scaffold"

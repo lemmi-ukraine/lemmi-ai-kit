@@ -3363,9 +3363,11 @@ def _registration_steps(
         (
             f"{assets}/manifest.toml",
             "one [[skills]] entry per skill in the pack, each with `name`, `profile` "
-            "(the pack's, from the step above), `invocation` and `summary`, and with `id` "
+            "(the pack's, from the step above), `phase` (one of the [[phases]] ids; a workflow "
+            "also gets `runs`), `invocation` and `summary`, and with `id` "
             "(the next free LAK-Snnn, never reused) and `aliases` (a list, empty for a "
-            "new skill)",
+            "new skill); then run `uv run python -B tests/process_map.py`, which puts "
+            "the skills on the process map, docs/process-map.md",
         ),
         (
             "docs/upstream-sync.toml",

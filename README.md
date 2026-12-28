@@ -250,6 +250,7 @@ flowchart LR
 | Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
 
+The [process map](docs/process-map.md) shows every phase and every skill, and what the kit does not have.
 The skills stay in the plugin; [what they write](#set-up-a-project) stays in your repository.
 
 ## Choose a workflow
@@ -489,6 +490,8 @@ skill and your files.
 |---|---|
 | Put the kit into a repository, above all one that has rules already | [Adoption guide](docs/adoption-guide.md) |
 | Know what a workflow does and what you get from it | [Workflows, one by one](docs/workflows.md) |
+| See all phases, workflows and skills on one page, and what the kit does not have | [Process map](docs/process-map.md) |
+| Switch a pack or a skill off, add a step of your own, or change one | [Switch off, add or change a step](docs/changing-steps.md) |
 | Set up, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) |
 | Share rules among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) |
 | Get a short answer to one question | [FAQ](docs/faq.md) |
