@@ -2184,10 +2184,10 @@ def test_the_lines_the_readme_and_the_docstring_quote_are_the_lines_the_update_a
 # base commit's hook before its first edit: with no line of ours these bytes must not move.
 _BEFORE_SETTINGS = {
     "no file": "",
-    "on, due by count": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
-    "on, due by age": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 3 entries, last drain 9 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
+    "on, due by count": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
+    "on, due by age": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 3 entries, last drain 9 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
     "switch broken": '{"systemMessage": "drain-nudge hook: .ai/drain-nudge-hook.json is not usable (enabled must be true or false); the store was not checked this session. Fix the file, or delete it to switch the hook off."}',
-    "release only": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
+    "release only": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
 }
 # Each project: entries, days since the last drain, the switch file, the team's file.
 _TC01_PROJECTS: dict[str, tuple[int, int, str | None, str | None]] = {
