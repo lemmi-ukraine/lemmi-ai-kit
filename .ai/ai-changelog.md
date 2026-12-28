@@ -12,6 +12,12 @@
 
 ## 2026-12-27
 
+### INFRA-MODIFIED: `audit-skills` prints each SKILL.md's lines and characters
+- **What:** `audit-skills` prints one INFO line for each SKILL.md: its lines as `wc -l` counts them and its characters (of the text as read, so no byte-order mark and no CR of a CRLF ending). It is information only: there is no new cap, and no exit code or finding count changes.
+- **Why:** a page at the 500-line cap could still grow, and the audit printed a size only for a page over the cap. When this was built, 13 of the kit's 50 skill pages stood at 498 to 500 lines, with 21,002 to 44,486 characters.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_checks.py`, `tests/test_cli.py`
+- **Affected workflows:** every skill that runs `audit-skills`: its INFO section has one more line for each skill.
+
 ### SKILL-MODIFIED: plan-critic no longer remarks on a risk that names no check
 - **What:** In `references/dor-tables.md` the `Covered by` row keeps only its second question, whether each check the plan names for a risk row could fail if its mitigation broke, read wherever the plan names it; a row with no check, an accepted risk and a table with no such column raise no finding by themselves. The row's trial date is 2026-12-09, and `references/finding-format.md` says why.
 - **Why:** The first question's trial found 0 real gaps in 5 findings over the first five reviews that raised it (3 true but idle, 2 noise; one reader), and the owner ended it on 2026-12-27 (`plan-critic-design-gate-rules`, point 9).
