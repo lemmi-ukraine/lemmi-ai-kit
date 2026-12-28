@@ -1,4 +1,4 @@
-"""Tests of the small count and the git settings in `tests/conftest.py`.
+"""Tests of `tests/affected_tests.py`, and of the small count and the git settings in `tests/conftest.py`.
 
 The count and the settings run in a child pytest over a planted suite that gets a copy of the real
 `tests/conftest.py`, once in one process and once side by side with `-n 2 --dist loadfile`, and the
@@ -13,6 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import affected_tests
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -267,3 +268,390 @@ def test_the_tests_read_no_git_settings_of_the_user(tmp_path: Path) -> None:
     assert settings == [
         "SETTINGS ['maintenance.auto false', 'user.useconfigonly true']"
     ], run.tail()
+
+
+# The area: `choose` on planted trees, the script in a planted repository, and `choose` on the real tree.
+
+_PACKAGE = "plugins/core/src/lemmi_ai_kit"
+_HELPER = (
+    "import helper_names\n\n\ndef test_it() -> None:\n    assert helper_names.NAMES\n"
+)
+
+
+def _area(
+    changed: list[str], sources: dict[str, str], modules: dict[str, str] | None = None
+) -> tuple[dict[str, str], str]:
+    return affected_tests.choose(changed, sources, sources | (modules or {}))
+
+
+def test_a_changed_test_its_readers_and_the_tests_of_a_helper_that_names_it_are_chosen() -> (
+    None
+):
+    sources = {
+        "tests/test_alpha.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_reader.py": "TEXT = (HERE / 'test_alpha.py').read_text()\n",
+        "tests/helper_names.py": "NAMES = ['test_alpha']\n",
+        "tests/test_through_helper.py": _HELPER,
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, summary = _area(["tests/test_alpha.py"], sources)
+
+    assert chosen == {
+        "tests/test_alpha.py": "changed",
+        "tests/test_reader.py": "names test_alpha",
+        "tests/test_through_helper.py": "names helper_names",
+    }
+    assert summary == "affected area: 3 of 4 test files; 1 are left to the pipeline"
+
+
+def test_a_module_is_found_by_its_file_name_its_command_and_what_imports_it() -> None:
+    modules = {
+        f"{_PACKAGE}/alpha_lint.py": "def lint() -> None:\n    pass\n",
+        f"{_PACKAGE}/beta_board.py": "from lemmi_ai_kit import alpha_lint\n",
+        f"{_PACKAGE}/gamma_view.py": "from lemmi_ai_kit.beta_board import show\n",
+        f"{_PACKAGE}/cli.py": "from lemmi_ai_kit import alpha_lint, gamma_view\n",
+    }
+    sources = {
+        "tests/test_by_file.py": "PATH = 'plugins/core/src/lemmi_ai_kit/alpha_lint.py'\n",
+        "tests/test_by_command.py": "run(['lemmi-ai-kit', 'alpha-lint'])\n",
+        "tests/test_by_board.py": "BOARD = 'beta_board'\n",
+        "tests/test_by_view.py": "from lemmi_ai_kit import gamma_view\n",
+        "tests/test_by_cli.py": "from lemmi_ai_kit import cli\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area([f"{_PACKAGE}/alpha_lint.py"], sources, modules)
+
+    assert chosen == {
+        "tests/test_by_board.py": "names beta_board",
+        "tests/test_by_command.py": "names alpha-lint",
+        "tests/test_by_file.py": "names alpha_lint.py",
+        "tests/test_by_view.py": "imports gamma_view",
+    }
+
+
+def test_a_skill_page_brings_its_tests_the_marked_ones_and_the_commit_message_test() -> (
+    None
+):
+    page = "plugins/core/skills/planted-skill/references/steps.md"
+    sources = {
+        "tests/test_skill.py": "SKILL = 'planted-skill'\n",
+        "tests/test_surface.py": "import pytest\n\npytestmark = pytest.mark.whole_surface\n",
+        "tests/test_commit_message_hygiene.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_skill_script_tests.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area([page], sources)
+
+    assert chosen == {
+        "tests/test_commit_message_hygiene.py": "reads the commit messages",
+        "tests/test_skill.py": "names planted-skill",
+        "tests/test_skill_script_tests.py": "starts the tests inside the packs",
+        "tests/test_surface.py": "reads every shipped file",
+    }
+
+
+def test_a_page_that_no_test_names_gives_only_the_marked_tests() -> None:
+    sources = {
+        "tests/test_surface.py": "import pytest\n\npytestmark = pytest.mark.whole_surface\n",
+        "tests/test_skill_script_tests.py": "def test_one() -> None:\n    pass\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    chosen, _ = _area(["docs/a-new-page.md"], sources)
+
+    assert chosen == {"tests/test_surface.py": "reads every shipped file"}
+
+
+_WHOLE = [
+    ("pyproject.toml", "shared set-up changed"),
+    ("uv.lock", "shared set-up changed"),
+    (".python-version", "shared set-up changed"),
+    (".github/workflows/ci.yaml", "shared set-up changed"),
+    ("tests/conftest.py", "shared set-up changed"),
+    ("tests/affected_tests.py", "shared set-up changed"),
+    ("tests/helper_names.py", "shared set-up changed"),
+    ("plugins/_template/PACK_README.md", "shared set-up changed"),
+    ("plugins/core/hooks/new-table.json", "no test names"),
+    (f"{_PACKAGE}/lonely.py", "no test names"),
+]
+
+
+@pytest.mark.parametrize(
+    ("changed", "reason"), _WHOLE, ids=[case for case, _ in _WHOLE]
+)
+def test_what_the_script_cannot_follow_runs_the_whole_suite(
+    changed: str, reason: str
+) -> None:
+    # Each changed file is named by a test, but for the two that no test names, so only the rule
+    # for shared set-up keeps the others out of an area.
+    sources = {
+        "tests/test_names_all.py": "\n".join(
+            [*(f"# {case}" for case, _ in _WHOLE if "no test names" not in _), "pass"]
+        ),
+        "tests/helper_names.py": "NAMES = []\n",
+        "tests/test_surface.py": "import pytest\n\npytestmark = pytest.mark.whole_surface\n",
+    }
+    modules = {f"{_PACKAGE}/lonely.py": "def alone() -> None:\n    pass\n"}
+
+    chosen, summary = _area([changed], sources, modules)
+
+    assert chosen == {}
+    assert summary.startswith(f"whole suite: {reason}"), summary
+
+
+def test_nothing_changed_runs_the_whole_suite() -> None:
+    chosen, summary = _area([], {"tests/test_one.py": "pass\n"})
+
+    assert chosen == {}
+    assert summary == "whole suite: nothing changed against the base"
+
+
+def test_a_module_reached_through_another_that_no_test_names_runs_the_whole_suite() -> (
+    None
+):
+    modules = {
+        f"{_PACKAGE}/delta_tables.py": "def table() -> None:\n    pass\n",
+        f"{_PACKAGE}/beta_board.py": "from lemmi_ai_kit.delta_tables import table\n",
+    }
+    sources = {"tests/test_tables.py": "from lemmi_ai_kit import delta_tables\n"}
+
+    chosen, summary = _area([f"{_PACKAGE}/delta_tables.py"], sources, modules)
+
+    assert chosen == {}
+    assert summary == f"whole suite: no test names {_PACKAGE}/beta_board.py"
+
+
+def test_a_test_file_that_another_imports_brings_the_importer_and_a_data_file_its_loader() -> (
+    None
+):
+    sources = {
+        "tests/test_assets.py": "FORBIDDEN = ['a']\n",
+        "tests/test_commit_message_hygiene.py": "from test_assets import FORBIDDEN\n",
+        "tests/test_counts.py": "from lemmi_ai_kit.catalog import load_catalog\n",
+        "tests/test_bystander.py": "def test_one() -> None:\n    pass\n",
+    }
+
+    importer, _ = _area(["tests/test_assets.py"], sources)
+    loader, _ = _area([f"{_PACKAGE}/assets/catalog.toml"], sources)
+
+    assert importer["tests/test_commit_message_hygiene.py"] == "imports test_assets"
+    assert "tests/test_bystander.py" not in importer
+    assert loader["tests/test_counts.py"] == "names catalog"
+    assert "tests/test_bystander.py" not in loader
+
+
+# The eleven faults planted in the real tree on 2026-12-27: each turned the named tests red, and
+# the script chose them (or the whole suite). The table is in the spec of this script's change.
+# A changed file is written in two parts that `_real_path` joins: this file is a test that the
+# script reads too, and a whole name here would count as a test that names that file.
+_PLANTED = [
+    ([("body", "_lint.py")], ["test_lint_body.py"]),
+    ([("team", "_docs.py")], ["test_team_docs.py"]),
+    ([("tests/test_", "assets.py")], ["test_commit_message_hygiene.py"]),
+    (
+        [
+            ("assets/mani", "fest.toml"),
+            ("plugins/core/skills/planted-", "skill/SKILL.md"),
+        ],
+        ["test_readme_counts.py"],
+    ),
+    (
+        [("spec", "_tables.py")],
+        [
+            "test_plan" + "_board.py",  # split, as the changed files above
+            "test_task_header.py",
+            "test_team_view.py",
+            "test_checks.py",
+        ],
+    ),
+    (
+        [("whole", "_file.py")],
+        [
+            "test_scaffold_links.py",
+            "test_scaffold_foreign_seeds.py",
+            "test_team_view.py",
+        ],
+    ),
+    ([("plugins/_template/PACK_", "README.md")], ["test_pack_template.py"]),
+    ([("tests/test_commit_message_", "hygiene.py")], ["test_check_pushed.py"]),
+    ([("tests/test_hook_", "registration.py")], ["test_coherence_followup_wording.py"]),
+    ([("plugins/core/.mcp", ".json")], ["test_interpreter_traps.py"]),
+    (
+        [("plugins/core/hooks/claude-code", "-hooks.json")],
+        ["test_hook_registration.py"],
+    ),
+]
+
+
+def _real_path(parts: tuple[str, str]) -> str:
+    name = "".join(parts)
+    if "/" in name and not name.startswith("assets/"):
+        return name
+    return f"{_PACKAGE}/{name}"
+
+
+@pytest.fixture(scope="module")
+def tree() -> tuple[dict[str, str], dict[str, str]]:
+    """The texts `choose` reads, from this checkout, read once for the eleven cases."""
+    return affected_tests.read(_REPO_ROOT)
+
+
+@pytest.mark.whole_surface
+@pytest.mark.parametrize(
+    ("changed", "red"),
+    _PLANTED,
+    ids=[str(number) for number in range(1, len(_PLANTED) + 1)],
+)
+def test_the_planted_faults_reach_a_chosen_test_or_the_whole_suite(
+    changed: list[tuple[str, str]],
+    red: list[str],
+    tree: tuple[dict[str, str], dict[str, str]],
+) -> None:
+    sources, python = tree
+    for name in red:
+        assert f"tests/{name}" in sources, f"{name} is gone: correct the table"
+
+    chosen, summary = affected_tests.choose(
+        [_real_path(c) for c in changed], sources, python
+    )
+
+    if chosen:
+        assert {f"tests/{name}" for name in red} <= set(chosen), summary
+    else:
+        assert summary.startswith("whole suite: "), summary
+
+
+# The script itself, in a planted repository.
+
+_GIT = ["git", "-c", "user.name=Planted", "-c", "user.email=planted@example.invalid"]
+_SCRIPT = _REPO_ROOT / "tests" / "affected_tests.py"
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    done = subprocess.run(
+        [*_GIT, "-C", str(repo), *arguments], capture_output=True, text=True, check=True
+    )
+    return done.stdout.strip()
+
+
+def _repository(tmp_path: Path) -> Path:
+    """A repository whose `origin/main` holds two tests, the script and a module each names."""
+    repo = tmp_path / "repo"
+    files = {
+        "tests/test_first.py": "MODULE = 'first_module'\n",
+        "tests/test_second.py": "MODULE = 'second_module'\n",
+        "plugins/core/src/lemmi_ai_kit/first_module.py": "pass\n",
+        "plugins/core/src/lemmi_ai_kit/second_module.py": "pass\n",
+        "pyproject.toml": "[project]\n",
+    }
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text, encoding="utf-8")
+    shutil.copyfile(_SCRIPT, repo / "tests" / "affected_tests.py")
+    _git(repo.parent, "init", "-q", "-b", "main", str(repo))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo
+
+
+def _script(repo: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-B", "tests/affected_tests.py", *arguments],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=_TIMEOUT_SECONDS,
+        check=False,
+    )
+
+
+def _touch(repo: Path, name: str) -> None:
+    path = repo / name
+    path.write_text(path.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
+
+
+def test_a_committed_an_uncommitted_and_an_untracked_change_each_name_their_tests(
+    tmp_path: Path,
+) -> None:
+    repo = _repository(tmp_path)
+    module = "plugins/core/src/lemmi_ai_kit/first_module.py"
+
+    _git(repo, "switch", "-q", "-c", "work")
+    _touch(repo, module)
+    _git(repo, "commit", "-q", "-am", "committed")
+    committed = _script(repo)
+    _touch(repo, "plugins/core/src/lemmi_ai_kit/second_module.py")
+    uncommitted = _script(repo)
+    (repo / "plugins/core/src/lemmi_ai_kit/second_module.py").write_text(
+        "pass\n", encoding="utf-8"
+    )
+    (repo / "tests" / "test_third.py").write_text("pass\n", encoding="utf-8")
+    untracked = _script(repo)
+
+    assert (committed.returncode, committed.stdout) == (0, "tests/test_first.py\n")
+    assert uncommitted.stdout == "tests/test_first.py\ntests/test_second.py\n"
+    assert untracked.stdout == "tests/test_first.py\ntests/test_third.py\n"
+
+
+def test_a_branch_on_another_names_it_and_runs_only_its_own_area(
+    tmp_path: Path,
+) -> None:
+    repo = _repository(tmp_path)
+    _git(repo, "switch", "-q", "-c", "lower")
+    _touch(repo, "pyproject.toml")
+    _git(repo, "commit", "-q", "-am", "lower")
+    _git(repo, "switch", "-q", "-c", "upper")
+    _touch(repo, "plugins/core/src/lemmi_ai_kit/second_module.py")
+    _git(repo, "commit", "-q", "-am", "upper")
+
+    named = _script(repo, "lower")
+    unnamed = _script(repo)
+
+    assert (named.returncode, named.stdout) == (0, "tests/test_second.py\n")
+    assert f"base lower at {_git(repo, 'rev-parse', 'lower')}" in named.stderr
+    assert (unnamed.returncode, unnamed.stdout) == (0, "")
+    assert "whole suite: shared set-up changed (pyproject.toml)" in unnamed.stderr
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [["no-such-base"], ["main", "main"], ["--all"]],
+    ids=["unknown", "two", "option"],
+)
+def test_a_wrong_call_prints_no_file_and_exits_2(
+    tmp_path: Path, arguments: list[str]
+) -> None:
+    repo = _repository(tmp_path)
+
+    done = _script(repo, *arguments)
+
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+
+
+def test_the_log_names_the_tip_the_base_the_script_and_each_reason(
+    tmp_path: Path,
+) -> None:
+    repo = _repository(tmp_path)
+    script = _git(repo, "log", "-1", "--format=%h", "--", "tests/affected_tests.py")
+    _git(repo, "switch", "-q", "-c", "work")
+    _touch(repo, "plugins/core/src/lemmi_ai_kit/first_module.py")
+    _git(repo, "commit", "-q", "-am", "work")
+    tip = _git(repo, "rev-parse", "HEAD")
+    base = _git(repo, "rev-parse", "origin/main")
+
+    clean = _script(repo)
+    _touch(repo, "tests/test_second.py")
+    dirty = _script(repo)
+
+    assert clean.stderr.splitlines() == [
+        f"tip {tip}, clean tree; base origin/main at {base}; script {script}",
+        "tests/test_first.py: names first_module",
+        "affected area: 1 of 2 test files; 1 are left to the pipeline",
+    ]
+    assert dirty.stderr.splitlines()[0].startswith(
+        f"tip {tip}, tree NOT clean, 1 files;"
+    )
