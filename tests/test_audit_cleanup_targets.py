@@ -2783,6 +2783,16 @@ _TOLD = {
     "behind two words": ("docs/a.md", f"{_SPEC}Run `SPEC_DIR/briefs/T4.md`"),
     "behind brackets": ("docs/a.md", f"{_SPEC}Run <spec folder>/briefs/T4.md"),
     "behind a letter, at home": (".specs/billing/a.md", "Run `S/briefs/T4.md`"),
+    "in underscores": ("docs/a.md", f"{_SPEC}run __briefs/T4.md__ first"),
+    "behind a long dash": ("docs/a.md", f"{_SPEC}the brief\u2014briefs/T4.md"),
+    "behind an arrow": ("docs/a.md", f"{_SPEC}next \u2192briefs/T4.md"),
+    "behind a plus": ("docs/a.md", f"{_SPEC}T3 +briefs/T4.md"),
+    "behind a bullet": ("docs/a.md", f"{_SPEC}\u2022briefs/T4.md"),
+    "behind a hyphen": ("docs/a.md", f"{_SPEC}-briefs/T4.md"),
+    "a letter behind a long dash": ("docs/a.md", f"{_SPEC}read\u2014S/briefs/T4.md"),
+    "a letter in underscores": ("docs/a.md", f"{_SPEC}run _S/briefs/T4.md_"),
+    "behind two letters": ("docs/a.md", f"{_SPEC}run S/L/briefs/T4.md"),
+    "behind a letter and two slashes": ("docs/a.md", f"{_SPEC}run S//briefs/T4.md"),
 }
 
 
@@ -2851,6 +2861,188 @@ def test_refs_sees_a_file_two_folders_below_an_initiative_that_the_page_names(
     result = _audit(consumer, "refs", "--target", ".specs/billing/eval/W4/a.md")
 
     assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+# A mark that belongs to the name, and no mark at all: the files of a case and the line of the page.
+_NOT_GLUED: dict[str, tuple[list[str], str]] = {
+    "a folder of just that name": (["_briefs/T4.md"], "run _briefs/T4.md"),
+    "a file nearer to the page": (["briefs/T4.md"], "run +briefs/T4.md"),
+    "a longer name with _": ([], "run my_briefs/T4.md"),
+    "a longer name with -": ([], "run old-briefs/T4.md"),
+    "a longer name with +": ([], "run old+briefs/T4.md"),
+    "a letter in a longer name": ([], "run my_S/briefs/T4.md"),
+}
+
+
+@pytest.mark.parametrize("case", _NOT_GLUED)
+def test_refs_keeps_a_mark_that_belongs_to_a_name(
+    consumer: Consumer, case: str
+) -> None:
+    held, line = _NOT_GLUED[case]
+    files = {one: "x" for one in (_T4, *held)}
+    _lay(consumer, {**files, "docs/a.md": f"{_SPEC}{line}"})
+
+    result = _audit(consumer, "refs", "--target", _T4)
+
+    assert _listed(result.stdout) == set(), _both(result)
+    assert result.returncode == 0, _both(result)
+
+
+# A folder of the initiative whose name holds a mark that may also be glued before a path.
+_MARKED = ["_drafts", "__eval__", "-old", "+new", "a\u2014b", "a\u2192b"]
+
+
+@pytest.mark.parametrize("behind", ["", "S/", "_"], ids=["bare", "a letter", "glued"])
+@pytest.mark.parametrize("folder", _MARKED)
+def test_refs_still_counts_a_folder_whose_name_holds_such_a_mark(
+    consumer: Consumer, folder: str, behind: str
+) -> None:
+    """Read without its mark alone, the line named nothing and the file got a pass."""
+    target = f".specs/billing/{folder}/x.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run {behind}{folder}/x.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+def test_refs_cuts_no_word_of_a_folder_whose_name_holds_a_dash(
+    consumer: Consumer,
+) -> None:
+    target = ".specs/billing/a\u2014b/x.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run za\u2014b/x.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert _listed(result.stdout) == set(), _both(result)
+    assert result.returncode == 0, _both(result)
+
+
+@pytest.mark.parametrize("behind", ["S/", "S/L/"], ids=["one letter", "two letters"])
+def test_refs_still_sees_a_folder_in_capitals_behind_a_stand_in(
+    consumer: Consumer, behind: str
+) -> None:
+    """`W4/` is a folder of the initiative and reads like a stand-in: taken for one, the line named nothing."""
+    target = ".specs/billing/W4/a.md"
+    _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}run {behind}W4/a.md"})
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+# Runs the script and says how often it listed a folder: an audit hook sees each call and changes none.
+_LISTINGS = """
+import atexit, runpy, sys
+asked = []
+sys.addaudithook(lambda event, args: asked.append(1) if event == "os.listdir" else None)
+atexit.register(lambda: print("LISTINGS", len(asked), file=sys.stderr))
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def test_the_disk_behind_a_name_is_looked_at_once_for_the_run(
+    consumer: Consumer,
+) -> None:
+    """Each line with `CI/` beside a folder `CI` listed every folder down to it again: a log of 10,000
+    such lines took 43 s."""
+    _lay(consumer, {_T4: "x", "CI/a.yaml": "x"})
+    listed: list[str] = []
+    for lines in (1, 20):
+        page = _SPEC + "\n".join(["CI/a step: read S/briefs/T4.md"] * lines)
+        _lay(consumer, {"docs/log.md": page})
+
+        result = _audit(consumer, "refs", "--target", _T4, start=("-c", _LISTINGS))
+
+        assert f"live inbound references : {lines} " in result.stdout, _both(result)
+        listed += re.findall(r"^LISTINGS (\d+)$", result.stderr, re.MULTILINE)
+
+    assert len(listed) == 2 and int(listed[0]) > 0, listed
+    assert listed[0] == listed[1], listed
+
+
+@_modes_hold
+def test_refs_asks_no_specs_folder_that_may_not_be_listed_for_another_file(
+    consumer: Consumer,
+) -> None:
+    """The note below a line looks into the `.specs` of each folder around the page."""
+    page = f"{_SPEC}run briefs/T4.md"
+    files = {_T4: "x", "sub/docs/a.md": page, "sub/.specs/mail/briefs/T4.md": "x"}
+    shut = _lay(consumer, files) / "sub" / ".specs"
+    shut.chmod(0)
+    try:
+        result = _audit(consumer, "refs", "--target", _T4)
+    finally:
+        shut.chmod(0o755)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"sub/docs/a.md"}, _both(result)
+
+
+@_modes_hold
+@pytest.mark.parametrize("command", _SWEEPS)
+@pytest.mark.parametrize("leads_to", ["in/t.md", "in"], ids=["file", "folder"])
+def test_a_sweep_does_not_pass_a_link_into_a_folder_it_may_not_open(
+    consumer: Consumer, tmp_path: Path, leads_to: str, command: str
+) -> None:
+    """Nobody names the link here, so nothing looked at what it leads to, and the answer was a pass."""
+    shut = tmp_path / "outside"
+    _write(shut, "in/t.md", "x\n")
+    repo = _lay(consumer, {"keep.md": "nothing"})
+    (repo / "lnk").symlink_to(shut / leads_to)
+    shut.chmod(0)
+    try:
+        result = _audit(consumer, command, "--target", "lnk")
+    finally:
+        shut.chmod(0o755)
+
+    _assert_not_measured(result, "Permission denied")
+
+
+@pytest.mark.parametrize("gone", ["unlinked", "staged", "committed"])
+def test_refs_still_sees_a_removed_file_without_an_ending_from_its_initiative(
+    consumer: Consumer, gone: str
+) -> None:
+    """Without its ending a removed file was read as a folder, and the sweep after the delete passed."""
+    target = ".specs/billing/scripts/run"
+    repo = _lay(consumer, {target: "x", "docs/a.md": f"{_SPEC}bash scripts/run"})
+    if gone == "unlinked":
+        (repo / target).unlink()
+    else:
+        _git(repo, "rm", "-q", "--", target)
+    if gone == "committed":
+        _commit(repo, "the script goes")
+
+    result = _audit(consumer, "refs", "--target", target)
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {"docs/a.md"}, _both(result)
+
+
+@pytest.mark.parametrize("command", ["refs", "fundep", "extraction"])
+def test_a_control_character_of_a_page_is_written_out(
+    consumer: Consumer, command: str
+) -> None:
+    """A terminal acts on one: a log with colour codes wrote over the answer around its line."""
+    rates = ".specs/billing/rates.json"
+    line = f"\x1b[31mred\x07 {rates} \x9b2J\x7f\tend"
+    files = {rates: "{}", "docs/a.md": line, "m.sh": f"cat {line}"}
+    files[".specs/mail/roadmap.md"] = f"D-1 decided: {line}"
+    _lay(consumer, files)
+    records = ["--records", "roadmap.md"] if command == "extraction" else []
+
+    result = _audit(consumer, command, "--target", rates, *records)
+
+    assert "\\x1b[31mred\\x07" in result.stdout, _both(result)
+    assert "\\x9b2J\\x7f\tend" in result.stdout, _both(result)
+    assert not [
+        one
+        for one in result.stdout
+        if unicodedata.category(one) == "Cc" and one not in "\n\t"
+    ], _both(result)
 
 
 def test_a_folder_in_capitals_of_the_initiative_is_no_sign(consumer: Consumer) -> None:
@@ -3124,7 +3316,8 @@ _ASKED = """
 import os, runpy, sys
 def noting(ask):
     def asks(place, *more, **named):
-        if isinstance(place, (str, os.PathLike)) and os.fspath(place).startswith("//"):
+        text = os.fspath(place) if isinstance(place, (str, os.PathLike)) else ""
+        if str(text).startswith("//") or chr(92) * 2 in str(text):
             print("ASKED", os.fspath(place), file=sys.stderr)
         return ask(place, *more, **named)
     return asks

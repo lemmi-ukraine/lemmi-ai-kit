@@ -12,7 +12,7 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
    hexadecimal texts, which are masked too. Both read a `_` with backslashes before it as a plain one as
-   well, see `further_readings`.
+   well, see `further_readings`. One pattern is here only, `KEY_TAIL`.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
@@ -248,6 +248,21 @@ FORMS: tuple[SecretForm, ...] = (
         ),
     ),
 )
+# A key file that has lost its first line: the END line of an SSH2 key, and the lines of a PuTTY key
+# file that head its private part and end it, each with its number or code (PuTTY's manual, appendix
+# C). Behind a `-` or `_` the word is part of another name, as in an HTTP header `X-Private-Hash`.
+# It is searched beside `FORMS` under the name of their key block and is not one of them: those are
+# the session report's too, whose script masks a key file from its first line to its last.
+KEY_TAIL = SecretForm(
+    "private key block",
+    re.compile(
+        r"---- END SSH2 [A-Z0-9 ]*PRIVATE KEY ----|" + _START + r"(?<![-_])Private-"
+        r"(?:Lines:[ \t]*[0-9]+|(?:MAC|Hash):[ \t]*[0-9A-Fa-f]{16,})"
+    ),
+    letters=("---- END SSH2 ", "Private-"),
+)
+# What a content is searched for.
+_SEARCHED: tuple[SecretForm, ...] = (*FORMS, KEY_TAIL)
 
 # Every backslash before a `_`. A match begins only at the first of them: tried from each, a long run
 # would take minutes. The pattern looks behind that one only after it, which is several times as fast.
@@ -385,14 +400,14 @@ def _findings(text: str) -> list[Finding]:
 
 
 def _values(text: str) -> list[Finding]:
-    """Each value of a known form in `text`, in its order, named by the first of `FORMS` it matches."""
+    """Each value of a known form in `text`, in its order, named by the first of `_SEARCHED` it matches."""
     taken: list[list[tuple[int, int]]] = []
-    for form in FORMS:
+    for form in _SEARCHED:
         spans = [match.span() for match in _matches(form, text)]
         taken.append([span for span in spans if not _overlaps(span, taken)])
     values = sorted(
         (start, form.name)
-        for form, spans in zip(FORMS, taken, strict=True)
+        for form, spans in zip(_SEARCHED, taken, strict=True)
         for start, _ in spans
     )
     found: list[Finding] = []
