@@ -316,11 +316,13 @@ rest comes from Claude Code's documentation.
   land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
   service the kit was not set up in has no `.ai/` folder, or one of working files only; one you
   set up on its own keeps its own (see [Choose a layout](#choose-a-layout)). A linked worktree of a bare repository, of a
-  submodule or of a repository whose git folder lies elsewhere under a name other than `.git` keeps
-  its own usage records and, from its first record on, its lessons. Two exceptions land in the team
-  project, as a service does: a worktree that is itself the folder the map lists (`orders.git` with its
-  worktree at `orders`), and a worktree of a bare repository kept as that folder's `.git`
-  (`orders/.git`).
+  submodule or of a repository whose git folder lies elsewhere keeps its own usage records and,
+  from its first record on, its lessons. Two exceptions land in the team project, as a service does:
+  a worktree that is itself the folder the map lists (`orders.git` with its worktree at `orders`),
+  and a worktree of a bare repository kept as that folder's `.git` (`orders/.git`). And where a
+  repository that is not bare keeps its git folder elsewhere under the name `.git`, a worktree that
+  holds no `.ai/`, below a folder that holds one, records its usage in the folder that holds that
+  `.git`, and its lessons stay with the folder above.
 - **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
   a subfolder's `CLAUDE.md` once the session reads, writes or edits a file in that folder
   ([its documentation](https://code.claude.com/docs/en/memory)), so a session started at the root
