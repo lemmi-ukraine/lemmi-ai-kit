@@ -35,6 +35,24 @@ blocks.
 
 ---
 
+## 2026-12-28
+
+### INFRA-ADDED: a test fails when a patch to an upstream-origin skill has no later note in the sync record
+- **What:**
+  - `tests/test_upstream_sync_notes.py` fails when a commit changes a file in the folder of a skill whose row in `docs/upstream-sync.toml` says `upstream-origin`, and no commit that changes that skill's row is the same commit or a descendant of it. It judges by ancestry, not by date, so a note written on a branch that never saw the fix does not cover it;
+  - a row changes when it differs from the row in every parent. A note that only changes form is no change, and an empty `base` reads as the pin, so a sync that moves the pin covers every row without a `base` of its own;
+  - a commit that only moves a skill's folder from another `skills/` folder, every file unchanged, is dropped, and the test keeps it in its result;
+  - the failure lists each commit with its skill, date and subject, and names both remedies: a dated `Local override` entry for a kit patch, in a later commit, and a dated `Carried <date>: <upstream ref>` entry for upstream text carried by hand while the pin stays put;
+  - `docs/working-on-the-kit.md` names the test where it said that none checks the note. `docs/syncing-from-upstream.md` says to read a skill's note where its three-way merge conflicts, and that a carry adds a `Carried` entry to each carried skill's note.
+- **Why:** nothing checked the note. At main `e9ce9358` (2026-12-26), 9 commits to two upstream-origin skills had no note after them, 2 in `parallel-deep-research` and 7 in `spec-driven-dev`; the test reports exactly those 9 there.
+- **Limits:**
+  - it cannot see whether a later entry describes the change, since an entry about another change covers it too, so the landing step still re-reads each note beside the final diff;
+  - nor uncommitted work, the changelog, history before a folder took its current path, whether a sync carried a patch, or whether a commit was a kit patch or a carry;
+  - it needs the full history and fails on a shallow clone. A branch that forked before main's later note for a skill reports it until the branch is joined with main.
+- **Files:** `tests/test_upstream_sync_notes.py` (new), `docs/working-on-the-kit.md`, `docs/syncing-from-upstream.md`
+- **Affected workflows:** a patch to an upstream-origin skill; a sync or a carry from upstream
+- **Adopter action:** none
+
 ## 2026-12-27
 
 ### INFRA-MODIFIED: `audit-skills` prints each SKILL.md's lines and characters
