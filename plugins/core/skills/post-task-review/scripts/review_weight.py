@@ -99,6 +99,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -828,16 +829,20 @@ TEST_FILE = re.compile(
 )
 SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
 BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
+GIVE_BASE = "give --base <commit before the work>"
 
 
 class Size:
     """The lines a task changed outside its tests, and the file that holds most of them."""
 
-    def __init__(self, changed: bool, lines: int, top: str, top_lines: int) -> None:
-        self.changed = changed  # anything at all differs, tests and uncounted files too
+    def __init__(
+        self, changed: bool, lines: int, top: str, top_lines: int, touched: bool = False
+    ) -> None:
+        self.changed = changed  # a file whose lines count differs
         self.lines = lines
         self.top = top
         self.top_lines = top_lines
+        self.touched = touched  # anything at all differs, tests and uncounted files too
 
 
 def counted(path: str) -> bool:
@@ -939,7 +944,9 @@ def measure(
                 )
             found[path] = new_file_lines(folder, path)
     top = min(found, key=lambda path: (-found[path], path), default="")
-    return Size(bool(rows or new), sum(found.values()), top, found.get(top, 0))
+    return Size(
+        bool(found), sum(found.values()), top, found.get(top, 0), bool(rows or new)
+    )
 
 
 def default_branch_ref(folder: Path) -> str:
@@ -948,9 +955,7 @@ def default_branch_ref(folder: Path) -> str:
         git(folder, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
     ).strip()
     if not named.startswith("refs/remotes/origin/"):
-        raise Unmeasured(
-            "the default branch of origin is not known; give --base <commit before the work>"
-        )
+        raise Unmeasured(f"the default branch of origin is not known; {GIVE_BASE}")
     return named
 
 
@@ -966,30 +971,69 @@ def commit_of(folder: Path, word: str) -> str:
         raise Unmeasured(f"git knows no commit {word}") from exc
 
 
-def started_at(folder: Path, slug: str) -> str | None:
-    """The HEAD of this worktree in the task's start record, where there is a readable one."""
+def main_worktree(folder: Path) -> Path | None:
+    """The main worktree of the repository `folder` is in; None for a folder git does not read, a
+    bare repository and a submodule, whose git folder is not named `.git`."""
     try:
-        record = load(record_path(folder, slug, None), slug)
+        common = Path(common_dir(folder))
     except Unmeasured:
         return None
+    return common.parent if common.name == ".git" else None
+
+
+def record_places(folder: Path, slug: str, elsewhere: Sequence[Path]) -> list[Path]:
+    """Where section 3 of effort-weights.md puts the task's start record for `folder`: the main
+    worktree of its repository; else that of each folder in `elsewhere` (another repository of
+    the task, where `start --repo` ran, and the kit project, where a listed service with no `.ai/`
+    keeps it), there also in a folder named for this repository."""
+    own = main_worktree(folder)
+    names = list(dict.fromkeys(each.name for each in (folder, own) if each is not None))
+    places = [] if own is None else [own.joinpath(*RECORD_DIR, f"{slug}.json")]
+    for other in elsewhere:
+        for top in dict.fromkeys(
+            each for each in (main_worktree(other), other) if each is not None
+        ):
+            places.append(top.joinpath(*RECORD_DIR, f"{slug}.json"))
+            places += [
+                top.joinpath(*RECORD_DIR, name, f"{slug}.json") for name in names
+            ]
+    return list(dict.fromkeys(places))
+
+
+def started_at(folder: Path, slug: str, elsewhere: Sequence[Path] = ()) -> str | None:
+    """The HEAD of this worktree in the first start record of the task that names it, looked for
+    where `record_places` says; None where no record is there. Raises Unmeasured for a record that
+    is there and cannot be read: the start it holds would be dropped without a word."""
     here = real(folder)
-    for repo in record.repos:
-        for path, head in repo.trees:
-            if head is not None and real(path) == here:
-                return head
+    for place in record_places(folder, slug, elsewhere):
+        try:
+            place.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise Unmeasured(
+                f"the record {place} cannot be read ({exc.strerror})"
+            ) from exc
+        for repo in load(place, slug).repos:
+            for path, head in repo.trees:
+                if head is not None and real(path) == here:
+                    return head
     return None
 
 
-def size_base(folder: Path, given: str | None, slug: str) -> tuple[str, str]:
+def size_base(
+    folder: Path, given: str | None, slug: str, elsewhere: Sequence[Path] = ()
+) -> tuple[str, str]:
     """The commit the size is measured from, and the name of what it is compared with: `--base`;
-    else where HEAD left the default branch, or the commit of the task's start record when that is
-    older on the same line (an ancestor), so that the task's work already on the default branch
-    counts, and so do others' changes in the same paths since the start."""
+    else where HEAD left the default branch, or the commit of the task's start record (looked for
+    in `folder` and `elsewhere`, see `record_places`) when that is older on the same line (an
+    ancestor), so that the task's work already on the default branch counts, and so do others'
+    changes in the same paths since the start."""
     if given is not None:
         return commit_of(folder, given), "given by hand"
     branch = default_branch_ref(folder)
     fork = text(git(folder, "merge-base", "HEAD", branch)).strip()
-    start = started_at(folder, slug)
+    start = started_at(folder, slug, elsewhere)
     if start is not None and start != fork:
         try:
             older = text(git(folder, "merge-base", start, fork)).strip() == start

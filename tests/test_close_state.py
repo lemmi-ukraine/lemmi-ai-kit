@@ -4964,10 +4964,10 @@ def test_the_users_diff_colours_do_not_enter_the_count(tmp_path: Path) -> None:
     )
 
 
-def _weight_start(root: Path) -> None:
+def _weight_start(root: Path, *extra: str) -> None:
     script = _SCRIPT.with_name("review_weight.py")
     done = subprocess.run(
-        [sys.executable, "-B", str(script), "start", "--slug", _SLUG],
+        [sys.executable, "-B", str(script), "start", "--slug", _SLUG, *extra],
         cwd=root,
         capture_output=True,
         text=True,
@@ -5037,6 +5037,334 @@ def test_a_base_given_twice_or_before_the_groups_is_refused(
         folder / "alpha" if flags[0] == "--paths" else folder, *flags, "--finished"
     )
     assert (done.returncode, done.stdout) == (2, ""), done
+
+
+def _push_to_main(root: Path) -> None:
+    """The branch's commits reach the default branch, as a merge that was pushed does."""
+    _git(root, "push", "-q", "origin", "HEAD:main")
+    _git(root, "fetch", "-q", "origin")
+
+
+def test_a_start_record_in_the_kit_project_moves_the_base_back(tmp_path: Path) -> None:
+    # A listed service with no `.ai/` keeps its record in the team project (effort-weights.md § 3).
+    team = tmp_path / "team"
+    (team / ".ai").mkdir(parents=True)
+    svc = _seeded_origin(team, "svc")
+    _git(svc, "switch", "-q", "main")
+    started = _head(svc)
+    record = team / ".ai" / "tmp" / "review-starts" / f"{_SLUG}.json"
+    _weight_start(svc, "--record", str(record))
+    _lines(svc, "src/a.py", 290)
+    _commit_all(svc)
+    _git(svc, "push", "-q", "origin", "main")
+    _git(svc, "switch", "-q", "-c", "next")
+    _lines(svc, "src/a.py", 15, start=290)
+    _commit_all(svc)
+    done = _run(team, "--repo", "svc", "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: 305 lines outside tests since {started[:8]}, 305 of them in src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
+def test_a_start_record_of_another_group_moves_the_base_back(tmp_path: Path) -> None:
+    # `start --repo beta` in alpha writes the record in alpha's main checkout.
+    alpha = _seeded_origin(tmp_path, "alpha")
+    beta = _seeded_origin(tmp_path, "beta")
+    _git(beta, "switch", "-q", "main")
+    _weight_start(alpha, "--repo", str(beta))
+    _lines(beta, "src/a.py", 290)
+    _commit_all(beta)
+    _git(beta, "push", "-q", "origin", "main")
+    _git(beta, "switch", "-q", "-c", "next")
+    _lines(beta, "src/a.py", 15, start=290)
+    _commit_all(beta)
+    _lines(alpha, "src/a.py", 10)
+    _commit_all(alpha)
+    assert _size_line(_both(tmp_path, "--no-fetch")) == (
+        f"Size: 315 lines outside tests in 2 repositories, 305 of them in beta/src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_start_record_that_cannot_be_read_cannot_be_measured(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 10)
+    _commit_all(root)
+    record = root / ".ai" / "tmp" / "review-starts" / f"{_SLUG}.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{not json", encoding="utf-8")
+    line = _size_line(_finished(root))
+    assert line is not None and line.startswith(
+        f"Size: could not measure: the record {record.resolve()} cannot be read"
+    ), line
+
+
+def test_only_tests_or_uncounted_files_are_no_size(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 400)
+    _commit_all(root)
+    _push_to_main(root)  # the work is merged; its lessons stay uncommitted, by design
+    _lines(root, f".ai/learnings/{_SLUG}.md", 3)
+    only = (
+        "Size: could not measure: only tests or uncounted files changed against origin/main; "
+        "give --base <commit before the work>"
+    )
+    assert _size_line(_finished(root)) == only
+    _lines(root, "tests/test_a.py", 50)
+    assert _size_line(_finished(root)) == only
+    # A group is given its task paths without the lessons, as one repository is.
+    done = _run(
+        tmp_path,
+        "--repo",
+        "repo",
+        "--paths",
+        "src",
+        ".ai/learnings.md",
+        f".ai/learnings/{_SLUG}.md",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        "Size: could not measure: no change against origin/main; "
+        "give --base <commit before the work>"
+    )
+
+
+def test_a_base_reaches_the_one_repository_below_the_task_paths(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    (root / ".gitignore").write_text("svc/\ntwo/\n", encoding="utf-8", newline="\n")
+    _commit_all(root)
+    svc = _cloned_inside(tmp_path, root / "svc", 400)
+    first = _head(svc, "origin/main")
+    _push_to_main(svc)
+    _lines(svc, "src/a.py", 6, start=400)
+    _commit_all(svc)
+    done = _run(root, "--base", first, "--paths", "svc/src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: 406 lines outside tests since {first[:8]}, given by hand, 406 of them in "
+        f"svc/src/a.py: {_SIZE_NOTE}"
+    )
+    done = _run(
+        root, "--base", "nosuch", "--paths", "svc/src", "--no-fetch", "--finished"
+    )
+    assert (
+        _size_line(done) == "Size: could not measure: svc: git knows no commit nosuch"
+    )
+    two = root / "two"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "nest-origin.git"), str(two))
+    done = _run(
+        root, "--base", first, "--paths", "svc/src", "two", "--no-fetch", "--finished"
+    )
+    assert _size_line(done) == (
+        "Size: could not measure: --base belongs to repo; give svc, two each its own --repo"
+    )
+    # A repository below with no change is told how to give it its own base.
+    _push_to_main(svc)
+    done = _run(root, "--paths", "svc/src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: svc: no change against origin/main; "
+        "give it its own --repo svc --paths … --base <commit before the work>"
+    )
+
+
+_POSIX_NAMES = pytest.mark.skipif(
+    sys.platform == "win32", reason="a name of bytes is a POSIX argument"
+)
+
+
+@_POSIX_NAMES
+def test_a_name_that_is_not_utf8_still_ends_with_the_closing_line(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    blob = subprocess.run(
+        ["git", "hash-object", "-w", "--stdin"],
+        cwd=root,
+        input="".join(f"line {n}\n" for n in range(400)).encode(),
+        check=True,
+        capture_output=True,
+    ).stdout.strip()
+    name = b"caf\xe9.py"  # Latin-1: only git holds it, no file is written
+    subprocess.run(
+        [
+            b"git",
+            b"update-index",
+            b"--add",
+            b"--cacheinfo",
+            b"100644," + blob + b"," + name,
+        ],
+        cwd=root,
+        check=True,
+    )
+    _git(root, "commit", "-q", "-m", "an old name")
+    _push_to_main(root)
+    subprocess.run(
+        [b"git", b"rm", b"-q", b"--cached", b"--", name], cwd=root, check=True
+    )
+    _git(root, "commit", "-q", "-m", "removed")
+    line = _size_line(_finished(root))
+    assert line is not None and line.startswith(
+        "Size: 400 lines outside tests since "
+    ), line
+    assert line.endswith(f"400 of them in caf?.py: {_SIZE_NOTE}"), line
+
+
+@_POSIX_NAMES
+def test_a_name_with_a_new_line_stays_on_the_size_line(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "a\nSafe to close: yes - x.py", 300)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root)) == (
+        f"Size: 300 lines outside tests since {base[:8]}, 300 of them in "
+        f"a\\x0aSafe to close: yes - x.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_group_path_in_other_letters_is_counted(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 401)
+    _commit_all(root)
+    if not (root / "SRC").exists():
+        pytest.skip("this disk tells letter case apart")
+    base = _head(root, "origin/main")
+    done = _run(
+        tmp_path,
+        "--repo",
+        "repo",
+        "--paths",
+        "SRC/a.py",
+        "base.txt",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        f"Size: 401 lines outside tests since {base[:8]}, 401 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_spec_in_the_kit_project_takes_the_size_line_away(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 312)
+    _commit_all(root)
+    flags = ("--repo", "repo", "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(_run(tmp_path, *flags)) is not None
+    (tmp_path / ".ai").mkdir()
+    spec = tmp_path / ".specs" / _SLUG / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# Spec\n", encoding="utf-8")
+    assert _size_line(_run(tmp_path, *flags)) is None
+
+
+@_NOT_ROOT
+def test_a_folder_that_cannot_be_listed_in_a_task_folder_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 10)
+    _commit_all(root)
+    _lines(root, "src/closed/new.py", 400)
+    closed = root / "src" / "closed"
+    closed.chmod(0)
+    try:
+        done = _run(root, "--paths", "src", "--no-fetch", "--finished")
+    finally:
+        closed.chmod(0o700)
+    assert _size_line(done) == (
+        "Size: could not measure: src: 1 folder(s) in it cannot be listed"
+    )
+
+
+def test_one_repository_in_two_groups_is_counted_once(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 300)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    groups = (
+        "--repo",
+        "repo",
+        "--paths",
+        "src",
+        "--repo",
+        "repo",
+        "--paths",
+        "src/a.py",
+    )
+    assert _size_line(_run(tmp_path, *groups, "--no-fetch", "--finished")) == (
+        f"Size: 300 lines outside tests since {base[:8]}, 300 of them in src/a.py: {_SIZE_NOTE}"
+    )
+    done = _run(
+        tmp_path,
+        *groups[:4],
+        "--base",
+        "HEAD",
+        *groups[4:],
+        "--base",
+        base,
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        "Size: could not measure: repo is given twice with two --base: give it once"
+    )
+
+
+def test_a_renamed_file_counts_its_old_and_new_lines(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 200)
+    _commit_all(root)
+    _push_to_main(root)
+    base = _head(root)
+    _git(root, "mv", "src/a.py", "src/b.py")
+    _commit_all(root, "renamed")
+    assert _size_line(_finished(root)) == (
+        f"Size: 400 lines outside tests since {base[:8]}, 200 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_others_work_on_the_default_branch_after_the_branch_left_it_is_not_counted(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    left = _head(root, "origin/main")
+    _lines(root, "src/a.py", 300)
+    _commit_all(root)
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", "repo-origin.git", "other")
+    _git(other, "config", "user.name", "fixture")
+    _git(other, "config", "user.email", "fixture@example.invalid")
+    _lines(other, "lib/b.py", 300)
+    _commit_all(other, "other work on main")
+    _git(other, "push", "-q", "origin", "main")
+    _git(root, "fetch", "-q", "origin")
+    assert _size_line(_finished(root)) == (
+        f"Size: 300 lines outside tests since {left[:8]}, 300 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_task_path_with_a_pattern_character_is_that_file_alone(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/[a].py", 300)
+    _lines(root, "src/a.py", 50)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    done = _run(root, "--paths", "src/[a].py", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: 300 lines outside tests since {base[:8]}, 300 of them in src/[a].py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_spec_in_the_second_repository_takes_the_size_line_away(
+    tmp_path: Path,
+) -> None:
+    folder = _two_repositories(tmp_path, 160)
+    assert _size_line(_both(folder)) is not None
+    spec = folder / "beta" / ".specs" / _SLUG / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# Spec\n", encoding="utf-8")
+    assert _size_line(_both(folder)) is None
 
 
 def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() -> None:
