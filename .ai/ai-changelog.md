@@ -12,6 +12,12 @@
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: three doc pages name the worktrees taken for a listed service's, and the plan review says which plans are finished
+- **What:** the pages on a team project now say that two linked worktrees that looked excluded are a listed service's: one that is itself the folder the team map lists, and one of a bare repository kept as that folder's `.git`. They also name one worktree that does not keep its own records: in a repository that is not bare and keeps its git folder elsewhere under the name `.git`, a worktree with no `.ai/` of its own, below a folder that holds one, records its usage in the folder that holds that `.git`. The limits of the path check in `docs/working-on-the-kit.md` now say that an erase-line code is refused like a colour code, and name what passes unsaid before: a home path written with backslashes and no drive letter, and a folder name that holds a bar, an angle bracket or a backtick. `plan-critic` Dimension 4 says how to tell a finished plan from an unfinished one.
+- **Why:** run against the code, the old sentences were wrong for those worktrees and for the erase-line code; and the plan review's search lists finished plans too, with nothing to tell them apart.
+- **Files:** `plugins/core/README.md`, `docs/working-as-a-team.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/plan-critic/references/review-dimensions.md`, `docs/upstream-sync.toml`; a new build stamp in both of Core's manifests
+- **Affected workflows:** `plan-critic`; no code and no behavior changes.
+
 ### SKILL-MODIFIED: `branch-switch` counts untracked files right when `GIT_LITERAL_PATHSPECS` is set
 - **What:** the command Step 2 prints to count untracked files now starts `git --no-literal-pathspecs ls-files`, and the step says why.
 - **Why:** with `GIT_LITERAL_PATHSPECS` set, git read the pathspec `:/` as a file name, so the count was 0 however many untracked files there were (0 of 6 in a test repository, git 2.54) and Step 2 then chose the stash command that takes untracked files along. With the glob or the ignore-case setting beside it, git refused the command and the pipe still printed 0.
