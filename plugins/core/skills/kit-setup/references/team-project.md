@@ -516,10 +516,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `present, other remote`, `present, no remote`, `present, without its files: <repair>`,
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
   service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
-  so, not counted as left: tell the member, and leave the folder. A `missing` service can name a folder
-  whose git folder could not be read: look there before you run its clone command, so no second clone is
-  made. A `present` service can say that whether all its files are there was not checked
-  (`core.splitIndex`): run `git status` in it.
+  so, not counted as left: tell the member, and leave the folder. A `present` service can say that
+  whether all its files are there was not checked (`core.splitIndex`): run `git status` in it.
 - **`team project: present, without its files: <repair>`**, above the services and counted as left: the clone
   of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
@@ -559,8 +557,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 Step 5 shows each line of the clone plan with its service. Step 6 runs each one, as printed, in the
 folder the plan names, one at a time, and reports each result. A clone that ends with
-`Clone succeeded, but checkout failed` is not done: E8. Where the service's line names a folder whose git
-folder could not be read, look at that folder with the member before you run that service's command.
+`Clone succeeded, but checkout failed` is not done: E8.
 
 Step 7, specs layout only: show the change, then write it on the member's yes:
 
