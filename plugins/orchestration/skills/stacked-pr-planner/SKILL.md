@@ -241,7 +241,7 @@ Rules for the table:
   `.specs/` untracked by its own ruling, that ruling wins** — check the project's rules first and say
   which regime you are under. **A multi-service topology is committed with its spec instead**, once, when
   the spec is approved and the user asks, before development, as the code lands in other repositories:
-  spec-driven-dev's multi-service reference (Core pack) has the rule.
+  spec-driven-dev's multi-service reference (Planning pack) has the rule.
 - **Never write an absolute local path into this table** — a drive-letter path, or one anchored at a
   user's home directory, works for exactly one engineer. Keep paths repo-relative.
 

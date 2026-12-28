@@ -30,7 +30,7 @@ Sentences go here:
 
 ## Switch a pack off
 
-Core cannot go alone: Learning, Orchestration, Skill Authoring and Prior Art need it and do not load without it. Switching Core off also switches
+Core cannot go alone: each pack but Python and Research needs it and does not load without it. Switching Core off also switches
 off its hooks and its file search, so nothing stops an agent from removing entries from your lesson files any more
 ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
 
@@ -121,7 +121,7 @@ Below them stand the steps in plain sentences:
 
 - Name the kit's skill that comes before or after yours, not a number or a phase of the map: those may change.
 - Give the skill a name that says what it does and that no kit skill has. Codex by default shows the model only the names, so for Codex write a
-  kit skill's full name in the sentence, such as `lemmi-ai-kit-core:release-readiness` ([why](../README.md#in-codex-name-the-skill-you-want)).
+  kit skill's full name in the sentence, such as `lemmi-ai-kit-qa:release-readiness` ([why](../README.md#in-codex-name-the-skill-you-want)).
 - `claude plugin validate .claude/skills` checks the file. If that folder holds a link, run
   `claude plugin validate .agents/skills` instead: through a link a broken skill passes.
 - **Codex** reads `.agents/skills/<name>/SKILL.md` instead (for you alone: `~/.agents/skills/<name>/SKILL.md`). For both hosts keep one copy and a link
@@ -156,5 +156,4 @@ A new skill, a changed one or one that goes away is a pull request to the kit: s
   team and for a person, and a lock for them; a step is not among them.
 - **No message when a step you chose did not run.**
 - **Your own steps are not on the map,** and nothing records that you have filled one of the missing steps.
-- **Planning, the reviews of requirements and test cases, the release check, log analysis and the team tools are in Core.** You cannot switch one of these groups off alone.
 - **On Codex a team cannot switch one skill off.**

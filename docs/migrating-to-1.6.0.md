@@ -1,9 +1,11 @@
-# Migrating to 1.6.0: small tasks
+# Migrating to 1.6.0: small tasks, and Core in several plugins
 
 This release gives a small task a short way: a few plan lines in the reply, six checks at the close,
 and a fresh reader only where the change carries a risk. A typo, a comment or formatting takes three
 steps. The rules stand once, on the first page of the `post-task-review` skill. A new project gets
 everything from `kit-setup`; a project that has the kit already needs one line by hand, below.
+Core is also split into several plugins: [the last section](#the-core-plugin-is-split) says what each person updates and installs,
+and which names to change.
 
 ## The pointer
 
@@ -88,3 +90,79 @@ for the ten steps in the report.
 `.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need
 a reader. Type `/lemmi-ai-kit-core:kit-setup settings`. A mistake in that file, also an old one, now makes small tasks strict until it is repaired.
 Any change of that file, raising `release` too, now owes a second reader at the close of the task that makes it.
+
+## The Core plugin is split
+
+**Why.** Core had grown to more than twenty skills for very different work. Now you can switch off what you do not use, and each part has its
+own page. No skill is lost. One works differently: the self-check of `flow-mapping` (`--probe-stamps`) now asks for Core's folder
+with `--core-root`.
+
+| Skills | Was in | Is now in |
+|---|---|---|
+| `product-brief`, `spec-driven-dev` | Core | `lemmi-ai-kit-planning` |
+| `test-planner`, `requirements-review`, `test-case-review`, `release-readiness` | Core | `lemmi-ai-kit-qa` |
+| `analyze-logs`, `flow-mapping`, `metric-validity-check` | Core | `lemmi-ai-kit-operations` |
+| `team-progress`, `team-docs` | Core | `lemmi-ai-kit-team` |
+| `session-retrospective`, `learning-consolidator`, `consolidation-critic`, `hypothesis-validator` | Core | `lemmi-ai-kit-learning` |
+| `vertical-slice` | Core | `lemmi-ai-kit-python` |
+
+**1. Update every kit plugin you have, not only Core.** An old Python plugin has no `vertical-slice`, and an old Orchestration or Prior Art
+names skills that Core no longer has. For somebody with Core, Python and Orchestration:
+
+```sh
+claude plugin marketplace update lemmi && for p in core python orchestration; do claude plugin update "lemmi-ai-kit-$p@lemmi"; done
+codex plugin marketplace upgrade lemmi && for p in core python orchestration; do codex plugin add "lemmi-ai-kit-$p@lemmi"; done
+```
+
+**2. Install what does not come by itself,** then start a new session.
+
+- **Claude Code 2.1.331 or newer** has brought all new packs with Core, if Core is on where the update ran. A pack that you switch off
+  or uninstall stays away at later updates. With Core installed for a project (`--scope project`) they come at local scope, for you
+  alone: each member gets them with their own update.
+- **Core is off where the update ran** (the project's settings switch it off, or it is off for you and on only in some projects): the
+  update brings none of them and says nothing. Run the update again in a project where Core is on, or install them once as below.
+  `claude plugin list` shows what you have.
+- **An older Claude Code, and Codex:** install once what you use.
+
+  ```sh
+  for p in planning qa operations team learning; do claude plugin install "lemmi-ai-kit-$p@lemmi"; done
+  for p in planning qa operations team learning; do codex plugin add "lemmi-ai-kit-$p@lemmi"; done
+  ```
+
+- **You used `vertical-slice` and have no Python plugin:** `claude plugin install lemmi-ai-kit-python@lemmi`, or `codex plugin add lemmi-ai-kit-python@lemmi`.
+
+**3. A project that lists its plugins** in `.claude/settings.json` gets the new ones beside Core; a team project also adds their names,
+`"planning"` and so on, to `packs` in `.ai/team-kit.toml`, as far as the team uses them, and raises `release` there to 1.6.0 in the same
+change. Each member updates Core (step 1) before installing a new pack that the project lists, because Core 1.5.0 still holds these
+skills: beside it the moved skills would be there twice. A project that switches Core off switches the new ones off there too:
+each of them needs Core, and a session there would start with one error for each.
+
+```json
+"enabledPlugins": {
+  "lemmi-ai-kit-core@lemmi": true,
+  "lemmi-ai-kit-planning@lemmi": true,
+  "lemmi-ai-kit-qa@lemmi": true,
+  "lemmi-ai-kit-operations@lemmi": true,
+  "lemmi-ai-kit-learning@lemmi": true,
+  "lemmi-ai-kit-team@lemmi": true
+}
+```
+
+**4. Change old names in your own files.** An old name finds nothing, and a permission rule with it matches nothing. Five pages have moved as
+well, and your `AGENTS.md` and `.ai/templates/requirements.md` name some of them:
+
+| Page | Was in the skill | Is now in the skill |
+|---|---|---|
+| `human-docs.md`, `bruno-collection.md` | `spec-driven-dev` | `post-task-review` |
+| `spec-folder.md`, `scenario-probe.md`, `requirements-guide.md` | `spec-driven-dev` | `plan-critic` |
+
+The first line finds skills, paths and pages in your project; the second looks into your own files, which git does not see:
+
+```sh
+git grep -nE 'lemmi-ai-kit-core[^ ]*[:/](product-brief|spec-driven-dev|test-planner|requirements-review|test-case-review|release-readiness|analyze-logs|flow-mapping|metric-validity-check|team-progress|team-docs|vertical-slice|session-retrospective|learning-consolidator|consolidation-critic|hypothesis-validator)|(human-docs|bruno-collection|spec-folder|scenario-probe|requirements-guide)\.md'
+grep -n 'lemmi-ai-kit-core[:/]' .claude/settings.local.json ~/.claude/settings.json ~/.claude/CLAUDE.md
+```
+
+Put the new part in each place by the two tables, or ask your agent to do it and show you the diff. For the index in `CLAUDE.md` run
+`/lemmi-ai-kit-core:kit-setup refresh`. To be asked before a skill runs, write two `ask` rules, `Skill(skill:release-readiness)` and
+`Skill(skill:lemmi-ai-kit-qa:release-readiness)`; the form without `skill:` asks nobody under `ask`.

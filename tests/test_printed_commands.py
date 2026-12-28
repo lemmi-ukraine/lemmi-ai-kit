@@ -1246,7 +1246,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
         ),
     ),
     (
-        "plugins/core/skills/flow-mapping/SKILL.md",
+        "plugins/operations/skills/flow-mapping/SKILL.md",
         _fence(
             f'{FORM} "$FLOW_SKILL/scripts/validate_flow_map.py" '
             '--project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md'
@@ -2245,7 +2245,7 @@ _SCRIPT_SOURCE = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/.+\.py$")
 _USAGE_PRINTS_A_RUN: tuple[str, ...] = (
     "plugins/core/skills/post-task-review/scripts/mutant_run.py",
     "plugins/core/skills/post-task-review/scripts/review_core.py",
-    "plugins/core/skills/test-case-review/scripts/check_case_review.py",
+    "plugins/qa/skills/test-case-review/scripts/check_case_review.py",
     "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
 )
 _LEADS_A_COMMAND = re.compile(r"(?:uv|python3?)(?:\s|$)")

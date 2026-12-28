@@ -9,7 +9,25 @@
     {
       "name": "lemmi-ai-kit-core",
       "source": "./plugins/core",
-      "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and lessons saved at each task close, which the Learning pack turns into AGENTS.md rules. The other packs are optional.",
+      "description": "Start here. Set up a project, review each plan before code and each result after it, run the tests a change can reach, and save the lessons for the next task. Holds the pages and commands that the other packs share; they are optional.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "code-review",
+        "plan-review",
+        "agents-md",
+        "learnings",
+        "project-setup",
+        "commit-message"
+      ]
+    },
+    {
+      "name": "lemmi-ai-kit-planning",
+      "source": "./plugins/planning",
+      "description": "Before code: turn an idea into a task the team can read, and a larger task into a short reviewed spec. Requires the core pack.",
       "category": "development",
       "tags": [
         "claude-code",
@@ -17,13 +35,57 @@
         "agent-skills",
         "ai-coding-agent",
         "spec-driven-development",
-        "code-review",
-        "qa",
+        "product-brief",
+        "requirements",
+        "task-planning"
+      ]
+    },
+    {
+      "name": "lemmi-ai-kit-qa",
+      "source": "./plugins/qa",
+      "description": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, and see what a release has not verified. Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "test-planning",
+        "test-cases",
         "requirements-review",
-        "test-case-review",
-        "release-readiness",
-        "agents-md",
-        "learnings"
+        "release-readiness"
+      ]
+    },
+    {
+      "name": "lemmi-ai-kit-operations",
+      "source": "./plugins/operations",
+      "description": "Understand what runs: find the cause of a fault in logs, map how a flow goes through the code, and test whether a number says anything about users. Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "log-analysis",
+        "root-cause-analysis",
+        "flow-documentation",
+        "metrics"
+      ]
+    },
+    {
+      "name": "lemmi-ai-kit-team",
+      "source": "./plugins/team",
+      "description": "One page that shows where each task of a team stands, and shared docs that are checked against the code. Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "team-status",
+        "progress-tracking",
+        "team-documentation",
+        "monorepo"
       ]
     },
     {
@@ -45,7 +107,7 @@
     {
       "name": "lemmi-ai-kit-python",
       "source": "./plugins/python",
-      "description": "Python coding and testing conventions your agent loads in a Python project: typed models, one class per file, and integration tests against real dependencies.",
+      "description": "Python conventions your agent loads in a Python project: typed models, one class per file, integration tests against real dependencies, and backends laid out by feature.",
       "category": "development",
       "tags": [
         "claude-code",

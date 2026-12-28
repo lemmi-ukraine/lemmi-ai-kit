@@ -70,7 +70,7 @@ _GUARD = "if failed and not code_root_given:"
 @pytest.fixture
 def installation(tmp_path: Path) -> tuple[Path, Path]:
     entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
-    installed = tmp_path / "plugin cache/core/skills/flow-mapping"
+    installed = tmp_path / "plugin cache/operations/skills/flow-mapping"
     shutil.copytree(skill_dir(entry), installed)
     project = tmp_path / "separate consumer"
     shutil.copytree(installed / "assets/probe-project", project)

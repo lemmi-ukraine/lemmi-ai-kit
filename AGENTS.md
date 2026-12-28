@@ -126,22 +126,22 @@ See the `ai-docs-lookup` skill for the full lookup process.
 ```
 PRE-PLANNING                PLANNING                    IMPLEMENTATION              COMPLETION
 ────────────                ─────────                   ──────────────              ──────────
-/lemmi-ai-kit-core:product-brief              /lemmi-ai-kit-core:spec-driven-dev            [auto-loaded]               /lemmi-ai-kit-core:post-task-review
+/lemmi-ai-kit-planning:product-brief              /lemmi-ai-kit-planning:spec-driven-dev            [auto-loaded]               /lemmi-ai-kit-core:post-task-review
 (task)                      (workflow)                  convention skills           (workflow)
    │                           │                            │                          │
    └─→ tasks/FEATURE-*         ├─→ test-planner             │                          ├─→ task-learnings
                                │   (task)                   │                          │   (task)
-/lemmi-ai-kit-core:requirements-review                      │                          │
+/lemmi-ai-kit-qa:requirements-review                      │                          │
 (task)                         │                            │                          │
    └─→ .specs/{name}/reviews/  │                            │                          │
-/lemmi-ai-kit-core:test-case-review                         │                          │
+/lemmi-ai-kit-qa:test-case-review                         │                          │
 (task)                         │                            │                          │
    └─→ .specs/{name}/reviews/  │                            │                          │
                                │                            │                          │
                                ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
                                │   (review)                                               (task)
                                │
-                               └─→ .specs/{name}/                                     /lemmi-ai-kit-core:release-readiness
+                               └─→ .specs/{name}/                                     /lemmi-ai-kit-qa:release-readiness
                                    (state files)                                      (task)
                                                                                          └─→ .specs/{name}/reviews/
 
@@ -182,31 +182,31 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 
 ### Product brief (pre-planning)
 Uses: product-brief (task)
-- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-core:product-brief` first.
+- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-planning:product-brief` first.
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
-- Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
+- Hand off to `/lemmi-ai-kit-planning:spec-driven-dev` when the brief is approved and the team is ready to implement.
 
 ### Requirements review (pre-planning)
 Uses: requirements-review (task)
-- For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
+- For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-qa:requirements-review` first.
 - It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
 - test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
 
 ### Test-case review
 Uses: test-case-review (task)
-- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-core:test-case-review`.
+- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-qa:test-case-review`.
 - A blind reader derives test conditions from the requirements before any case is opened; the review matches the cases to them in a coverage matrix, reads each case for whether it can fail when the behaviour is wrong, checks the suite, and stops so the person decides every finding; it writes the report and copy-ready text to `.specs/{name}/reviews/`, changes no case and posts nothing.
 - test-planner reads its open findings addressed to the requirement owner (undecided, or approved with no Answer) as known gaps.
 
 ### Release readiness
 Uses: release-readiness (task)
-- For a release candidate about to be decided (a build, a version or a commit range going out), run `/lemmi-ai-kit-core:release-readiness`.
+- For a release candidate about to be decided (a build, a version or a commit range going out), run `/lemmi-ai-kit-qa:release-readiness`.
 - It re-reads the project's written release standard each run, takes the candidate's membership from two sources, compares the declared affected area with the actual change, and judges each change and area only from results that ran on the candidate's own build; a checker computes go, go-with-actions, no-go or not-assessed, and unknown is never met.
 - A named person decides every follow-up and the release; the skill writes the report and the copy-ready plan to `.specs/{name}/reviews/`, approves nothing and posts nothing.
 
 ### Team tasks and docs
 Uses: team-progress (task), team-docs (task)
-- Only in a team project, a repository that holds a team map: a task's status changes through `/lemmi-ai-kit-core:team-progress`, and a doc about several services through `/lemmi-ai-kit-core:team-docs`.
+- Only in a team project, a repository that holds a team map: a task's status changes through `/lemmi-ai-kit-team:team-progress`, and a doc about several services through `/lemmi-ai-kit-team:team-docs`.
 - Each change is made in a worktree of its own and becomes one pull request in the team project. The push, the pull request and a request for a review run only after a yes to a table that shows them; no skill merges one.
 - `PROGRESS.md` is built from the task files and never edited by hand.
 
@@ -214,11 +214,11 @@ Uses: team-progress (task), team-docs (task)
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
 - Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
-- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
+- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks and, with the QA plugin, a test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
 - Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
-- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
+- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose. Without the QA plugin there is no test plan, and each task says in words what its test must show.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
 - Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
 - Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.

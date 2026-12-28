@@ -619,7 +619,7 @@ def test_whitespace_around_an_arrow_and_its_label_is_ignored(form: str) -> None:
 MULTI_SERVICE_REFERENCE = (
     REPO_ROOT
     / "plugins"
-    / "core"
+    / "planning"
     / "skills"
     / "spec-driven-dev"
     / "references"
@@ -5457,10 +5457,10 @@ def spec_id_lines(source: str) -> list[tuple[int, str]]:
 # a name cannot outlive its ids. When an exempt script is next edited, rewrite its ids as plain
 # statements and take its name out of this mapping in that change.
 EXEMPT_SKILL_SCRIPTS = {
-    "plugins/core/skills/flow-mapping/scripts/generate_flow_projections.py": (
+    "plugins/operations/skills/flow-mapping/scripts/generate_flow_projections.py": (
         "decision ids (`D-<n>`) of a plan no reader can open"
     ),
-    "plugins/core/skills/flow-mapping/scripts/validate_register.py": (
+    "plugins/operations/skills/flow-mapping/scripts/validate_register.py": (
         "a finding of an earlier review cited by its id (`P<n>-R<n> F<n>`), a review no reader can open"
     ),
 }
@@ -5726,7 +5726,8 @@ def test_the_id_scan_spares_a_real_skills_own_rows_in_its_test_module_alone(
     """Each report numbers rows with a prefix a plan uses too. Its test module holds such rows
     and none is a finding; a use-case id planted in a copy of it is, and so is a row id planted
     in a copy of the checker, where no report row belongs."""
-    shutil.copytree(REPO_ROOT / "plugins/core/skills" / skill, tmp_path / skill)
+    (shipped,) = REPO_ROOT.glob(f"plugins/*/skills/{skill}")
+    shutil.copytree(shipped, tmp_path / skill)
     (module,) = (tmp_path / skill / "scripts").glob("test_check_*.py")
     checker = module.with_name(module.name.removeprefix("test_"))
     rows = spec_id_lines(module.read_text(encoding="utf-8"))
@@ -5804,7 +5805,7 @@ def test_no_shipped_module_cites_an_id_of_the_plan_it_was_built_from() -> None:
     assert unread == [], "a shipped Python file is in neither scan surface"
     scanned = {path.relative_to(REPO_ROOT).as_posix() for path in scripts}
     assert set(EXEMPT_SKILL_SCRIPTS) <= scanned, "an exempt script is outside the scan"
-    flow_mapping = "plugins/core/skills/flow-mapping/scripts/"
+    flow_mapping = "plugins/operations/skills/flow-mapping/scripts/"
     assert {flow_mapping + "code_index.py", flow_mapping + "ts_symbols.py"} <= scanned
     print(
         f"\nshipped modules scanned: {len(sources) + len(scripts)}, {len(scripts)} of them"

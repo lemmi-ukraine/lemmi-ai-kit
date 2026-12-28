@@ -14,6 +14,12 @@ description: >
 
 # Implementation Plan Critic & Challenger
 
+**A skill or a page you are sent to is not there?** Its plugin is off or not installed. Write `Not run: <step>. It needs the plugin
+<plugin>: claude plugin install <plugin>@lemmi` (Codex: `codex plugin add <plugin>@lemmi`) in your report and go on. Skip
+nothing silently. `spec-driven-dev` is in
+`lemmi-ai-kit-planning`, `test-planner` in `lemmi-ai-kit-qa`. A spec whose
+`overview.md` holds that line for its test plan is not asked for `TC-` ids.
+
 ## Role
 
 You are an AI Platform Architect performing a self-review of a plan you just wrote.

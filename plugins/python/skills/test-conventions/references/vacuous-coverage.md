@@ -255,7 +255,7 @@ raises a subclass of `AssertionError`, at setup or teardown, counts as the defec
 `pytest.fail`, which stays an error under that mark. `xfail_strict = true` in the pytest
 configuration makes strict the default for every mark (pytest 9 also takes `strict_xfail`; pytest 8
 only warns about that name, and a bare mark stays plain). Planned mutants, one small break per guarded
-behaviour, kept as data and run by a script, belong to the Core pack where it is installed:
+behaviour, kept as data and run by a script, belong to the QA and Core packs where they are installed:
 test-planner's `references/design-techniques.md` ("A family of inputs tested by its first
 member") and post-task-review's `references/fix-rounds.md` ("A reader cannot show that a test can
 fail").

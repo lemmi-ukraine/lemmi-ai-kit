@@ -9,12 +9,12 @@ what it is worth, and what would prove it wrong.
 |---|---|---|
 | Rejection argues about | what users get, whether it is worth building | how the system is built, whether the trade is right |
 | Lands in | `tasks/FEATURE-{slug}.md` | `tasks/TECH-{slug}.md` |
-| Authored by | **`/lemmi-ai-kit-core:product-brief`**, then add §A below | this template, §A + §C |
+| Authored by | **`/lemmi-ai-kit-planning:product-brief`**, then add §A below | this template, §A + §C |
 
 **Neither goes in `.specs/`.** That is level 2 (decomposition) and level 3 (slices). A charter that
 lands inside a spec directory stops being findable as the initiative's own document.
 
-**The bar for both shapes** is `/lemmi-ai-kit-core:product-brief`'s Dimension 1 (Problem Strength): *falsifiable,
+**The bar for both shapes** is `/lemmi-ai-kit-planning:product-brief`'s Dimension 1 (Problem Strength): *falsifiable,
 arguable, carrying at least one concrete number*. If a reasonable colleague could not disagree with
 the Goal section, it is not yet a goal.
 
@@ -22,7 +22,7 @@ the Goal section, it is not yet a goal.
 
 ## §A — Shared charter block (BOTH shapes, none optional)
 
-`/lemmi-ai-kit-core:product-brief` does **not** emit three of these — its template is Problem · Behavior · UX Content ·
+`/lemmi-ai-kit-planning:product-brief` does **not** emit three of these — its template is Problem · Behavior · UX Content ·
 Out of Scope · Implementation Notes. On the PDR path, run that skill first, then append this block.
 
 ```markdown
@@ -75,7 +75,7 @@ A legitimate stopping point, not a degraded one.}
 
 ## §B — PDR-only
 
-Owned by `/lemmi-ai-kit-core:product-brief` — Problem · Behavior · **UX Content** · Out of Scope · Implementation
+Owned by `/lemmi-ai-kit-planning:product-brief` — Problem · Behavior · **UX Content** · Out of Scope · Implementation
 Notes, plus its mandatory 2–3 assumption challenges. Do not re-author those sections here; run the
 skill and append §A.
 

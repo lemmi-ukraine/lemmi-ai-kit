@@ -611,7 +611,7 @@ table pass behind a fence a renderer closes elsewhere.
 | Matcher | <model, or the owner> |
 | Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no>; transcript: <for the patterns, the checkouts and the remote each, the lines printed and how many of them are contamination; or which did not run, and why> |
 | Scorer exit | <0, 1 or 2> |
-| Metric check | `/lemmi-ai-kit-core:metric-validity-check`: <not run, so these figures decide nothing yet; or its verdict> |
+| Metric check | `/lemmi-ai-kit-operations:metric-validity-check`: <not run, so these figures decide nothing yet; or its verdict> |
 
 ## Figures
 

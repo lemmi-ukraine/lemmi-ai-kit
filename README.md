@@ -30,24 +30,35 @@ permissions ([what runs on your machine](#before-you-install-what-runs-on-your-m
 <a id="see-it-work"></a>**The shortest way to try it** in Claude Code (for Codex, see [below](#codex)). If your
 project has rules of its own or colleagues on it, take [the prompt](#2-install-and-set-up) instead: the agent then
 also checks that nothing of yours was lost. You need Git and [uv](https://docs.astral.sh/uv/), a Python tool, 0.5.26
-or newer. The second line installs Core, the main pack:
+or newer. The second line installs Core, the main pack, the third Planning, which the example below uses (Claude
+Code 2.1.331 or newer brings Planning with Core already):
 
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-planning@lemmi
 ```
 
-To undo it, run `claude plugin uninstall lemmi-ai-kit-core@lemmi`; the FAQ says
-[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project). An install holds for all your
-projects. With `--scope project` it is written into the project's `.claude/settings.json`, which a team may share;
-the uninstall line then needs `--scope project` too.
+To undo it, run these three lines; the last one removes the other packs that Core brought along. The FAQ says
+[what stays in your project](docs/faq.md#how-do-i-remove-the-kit-from-a-project).
+
+```sh
+claude plugin uninstall lemmi-ai-kit-planning@lemmi
+claude plugin uninstall lemmi-ai-kit-core@lemmi
+claude plugin prune
+```
+
+An install holds for all your projects. With `--scope project` on both install lines, Core and Planning are written
+into the project's `.claude/settings.json`, which a team may share. Then both uninstall lines need `--scope project`
+too, and the last line is `claude plugin prune --scope local`, run in the project: the packs that Core brought along
+stand at local scope there.
 
 Start a new session in your project and type these two, one after the other. The second is an example; name
 your own change:
 
 ```text
 /lemmi-ai-kit-core:kit-setup
-/lemmi-ai-kit-core:spec-driven-dev add a CSV export of invoices
+/lemmi-ai-kit-planning:spec-driven-dev add a CSV export of invoices
 ```
 
 The first adds the kit's files (`AGENTS.md`, `CLAUDE.md` and `.ai/`) and keeps what you have. The second sizes
@@ -106,9 +117,10 @@ Source: the public repository at https://github.com/lemmi-ukraine/lemmi-ai-kit.
 Use its default branch unless I provide a ref. Read its README and the installed
 kit-setup instructions before changing project files.
 
-Use this client's native plugin manager. Install and enable Core, plus the
-Python pack only if the project actually uses Python. In an empty project,
-start with Core only; do not choose a framework or create application code.
+Use this client's native plugin manager. Install and enable Core,
+Planning, QA, Operations, Team and Learning, plus the Python
+pack only if the project actually uses Python. In an empty project, leave the
+Python pack out; do not choose a framework or create application code.
 Install other optional packs only if I request them. Reuse an existing matching
 marketplace; do not replace a different source or remove other plugins.
 Let the native plugin manager fetch and cache the public marketplace; keep the kit
@@ -167,11 +179,11 @@ that shares the repository; [the other limits](docs/adoption-guide.md#not-verifi
 
 | To | In Claude Code, type |
 |---|---|
-| Plan a change before coding | `/lemmi-ai-kit-core:spec-driven-dev <what you want built>` |
+| Plan a change before coding | `/lemmi-ai-kit-planning:spec-driven-dev <what you want built>` |
 | Review work you just finished | `/lemmi-ai-kit-core:post-task-review` |
-| Check requirements someone else wrote | `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>` |
+| Check requirements someone else wrote | `/lemmi-ai-kit-qa:requirements-review <ticket, epic or spec>` |
 
-In Codex, ask for the skill by its full name: *"Use lemmi-ai-kit-core:spec-driven-dev to plan account
+In Codex, ask for the skill by its full name: *"Use lemmi-ai-kit-planning:spec-driven-dev to plan account
 deletion."* A small change needs no plan: ask for it as you do today.
 
 ## How it works
@@ -194,7 +206,7 @@ flowchart LR
 |---|---|---|
 | Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
 | Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
-| Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of Core and Python |
+| Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of the Python pack |
 | Review | Check a branch or a pull request | `branch-diff-review` and `pr-review-concise` with Orchestration |
 | Close | Check your own finished work, update the docs it affects and save its lessons | `post-task-review`, `task-learnings` |
 | Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
@@ -214,15 +226,15 @@ for one session, its parts are *slices*, and *dependent PRs* are pull requests t
 
 | I want to… | Skill | Pack |
 |---|---|---|
-| <a id="turn-an-idea-into-a-team-task"></a>[Turn an idea into a team task](docs/workflows.md#turn-an-idea-into-a-team-task) | `product-brief` | Core |
-| <a id="check-requirements-others-wrote-before-building-on-them"></a>[Check requirements others wrote before building on them](docs/workflows.md#check-requirements-others-wrote-before-building-on-them) | `requirements-review` | Core |
-| <a id="check-test-cases-others-wrote-against-their-requirements"></a>[Check test cases others wrote against their requirements](docs/workflows.md#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | Core |
-| <a id="decide-whether-a-release-candidate-may-go-out"></a>[Decide whether a release candidate may go out](docs/workflows.md#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | Core |
-| <a id="agree-what-to-build-before-coding"></a>[Agree what to build before coding](docs/workflows.md#agree-what-to-build-before-coding) | `spec-driven-dev` | Core |
-| <a id="keep-an-api-request-collection-beside-the-code"></a>[Keep an API request collection beside the code](docs/workflows.md#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Core |
+| <a id="turn-an-idea-into-a-team-task"></a>[Turn an idea into a team task](docs/workflows.md#turn-an-idea-into-a-team-task) | `product-brief` | Planning |
+| <a id="check-requirements-others-wrote-before-building-on-them"></a>[Check requirements others wrote before building on them](docs/workflows.md#check-requirements-others-wrote-before-building-on-them) | `requirements-review` | QA |
+| <a id="check-test-cases-others-wrote-against-their-requirements"></a>[Check test cases others wrote against their requirements](docs/workflows.md#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | QA |
+| <a id="decide-whether-a-release-candidate-may-go-out"></a>[Decide whether a release candidate may go out](docs/workflows.md#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | QA |
+| <a id="agree-what-to-build-before-coding"></a>[Agree what to build before coding](docs/workflows.md#agree-what-to-build-before-coding) | `spec-driven-dev` | Planning |
+| <a id="keep-an-api-request-collection-beside-the-code"></a>[Keep an API request collection beside the code](docs/workflows.md#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Planning |
 | <a id="map-a-team-of-service-repositories"></a>[Map a team of service repositories](docs/workflows.md#map-a-team-of-service-repositories) | `kit-setup` | Core |
-| <a id="keep-the-status-of-a-teams-tasks"></a>[Keep the status of a team's tasks](docs/workflows.md#keep-the-status-of-a-teams-tasks) | `team-progress` | Core |
-| <a id="write-a-doc-the-whole-team-shares"></a>[Write a doc the whole team shares](docs/workflows.md#write-a-doc-the-whole-team-shares) | `team-docs` | Core |
+| <a id="keep-the-status-of-a-teams-tasks"></a>[Keep the status of a team's tasks](docs/workflows.md#keep-the-status-of-a-teams-tasks) | `team-progress` | Team |
+| <a id="write-a-doc-the-whole-team-shares"></a>[Write a doc the whole team shares](docs/workflows.md#write-a-doc-the-whole-team-shares) | `team-docs` | Team |
 | <a id="plan-an-initiative-of-several-slices"></a>[Plan an initiative of several slices](docs/workflows.md#plan-an-initiative-of-several-slices) | `initiative-planner` | Orchestration |
 | <a id="split-one-sessions-work-among-agents"></a>[Split one session's work among agents](docs/workflows.md#split-one-sessions-work-among-agents) | `orchestrate` | Orchestration |
 | <a id="decide-how-to-divide-dependent-prs"></a>[Decide how to divide dependent PRs](docs/workflows.md#decide-how-to-divide-dependent-prs) | `stacked-pr-planner` | Orchestration |
@@ -235,9 +247,9 @@ for one session, its parts are *slices*, and *dependent PRs* are pull requests t
 | <a id="research-a-question-across-sources"></a>[Research a question across sources](docs/workflows.md#research-a-question-across-sources) | `parallel-deep-research` | Research |
 | <a id="learn-from-an-outside-repository-harness-or-article"></a>[Learn from an outside repository, harness or article](docs/workflows.md#learn-from-an-outside-repository-harness-or-article) | `prior-art-review` | Prior Art |
 | <a id="rescan-a-source-analysed-before"></a>[Rescan a source analysed before](docs/workflows.md#rescan-a-source-analysed-before) | `rescan-compare` | Prior Art |
-| <a id="map-how-a-subsystem-behaves"></a>[Map how a subsystem behaves](docs/workflows.md#map-how-a-subsystem-behaves) | `flow-mapping` | Core |
-| <a id="find-out-why-something-failed"></a>[Find out why something failed](docs/workflows.md#find-out-why-something-failed) | `analyze-logs` | Core |
-| <a id="test-whether-a-metric-tracks-what-users-see"></a>[Test whether a metric tracks what users see](docs/workflows.md#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Core |
+| <a id="map-how-a-subsystem-behaves"></a>[Map how a subsystem behaves](docs/workflows.md#map-how-a-subsystem-behaves) | `flow-mapping` | Operations |
+| <a id="find-out-why-something-failed"></a>[Find out why something failed](docs/workflows.md#find-out-why-something-failed) | `analyze-logs` | Operations |
+| <a id="test-whether-a-metric-tracks-what-users-see"></a>[Test whether a metric tracks what users see](docs/workflows.md#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Operations |
 | <a id="check-what-an-ai-api-supports-today"></a>[Check what an AI API supports today](docs/workflows.md#check-what-an-ai-api-supports-today) | `ai-docs-lookup` | Core |
 | <a id="understand-recurring-agent-mistakes"></a>[Understand recurring agent mistakes](docs/workflows.md#understand-recurring-agent-mistakes) | `session-retrospective` | Learning |
 | <a id="see-which-kit-skills-your-sessions-use"></a>[See which kit skills your sessions use](docs/workflows.md#see-which-kit-skills-your-sessions-use) | `session-retrospective` | Learning |
@@ -292,17 +304,23 @@ Start with Core, then add the packs your work needs.
 
 | Pack | Use it for | Requires |
 |---|---|---|
-| [Core](plugins/core/README.md) | Project and team setup, product briefs, specs, reviews of finished work, tests, diagnosis and lessons | — |
+| [Core](plugins/core/README.md) | Project and team setup, the review of plans and of finished work, which tests to run, lessons saved at each close | — |
+| [Planning](plugins/planning/README.md) | Turning an idea into a task, and a larger task into a reviewed spec before code | Core ≥ 1.5.0 |
+| [QA](plugins/qa/README.md) | Test plans, reviews of requirements and test cases, and what a release has not verified | Core ≥ 1.5.0 |
+| [Operations](plugins/operations/README.md) | Finding a cause in logs, mapping how a flow runs, testing whether a metric means anything | Core ≥ 1.5.0 |
+| [Team](plugins/team/README.md) | One page with the status of every task of a team, and shared docs checked against the code | Core ≥ 1.5.0 |
 | [Learning](plugins/learning/README.md) | Reading past sessions for repeated mistakes, turning saved lessons into rules | Core ≥ 1.5.0 |
 | [Orchestration](plugins/orchestration/README.md) | Splitting work among several agents, large initiatives, pull requests that build on each other, deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | A question researched by several agents, each with its own sources | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and checking skills of your own | Core ≥ 0.2.0 |
-| [Python](plugins/python/README.md) | Conventions for Python code and tests | — |
+| [Python](plugins/python/README.md) | Conventions for Python code and tests, and backends laid out by feature | — |
 | [Prior Art](plugins/prior-art/README.md) | Studying another project, agent setup or article, and planning what to take from it | Core ≥ 1.4.0 |
 
 [Every skill, in one line each](CLAUDE.md). In a new installation, Claude Code adds Core by itself when a pack
 requires it; in Codex, add it first. If you have an older Core, update it first. On Claude
-Code 2.1.331 or newer, Learning comes with Core. Core also brings a
+Code 2.1.331 or newer Core brings Planning, QA, Operations, Team and Learning along, unless Core is off where the update runs;
+on Codex and an older Claude Code you install each one once. A pack you do not use can be switched off, and an
+update does not switch it on again. Core also brings a
 [file search](plugins/core/README.md#fff-file-search) for Claude Code (Codex: unverified).
 
 ## Install
@@ -315,6 +333,10 @@ lines for the packs you want.
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-planning@lemmi
+claude plugin install lemmi-ai-kit-qa@lemmi
+claude plugin install lemmi-ai-kit-operations@lemmi
+claude plugin install lemmi-ai-kit-team@lemmi
 claude plugin install lemmi-ai-kit-learning@lemmi
 claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
@@ -335,12 +357,23 @@ them, or another skill calls them.
 ```sh
 codex plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 codex plugin add lemmi-ai-kit-core@lemmi
+codex plugin add lemmi-ai-kit-planning@lemmi
+codex plugin add lemmi-ai-kit-qa@lemmi
+codex plugin add lemmi-ai-kit-operations@lemmi
+codex plugin add lemmi-ai-kit-team@lemmi
 codex plugin add lemmi-ai-kit-learning@lemmi
 codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
 codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
+```
+
+For one role, one line is enough:
+
+```sh
+for p in core planning qa; do codex plugin add "lemmi-ai-kit-$p@lemmi"; done   # you build; add python in a Python project
+for p in core qa; do codex plugin add "lemmi-ai-kit-$p@lemmi"; done            # you test
 ```
 
 Codex does not add Core by itself, so add it before a pack that requires it. You can also pick
@@ -389,13 +422,16 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
   [turn auto-update on](docs/faq.md#how-do-skills-get-updated).
 - **Did your commands stop working after an update from 0.1.x?**
   [The FAQ says why](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
+- **A skill is missing from Core after an update?** Core is split: its skills for specs, tests, operations and teams are in packs of their own now.
+  They do not come by themselves on Codex, on Claude Code before 2.1.331, or where Core was off during the update: install them once.
+  [What comes by itself, what you install once, and which names you change](docs/migrating-to-1.6.0.md#the-core-plugin-is-split).
 
 ### How far these have been proven
 
 | What | Tried |
 |---|---|
-| The Claude Code lines above | all but Learning's on 2026-12-27, on macOS with Claude Code 2.1.357 and an empty configuration: the installed files matched the repository, and Prior Art alone brought Core with it. On 2026-09-21, with 2.1.278, the lines of the other five packs ran too |
-| The Codex lines above | on 2026-09-21, with Codex 0.155.1. The Prior Art and Learning lines are newer and have not been run |
+| The Claude Code lines above | all but those of Learning, Planning, QA, Operations and Team on 2026-12-27, on macOS with Claude Code 2.1.357 and an empty configuration: the installed files matched the repository, and Prior Art alone brought Core with it. On 2026-09-21, with 2.1.278, the lines of the other five packs ran too |
+| The Codex lines above | on 2026-09-21, with Codex 0.155.1. The lines of Prior Art, Learning, Planning, QA, Operations and Team are newer and have not been run |
 | The project prompt | an earlier version, in four timed sessions ([record](docs/research/2026-09-14-agent-installation.md)) |
 | The team prompt | not tried yet |
 

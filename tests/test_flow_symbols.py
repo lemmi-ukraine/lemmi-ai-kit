@@ -133,10 +133,14 @@ def installation(tmp_path: Path) -> tuple[Path, Path]:
     were captured: the skill and probe_checker copied into `tmp_path`, the probe project beside."""
     entry = next(s for s in load_manifest().skills if s.name == "flow-mapping")
     source = skill_dir(entry)
-    installed = tmp_path / "plugin cache/core/skills/flow-mapping"
+    installed = tmp_path / "plugin cache/operations/skills/flow-mapping"
     shutil.copytree(source, installed)
-    checker = source.parent / "post-task-review/scripts/probe_checker.py"
-    destination = installed.parent / "post-task-review/scripts/probe_checker.py"
+    checker = (
+        source.parents[2] / "core/skills/post-task-review/scripts/probe_checker.py"
+    )
+    destination = (
+        installed.parents[2] / "core/skills/post-task-review/scripts/probe_checker.py"
+    )
     destination.parent.mkdir(parents=True)
     shutil.copy2(checker, destination)
     project = tmp_path / "separate consumer"

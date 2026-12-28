@@ -53,10 +53,15 @@ See the `ai-docs-lookup` skill for the full lookup process.
 
 ## AI Development Workflows
 
-Only workflows from enabled native plugins are available. Core provides development
-workflows and saves lessons at each task close; learning, research, orchestration and
-skill-authoring are optional plugins. If a selected route requires a missing pack, report its native installation
-prerequisite before dependent work. Never silently skip a required step.
+Only workflows from enabled native plugins are available. Core reviews plans
+and finished work and saves lessons; specs are in `lemmi-ai-kit-planning` (`product-brief`,
+`spec-driven-dev`), test plans, reviews and release checks in `-qa` (`test-planner`, `requirements-review`,
+`test-case-review`, `release-readiness`), logs, flows and metrics in `-operations` (`analyze-logs`, `flow-mapping`,
+`metric-validity-check`), a team's status and docs in `-team` (`team-progress`, `team-docs`),
+retrospective and lessons turned into rules in `-learning`,
+and research, orchestration and skill-authoring are optional too. If a route needs a plugin that is off or not
+installed, write `Not run: <step>` with its install command, `claude plugin install <plugin>@lemmi` (Codex:
+`codex plugin add <plugin>@lemmi`), and go on. Never silently skip a required step.
 
 ### Pipeline Overview
 
@@ -89,28 +94,28 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 
 ### Product brief (pre-planning)
 Uses: product-brief (task)
-- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-core:product-brief` first.
+- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-planning:product-brief` first.
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
-- Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
+- Hand off to `/lemmi-ai-kit-planning:spec-driven-dev` when the brief is approved and the team is ready to implement.
 
 ### Reviews of requirements, test cases and a release
-- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-core:requirements-review`; it writes a report and copy-ready questions.
-- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-core:test-case-review`; it writes a report and copy-ready text, and changes no case.
-- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-core:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
+- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-qa:requirements-review`; it writes a report and copy-ready questions.
+- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-qa:test-case-review`; it writes a report and copy-ready text, and changes no case.
+- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-qa:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
 - Each stops so a person decides every finding, or every follow-up and the release; each writes to `.specs/{name}/reviews/` and posts nothing.
 
 ### Team tasks and docs
-- Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-core:team-progress`, and a doc about several services with `/lemmi-ai-kit-core:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
+- Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-team:team-progress`, and a doc about several services with `/lemmi-ai-kit-team:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
 - Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
-- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
+- Medium tasks (score 3 to 6, new components): create three documents (spec, tasks and, with the QA plugin, a test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
 - Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
-- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
+- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose. Without the QA plugin there is no test plan, and each task says in words what its test must show.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
 - Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
 - Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.

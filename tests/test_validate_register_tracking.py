@@ -26,7 +26,7 @@ import pytest
 _SCRIPTS = (
     Path(__file__).resolve().parents[1]
     / "plugins"
-    / "core"
+    / "operations"
     / "skills"
     / "flow-mapping"
     / "scripts"

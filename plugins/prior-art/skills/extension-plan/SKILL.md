@@ -265,6 +265,6 @@ the team.
 
 In phase 9 the workflow runs post-task-review, then task-learnings, in the same turn, each as its own top-level
 step once its own steps end. The plan's own next step is the session the prompt starts:
-`/lemmi-ai-kit-orchestration:initiative-planner` for the whole set, then `/lemmi-ai-kit-core:spec-driven-dev` for
+`/lemmi-ai-kit-orchestration:initiative-planner` for the whole set, then `/lemmi-ai-kit-planning:spec-driven-dev` for
 each slice, and `/lemmi-ai-kit-skill-authoring:skill-creation-workflow` for a suggestion that becomes a skill.
 This skill calls none of them.

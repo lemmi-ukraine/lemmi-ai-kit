@@ -334,7 +334,10 @@ report the prerequisite rather than skipping its required steps. The scripts nee
 (or, with no uv at all, Python 3.11 or newer); they use the Python standard library only.
 
 Research, Orchestration and Skill Authoring stay optional, and each place that would use one says what happens
-without it. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to
+without it. So do Planning
+(`spec-driven-dev`, `product-brief`), QA (`release-readiness`) and Operations (`metric-validity-check`). **A skill or a page you are sent to is not there?** Its plugin is off or not installed. Write `Not run: <step>. It needs the plugin
+<plugin>: claude plugin install <plugin>@lemmi` (Codex: `codex plugin add <plugin>@lemmi`) in your report and go on. Skip
+nothing silently. The plugin is the part of a skill's full name before the colon. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to
 install the pack, and one suggestion alone goes to `spec-driven-dev`. A suggestion that becomes a skill names Skill
 Authoring's `skill-creation-workflow`. A question about the outside world with no source to inventory is not this
 pack's: it goes to Research's `parallel-deep-research`, run on its own.

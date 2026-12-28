@@ -54,12 +54,16 @@ on that choice; ask your client for its installed inventory as
 
 | Pack | Plugin name | What is in it |
 |---|---|---|
-| Core | `lemmi-ai-kit-core` | Project setup, specs, post-task review, learnings, code review, commit messages and branch handling |
+| Core | `lemmi-ai-kit-core` | Project setup, plan review, post-task review, learnings, commit messages and branch handling |
+| Planning | `lemmi-ai-kit-planning` | `product-brief` and `spec-driven-dev`; requires Core |
+| QA | `lemmi-ai-kit-qa` | `test-planner`, `requirements-review`, `test-case-review` and `release-readiness`; requires Core |
+| Operations | `lemmi-ai-kit-operations` | `analyze-logs`, `flow-mapping` and `metric-validity-check`; requires Core |
+| Team | `lemmi-ai-kit-team` | `team-progress` and `team-docs`; requires Core |
 | Learning | `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules; requires Core, and comes with it on Claude Code 2.1.331 or newer |
 | Research | `lemmi-ai-kit-research` | Source planning, ownership and parallel research; stands alone |
 | Orchestration | `lemmi-ai-kit-orchestration` | Delegation, initiative coordination and stacked-work review; requires Core |
 | Skill Authoring | `lemmi-ai-kit-skill-authoring` | Create, research and review reusable skills; requires Core |
-| Python | `lemmi-ai-kit-python` | `python-conventions` and `test-conventions`; both auto-loaded and the pack stands alone |
+| Python | `lemmi-ai-kit-python` | `python-conventions`, `test-conventions` and `vertical-slice`; all auto-loaded, and the pack stands alone |
 | Prior Art | `lemmi-ai-kit-prior-art` | Analyse an outside repository, agent harness or article against your kit or project and plan what to take; requires Core |
 
 Core has no dependency on another family. Where a core skill needs language
@@ -181,6 +185,10 @@ From a clone of the kit repository:
 ```sh
 claude plugin marketplace add ./
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-planning@lemmi
+claude plugin install lemmi-ai-kit-qa@lemmi
+claude plugin install lemmi-ai-kit-operations@lemmi
+claude plugin install lemmi-ai-kit-team@lemmi
 claude plugin install lemmi-ai-kit-learning@lemmi
 claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
@@ -203,6 +211,10 @@ lemmi-ai-kit-core@lemmi` with its original scope before installing the new packs
 ```sh
 codex plugin marketplace add .
 codex plugin add lemmi-ai-kit-core@lemmi
+codex plugin add lemmi-ai-kit-planning@lemmi
+codex plugin add lemmi-ai-kit-qa@lemmi
+codex plugin add lemmi-ai-kit-operations@lemmi
+codex plugin add lemmi-ai-kit-team@lemmi
 codex plugin add lemmi-ai-kit-learning@lemmi
 codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
@@ -315,8 +327,9 @@ Be aware of what has and has not been proven:
   README's public-repository marketplace commands, which use this shorthand
   (`lemmi-ukraine/lemmi-ai-kit`), were verified from clean temporary client
   configurations with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, before
-  Prior Art existed. On 2026-12-27 all of the README's Claude Code lines, Prior
-  Art's among them, ran on macOS with Claude Code 2.1.357 in a clean configuration,
+  Prior Art existed. On 2026-12-27 the README's Claude Code lines but those of
+  Planning, QA, Operations, Team and Learning, Prior Art's among them, ran on
+  macOS with Claude Code 2.1.357 in a clean configuration,
   and the installed files matched the repository. The clone-and-add-local path above
   is the fallback if the shorthand does not resolve.
 - **Five-pack 0.2.0 local install — verified on 2026-09-14.** Claude Code 2.1.266
@@ -1066,8 +1079,9 @@ for your language.
 claude plugin install lemmi-ai-kit-core@lemmi
 ```
 
-Core works on a Go repository: commit messages, specs, post-task review, the
-learnings loop, branch handling and code review are language-neutral. Add the
+Core works on a Go repository, and so do Planning, QA, Operations, Team and Learning, which Claude Code 2.1.331 or newer
+installs with Core (on Codex or an older Claude Code, install them as well):
+commit messages, specs, post-task review, the learnings loop and branch handling are language-neutral. Add the
 Research pack if you want source planning or parallel research. That is the boundary from
 [section 1](#what-you-get), not an aspiration.
 
@@ -1089,8 +1103,8 @@ Author one when **a second repository needs the same language conventions, and t
 your team's or your company's own**. Rules that one team or one company shares have a shorter
 way: [section 2](#2-you-probably-do-not-need-to-author-a-pack) names the place for each.
 
-The kit has two kinds of optional families: shared workflow packs (Research,
-Orchestration, Skill Authoring and Prior Art) and language conventions packs
+The kit has two kinds of optional families: shared workflow packs (such as
+Orchestration and Research) and language conventions packs
 (currently Python). A `-go` pack would carry reusable Go conventions, while framework rules
 normally stay in each project's `### Project rules` section, and a team's or a company's own
 rules go where section 2 says.
@@ -1227,6 +1241,9 @@ and list the rest of the steps.
 
 **The learning skills moved.** The session retrospective and the lesson consolidation moved from Core to the Learning
 pack. The FAQ says [who gets it with the update, who installs it once, and what to change by hand](faq.md#where-did-the-retrospective-and-the-consolidation-go-after-an-update).
+
+**A skill is missing from Core after an update?** Core is split into several packs:
+[what to install and to change](migrating-to-1.6.0.md#the-core-plugin-is-split).
 
 After an update that changed detection or templates, optionally re-run:
 

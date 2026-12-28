@@ -359,8 +359,8 @@ _MUST_BE_CHECKED: tuple[tuple[str, str], ...] = (
     ("README.md", "lemmi-ai-kit-core@lemmi"),
     ("README.md", "docs/adoption-guide.md"),
     # The cards that stood in the README: a command, a skill's page and the way back.
-    ("docs/workflows.md", "/lemmi-ai-kit-core:requirements-review"),
-    ("docs/workflows.md", "../plugins/core/skills/test-planner/SKILL.md"),
+    ("docs/workflows.md", "/lemmi-ai-kit-qa:requirements-review"),
+    ("docs/workflows.md", "../plugins/qa/skills/test-planner/SKILL.md"),
     ("docs/workflows.md", "../README.md#in-codex-name-the-skill-you-want"),
     ("docs/faq.md", "commit-message"),
     # A path into this repository, named from a document one directory down.

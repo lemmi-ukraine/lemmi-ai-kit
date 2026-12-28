@@ -135,13 +135,13 @@ _NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambd
 # The starts the rule cannot prove, keyed by file, function and kind, each with its reason.
 ALLOWLIST: dict[tuple[str, str, str], str] = {
     (
-        "plugins/core/skills/flow-mapping/scripts/code_index.py",
+        "plugins/operations/skills/flow-mapping/scripts/code_index.py",
         "_bounded_run",
         "program",
     ): "runs the command run_helper builds, whose first word is find_uv()'s result, through a "
     "parameter the rule does not follow",
     (
-        "plugins/core/skills/flow-mapping/scripts/code_index.py",
+        "plugins/operations/skills/flow-mapping/scripts/code_index.py",
         "_kill_tree",
         "program",
     ): "starts taskkill.exe by its absolute path under SYSTEMROOT, on Windows only",
@@ -176,8 +176,8 @@ HOLDERS: dict[str, frozenset[str]] = {
         _REFERENCE,
         "plugins/core/hooks/remind_readme_reads.py",
         "plugins/core/skills/branch-switch/scripts/pre_switch_backup.py",
-        "plugins/core/skills/flow-mapping/scripts/flow_support.py",
-        "plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py",
+        "plugins/operations/skills/flow-mapping/scripts/flow_support.py",
+        "plugins/operations/skills/flow-mapping/scripts/verify_no_code_change.py",
         "plugins/learning/skills/learning-consolidator/scripts/buffer_table.py",
         "plugins/learning/skills/learning-consolidator/scripts/drain_audit.py",
         "plugins/core/skills/post-task-review/scripts/close_state.py",
@@ -234,19 +234,19 @@ SITES: tuple[Site, ...] = (
         "raised RuntimeError: could not run git: [Errno 2] No such file or directory: 'git'",
     ),
     Site(
-        "plugins/core/skills/flow-mapping/scripts/flow_support.py",
+        "plugins/operations/skills/flow-mapping/scripts/flow_support.py",
         "probe_project",
         'with module.probe_project():\n    result = "entered"',
         _RAISED_NOT_FOUND,
     ),
     Site(
-        "plugins/core/skills/flow-mapping/scripts/validate_register.py",
+        "plugins/operations/skills/flow-mapping/scripts/validate_register.py",
         "_ls_tree_finds",
         'result = module._ls_tree_finds("listed.txt")',
         _RAISED_NOT_FOUND,
     ),
     Site(
-        "plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py",
+        "plugins/operations/skills/flow-mapping/scripts/verify_no_code_change.py",
         "main",
         'result = module.main(["HEAD", "listed.py"])',
         _RAISED_NOT_FOUND,
@@ -1250,7 +1250,7 @@ def test_find_uv_on_windows_skips_a_folder_rooted_with_no_drive(tmp_path: Path) 
     rooted = os.path.splitdrive(earlier)[1]
     accepted = str(later) if os.name == "nt" else f"/{later}"
     outcome = tmp_path / "outcome.txt"
-    holder = "plugins/core/skills/flow-mapping/scripts/code_index.py"
+    holder = "plugins/operations/skills/flow-mapping/scripts/code_index.py"
 
     path = os.pathsep.join((rooted, accepted))
     assert _drive(holder, _WINDOWS_FIND_UV_CALL, work, outcome, path) == (
@@ -1286,7 +1286,7 @@ def _parse(path: str) -> ast.Module:
 # `find_uv` and `find_cli` keep the PATHEXT endings on purpose (a CLI can be a `.cmd` shim, by
 # design), so their default stays pinned here now that `find_program` no longer reads PATHEXT.
 _KEPT_PATHEXT = {
-    "plugins/core/skills/flow-mapping/scripts/code_index.py": ".COM;.EXE;.BAT;.CMD",
+    "plugins/operations/skills/flow-mapping/scripts/code_index.py": ".COM;.EXE;.BAT;.CMD",
     "plugins/orchestration/skills/orchestrate/scripts/launch_session.py": ".COM;.EXE;.BAT;.CMD",
 }
 
@@ -1357,7 +1357,7 @@ def test_every_copy_of_the_helper_equals_the_reference() -> None:
 # top-level `def` of its name in its file.
 KNOWN_LOOKUPS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("plugins/core/skills/flow-mapping/scripts/code_index.py", "find_uv"),
+        ("plugins/operations/skills/flow-mapping/scripts/code_index.py", "find_uv"),
         (
             "plugins/orchestration/skills/orchestrate/scripts/launch_session.py",
             "find_cli",
@@ -1454,7 +1454,7 @@ def _resolver_bindings(path: str, source: str) -> list[tuple[int, str, str]]:
 
 # Seven bindings that would let the census trust a call that resolves nothing, and one import
 # the check must allow, read as a file beside flow_support.py.
-_BINDING_PLANT_PATH = "plugins/core/skills/flow-mapping/scripts/planted.py"
+_BINDING_PLANT_PATH = "plugins/operations/skills/flow-mapping/scripts/planted.py"
 _BINDING_PLANT = """\
 import shutil
 from flow_support import find_program  # allowed

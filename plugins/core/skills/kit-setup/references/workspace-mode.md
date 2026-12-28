@@ -179,8 +179,8 @@ the list, above its first line in square brackets, before the second command, wh
 `not recorded:` in its report says that no team kit file names the docs home, and what to do.
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --team-pack team --docs-home "<docs home>" --dry-run
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --team-pack team --docs-home "<docs home>"
 ```
 
 Show the lead the files the first command lists, and run the second on their yes. `--docs-home` makes

@@ -1092,10 +1092,10 @@ the plugin under test, and the runner hides only the suite's folder from a run. 
 print nothing before you start the run.
 
 ```sh
-python -I -B tests/eval_suite.py "<export>/plugins/core/skills/flow-mapping" "<export>/plugins/core/evals"
-rm -rf "<export>"/plugins/core/skills/*/evals
-find "<export>/plugins/core/skills" -name evals
-claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir "<results>" --report "<results>/report.html" "<export>/plugins/core"
+python -I -B tests/eval_suite.py "<export>/plugins/operations/skills/flow-mapping" "<export>/plugins/operations/evals"
+rm -rf "<export>"/plugins/operations/skills/*/evals
+find "<export>/plugins/operations/skills" -name evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir "<results>" --report "<results>/report.html" "<export>/plugins/operations"
 ```
 
 - **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
@@ -1146,7 +1146,8 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 ### Trying a build in a real session
 
 - **Load the branch without installing it.** `git archive` its tip into a folder and run
-  `claude -p --plugin-dir <folder>/plugins/core`. Save the build id and each turn's message, allow
+  `claude -p --plugin-dir <folder>/plugins/core`, with one more `--plugin-dir` for each pack under
+  test. Save the build id and each turn's message, allow
   and deny lists and stream. Before the yes, allow reading tools and the kit's own commands, so that
   an outward command tried early shows as denied: only the lists show that nothing ran. Let bare
   repositories stand in for the git host, and run the same scripts again on the final build. A skill
@@ -1356,7 +1357,7 @@ flow, add its skill's folder to this command:
 ```bash
 tag=$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*') &&
 git log --oneline "$tag"..HEAD -- \
-  :/plugins/core/skills/product-brief :/plugins/core/skills/spec-driven-dev \
+  :/plugins/planning/skills/product-brief :/plugins/planning/skills/spec-driven-dev \
   :/plugins/core/skills/post-task-review :/plugins/orchestration/skills/branch-diff-review \
   ':/plugins/*/skills/learning-consolidator/*' :/plugins/prior-art/skills/prior-art-review
 ```

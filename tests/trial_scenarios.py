@@ -46,8 +46,9 @@ from trial_host import (
 TEAM = "team"
 SERVICES = ("api", "web")
 PAGE = "PROGRESS.md"
-PLUGIN = "lemmi-ai-kit-core"
-KIT = "kit/plugins/core"  # the plugin under test, in the prepared folder
+PLUGIN = "lemmi-ai-kit-team"
+KIT = "kit/plugins/core"  # Core with the kit's program, in the prepared folder
+PACK = "kit/plugins/team"  # the plugin under test there
 # What the kit's set-up writes into each folder of `.ai/` that stays on one machine.
 IGNORED = {
     f".ai/{name}/.gitignore": "*\n!.gitignore\n"

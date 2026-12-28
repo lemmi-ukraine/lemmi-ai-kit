@@ -592,7 +592,7 @@ def test_the_changing_page_names_only_what_the_kit_has() -> None:
     assert len(read) >= 4
     assert unknown == []
 
-    wrong = page.replace("-core:release-readiness", "-research:release-readiness")
+    wrong = page.replace("-qa:release-readiness", "-research:release-readiness")
     assert _full_names(wrong)[1] == ["lemmi-ai-kit-research:release-readiness"]
     # The four learning skills are in the pack Learning: only its prefix and its install name are right for them.
     moved = "lemmi-ai-kit-learning:session-retrospective lemmi-ai-kit-learning@lemmi"

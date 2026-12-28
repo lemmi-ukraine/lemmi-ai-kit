@@ -1,0 +1,38 @@
+{
+  "name": "lemmi-ai-kit-operations",
+  "version": "1.5.0+codex.20261228022405",
+  "description": "Understand what runs: find the cause of a fault in logs, map how a flow goes through the code, and test whether a number says anything about users. Requires the core pack.",
+  "author": {
+    "name": "lemmi-ukraine",
+    "url": "https://github.com/lemmi-ukraine"
+  },
+  "homepage": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "log-analysis",
+    "root-cause-analysis",
+    "flow-documentation",
+    "metrics"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lemmi AI Kit Operations",
+    "shortDescription": "Log analysis, flow maps and a check of metrics",
+    "longDescription": "Understand what runs: find the cause of a fault in logs, map how a flow goes through the code, and test whether a number says anything about users. Requires the core pack.",
+    "developerName": "lemmi-ukraine",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "websiteURL": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+    "defaultPrompt": [
+      "Find the cause of the errors in this log.",
+      "Map how this flow runs through the code."
+    ]
+  }
+}

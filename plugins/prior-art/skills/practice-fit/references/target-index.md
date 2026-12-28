@@ -98,7 +98,7 @@ onboarding check reads (`check_catalogue.py --onboard`):
 ```markdown
 | Skill | Pack | Folder | Read |
 |---|---|---|---|
-| release-readiness | core | plugins/core/skills/release-readiness | yes |
+| release-readiness | qa | plugins/qa/skills/release-readiness | yes |
 ```
 
 One row per registered skill of every pack, from Core's manifest; Folder relative to the target
