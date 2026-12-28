@@ -945,6 +945,18 @@ def new_file_lines(folder: Path, name: str) -> int:
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
+def ignored_paths(folder: Path, pathspecs: list[str]) -> list[str]:
+    """What git ignores in the task paths: a whole ignored folder as `dir/`, so that a folder such
+    as `.venv` is not listed file by file. When every task path lies deeper inside an ignored
+    folder than its top, git 2.54 stops with an internal error at `--directory`; then the files are
+    listed, which the task paths bound."""
+    listing = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]
+    try:
+        return nul_fields(git(folder, *listing, "--directory", "--", *pathspecs))
+    except Unmeasured:
+        return nul_fields(git(folder, *listing, "--", *pathspecs))
+
+
 def measure(
     folder: Path, base: str, pathspecs: list[str], tip: str | None = None
 ) -> Size:
@@ -1010,19 +1022,7 @@ def measure(
                 )
             found[path] = new_file_lines(folder, path)
         if pathspecs:  # a prompt that git ignores still counts (`reader_kinds`)
-            ignored = nul_fields(
-                git(
-                    folder,
-                    "ls-files",
-                    "-z",
-                    "--others",
-                    "--ignored",
-                    "--exclude-standard",
-                    "--directory",
-                    "--",
-                    *pathspecs,
-                )
-            )
+            ignored = ignored_paths(folder, pathspecs)
     top = min(found, key=lambda path: (-found[path], path), default="")
     return Size(
         bool(found),
@@ -1047,12 +1047,12 @@ OWED_FULL = "Owed: the full closing review"
 AGENT_TEXT = "text that agents follow"
 _SCRIPT_FILE = r"\.(py|sh|bash|ps1|js|mjs|ts|rb|go|sql)$"
 # Each kind with its pattern, in the order of the list: the first kind found is the one printed.
-# A word also ends where a small letter meets a capital (`word_ends`).
+# A word also ends where a small letter meets a capital (`word_ends`), and starts after a dot.
 READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "sign-in or permissions",
         re.compile(
-            r"(^|[/_-])(o?auth2?|authn|authz|authentication|authorization|log[-_]?in|logout"
+            r"(^|[/_.-])(o?auth2?|authn|authz|authentication|authorization|log[-_]?in|logout"
             r"|sign[-_]?(in|up|out|on)|passwords?|passkeys?|jwt|sso|permissions?|roles?)([/_.-]|$)",
             re.I,
         ),
@@ -1060,7 +1060,7 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("secrets", re.compile(r"(^|/)\.env|secret|credential", re.I)),
     (
         "money",
-        re.compile(r"(^|[/_-])(payments?|billing|invoices?|checkout)([/_.-]|$)", re.I),
+        re.compile(r"(^|[/_.-])(payments?|billing|invoices?|checkout)([/_.-]|$)", re.I),
     ),
     ("deletion", re.compile(r"(^|[/_-])(delete|purge)[^/]*" + _SCRIPT_FILE, re.I)),
     (
@@ -1104,7 +1104,7 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 # A React hook is no hook of git or of a host.
 REACT_HOOK = re.compile(r"(^|/)use[A-Z][^/]*\.(ts|tsx|js|jsx)$")
-PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?Prompt folders:(.*)")
+PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?(\*\*|__)?Prompt folders:(?(1)\1)(.*)")
 FENCE = re.compile(r"\s*(`{3,}|~{3,})")
 
 
@@ -1118,7 +1118,7 @@ def word_ends(path: str) -> str:
 def prompt_folders(top: Path) -> list[str]:
     """The folders that the lines `Prompt folders: <folder>/, <folder>/` of the `AGENTS.md` at
     `top` name, from the top of the repository: anywhere outside a fenced code block, with a list
-    marker and backquotes allowed, several lines read together. None without the file; a file
+    marker, backquotes and a bold label allowed, several lines read together. None without the file; a file
     that is there and cannot be read cannot be measured."""
     try:
         lines = (
@@ -1144,7 +1144,7 @@ def prompt_folders(top: Path) -> list[str]:
         named = None if fence else PROMPT_LINE.fullmatch(line.replace("`", ""))
         if named is None:
             continue
-        for each in named[1].split(","):
+        for each in named[2].split(","):
             folder = each.strip().removeprefix("./").strip("/")
             if folder and folder != ".":
                 folders.append(folder)

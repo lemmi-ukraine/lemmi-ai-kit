@@ -1522,6 +1522,8 @@ _KINDS = [
     ("api/SSOLogin.cs", _SIGN_IN),
     ("src/password_reset.py", _SIGN_IN),
     ("api/OAuth2Client.cs", _SIGN_IN),
+    ("src/user.auth.ts", _SIGN_IN),
+    ("web/app.payments.ts", "money"),
     (".env.example", "secrets"),
     ("config/credentials.py", "secrets"),
     ("src/my_secret_store.py", "secrets"),
@@ -1675,6 +1677,8 @@ def test_tc40_the_prompt_line_is_read_wherever_it_stands_outside_a_code_block(
         "- `Prompt folders: `prompts/`, `api/prompts/``\n* Prompt folders: ./more/\n"
     )
     assert _prompts(tmp_path / "marked", marked) == ["prompts", "api/prompts", "more"]
+    bold = "- **Prompt folders:** prompts/\n__Prompt folders:__ `more/`\n"
+    assert _prompts(tmp_path / "bold", bold) == ["prompts", "more"]
     assert _weight_module().prompt_folders(tmp_path / "none") == []
 
 
@@ -1731,3 +1735,22 @@ def test_tc12_the_reader_limit_of_the_texts_is_the_limit_of_the_script() -> None
         "more than 100 lines outside tests", "more than 80 lines outside tests"
     )
     assert {int(found) for found in _READER_TEXT.findall(moved)} != {_reader_limit()}
+
+
+def test_tc40_a_task_path_deep_in_an_ignored_folder_is_listed(tmp_path: Path) -> None:
+    # git 2.54 stops at `ls-files --directory` when every task path lies deeper in an ignored
+    # folder than its top; the prompt is still seen.
+    root, _ = _seeded(tmp_path)
+    weight = _weight_module()
+    (root / ".gitignore").write_text("prompts/\n", encoding="utf-8")
+    _git(root, "add", ".gitignore")
+    _git(root, "commit", "-q", "-m", "ignore")
+    base = _git(root, "rev-parse", "HEAD").strip()
+    _write(root, "prompts/support/system.md", "be brief\n")
+    _write(root, "prompts/top.md", "hello\n")
+    deep = weight.measure(root, base, [":(literal)prompts/support/system.md"])
+    assert weight.reader_kinds(deep, ["prompts"]) == [
+        (_AGENTS, "prompts/support/system.md")
+    ]
+    whole = weight.measure(root, base, [":(literal)."])
+    assert weight.reader_kinds(whole, ["prompts"]) == [(_AGENTS, "prompts/")]

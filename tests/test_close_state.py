@@ -6283,3 +6283,117 @@ def test_tc40_each_repository_is_read_by_its_own_line(tmp_path: Path) -> None:
     assert reader is not None and reader.startswith(
         "Reader: owed (text that agents follow: beta/prompts/a.txt)"
     ), reader
+
+
+def _stale_pass_then_edit(
+    root: Path, edited: str, *paths: str
+) -> tuple[str | None, str | None]:
+    """The `Reader:` line of a report that passed before `edited` changed, and after."""
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", *paths, "--no-fetch", "--finished")
+    before = _reader(_run(root, *flags))[0]
+    _lines(root, edited, 1, start=100)
+    return before, _reader(_run(root, *flags))[0]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "paths"),
+    [
+        ("prompts/hint.txt", ["src/app.py", "prompts/hint.txt"]),
+        ("prompts/hint.txt", ["src/app.py", "prompts"]),
+        ("prompts/hint.txt", ["."]),
+        ("prompts/support/system.md", ["prompts/support/system.md"]),
+    ],
+)
+def test_tc17_an_edit_of_a_prompt_git_ignores_makes_the_report_old(
+    tmp_path: Path, prompt: str, paths: list[str]
+) -> None:
+    # Git lists an ignored folder as `prompts/`, whose time an edit inside does not change.
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    (root / ".gitignore").write_text("prompts/\n", encoding="utf-8")
+    _lines(root, "src/app.py", 1)
+    _commit_all(root)
+    _lines(root, prompt, 1)
+    before, after = _stale_pass_then_edit(root, prompt, *paths)
+    assert before == f"Reader: pass ({_REPORT})"
+    assert after == f"Reader: the report is older than the last change ({prompt})"
+
+
+def test_tc40_a_prompt_deep_in_an_ignored_folder_is_seen(tmp_path: Path) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    (root / ".gitignore").write_text("prompts/\n", encoding="utf-8")
+    _commit_all(root)
+    _lines(root, "prompts/support/system.md", 1)
+    done = _run(
+        root, "--paths", "prompts/support/system.md", "--no-fetch", "--finished"
+    )
+    reader, last = _reader(done)
+    # Git sees no change in an ignored file, and says so rather than failing.
+    assert _size_line(done) == (
+        "Size: could not measure: no change against origin/main; "
+        "give --base <commit before the work>"
+    ), done.stdout
+    assert reader == (
+        "Reader: owed (text that agents follow: prompts/support/system.md) by a fresh "
+        f"agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_folder_task_path_unmeasured_is_read_by_its_files(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 2)
+    _commit_all(root)
+    _git(root, "remote", "set-head", "origin", "-d")  # the default branch is not known
+    before, after = _stale_pass_then_edit(root, "src/app.py", "src")
+    assert before == f"Reader: pass ({_REPORT})"
+    assert after == "Reader: the report is older than the last change (src/app.py)"
+
+
+def test_tc17_with_no_change_against_the_base_the_task_paths_are_read(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 2)
+    _commit_all(root)
+    _push_to_main(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", "src", "--no-fetch", "--finished")
+    assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
+    _lines(root, "src/app.py", 1, start=100)
+    _commit_all(root)
+    _push_to_main(root)
+    done = _run(root, *flags)
+    assert (_size_line(done) or "").startswith("Size: could not measure: no change"), (
+        done.stdout
+    )
+    reader, _ = _reader(done)
+    assert reader == "Reader: the report is older than the last change (src/app.py)"
+
+
+def test_tc18_a_waiver_with_a_day_that_does_not_exist_is_none(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, 'Waived: "fine" (2026-99-99)', age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_verdict_quoted_in_a_code_block_does_not_count(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    _report(
+        root,
+        "Verdict: open - the hook deletes data",
+        "The form the brief asks for:",
+        "```",
+        "Verdict: pass",
+        "```",
+        age=100,
+    )
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: open - the hook deletes data ({_REPORT})"
+    assert last.startswith(_NO_PASS), last

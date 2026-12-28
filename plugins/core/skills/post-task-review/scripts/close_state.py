@@ -290,6 +290,7 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import datetime
 import errno
 import ntpath
 import os
@@ -2963,9 +2964,16 @@ def reader_needs(
         def shown(path: str, name: str = place.name, named: bool = named) -> str:
             return one_line(f"{name}/{path}" if named else path)
 
+        spare = [spec for spec in place.pathspecs if spec.startswith(":(exclude")]
         result = seen.get(id(place))
-        if result is None:  # not measured: the task paths as given stand for the change
-            paths += [(shown(path), place.folder / path) for path in place.paths]
+        if result is None or not result[0].paths:
+            # Not measured, or nothing differs: the task paths as given stand for the change.
+            paths += [
+                (shown(each), place.folder / each)
+                for path in place.paths
+                for each in files_in(place.folder, path, spare)
+            ]
+        if result is None:
             continue
         size, prompts = result
         tests = tests or size.tests
@@ -2973,8 +2981,16 @@ def reader_needs(
         here = review_weight.reader_kinds(size, prompts)
         kinds += [(kind, shown(path)) for kind, path in here]
         paths += [(shown(path), place.folder / path) for path in size.paths]
-        ignored = [path for _, path in here if path in size.ignored]
-        paths += [(shown(path), place.folder / path) for path in ignored]
+        for path in (path for _, path in here if path in size.ignored):
+            # Git lists an ignored folder as `dir/`: the task paths in it, else all of it.
+            inner = [
+                each for each in place.paths if f"{each.rstrip('/')}/".startswith(path)
+            ]
+            paths += [
+                (shown(each), place.folder / each)
+                for named in inner or [path.rstrip("/")]
+                for each in files_in(place.folder, named, spare, ignored=True)
+            ]
     tests_only = tests and not any_changed
     if unknown:
         owed = review_weight.owed_reason(kinds, 0, tests_only) or "not measured"
@@ -2990,6 +3006,28 @@ WAIVED = re.compile(r'Waived: "(.*\S.*)" \((\d{4}-\d{2}-\d{2})\)')
 OPEN = re.compile(r"Verdict: open - (.*\S.*)")
 WAITING = re.compile(r"Waiting for: (.*\S.*)")
 MARKS = ("Verdict:", "Waiting for:", "Waived:")
+
+
+def unfenced(text: str) -> list[str]:
+    """The lines of a report outside its fenced code blocks, stripped: a verdict that a block
+    quotes, such as the brief's form, is no verdict."""
+    lines: list[str] = []
+    fenced = False
+    for line in text.splitlines():
+        if FENCE_RE.match(line):
+            fenced = not fenced
+        elif not fenced:
+            lines.append(line.strip())
+    return lines
+
+
+def a_day(word: str) -> bool:
+    """Whether `word`, of the form YYYY-MM-DD, is a day of the calendar."""
+    try:
+        datetime.date.fromisoformat(word)
+    except ValueError:
+        return False
+    return True
 
 
 def refuse_bad_slug(finished: bool, slug: str) -> None:
@@ -3023,6 +3061,51 @@ def shown_place(path: Path, root: Path) -> str:
         return str(path)
 
 
+def files_in(
+    folder: Path, path: str, spare: Sequence[str] = (), *, ignored: bool = False
+) -> list[str]:
+    """`path` of the repository `folder`, from its top, as the age of the reader's report reads
+    it: a folder by its files, because its own time changes only when a file is added to it or
+    taken away, never when one in it is edited. Those files are the ones git holds or sees, the
+    lessons and `spare` (pathspecs that leave a repository below out) aside; in a folder that git
+    ignores, where git lists none or cannot list it, every file below it and the folder, `.git` and
+    other repositories aside. Anything else is itself. `os.path`, because `Path.is_dir` raises before
+    Python 3.14 for a path behind a folder that cannot be entered."""
+    where = folder / path
+    if os.path.islink(where) or not os.path.isdir(where):
+        return [path]
+    if not ignored:
+        import review_weight  # the neighbour in this folder, which Python searches first
+
+        try:
+            raw = review_weight.git(
+                folder,
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+                "--",
+                literal(path),
+                *spare,
+                *LESSONS_EXCLUDED,
+            )
+            listed = review_weight.nul_fields(raw)
+        except review_weight.Unmeasured:
+            listed = []
+        if listed:  # else all of it is ignored, or git cannot list it
+            return listed
+    found = [path]
+    for here, names, files in os.walk(where):
+        names[:] = [
+            name
+            for name in names
+            if name != ".git" and not os.path.lexists(Path(here, name, ".git"))
+        ]
+        found += [Path(here, name).relative_to(folder).as_posix() for name in files]
+    return found
+
+
 def changed_at(path: Path) -> int:
     """When `path` changed, in nanoseconds; for one that is gone, the time of the folder it stood
     in, or of the next one above that is still there."""
@@ -3038,9 +3121,9 @@ def reader_state(
     finish: Finished, report: Path, shown: str
 ) -> tuple[list[str], str | None, str | None]:
     """The `Reader:` line (none or one), the reason for `no` it brings, and the note `finished…`
-    that stands first among the notes. The last line of the report that starts with `Verdict:`,
-    `Waiting for:` or `Waived:` counts; a pass counts only when the report is newer than every
-    changed file. A report that is there counts where no reader is owed too."""
+    that stands first among the notes. The last line of the report outside a fenced block that
+    starts with `Verdict:`, `Waiting for:` or `Waived:` counts, a waiver only with a real day; a
+    pass counts only when the report is newer than every changed file. A report that is there counts where no reader is owed too."""
     if not finish.checked:
         return [], None, None
     if finish.spec:
@@ -3055,10 +3138,9 @@ def reader_state(
         return [line], NO_PASS, "finished"
     except OSError:
         return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
-    stripped = [line.strip() for line in text.splitlines()]
-    marks = [line for line in stripped if line.startswith(MARKS)]
+    marks = [line for line in unfenced(text) if line.startswith(MARKS)]
     last = marks[-1] if marks else ""
-    if waived := WAIVED.fullmatch(last):
+    if (waived := WAIVED.fullmatch(last)) and a_day(waived[2]):
         words, day = waived[1].strip(), waived[2]
         return [f'Reader: waived by a person: "{words}" ({day})'], None, "finished"
     if last == "Verdict: pass":
