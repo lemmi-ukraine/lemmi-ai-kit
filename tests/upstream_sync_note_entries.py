@@ -14,7 +14,9 @@ no date order is imposed. A list note keeps its entries and is only laid out one
 its other fields; each note's entries, joined by one space, must equal the old note with
 its whitespace runs collapsed, which is how the note check compares rows, so the
 conversion changes no row there; every line outside the note lines must be unchanged; and
-each list note must hold one entry a line. If any check fails it writes nothing.
+each list note must hold one entry a line. If any check fails it writes nothing. A comment
+among a note's lines stops it too, before any check: those lines are rewritten, so the
+comment would be lost.
 
 **Repeatable.** It converts the record as it finds it, so on a new base the conversion
 commit is made again by one run, never merged by hand, and a second run finds nothing to
@@ -36,6 +38,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import tomllib
@@ -76,6 +79,29 @@ def split_note(note: str) -> tuple[str, ...]:
 def _toml_string(text: str) -> str:
     """A TOML basic string. JSON's escapes are valid TOML; TOML also wants DEL escaped."""
     return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _has_comment(text: str) -> bool:
+    """Does this TOML text hold a comment, a `#` outside every string?"""
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "#":
+            return True
+        if char not in "\"'":
+            index += 1
+            continue
+        quote = char * 3 if text.startswith(char * 3, index) else char
+        index += len(quote)
+        while index < len(text) and not text.startswith(quote, index):
+            index += 2 if char == '"' and text[index] == "\\" else 1
+        index += len(quote)
+        # A multi-line string may end in up to two quotes of its own before its delimiter.
+        extra = 0
+        while len(quote) == 3 and extra < 2 and text.startswith(char, index):
+            index += 1
+            extra += 1
+    return False
 
 
 def render_note(entries: tuple[str, ...]) -> list[str]:
@@ -148,7 +174,8 @@ def convert(text: str) -> Conversion:
     """The record's text with every note a list laid out one entry a line.
 
     Only the note lines change. Raises `tomllib.TOMLDecodeError` or `ValueError` when the
-    record, or one row's note lines, cannot be read on their own.
+    record, or one row's note lines, cannot be read on their own, and `ValueError` when a
+    note to be laid out holds a comment among its lines, which the rewrite would drop.
     """
     lines = text.splitlines(keepends=True)
     out: list[str] = []
@@ -167,6 +194,11 @@ def convert(text: str) -> Conversion:
         if not entries:
             converted.append(ConvertedNote(note.skill, (), changed=False))
             continue
+        if _has_comment("".join(lines[note.first : note.end])):
+            raise ValueError(
+                f"skill {note.skill}: a comment stands among the note's lines, which the"
+                " conversion rewrites: move it above the row"
+            )
         first_line = lines[note.first]
         ending = first_line[len(first_line.rstrip("\r\n")) :] or "\n"
         new = [line + ending for line in render_note(entries)]
@@ -297,10 +329,14 @@ def verify(old_text: str, new_text: str) -> list[str]:
 
 
 def _write(path: Path, text: str) -> None:
-    """Replace the file in one step, so an interrupted write leaves the old record."""
+    """Replace the file in one step, so an interrupted write leaves the old record.
+
+    The new file keeps the old one's mode: `mkstemp` makes it readable by its owner alone.
+    """
     handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     with os.fdopen(handle, "w", encoding="utf-8", newline="") as stream:
         _ = stream.write(text)
+    shutil.copymode(path, temporary)
     os.replace(temporary, path)
 
 
