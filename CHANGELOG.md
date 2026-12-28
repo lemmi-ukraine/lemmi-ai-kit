@@ -37,6 +37,25 @@ blocks.
 
 ## 2026-12-28
 
+### RELEASE: `1.5.0`
+- **What:** the release tag `1.5.0` on the merge commit of the pull request that brings this entry. The packs, the package and the tag all say `1.5.0`. It holds
+  the changes since the tag `1.4.0`, among them 111 pull requests, #129 to #226, #228 to #234 and #237 to #242:
+  team projects with the `team-project` command and the `team-progress` and `team-docs` skills, repairs to checks that passed wrongly, the clean-up gates,
+  the close line and the review script among them, and changes to the Prior Art pack.
+  Also in it: the session report masks a password in quotes; the clean-up gates follow a path to where it leads and never pass
+  beside a file they could not open; the line on a damaged team map says what helps; links that git wrote as text files are read as links; `team-project status`
+  no longer calls an unfinished clone ready; and the stacked pull request page gives `gh stack link` its base.
+  And: a new README with pages for the workflows and the practices; the bundled file search is FFF v0.12.1; a service whose `.ai/` holds only working files sends its new
+  lessons to the team project; the clean-up's `refs` counts a single file named by its path from an initiative; and each note of the sync record is a list of dated entries.
+  `git log 1.4.0..1.5.0` lists their commits and `git diff 1.4.0 1.5.0 -- CHANGELOG.md` the entries they added. The release owner tags that
+  commit the same day, once CI's push run on it has passed at its first attempt and no tag `1.5.0` exists yet
+  ([the release standard](docs/working-on-the-kit.md#release-standard)); if the pull request is merged on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and 1.4.0 has none of the team project's steps: the docs ask a team for a release later than it.
+- **Files:** `pyproject.toml`, `uv.lock` and both host manifests of each of the six packs take the new version; the release notes link this file and the
+  commits since `1.4.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** update all packs together; a team moves every member first; look for passwords that an earlier version wrote into a session report you kept or, since 1.3.0, into the usage records, a team's shared ones among them (the entry "the session report masks a password that stands in quotes behind its name" of 2026-12-27 says where and in which order to remove them); where `.ai/team-kit.toml` says `release = "1.4.0"` (a team project set up from `main` before this release), the lead (1) sets `release = "1.5.0"` there and (2) runs `service-index --write` or kit-setup's workspace mode again, then commits and pushes (by a pull request where the team project is on its host already), because after the edit alone the team block still reads 1.4.0; with a specs repository each member then pulls and runs `team-project parent-claude --write` once on each machine; a team map made with 1.4.0 needs workspace mode run again; in a service that the team map lists and whose `.ai/` holds only working files, make `.ai/learnings/` before you update if its lessons must stay there; run the gates of a clean-up that is planned and not yet carried out again; a Prior Art catalogue made before this release needs `ran:` or `not run` on each `have` and `better` row; do the `Adopter action` of the entries since `1.4.0` that fit you; to move a pinned install, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
+
 ### INFRA-MODIFIED: the README is written for somebody who meets the kit for the first time, and the details have pages of their own
 - **What:** the README has about 4,800 words where it had about 10,000. Its first screen says what the kit is, how to try it, how to undo that and which files a first request leaves. A new section says what 1.5.0 brings, what to do when you update, and what nobody has tried yet. The rest moved:
   - the card of each workflow stands in the new `docs/workflows.md`, and the table of practices with their sources in the new `docs/patterns.md`;
@@ -962,7 +981,7 @@ blocks.
   - without `--repo`, a file or folder whose removal is staged and not committed is a `no` that names it, as with `--repo`. It was "task path matches nothing", exit 2, and a person who then left the name out got a `yes`;
   - in a sparse checkout with a sparse index, work that is staged outside the checked-out folders is a `no` that names it. Git's status prints nothing there for a single file or a folder further down, and the line said `yes`;
   - one rule holds in both forms, and the message for a path that matches nothing, the help of `--paths` and the script's description give it: name a deleted file until its removal is committed, then leave it out.
-- **Why:** git cannot remove its lock files after a SIGKILL. In every release since 1.2.0, a fetch that passed the limit while it wrote its refs could leave a lock for each of them, and the next `git fetch` then stopped with "File exists" until a person deleted them. Git's own session, new in this release, would have made the same true of a signal. A deleted file that is still named after the commit matches nothing: exit 2, or a `no` with `--repo`. With `git sparse-checkout set --sparse-index`, a staged removal in a folder that is not checked out was a `yes` for that folder.
+- **Why:** git cannot remove its lock files after a SIGKILL. In every release since 1.2.0, a fetch that passed the limit while it wrote its refs could leave a lock for each of them, and the next `git fetch` then stopped with "File exists" until a person deleted them. Git's own session, new in this release, would have made the same true of a signal. A deleted file that is still named after the commit matches nothing: exit 2, or a `no` with `--repo`. With `git sparse-checkout set --sparse-index`, staged work in a folder that is not checked out was a `yes` for a changed or added file given by name, and for a folder further down.
 - **Known limits:** the one lock that git is making in the moment of the signal can stay, as after a Ctrl-C on `git fetch` itself. More can stay when a fetch writes more refs than git can clean up in 5 seconds: above about 50,000 on the Mac where it was measured, fewer on a slower disk.
 - **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** `post-task-review` at every close, stop and hand-off that prints the `Safe to close:` line

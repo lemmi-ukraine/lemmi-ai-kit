@@ -1463,7 +1463,7 @@ does not hold, and it passes only when its last line reads `success 1` (the conc
 attempt):
 
 ```bash
-tag="<the new version, such as 1.4.0>"
+tag="<the new version, such as 1.6.0>"
 commit="<the candidate's full commit id>"
 git fetch origin main &&
 git merge-base --is-ancestor "$commit" origin/main &&

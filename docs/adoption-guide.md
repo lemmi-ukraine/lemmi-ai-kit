@@ -293,8 +293,8 @@ edits `release`, runs workspace mode again and commits both
 member still moves their own, with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
-your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
-none of the team project's steps, so every machine of the team needs a kit release later than 1.4.0.
+your projects". It never reads a release it cannot check as a match. The team project's steps
+arrived in release 1.5.0, so every machine of the team needs 1.5.0 or later.
 
 ### How verified each of these is
 
@@ -1187,7 +1187,7 @@ reported that the existing pack was already installed. On Codex,
 `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core. Native plugin
 controls also manage each pack's enabled state.
 
-**Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python
+**Updating to 1.4.0 or later.** Releases up to 1.3.0 let a project choose the Python
 that runs Core's hooks, its file-search server and the skills' scripts; item 5
 of [SECURITY.md's "If you install this kit"](../SECURITY.md#if-you-install-this-kit)
 says what changed and what can still run a project's program. When you update,
@@ -1589,7 +1589,7 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **The Codex route for a team project** | Codex was not run for any team step. A Codex session started in a service reads only that service's `AGENTS.md`: Codex's project root is the nearest `.git`, and a committed setting cannot change that. The two routes, starting Codex in the team folder (parent layout) or a member's own `project_root_markers` setting, come from Codex's documentation and source. Codex never reads `CLAUDE.md`, so it never gets the team block; a Codex member reads `.ai/team-rules.md`. The Codex command to move a release (`--ref <tag>`) is unverified too. See [Working as a team](working-as-a-team.md) |
-| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's commands for sharing were not run on GitHub. For a change to a task or a doc, the commands that read were run on GitHub on 2026-12-25, and the one that opens a pull request, in its printed form, on 2026-12-26; the one that asks for a review was not. The roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
+| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23, and joining from it on 2026-12-26, by one person on one Mac. GitHub's commands for sharing were not run on GitHub. For a change to a task or a doc, the commands that read were run on GitHub on 2026-12-25, and the one that opens a pull request, in its printed form, on 2026-12-26; the one that asks for a review was not. The roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
 | **Team projects on Windows** | Team setup, the team block, the clone plan and the monorepo service folders were built and run by hand on macOS only. On Windows only the test suite runs them, in CI's portability report, which reports and never gates |
 
 If you hit one of these, an issue naming your language or framework is the most
