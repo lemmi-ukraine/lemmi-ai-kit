@@ -2304,6 +2304,8 @@ _SHELL_QUOTED_RE = {
     "PowerShell": re.compile(r"""[^"`$]+"""),
 }
 _SHELL_PAREN_RE = re.compile(r"[()]")
+# The `()` of `name ()` at the end of the text before a `(`; not `$()`, `<()` or `>()`.
+_SHELL_EMPTY_PARENS_RE = re.compile(r"(?<![$<>])\(\s*\)\s*$")
 # What ends a branch of a Bash `case` (the first two characters of `;;&` too), so patterns follow.
 _CASE_BRANCH_ENDS = (";;", ";&", ";|")
 # Inside ${...}: a quoted string or an escaped character is skipped, a brace is counted.
@@ -2730,9 +2732,21 @@ def _shell_commands(tool, command, unclosed=None):
         # A coprocess's commands stand behind `coproc` and its optional name.
         if owner["words"][:1] == ["coproc"] and len(owner["words"]) <= 2:
             return None
-        # A function's body can stand behind its `name()` or its `{`.
-        last = owner["words"][-1] if owner["words"] else "{"
-        body = last[-1:] == "{" or _KIT_FUNCTION_DEF_RE.fullmatch(last)
+        # A function's body can stand behind its `name()` or its `{`, behind `name ()` with
+        # blanks around or inside the `()`, and behind `function name`, with no `()` too.
+        words = owner["words"]
+        last = words[-1] if words else "{"
+        named = words[1:] if words[:1] == ["function"] else words
+        body = (
+            last[-1:] == "{"
+            or _KIT_FUNCTION_DEF_RE.fullmatch(last)
+            or (words[:1] == ["function"] and len(words) == 2)
+            or (
+                len(named) == 2
+                and named[1] == _SHELL_OPAQUE
+                and _SHELL_EMPTY_PARENS_RE.search(command, 0, at)
+            )
+        )
         return None if body else True
 
     def open_list(owner, closer, values=None):

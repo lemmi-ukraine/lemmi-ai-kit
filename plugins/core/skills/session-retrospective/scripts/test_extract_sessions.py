@@ -10565,6 +10565,10 @@ def test_a_value_is_never_the_name_of_a_program(command):
     "command",
     [
         "f() (git push)",
+        "f () (git push)",
+        "f ( ) (git push)",
+        "function f () (git push)",
+        "function f (git push)",
         "f() { (git push) }",
         "function f { (git push) }",
         "f(){ (git push) }",
