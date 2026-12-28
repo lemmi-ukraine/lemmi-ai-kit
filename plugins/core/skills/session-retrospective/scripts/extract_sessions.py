@@ -120,6 +120,8 @@ SCHEMA_VERSION = 16
 # MOVES their counts to `environment`, from `test-failure` and `runtime-exit` (GATE_DENIAL_ANCHORS).
 # The build that brought v16 also MOVES home reads: the run's project is where the run was started,
 # not a specs repository beside it nor a worktree inside its checkout (run_places).
+# A fix of 2026-12-27 lowered kitUsage.programs, scripts and commands without a new version: a value
+# in an array, a glob, a case pattern or [[ ... ]] is no longer counted as a command.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -2302,6 +2304,10 @@ _SHELL_QUOTED_RE = {
     "PowerShell": re.compile(r"""[^"`$]+"""),
 }
 _SHELL_PAREN_RE = re.compile(r"[()]")
+# The `()` of `name ()` at the end of the text before a `(`; not `$()`, `<()` or `>()`.
+_SHELL_EMPTY_PARENS_RE = re.compile(r"(?<![$<>])\(\s*\)\s*$")
+# What ends a branch of a Bash `case` (the first two characters of `;;&` too), so patterns follow.
+_CASE_BRANCH_ENDS = (";;", ";&", ";|")
 # Inside ${...}: a quoted string or an escaped character is skipped, a brace is counted.
 _SHELL_BRACE_RE = re.compile(r"""'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[{}]""", re.S)
 # $'...': a backslash escapes the next character, a quote included.
@@ -2616,11 +2622,20 @@ def _past_here_string(text, start):
     return len(text) if closed is None else closed.end()
 
 
-def _shell_list(closer=None):
+def _shell_list(closer=None, values=None):
     """An open list of commands in a scan: what closes it (None: the end of the command), the
     words of its current simple command, the parts of the word being read (None between words),
-    and whether a redirect cut that command's words off."""
-    return {"closer": closer, "words": [], "word": None, "cut": False}
+    whether a redirect cut that command's words off, how many `case` are open in it, and what ends
+    the values it is at (_shell_commands): None at a command, `]]`, `esac` at the patterns of a
+    `case`, or True for a list that holds values alone."""
+    return {
+        "closer": closer,
+        "words": [],
+        "word": None,
+        "cut": False,
+        "cases": 0,
+        "values": values,
+    }
 
 
 def _shell_commands(tool, command, unclosed=None):
@@ -2638,7 +2653,10 @@ def _shell_commands(tool, command, unclosed=None):
     PowerShell here-string, which is data and left out. `$(...)` and Bash backticks are run even
     inside double quotes, so their commands are listed, before the command they are written in;
     that command's word holds _SHELL_OPAQUE in their place, as it does for `${...}`, arithmetic
-    and a here-string. The words after a redirect are not arguments and are left out. The scan is
+    and a here-string. In Bash a `(` holds commands only where a command can start, in `<(...)` and
+    `>(...)`, and as a function's body. Everywhere else, as in an array `M=(a b)`, a glob `*.(a|b)`
+    or a `case` pattern, it holds values, and so does `[[ ... ]]`: no word there is a command, save
+    in a substitution. The words after a redirect are not arguments and are left out. The scan is
     one pass that never fails: a quote, a group or a body that never closes takes the rest of the
     text. `unclosed`, a list when given, gets one item for each quote, substitution or subshell,
     or heredoc body the text leaves open ("quote", "substitution", which an open `(` is too, or
@@ -2680,10 +2698,23 @@ def _shell_commands(tool, command, unclosed=None):
             owner["word"] = None
             if owner["cut"]:
                 return
-            if word in leads and not owner["words"]:
+            words, ends = owner["words"], owner["values"]
+            if ends and ends not in ("]]", word):
+                return
+            if word in leads and not words:
                 out.append([word])
-            else:
-                owner["words"].append(word)
+                return
+            words.append(word)
+            if word == ends:
+                owner["values"] = None
+            if words == ["esac"] and owner["cases"]:
+                owner["cases"] -= 1
+            elif words == ["[["] and not powershell:
+                owner["values"] = "]]"
+            elif words[0] == "case" and words[2:] == ["in"] and not powershell:
+                end_command(owner)
+                owner["cases"] += 1
+                owner["values"] = "esac"
 
     def end_command(owner):
         end_word(owner)
@@ -2692,9 +2723,35 @@ def _shell_commands(tool, command, unclosed=None):
             owner["words"] = []
         owner["cut"] = False
 
-    def open_list(owner, closer):
+    def holds_values(owner, at):
+        """True when the `(` at `at`, outside quotes, opens values and no commands, else None."""
+        if powershell or command[at - 1 : at] in ("<", ">"):
+            return None
+        if owner["values"] or owner["word"] is not None:
+            return True
+        # A coprocess's commands stand behind `coproc` and its optional name.
+        if owner["words"][:1] == ["coproc"] and len(owner["words"]) <= 2:
+            return None
+        # A function's body can stand behind its `name()` or its `{`, behind `name ()` with
+        # blanks around or inside the `()`, and behind `function name`, with no `()` too.
+        words = owner["words"]
+        last = words[-1] if words else "{"
+        named = words[1:] if words[:1] == ["function"] else words
+        body = (
+            last[-1:] == "{"
+            or _KIT_FUNCTION_DEF_RE.fullmatch(last)
+            or (words[:1] == ["function"] and len(words) == 2)
+            or (
+                len(named) == 2
+                and named[1] == _SHELL_OPAQUE
+                and _SHELL_EMPTY_PARENS_RE.search(command, 0, at)
+            )
+        )
+        return None if body else True
+
+    def open_list(owner, closer, values=None):
         add(owner, _SHELL_OPAQUE)
-        stack.append(_shell_list(closer))
+        stack.append(_shell_list(closer, values))
         if not powershell:
             out.append(_SCOPE_IN)
 
@@ -2773,6 +2830,10 @@ def _shell_commands(tool, command, unclosed=None):
             add(owner, run.group())
             return run.end()
         c = command[at]
+        if owner["values"] and c in "\r\n;|&<>" and not heredocs:
+            end_word(owner)
+            if owner["values"]:  # else the word ended them
+                return at + 1
         if c in "\r\n":
             end_command(owner)
             out.append(_LIST_END)
@@ -2804,15 +2865,21 @@ def _shell_commands(tool, command, unclosed=None):
             return at + 1
         if c == "(":
             starts = owner["word"] is None and not owner["words"]
+            if starts and owner["values"] == "esac":  # `(` before a branch's patterns
+                return at + 1
             if starts and not powershell and command.startswith("((", at):
                 after = arithmetic_end(at + 1)
                 if after is not None:
                     add(owner, _SHELL_OPAQUE)
                     return after
-            open_list(owner, ")")
+            open_list(owner, ")", holds_values(owner, at))
             return at + 1
         if c == ")":
-            if owner["closer"] == ")":
+            end_word(owner)
+            if owner["values"] == "esac":  # the end of a branch's patterns
+                owner["values"] = None
+                out.append(_PATTERN_END)
+            elif owner["closer"] == ")":
                 close_list()
             else:
                 end_command(owner)
@@ -2820,6 +2887,8 @@ def _shell_commands(tool, command, unclosed=None):
             return at + 1
         if c in ";|{}" or (c == "&" and not command.startswith("&>", at)):
             end_command(owner)
+            if owner["cases"] and command[at : at + 2] in _CASE_BRANCH_ENDS:
+                owner["values"] = "esac"
             return separator(at)
         if c in "<>&":
             return redirect(owner, at)
@@ -5351,10 +5420,11 @@ KIT_PROGRAM = "program"
 # a lint target fit KIT_KEY_RE, the key pattern of the usage ledger's `counts`
 # (lemmi_ai_kit.usage_ledger, _COUNTS_KEY_RE). Neither kind holds `..`, a backslash, a leading
 # drive letter (KIT_DRIVE_RE: what Bash leaves of an unquoted Windows path), an `@` or a shape of
-# LEAK_PATTERNS, and a program's name or a lint target holds no blank and no `/`. No key of the
-# second kind holds a name such as `--password` with a `=` or `:` anywhere behind it (KIT_SECRET_RE):
-# in a list, `args=(--password="<value>")`, that is the first word. A name that fits no rule is
-# counted under KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
+# LEAK_PATTERNS, and a program's name or a lint target holds no blank, no `/` and no `=`: Bash
+# takes `MY-KEY=value` for a program's name, and the value must not stay. No key of the second
+# kind holds a name such as `--password` with a `=` or `:` anywhere behind it (KIT_SECRET_RE): in a
+# list, `args=(--password="<value>")`, that is the first word. A name that fits no rule is counted
+# under KIT_OTHER_KEY; a program named `_other` fits and is counted with them.
 KIT_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9:_.-]{0,79}")
 KIT_KEY_RE = re.compile(r"[A-Za-z0-9_\[.:-][A-Za-z0-9_.:()+/ \[\]@#=,-]{0,79}")
 KIT_DRIVE_RE = re.compile(r"[A-Za-z]:")
@@ -5522,7 +5592,7 @@ def _kit_key(name, kind=KIT_PROGRAM):
     """`name` as a key of a kitUsage map, by the rule of its kind (the comment above KIT_NAME_RE):
     a skill's (KIT_SKILL) or a subcommand's (KIT_COMMAND) name fits KIT_NAME_RE; a script's key
     (KIT_SCRIPT) fits KIT_KEY_RE with no blank; a program's name or a lint target (any other
-    kind) fits KIT_KEY_RE with no blank and no `/`. No kind holds `..` or a backslash or starts
+    kind) fits KIT_KEY_RE with no blank, no `/` and no `=`. No kind holds `..` or a backslash or starts
     with a drive letter, and none holds a shape the leak gate looks for (LEAK_PATTERNS) or an
     `@`, and a program's or a script's holds no password behind its name (KIT_SECRET_RE): such a
     credential or an address typed as the first word of a command is never a key, so it never
@@ -5544,7 +5614,7 @@ def _kit_key(name, kind=KIT_PROGRAM):
             KIT_KEY_RE.fullmatch(name)
             and not KIT_SECRET_RE.search(name)
             and " " not in name
-            and (kind == KIT_SCRIPT or "/" not in name)
+            and (kind == KIT_SCRIPT or not {"/", "="} & set(name))
         )
     return name if fits else KIT_OTHER_KEY
 

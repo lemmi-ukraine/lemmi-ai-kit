@@ -76,6 +76,8 @@ in this project, `~/.claude/settings.json` for you everywhere.
 - The short name works too, `Skill(parallel-deep-research)`, wherever the skill lies. It then also stops a skill of your own with that name.
 - A skill can also read the files of another one, and the line does not stop that. The map lists the skills that a workflow runs, not the
   files a skill reads.
+- The line does not stop Core's session counter, because the counter is a hook, not a skill: `collect = false` in `.ai/kit-usage.toml` of the
+  folder whose ledger takes the sessions switches it off ([the session counter](../plugins/core/README.md#the-session-counter)).
 - `skillOverrides` does not work for the skills of a plugin.
 
 **Codex.** One person adds these lines to `~/.codex/config.toml`:
