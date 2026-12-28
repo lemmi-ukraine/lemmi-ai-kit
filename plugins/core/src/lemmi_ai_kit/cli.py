@@ -2796,6 +2796,7 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
         "could not be read as UTF-8, so whether it imports AGENTS.md is not known"
     ),
     "link-held-as-text": link_text.AS_TEXT,
+    "may-be-a-link-held-as-text": link_text.MAY_BE_TEXT,
 }
 
 # The scaffold report's block for a file the run would have written through a link or
@@ -2809,6 +2810,7 @@ SKIPPED_LINKS_HEADING = (
 LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
     "link held as text": link_text.AS_TEXT,
+    "may be a link held as text": link_text.MAY_BE_TEXT,
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
     "link loop": "is under a link that loops or a chain of links too deep",

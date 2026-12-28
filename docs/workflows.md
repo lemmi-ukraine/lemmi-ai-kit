@@ -366,21 +366,24 @@ stay in the plugin. [What each language gets](../plugins/core/README.md#flow-map
 
 ### See which kit skills your sessions use
 
-- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md), from the counts [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) records
+- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md), from the counts Core records after each session
 - **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
 - **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; the skills nobody loaded; and a Tokens part with the ledger's token figures
 
 <details><summary>What it records</summary>
 
-`task-learnings` appends each session's counts to `.ai/usage/ledger.jsonl` at a hand-off and at the
-close (a light stop leaves them to the close), and the retrospective adds the sessions that no hand-off
-or close covered. The ledger holds counts,
+In Claude Code, Core counts each session by itself after it ended, in `.ai/usage/ledger.jsonl`: when the
+next session opens, a hook does it in the background. `task-learnings` adds the task's name at a hand-off
+and at the close (a light stop leaves it to the close), and the retrospective checks that nothing is
+missing. `collect = false` in `.ai/kit-usage.toml` switches that hook off for a project
+([the session counter](../plugins/core/README.md#the-session-counter)). The ledger holds counts,
 dates, kit ids, tool and program names, task slugs, session ids, version strings and each
 session's tokens by model and skill. It never holds message text, and no path but the name of a skill's
 script, such as `<skill>/<file>.py`. In a git project it records
 nothing until git ignores `.ai/usage/`. The scaffold places a self-ignoring `.ai/usage/.gitignore`
-that does so; a scaffold from an earlier kit release did not place it, so in a project set up by
-one, run the scaffold again or add the line `.ai/usage/` to your `.gitignore`. A day with no data reads "not
+that does so, and in a project set up by an earlier kit release the hook places it where it counts;
+elsewhere (in Codex, or with the hook switched off), run the scaffold again or add the line `.ai/usage/` to
+your `.gitignore`. A day with no data reads "not
 measured", never 0, and low use alone is never a reason to retire a skill. A team can share these
 records in one of its repositories, with a CI check that keeps them append-only:
 [Sharing usage with a team](sharing-usage-with-a-team.md).

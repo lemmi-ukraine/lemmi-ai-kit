@@ -427,10 +427,11 @@ your yes.
 Some skills run shell commands in your repository, with your agent's permissions. There is no sandbox between a
 skill and your files.
 
-- **Core registers six hooks,** small programs that your client starts at certain moments; two are for Claude
+- **Core registers seven hooks,** small programs that your client starts at certain moments; three are for Claude
   Code only. One is always on: it stops an agent from removing saved lessons without a plan that was approved
-  that day. The other five do nothing until a project switches them on (a reminder also by
-  [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)).
+  that day. One [counts your earlier sessions](plugins/core/README.md#the-session-counter) in a file on your
+  computer, in the background, until a project switches it off. The other five do nothing until a project
+  switches them on (a reminder also by [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)).
   [What each hook does](plugins/core/README.md#hooks)
 - **The hooks start through `uv`.** With a `uv` older than 0.5.26 they fail and guard nothing; on Windows without
   Git Bash they then block every edit and shell call

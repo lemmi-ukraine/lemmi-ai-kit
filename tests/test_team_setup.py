@@ -1005,6 +1005,44 @@ def test_the_dry_run_names_a_claude_md_without_the_skills_index_of_today(
 
 
 @pytest.mark.parametrize(
+    ("to", "holds", "told"),
+    [
+        ("AGENTS.md", None, None),
+        ("docs/claude.md", OWN_CLAUDE + INDEX, None),
+        ("docs/claude.md", OWN_CLAUDE, "no skills-index block"),
+    ],
+    ids=["to the rules", "to a file with the index", "to a file without it"],
+)
+def test_the_dry_run_reads_through_a_claude_md_held_as_the_text_of_a_link(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    to: str,
+    holds: str | None,
+    told: str | None,
+) -> None:
+    """In a clone with `core.symlinks=false` the file holds the path alone, which is no index that
+    is missing: the answer is that of the clone with the link."""
+    team = made(root, LAYOUTS[0])
+    claude = team.project / "CLAUDE.md"
+    if holds is not None:
+        write(team.project / to, holds)
+    claude.unlink(missing_ok=True)
+    claude.write_bytes(to.encode())
+    git(team.project, "config", "core.symlinks", "false")
+    blob = git(team.project, "hash-object", "-w", "CLAUDE.md").strip()
+    git(
+        team.project, "update-index", "--add", "--cacheinfo", f"120000,{blob},CLAUDE.md"
+    )
+
+    run = dry_run(capsys, team)
+
+    assert run.code == 0, run.out
+    said = said_of(run, team, "CLAUDE.md", "skills")
+    assert [told in line for line in said if told] == ([True] if told else []), said
+    assert bool(said) == bool(told), said
+
+
+@pytest.mark.parametrize(
     ("packs", "listed", "told"),
     [
         (None, ("core",), []),
