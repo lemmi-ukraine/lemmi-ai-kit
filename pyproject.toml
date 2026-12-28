@@ -19,7 +19,7 @@ lemmi-ai-kit = "lemmi_ai_kit.cli:main"
 dev = [
   "basedpyright>=1.29",
   "pytest>=8.3",
-  "ruff==0.16.7",
+  "ruff==0.17.8",
 ]
 
 [build-system]
@@ -70,7 +70,7 @@ indent-style = "space"
 docstring-code-format = false
 # The skills' Markdown: its Python blocks are prose examples, some wrong on purpose.
 # Then the debt: a file `ruff format` would still rewrite, named by its own path until it is
-# formatted; tests/test_type_check_surface.py fails when a named file passes. ruff 0.16.7 does
+# formatted; tests/test_type_check_surface.py fails when a named file passes. ruff 0.17.8 does
 # not apply this list to a file it reads from standard input, as the commit hook
 # (tests/check_staged.py) reads a staged file, so the hook still format-checks a file named
 # here; a change that moves the ruff pin checks that again and corrects CONTRIBUTING.md's
