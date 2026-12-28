@@ -2,8 +2,8 @@
 that no retrospective has run for a while, or that the installed kit has an update waiting or was not
 checked for updates lately.
 
-It is OFF until a project turns it on. When it is on it prints at most one line per arm, and it has
-three arms. The drain arm prints into the session
+It is OFF until a project turns it on, by its switch file or by a setting (below). When it is on it
+prints at most one line per arm, and it has three arms. The drain arm prints into the session
 
   intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-learning:learning-consolidator
       (missing? install the plugin lemmi-ai-kit-learning@lemmi)
@@ -55,6 +55,21 @@ object with one optional key:
 A file the hook cannot use (not UTF-8 JSON, not an object, an unknown key, a value of the wrong
 type) never blocks and never passes in silence: nothing else is checked, and one `systemMessage`
 says what is wrong with the file.
+
+THE SETTINGS. After the switch, and only where that folder holds `.ai/`, the hook reads the kit's
+settings (the block `kit settings`, copied from `lemmi_ai_kit.settings`): `remind-lessons` and
+`remind-retrospective` below `[settings]` in `.ai/team-kit.toml` or `~/.lemmi-ai-kit.toml`. A value
+counts over the switch for its own arm: a number switches the arm on with that number, `"off"`
+switches it off, and not set leaves the arm to the switch. The number of `remind-lessons` replaces
+both of the drain arm's (more entries than it, and no age); that of `remind-retrospective` the
+retrospective arm's days. The update arm speaks when at least one of the two arms is on. A line of
+either file that does not count gives one more `systemMessage` line, before the update line:
+
+  lemmi-ai-kit: a setting does not count: {first problem} (and {N} more). See
+      /lemmi-ai-kit-core:kit-setup settings
+
+With no line of either file and none that does not count, the hook prints what it printed before
+the settings, byte for byte.
 
 WHAT IT READS. The store, listed in the order every reader of it uses: the legacy buffer
 `.ai/learnings.md` when it is there, then every `*.md` file directly under `.ai/learnings/` except
@@ -115,8 +130,8 @@ update arm takes the same window as a starting value, uncalibrated. A hook is on
 only the standard library, so this file holds its own copy, and a test reads the three skills and
 the README and fails when any of them disagrees: change a number in all of them together.
 
-WHAT IT DELIBERATELY DOES NOT DO. It reads no stash, branch or backup, and a project cannot move any
-of the four numbers. It runs nothing: a line only names the command. The update arm opens no
+WHAT IT DELIBERATELY DOES NOT DO. It reads no stash, branch or backup, and a project can set two of
+the four numbers only, through the settings above. It runs nothing: a line only names the command. The update arm opens no
 connection and keeps no state: it knows what the last fetch brought, not what the marketplace holds
 now, and it names Core alone, because it reads no other pack's build. It prints no changelog. The
 registration covers the `startup`, `resume` and `clear` sources of a session start and leaves out
@@ -134,7 +149,7 @@ SessionStart hooks, so every session start pays one launcher start whether or no
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
 warning about the switch file) or nothing. The nudge holds the session's lines in `additionalContext`
-and the person's line in `systemMessage`. It exits 0 in every case. A payload it cannot use, or a
+and the person's lines in `systemMessage`. It exits 0 in every case. A payload it cannot use, or a
 bug in the scan, is silence: a hook that crashes must not get in the way of a session. A store it
 cannot read is the not-counted line, never silence and never a count. A failure in the retrospective
 arm costs that arm alone, and the drain arm's line is still printed; so does a failure in the
@@ -145,9 +160,10 @@ import json
 import os
 import re
 import sys
-from collections.abc import Iterator, Mapping
+import tomllib
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import date, datetime
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 CONFIG_PARTS = (".ai", "drain-nudge-hook.json")
 CONFIG_KEYS = ("enabled",)
@@ -506,11 +522,21 @@ def update_line(
 # ----------------------------------------------------------------------------------- the reply
 
 
-def nudge_line(entries: int, drained_on: date | None, today: date) -> str | None:
-    """The one line to print, or None when the store is not due."""
+def nudge_line(
+    entries: int,
+    drained_on: date | None,
+    today: date,
+    above: int = PRESSURE_ABOVE,
+    due_after: int | None = DUE_AFTER_DAYS,
+) -> str | None:
+    """The one line to print, or None when the store is not due: it holds more than `above`
+    entries, or any and the last drain is `due_after` days old or more. The setting
+    `remind-lessons` gives its own `above` and no `due_after`: its number counts alone."""
     age = None if drained_on is None else max(0, (today - drained_on).days)
-    stale = entries > 0 and age is not None and age >= DUE_AFTER_DAYS
-    if entries <= PRESSURE_ABOVE and not stale:
+    stale = (
+        entries > 0 and age is not None and due_after is not None and age >= due_after
+    )
+    if entries <= above and not stale:
         return None
     since = "no drain recorded" if age is None else f"last drain {age} days ago"
     return f"intake at {entries} entries, {since} -> {ROUTE}"
@@ -527,12 +553,15 @@ def not_counted_line(path: str) -> str:
     return f"intake not counted: {_printable(path)} cannot be read"
 
 
-def retrospective_line(newest: date | None, today: date) -> str | None:
-    """The one line to print, or None when the newest report is recent enough."""
+def retrospective_line(
+    newest: date | None, today: date, after_days: int = RETROSPECTIVE_AFTER_DAYS
+) -> str | None:
+    """The one line to print, or None when the newest report is younger than `after_days` (the
+    setting `remind-retrospective` gives its own)."""
     if newest is None:
         return f"no retrospective recorded -> {RETROSPECTIVE_ROUTE}"
     age = max(0, (today - newest).days)
-    if age < RETROSPECTIVE_AFTER_DAYS:
+    if age < after_days:
         return None
     return f"no retrospective in {age} days -> {RETROSPECTIVE_ROUTE}"
 
@@ -545,21 +574,25 @@ def _warning(problems: list[str]) -> str:
     )
 
 
-def _drain_arm(project: str, today: date) -> str | None:
+def _drain_arm(project: str, today: date, above: int | None = None) -> str | None:
     """The drain arm's line: the not-counted line when a part of the store cannot be read, None
-    when there is no store or it is not due."""
+    when there is no store or it is not due. `above` is the setting's number, which counts alone."""
     entries, unreadable = count_store(project)
     if unreadable is not None:
         return not_counted_line(unreadable)
     changelog = _read(project, CHANGELOG_PARTS)
     drained_on = None if changelog is None else last_drain(changelog)
+    if above is not None:
+        return nudge_line(entries, drained_on, today, above, None)
     return nudge_line(entries, drained_on, today)
 
 
-def _retrospective_arm(project: str, today: date) -> str | None:
+def _retrospective_arm(
+    project: str, today: date, after_days: int = RETROSPECTIVE_AFTER_DAYS
+) -> str | None:
     """The retrospective arm's line. Any failure here is silence for this arm and for no other."""
     try:
-        return retrospective_line(newest_report(project), today)
+        return retrospective_line(newest_report(project), today, after_days)
     except Exception:  # fail open: a folder that cannot be listed, or a bug in this arm
         return None
 
@@ -1200,6 +1233,162 @@ def kit_folder(folder: str, launched: str | None) -> str:
 
 # --- kit project: end -----------------------------------------------------------------------------
 
+# --- the settings of a project at a session start ---------------------------------------------------
+# `remind-lessons` and `remind-retrospective`, read from the team's and the person's file. See the
+# page `references/settings.md` of the `kit-setup` skill.
+
+# --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
+SETTINGS = {  # each setting, and what it takes
+    "small-tasks": '"short", "reader" or "full"',
+    "risk-paths": "a list of paths",
+    "locked": 'a list of names such as ["small-tasks"]',
+    "remind-lessons": 'a whole number or "off"',
+    "remind-retrospective": 'a whole number of days or "off"',
+    "close-steps": 'when = ["<path>"] and do = "<one line>"',
+}
+SETTINGS_PERSON = ("small-tasks", "remind-lessons", "remind-retrospective")
+
+
+class KitSettings(NamedTuple):
+    """The lines that can be used, and the others in words."""
+
+    team: dict[str, Any]
+    person: dict[str, Any]
+    problems: list[str]
+    unsure: bool  # a line of the team's file cannot be used: its wish is not known
+
+    def value(self, name: str, kit: Any = None) -> tuple[Any, str]:
+        """The value that counts, and whose it is. `kit` is the kit's own."""
+        if self.unsure and name == "small-tasks":
+            return "full", "the team's file has a mistake"
+        locked = self.unsure or name in self.team.get("locked", ())
+        if name in self.person and not locked:
+            return self.person[name], "yours"
+        if name in self.team:
+            return self.team[name], "the team's"
+        return kit, "the kit's own"
+
+
+def settings_match(path: str, pattern: str) -> bool:
+    """`*` is any text; without one: that file, or all that is below that folder. The parts
+    between the stars are looked for from the left, each once, so that no pattern can make the
+    match take longer than one pass over the path."""
+    path = path.lower()
+    pattern = pattern.strip().removeprefix("./").strip("/").lower()
+    if "*" not in pattern:
+        return f"{path}/".startswith(f"{pattern}/")
+    first, *middle, last = pattern.replace("**/", "*").split("*")
+    end = len(path) - len(last)
+    if end < len(first) or not path.startswith(first) or not path.endswith(last):
+        return False
+    at = len(first)
+    for part in middle:
+        found = path.find(part, at, end)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return True
+
+
+def _settings_fit(name: str, value: object) -> bool:
+    if name == "small-tasks":
+        return value in ("short", "reader", "full")
+    if name.startswith("remind-"):
+        return value == "off" or (type(value) is int and value >= 0)
+    some = cast("list[object]", value) if isinstance(value, list) else [""]
+    if name == "locked":
+        return all(one in SETTINGS_PERSON for one in some)
+    if name == "close-steps":
+        return all(map(_settings_step, some))
+    return all(isinstance(one, str) and one.strip("./ ") != "" for one in some)
+
+
+def _settings_step(step: object) -> bool:
+    fields = cast("dict[str, object]", step) if isinstance(step, dict) else {}
+    do = fields.get("do")
+    if not isinstance(do, str) or not do.isprintable() or not do.strip():
+        return False
+    return _settings_fit("risk-paths", fields.get("when"))
+
+
+def _settings_read(
+    path: str, shown: str, names: Iterable[str], problems: list[str]
+) -> dict[str, Any]:
+    """The lines below `[settings]` that can be used; the others go into `problems`."""
+    if not os.path.lexists(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            text = file.read()
+        whole = tomllib.loads(text)
+    except (OSError, ValueError, RecursionError) as error:
+        problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
+        return {}
+
+    def refuse(name: str, why: str) -> None:
+        found = rf"[\[\s'\"]*(settings\.)?{re.escape(name)}(?![\w-])"
+        lines = enumerate(text.split("\n"), 1)
+        at = next((n for n, one in lines if re.match(found, one)), "?")
+        problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
+
+    found = whole.pop("settings", {})
+    table = (
+        cast("dict[str, Any]", found) if isinstance(found, dict) else {"settings": 0}
+    )
+    for name in whole:
+        if name not in ("release", "packs", "docs-home"):
+            refuse(name, "is not known here")
+    good: dict[str, Any] = {}
+    for name, value in table.items():
+        if name not in names:
+            refuse(name, "is not known here")
+        elif not _settings_fit(name, value):
+            refuse(name, f"takes {SETTINGS[name]}")
+        else:
+            good[name] = value
+    for step in good.get("close-steps", ()):
+        for name in sorted(step.keys() - {"when", "do"}):
+            refuse(name, "is not known here")
+    return good
+
+
+def load_settings(kit_project: str) -> KitSettings:
+    """Both files, read anew at each call. It does not raise for what a file holds."""
+    problems: list[str] = []
+    shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems)
+    unsure = bool(problems)
+    person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
+    return KitSettings(team, person, problems, unsure)
+
+
+# --- kit settings: end
+
+SETTINGS_OFF = "off"
+SETTINGS_PAGE = "/lemmi-ai-kit-core:kit-setup settings"
+
+
+def start_settings(kit: str) -> KitSettings | None:
+    """The settings of the kit project `kit`, or None where it has no `.ai/` folder: a person's
+    file must not bring the reminders into every folder of the computer."""
+    if not os.path.isdir(os.path.join(kit, ".ai")):
+        return None
+    try:
+        return load_settings(kit)
+    except (
+        Exception
+    ):  # fail open: a bug in the reader leaves the hook as it was before it
+        return None
+
+
+def settings_notice(problems: list[str]) -> str | None:
+    """The one line on the screen when a line of the settings does not count, or None."""
+    if not problems:
+        return None
+    more = f" (and {len(problems) - 1} more)" if len(problems) > 1 else ""
+    first = _printable(problems[0])[:300]
+    return f"lemmi-ai-kit: a setting does not count: {first}{more}. See {SETTINGS_PAGE}"
+
 
 def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) -> str:
     """The text to print on stdout for one payload: the nudge (a line per arm that is due), a
@@ -1218,23 +1407,37 @@ def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) ->
     enabled, problems = load_switch(kit)
     if problems:
         return json.dumps({"systemMessage": _warning(problems)})
-    if not enabled:
+    # A reminder's own setting counts over the switch file: a number switches it on, "off" off.
+    settings = start_settings(kit)
+    lessons = None if settings is None else settings.value("remind-lessons")[0]
+    retrospective = (
+        None if settings is None else settings.value("remind-retrospective")[0]
+    )
+    drain_on = enabled if lessons is None else lessons != SETTINGS_OFF
+    retrospective_on = (
+        enabled if retrospective is None else retrospective != SETTINGS_OFF
+    )
+    notice = None if settings is None else settings_notice(settings.problems)
+    if not (drain_on or retrospective_on or notice):
         return ""
     day = today or date.today()
-    lines = [
-        line
-        for line in (_drain_arm(kit, day), _retrospective_arm(kit, day))
-        if line is not None
-    ]
+    drain = _drain_arm(kit, day, lessons) if drain_on else None
+    after = RETROSPECTIVE_AFTER_DAYS if retrospective is None else retrospective
+    retro = _retrospective_arm(kit, day, after) if retrospective_on else None
+    lines = [line for line in (drain, retro) if line is not None]
     reply: dict[str, Any] = {}
     if lines:
         reply["hookSpecificOutput"] = {
             "hookEventName": "SessionStart",
             "additionalContext": "\n".join(lines),
         }
-    update = _update_arm(project, environ, day)
-    if update is not None:
-        reply["systemMessage"] = update  # the person runs it, so the person is told
+    # The person reads both: the notice first, then the update line, which they run.
+    shown = [notice] if notice else []
+    if drain_on or retrospective_on:
+        update = _update_arm(project, environ, day)
+        shown += [update] if update is not None else []
+    if shown:
+        reply["systemMessage"] = "\n".join(shown)
     return json.dumps(reply) if reply else ""
 
 

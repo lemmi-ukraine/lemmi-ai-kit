@@ -13,6 +13,7 @@ review of this file ("Adding a setting" in CONTRIBUTING.md).
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from lemmi_ai_kit.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REVIEW_WEIGHT = "plugins/core/skills/post-task-review/scripts/review_weight.py"
+HOOK = "plugins/core/hooks/nudge_learnings_drain.py"
 CLOSE_STATE = REPO_ROOT / "plugins/core/skills/post-task-review/scripts/close_state.py"
 PAGE = REPO_ROOT / "plugins/core/skills/kit-setup/references/settings.md"
 BEGIN = "# --- kit settings: begin"
@@ -39,11 +41,19 @@ REPORT = f".ai/tmp/readers/{SLUG}.md"
 OWED = "Owed: the full closing review"
 
 # Every setting the reader knows, in the order of the block.
-NAMES = ["small-tasks", "risk-paths", "locked"]
+NAMES = [
+    "small-tasks",
+    "risk-paths",
+    "locked",
+    "remind-lessons",
+    "remind-retrospective",
+    "close-steps",
+]
 # Every file that holds the block, from the top of the repository. Never a `gate_*` hook.
 COPIES = [
     "plugins/core/src/lemmi_ai_kit/settings.py",
     "plugins/core/skills/post-task-review/scripts/review_weight.py",
+    "plugins/core/hooks/nudge_learnings_drain.py",
 ]
 
 
@@ -109,11 +119,34 @@ def _locked(project: Path, home: Path, value: str) -> tuple[Any, ...]:
     return _close_reason(project, text, ["a.py"])
 
 
+def _at_start(project: Path, team_text: str) -> tuple[Any, ...]:
+    """What the reminder hook, the code that acts at a session start, prints in a project with three
+    lessons, no retrospective and no switch file."""
+    team(project, team_text)
+    write(
+        project / ".ai" / "learnings.md",
+        "".join(f"### [2026-03-01] Lesson {number}\n" for number in range(3)),
+    )
+    payload = json.dumps({"hook_event_name": "SessionStart", "cwd": str(project)})
+    environ = {"CLAUDE_PROJECT_DIR": str(project)}
+    return (load(HOOK).decide(payload.encode(), environ),)
+
+
+def _remind_lessons(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    return _at_start(project, f"[settings]\nremind-lessons = {value}\n")
+
+
+def _remind_retrospective(project: Path, home: Path, value: str) -> tuple[Any, ...]:
+    return _at_start(project, f"[settings]\nremind-retrospective = {value}\n")
+
+
 Effect = Callable[[Path, Path, str], tuple[Any, ...]]
 EFFECTS: list[tuple[str, str, str, Effect]] = [
     ("small-tasks", "short", "reader", _small_tasks),
     ("risk-paths", "docs", "app", _risk_paths),
     ("locked", "", '"small-tasks"', _locked),
+    ("remind-lessons", "0", '"off"', _remind_lessons),
+    ("remind-retrospective", "21", '"off"', _remind_retrospective),
 ]
 
 
@@ -327,6 +360,9 @@ GOOD = 'risk-paths = ["app"]'
 TAKES = 'takes "short", "reader" or "full"'
 PATHS = "takes a list of paths"
 NAMES_TAKEN = 'takes a list of names such as ["small-tasks"]'
+LESSONS = 'takes a whole number or "off"'
+DAYS = 'takes a whole number of days or "off"'
+STEPS = 'takes when = ["<path>"] and do = "<one line>"'
 
 
 @pytest.mark.parametrize(
@@ -362,6 +398,38 @@ NAMES_TAKEN = 'takes a list of names such as ["small-tasks"]'
         (
             f'[settings]\n{GOOD}\nsmall-tasks = "short"\nsmall = 1\n',
             "line 4: 'small' is not known here",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = -1\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = true\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f"[settings]\n{GOOD}\nremind-lessons = 2.5\n",
+            f"line 3: 'remind-lessons' {LESSONS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\nremind-retrospective = "never"\n',
+            f"line 3: 'remind-retrospective' {DAYS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["prompts"]\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = "prompts"\ndo = "Run it."\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["a"]\ndo = "Two\\nlines"\n',
+            f"line 4: 'close-steps' {STEPS}",
+        ),
+        (
+            f'[settings]\n{GOOD}\n\n[[settings.close-steps]]\nwhen = ["a"]\ndo = "Run it."\nrun = "x"\n',
+            "line 7: 'run' is not known here",
         ),
     ],
 )
@@ -420,6 +488,11 @@ def test_a_team_file_that_cannot_be_read_gives_one_line_with_the_reason(
             "line 3: 'risk-paths' is not known here",
         ),
         ('[settings]\nsmall-tasks = "full"\n[settings\n', None),
+        (
+            '[settings]\nsmall-tasks = "full"\n\n[[settings.close-steps]]\n'
+            'when = ["a"]\ndo = "Run it."\n',
+            "line 4: 'close-steps' is not known here",
+        ),
     ],
 )
 def test_a_line_of_a_persons_file_that_cannot_be_used_leaves_out_only_that_line(
@@ -611,6 +684,12 @@ small-tasks = reader   (the team's, locked; your own, short, does not count)
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = app/session (files: 1), **/*Token* (files: 1)   (the team's)
   a small task that touches one owes a second reader
+remind-lessons = 40   (yours)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = prompts/ (files: 3)   (the team's)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 Decided elsewhere, shown only:
   AGENTS.md: Test command, Tests in CI (an agent reads these; nothing enforces them)
@@ -625,6 +704,12 @@ small-tasks = short   (the kit's own; but AGENTS.md says that the short way is o
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = not set   (the kit's own)
   a small task that touches one owes a second reader
+remind-lessons = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = not set   (the kit's own)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 Decided elsewhere, shown only:
   .ai/drain-nudge-hook.json: on
@@ -641,6 +726,12 @@ small-tasks = full   (the team's file has a mistake)
   what a finished small task owes: short, a second reader where the change is risky; reader, always one; full, that and the full closing review
 risk-paths = ap/session (no such file in this repository)   (the team's)
   a small task that touches one owes a second reader
+remind-lessons = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when more lessons than this wait
+remind-retrospective = not set   (the kit's own; .ai/drain-nudge-hook.json decides)
+  a line at the start of a session when the last retrospective is this old, or there is none
+close-steps = not set   (the kit's own)
+  the closing lines of a finished task show the sentence when it touches one of the paths
 
 To change one: a line below [settings] in one of the two files, such as small-tasks = "reader".
 """
@@ -655,10 +746,14 @@ def test_the_command_prints_the_three_examples_and_writes_nothing(
         git(folder, "init", "-q")
     write(shop / "app" / "session" / "s.py", "x\n")
     write(shop / "core" / "TokenService.cs", "x\n")
+    for name in ("a.yaml", "b.yaml", "x/c.md"):
+        write(shop / "prompts" / name, "x\n")
     team(
         shop,
         'release = "1.6.0"\n\n[settings]\nsmall-tasks = "reader"\n'
-        'risk-paths = ["app/session", "**/*Token*"]\nlocked = ["small-tasks"]\n',
+        'risk-paths = ["app/session", "**/*Token*"]\nlocked = ["small-tasks"]\n\n'
+        '[[settings.close-steps]]\nwhen = ["prompts/"]\n'
+        'do = "Run the project skill review-prompts on the changed templates."\n',
     )
     write(shop / "AGENTS.md", "- Test command: uv run pytest\n- **Tests in CI:** all\n")
     write(bare / ".ai" / "drain-nudge-hook.json", '{"enabled": true}\n')
@@ -671,7 +766,7 @@ def test_the_command_prints_the_three_examples_and_writes_nothing(
         'release = "1.6.0"\n\n[Settings]\nsmall-tasks = "reader"\n\n[settings]\nrisk-paths = ["ap/session"]\n',
     )
     expected = {
-        shop: (SHOP, '[settings]\nsmall-tasks = "short"\n'),
+        shop: (SHOP, '[settings]\nsmall-tasks = "short"\nremind-lessons = 40\n'),
         bare: (BARE, None),
         broken: (BROKEN, None),
     }

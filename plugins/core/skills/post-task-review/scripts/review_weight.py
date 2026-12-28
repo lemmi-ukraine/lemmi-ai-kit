@@ -1281,8 +1281,11 @@ SETTINGS = {  # each setting, and what it takes
     "small-tasks": '"short", "reader" or "full"',
     "risk-paths": "a list of paths",
     "locked": 'a list of names such as ["small-tasks"]',
+    "remind-lessons": 'a whole number or "off"',
+    "remind-retrospective": 'a whole number of days or "off"',
+    "close-steps": 'when = ["<path>"] and do = "<one line>"',
 }
-SETTINGS_PERSON = ("small-tasks",)
+SETTINGS_PERSON = ("small-tasks", "remind-lessons", "remind-retrospective")
 
 
 class KitSettings(NamedTuple):
@@ -1329,10 +1332,22 @@ def settings_match(path: str, pattern: str) -> bool:
 def _settings_fit(name: str, value: object) -> bool:
     if name == "small-tasks":
         return value in ("short", "reader", "full")
+    if name.startswith("remind-"):
+        return value == "off" or (type(value) is int and value >= 0)
     some = cast("list[object]", value) if isinstance(value, list) else [""]
     if name == "locked":
         return all(one in SETTINGS_PERSON for one in some)
+    if name == "close-steps":
+        return all(map(_settings_step, some))
     return all(isinstance(one, str) and one.strip("./ ") != "" for one in some)
+
+
+def _settings_step(step: object) -> bool:
+    fields = cast("dict[str, object]", step) if isinstance(step, dict) else {}
+    do = fields.get("do")
+    if not isinstance(do, str) or not do.isprintable() or not do.strip():
+        return False
+    return _settings_fit("risk-paths", fields.get("when"))
 
 
 def _settings_read(
@@ -1385,6 +1400,9 @@ def _settings_read(
             refuse(name, f"takes {SETTINGS[name]}")
         else:
             good[name] = value
+    for step in good.get("close-steps", ()):
+        for name in sorted(step.keys() - {"when", "do"}):
+            refuse(name, "is not known here")
     return good
 
 

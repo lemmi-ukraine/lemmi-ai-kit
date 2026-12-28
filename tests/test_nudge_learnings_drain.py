@@ -45,6 +45,7 @@ from typing import Any, cast
 from unittest import mock
 
 import pytest
+from test_kit_project import specs_team_layout
 
 from lemmi_ai_kit import checks
 
@@ -78,6 +79,19 @@ def _hook() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture(autouse=True)
+def home(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """An empty home folder for this process and every script it starts (state, not code): the
+    hook reads the person's settings in `~/.lemmi-ai-kit.toml`, and a contributor's own file must
+    never change a result."""
+    folder = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setenv("USERPROFILE", str(folder))
+    return folder
 
 
 # ------------------------------------------------------------------------------ the fixtures
@@ -2162,3 +2176,229 @@ def test_the_lines_the_readme_and_the_docstring_quote_are_the_lines_the_update_a
         assert _quotes(text, waiting_form.replace("--scope user", scope)), mark
         assert _quotes(text, aged_form.replace("--scope user", scope)), mark
         assert not _quotes(text, aged)  # the control: a number is not the form
+
+
+# ------------------------------------------------------------- the settings of a project (branch 21)
+
+# What the hook printed on the five projects of TC-01 before the settings were read, saved from the
+# base commit's hook before its first edit: with no line of ours these bytes must not move.
+_BEFORE_SETTINGS = {
+    "no file": "",
+    "on, due by count": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
+    "on, due by age": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 3 entries, last drain 9 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
+    "switch broken": '{"systemMessage": "drain-nudge hook: .ai/drain-nudge-hook.json is not usable (enabled must be true or false); the store was not checked this session. Fix the file, or delete it to switch the hook off."}',
+    "release only": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-core:learning-consolidator\\nno retrospective in 20 days -> run /lemmi-ai-kit-core:session-retrospective"}}',
+}
+# Each project: entries, days since the last drain, the switch file, the team's file.
+_TC01_PROJECTS: dict[str, tuple[int, int, str | None, str | None]] = {
+    "no file": (100, 30, None, None),
+    "on, due by count": (40, 1, _ON, None),
+    "on, due by age": (3, 9, _ON, None),
+    "switch broken": (100, 30, '{"enabled": "yes"}', None),
+    "release only": (40, 1, _ON, 'release = "1.6.0"\n'),
+}
+_NOTICE = "lemmi-ai-kit: a setting does not count: "
+_SEE = ". See /lemmi-ai-kit-core:kit-setup settings"
+
+
+def _team_file(project: Path, body: str) -> None:
+    (project / ".ai").mkdir(parents=True, exist_ok=True)
+    (project / ".ai" / "team-kit.toml").write_text(body, encoding="utf-8", newline="\n")
+
+
+def _own_file(home: Path, body: str) -> None:
+    (home / ".lemmi-ai-kit.toml").write_text(body, encoding="utf-8", newline="\n")
+
+
+def _context(out: str) -> list[str]:
+    """The session's lines of a reply, none for silence or a reply without them."""
+    if not out:
+        return []
+    inner = cast(dict[str, Any], _reply(out).get("hookSpecificOutput", {}))
+    return str(inner.get("additionalContext", "")).splitlines()
+
+
+@pytest.mark.parametrize("name", list(_TC01_PROJECTS))
+def test_without_a_line_of_ours_the_hook_prints_what_it_printed_before_the_settings(
+    name: str, tmp_path: Path, home: Path
+) -> None:
+    entries, days, switch, team = _TC01_PROJECTS[name]
+    project = _project(
+        tmp_path / "p",
+        entries=entries,
+        ledger=_drained(days),
+        switch=switch,
+        report_age=20,
+    )
+    if team is not None:
+        _team_file(project, team)
+
+    assert _decide(project) == _BEFORE_SETTINGS[name]
+    # The control: a line of ours in the same project moves the bytes.
+    _own_file(home, '[settings]\nremind-lessons = "off"\nremind-retrospective = 10\n')
+    assert _decide(project) != _BEFORE_SETTINGS[name] or name == "switch broken"
+
+
+@pytest.mark.parametrize(
+    ("value", "where", "switch", "entries", "days", "speaks"),
+    [
+        (None, "", _ON, 41, 3, True),
+        (None, "", _ON, 3, 9, True),
+        (None, "", _ON, 3, 3, False),
+        (None, "", None, 41, 9, False),
+        ("40", "team", _ON, 41, 3, True),
+        ("40", "team", _ON, 40, 9, False),
+        ("40", "person", None, 41, 9, True),
+        ("40", "person", None, 40, 9, False),
+        ("0", "team", None, 3, 3, True),
+        ("0", "team", None, 0, 30, False),
+        ('"off"', "team", _ON, 41, 9, False),
+        ('"off"', "person", _ON, 41, 9, False),
+    ],
+)
+def test_remind_lessons_puts_one_number_in_place_of_both_or_switches_the_line_off(
+    value: str | None,
+    where: str,
+    switch: str | None,
+    entries: int,
+    days: int,
+    speaks: bool,
+    tmp_path: Path,
+    home: Path,
+) -> None:
+    project = _project(
+        tmp_path / "p", entries=entries, ledger=_drained(days), switch=switch
+    )
+    if value is not None:
+        line = f"[settings]\nremind-lessons = {value}\n"
+        if where == "team":
+            _team_file(project, line)
+        else:
+            _own_file(home, line)
+
+    lines = _context(_decide(project))
+
+    assert (_expected(entries, days) in lines) is speaks, lines
+    assert _RETRO_NONE not in lines  # the other reminder does not move
+
+
+@pytest.mark.parametrize("switch", [_ON, None], ids=["switch on", "switch off"])
+@pytest.mark.parametrize(
+    ("value", "report_age", "speaks"),
+    [
+        ("21", 20, False),
+        ("21", 21, True),
+        ("21", None, True),
+        ('"off"', 21, False),
+        ('"off"', None, False),
+    ],
+)
+def test_remind_retrospective_sets_its_days_and_leaves_the_lessons_line_alone(
+    value: str,
+    report_age: int | None,
+    speaks: bool,
+    switch: str | None,
+    tmp_path: Path,
+) -> None:
+    project = _project(
+        tmp_path / "p",
+        entries=41,
+        ledger=_drained(3),
+        switch=switch,
+        report_age=report_age,
+    )
+    _team_file(project, f"[settings]\nremind-retrospective = {value}\n")
+    expected = _RETRO_NONE if report_age is None else _expected_retro(report_age)
+
+    lines = _context(_decide(project))
+
+    assert (expected in lines) is speaks, lines
+    assert (_expected(41, 3) in lines) is (switch is not None), lines
+
+
+@pytest.mark.parametrize(
+    ("switch", "team", "speaks"),
+    [
+        (None, None, False),
+        (None, "remind-lessons = 0", True),
+        (None, "remind-retrospective = 30", True),
+        (_ON, None, True),
+        (_ON, 'remind-lessons = "off"\nremind-retrospective = "off"', False),
+        (_ON, 'remind-lessons = "off"', True),
+    ],
+)
+def test_the_update_line_comes_when_at_least_one_reminder_is_on(
+    switch: str | None, team: str | None, speaks: bool, tmp_path: Path
+) -> None:
+    hook = _plugins_root(tmp_path, fetched=_NEW)
+    project = _project(
+        tmp_path / "project", entries=1, ledger=_drained(1), switch=switch
+    )
+    if team is not None:
+        _team_file(project, f"[settings]\n{team}\n")
+
+    reply = _update_reply(hook, project)
+
+    assert (_UPDATE in reply.get("systemMessage", "")) is speaks, reply
+
+
+def test_a_persons_reminder_speaks_only_where_the_project_has_an_ai_folder(
+    tmp_path: Path, home: Path
+) -> None:
+    _own_file(home, "[settings]\nremind-retrospective = 14\n")
+    with_ai = _project(tmp_path / "with", entries=None, switch=None, report_age=None)
+    without = tmp_path / "without"
+    without.mkdir()
+    ws = specs_team_layout(tmp_path / "ws")
+    service = ws / "orders"
+    assert not (service / ".ai").exists()
+
+    assert _context(_decide(with_ai)) == [_RETRO_NONE]
+    assert _decide(without) == ""
+    assert _context(_decide(service)) == [_RETRO_NONE]
+    # The control: without the person's file the three are silent.
+    (home / ".lemmi-ai-kit.toml").unlink()
+    assert [_decide(each) for each in (with_ai, without, service)] == ["", "", ""]
+
+
+_THREE_MISTAKES = (
+    '[settings]\nsmal-tasks = "short"\nremind-lessons = -1\nclose-steps = "x"\n'
+)
+
+
+def test_lines_that_do_not_count_give_one_message_before_the_update_line(
+    tmp_path: Path, home: Path
+) -> None:
+    alone = _project(tmp_path / "alone", entries=None, switch=None, report_age=1)
+    _team_file(alone, _THREE_MISTAKES)
+    first = ".ai/team-kit.toml, line 2: 'smal-tasks' is not known here"
+
+    assert _reply(_decide(alone)) == {
+        "systemMessage": f"{_NOTICE}{first} (and 2 more){_SEE}"
+    }
+
+    hook = _plugins_root(tmp_path / "installed", fetched=_NEW)
+    due = _project(tmp_path / "due", entries=100, ledger=_drained(1))
+    _team_file(due, _THREE_MISTAKES)
+    _own_file(home, "[settings]\nremind-lessons = 50\n")
+    done = _run_as_script(_payload(due), due, hook)
+
+    assert (done.returncode, done.stderr) == (0, b"")
+    reply = _reply(done.stdout.decode("ascii"))
+    shown = reply["systemMessage"].split("\n")
+    assert shown[0] == f"{_NOTICE}{first} (and 2 more){_SEE}"
+    assert len(shown) == 2 and _UPDATE in shown[1]
+    # A mistake in the team's file locks every name: the person's 50 does not count.
+    context = reply["hookSpecificOutput"]["additionalContext"]
+    assert context.startswith("intake at 100 entries, last drain ")
+
+
+def test_one_line_that_does_not_count_says_no_more(tmp_path: Path, home: Path) -> None:
+    project = _project(tmp_path / "p", entries=None, switch=None)
+    _own_file(home, '[settings]\nrisk-paths = ["app"]\n')
+
+    assert _reply(_decide(project)) == {
+        "systemMessage": (
+            f"{_NOTICE}~/.lemmi-ai-kit.toml, line 2: 'risk-paths' is not known here{_SEE}"
+        )
+    }
