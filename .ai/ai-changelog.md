@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-28
+
+### INFRA-ADDED: a test fails when a patch to an upstream-origin skill has no later note in the sync record
+- **What:** `tests/test_upstream_sync_notes.py` fails when a commit changes a file in an `upstream-origin` skill's folder and no commit that changes that skill's row in `docs/upstream-sync.toml` is the same commit or a descendant of it. Rows are compared with the note's form ignored and an empty `base` read as the pin; a row changes only when it differs from the row in every parent; a pure move of a skill's folder is dropped and kept in the result. The test on the kit's own history asserts its scan surface, and a shallow clone fails it. Its message names both remedies, a `Local override` entry for a kit patch and a `Carried <date>: <upstream ref>` entry for a carry that holds the pin. `docs/working-on-the-kit.md` names the test; `docs/syncing-from-upstream.md` gains the conflict step (read the note, keep each patch) and the carry's entry.
+- **Why:** no test read the note. At main `e9ce9358`, 9 commits to `parallel-deep-research` (2) and `spec-driven-dev` (7) had no note after them; the test reports exactly those 9 there.
+- **Files:** `tests/test_upstream_sync_notes.py` (new), `docs/working-on-the-kit.md`, `docs/syncing-from-upstream.md`
+- **Affected workflows:** a patch to an upstream-origin skill; a sync or a carry from upstream
+
 ## 2026-12-27
 
 ### INFRA-MODIFIED: `audit-skills` prints each SKILL.md's lines and characters
