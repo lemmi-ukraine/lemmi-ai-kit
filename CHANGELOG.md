@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
+- **What:** `branch-switch`'s `pre_switch_backup.py` makes `untracked-inventory.txt` of the whole work tree, with names from its top, wherever in the tree it is started. It does so with `GIT_LITERAL_PATHSPECS` set too.
+- **Why:** `git ls-files` by itself lists only what is below the folder it runs in, so a switch made from a subfolder left the untracked files above and beside it out of the record, while the script said it saved their names. In a trial repository with four untracked files, the listing made from a subfolder named two.
+- **Files:** `plugins/core/skills/branch-switch/scripts/pre_switch_backup.py`, `tests/test_branch_switch_backup.py`, `docs/upstream-sync.toml`, Core's two manifests
+- **Affected workflows:** `branch-switch`, its mandatory backup
+- **Adopter action:** none.
+
 ### INFRA-MODIFIED: the README no longer says what a release brings
 - **What:** the README's section "What is new in 1.5.0" and its link in the first navigation line are gone. The section "Update" now links to the releases page, whose notes list the steps after an update, and the team part links to "Not verified" in the adoption guide. The release instructions no longer ask for such a section.
 - **Why:** the release notes on GitHub hold the same news, steps and limits, so the README kept a second copy that each release had to write again.
