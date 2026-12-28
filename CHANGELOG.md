@@ -37,6 +37,20 @@ blocks.
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: the clean-up's `refs` counts more forms of a path from an initiative, and its gates stop for a link they cannot follow
+- **What:** in the script of `initiative-cleanup`,
+  - `refs` with a file of an initiative as the target also counts its path from the initiative with a mark glued before it (`_briefs/T4.md_`, `+briefs/T4.md`, a long dash or an arrow, also behind a word), behind several names that stand for folders (`S/L/briefs/T4.md`) and behind two slashes (`S//briefs/T4.md`). The path is read with its marks and without them, so a folder whose own name holds one (`_drafts/`) counts as before, and a file or a folder around the page of the name with its mark still counts as what the line means;
+  - `refs` asks the disk once a run about a name that may stand for a folder, not in each line that holds it;
+  - `refs`, `fundep` and `extraction` write out each control character of a line that they print (`\x1b`);
+  - `refs` and `fundep` say that they could not measure, exit 2, where the target is a link that leads into a folder this user may not open. Until now they passed a link that nothing names;
+  - a removed file without an ending, such as `scripts/run`, is taken for a file where git says it was one, so `refs` after the delete still counts its path from its initiative;
+  - behind a `cd`, a path written with two backslashes (`\\host\share`) is no longer asked of the disk, which on Windows asked that machine.
+- **Why:** follow-ups of the reviews of these gates. A log of 10,000 lines beside a folder `CI` took 155 s on a busy machine, and takes 8.5 s now; a page that glued a mark before a brief's path got a pass for a file that the next session is told to read; the sweep that follows a delete passed for a removed script without an ending; and a terminal acts on the control characters of a log.
+- **Limits:** in a page outside the initiative, `refs` still does not see a file's bare name, a folder two or more levels below its initiative by its path from there (`eval/W4`), a file that lies directly in the initiative's folder behind a name that stands for it (`S/run-log.md`), or the path from `.specs` with a mark glued before it (`_billing/briefs/T4.md_`). The script's `--help` has the list. The Windows case of `cd` is shown by a test that notes what is asked of the disk, not by a run on Windows.
+- **Files:** `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`, `tests/test_audit_cleanup_targets.py`, `docs/upstream-sync.toml`, both manifests of the orchestration pack
+- **Affected workflows:** `initiative-cleanup` (its `refs`, `fundep` and `extraction` gates).
+- **Adopter action:** none.
+
 ### INFRA-MODIFIED: three quiet answers of the skill audit, the `GIT_DIR` note and the usage writes
 - **What:**
   - `audit-skills` sees two more ways in which Markdown pairs the fences of `CLAUDE.md` otherwise: an opening fence in the block of an HTML tag that ends inside the code block, and a closing fence indented four or more columns past the opening one. It gives its NOTE with the lines it does not judge; below such a closing fence, and below a block that starts in an HTML block, those run to the end of the file, because there the later fences can trade their roles;

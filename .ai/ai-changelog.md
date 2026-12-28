@@ -12,6 +12,12 @@
 
 ## 2026-12-28
 
+### SKILL-MODIFIED: more forms count in `refs` of the clean-up, and a link its gates cannot follow stops them
+- **What:** `audit_cleanup_targets.py`: marks glued before a path from an initiative and several stand-ins count; the look at the disk behind a stand-in is kept for the run; printed lines have their control characters written out; `refs` and `fundep` exit 2 for a link into a folder that may not be opened; a removed file without an ending is a file where git says so; no UNC path is asked behind a `cd`.
+- **Why:** follow-ups of the reviews of these gates, each shown by a test that failed on the script before the change.
+- **Files:** `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`, `tests/test_audit_cleanup_targets.py`
+- **Affected workflows:** `initiative-cleanup`.
+
 ### INFRA-MODIFIED: three quiet answers of the skill audit, the `GIT_DIR` note and the usage writes
 - **What:** `audit-skills` names two more ways in which Markdown pairs fences otherwise (the block of an HTML tag, a closing fence indented too far); a relative `GIT_DIR` is also tried from the top of the repository that answered; the line of a usage ledger or share write says that `GIT_DIR` was not used when it was made outside every checkout, or below the top of one while the variable names another git folder.
 - **Why:** open Minors of the release reviews: the first and the third passed without a word, the second said more than was true in a hook with `core.worktree`.
