@@ -28,8 +28,7 @@ into the project; this skill places only the files the project owns and edits.
 Four modes:
 
 - `/lemmi-ai-kit-core:kit-setup` — first-time seed (or complete missing files).
-- `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked
-  generated blocks in existing files, leaving everything else untouched.
+- `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked generated blocks in existing files, leaving everything else untouched.
 - `/lemmi-ai-kit-core:kit-setup settings` — see or change a setting: do [this page](references/settings.md), and nothing below.
 - `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
   service repositories: index them, write the team map and the workspace overview,

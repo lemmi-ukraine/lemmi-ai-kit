@@ -965,7 +965,6 @@ def test_a_change_of_the_teams_file_outside_the_task_paths_owes_a_reader(
     assert close(other, "--paths", "src") == reader
 
 
-
 def test_a_change_of_the_teams_file_owes_a_reader_where_the_task_paths_never_count(
     tmp_path: Path,
 ) -> None:
@@ -980,6 +979,7 @@ def test_a_change_of_the_teams_file_owes_a_reader_where_the_task_paths_never_cou
         owed("the team's settings: .ai/team-kit.toml"),
         "no",
     ]
+
 
 def with_origin(root: Path, outside: Path) -> None:
     """Commits all of the repository `root` on `main`, pushes it to a bare origin in `outside`,
