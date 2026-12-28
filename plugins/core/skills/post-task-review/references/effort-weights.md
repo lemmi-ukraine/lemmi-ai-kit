@@ -183,9 +183,42 @@ session picks for itself becomes the default.
    removed in the task paths outside tests since the branch left the default branch (work committed before
    `start` counts), and from 300 lines on prints `Size: … more than a small task` above the last line: the
    same number as in section 2, but text files count here. `Size: could not measure: …` names what is
-   missing; give `--base <commit before the work>` then. Give folders, not files, when the task deleted or
-   moved a file: a removed file's name is refused once its removal is committed. Without `--finished` the
-   line `Not checked: size` stands above the last line instead.
+   missing and what to give, most often `--base <commit before the work>`. Work of the task that is already
+   on the default branch counts only when a start record holds this worktree: with no record anywhere, no
+   `Size:` line says that it was not measured, so give `--base <commit before the work>` then. Give folders,
+   not files, when the task deleted or moved a file: a removed file's name is refused once its removal is
+   committed. Without `--finished` the line `Not checked: size` stands above the last line instead. The
+   table below says what the line prints for each repository it measures.
+
+**What the `Size:` line prints, repository by repository.** A place is one repository the line measures:
+the one the command runs in, each `--repo` group, and each repository below a task path that the line
+measures. A repository whose task paths all lie in repositories below is no place of its own. A place's
+base is where its branch left the default branch, or the commit of a start record that holds this worktree
+when that commit is older (other folders the record names may be gone); `--base` gives it by hand. A place
+stands in the first row that fits it. A `spec.md` or `requirements.md` in `.specs/<slug>/` of a measured
+repository or of the kit project means no `Size:` line at all.
+
+| The place | One place | One place, `--base` | Several places | Several places, its own `--base` |
+|---|---|---|---|---|
+| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`); or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand` | 0 lines | 0 lines |
+| Counted lines differ, committed or not | from 300 lines `Size: <n> lines outside tests since <commit>, <m> of them in <file>: more than a small task`; else nothing | the same with `given by hand` after the commit; below 300 `Size: <n> lines outside tests, measured from <commit>, given by hand` | its lines | its lines |
+| Only tests or uncounted files differ, and one of them is committed since the base | nothing | as the first row | 0 lines | 0 lines |
+| Only tests or uncounted files differ, and none is committed | `Size: could not measure: only tests or uncounted files changed against origin/main; give --base <commit before the work>` | as the first row | said or quiet (below) | 0 lines |
+| No change | `Size: could not measure: no change against origin/main; give --base <commit before the work>` | as the first row | said or quiet | 0 lines |
+| It cannot be measured: git cannot read it, its default branch is not known, the base is no commit, a file in it cannot be read, it holds a repository the line does not measure, a folder in a task folder cannot be listed, or its start record cannot be read or does not hold this worktree | `Size: could not measure: <why>` | the same, unless the base cures it | `Size: could not measure: <name>: <why>` | the same, unless the base cures it |
+
+With several places, the first that cannot be measured decides the line; else the first one said; else the
+sum: from 300 lines `Size: <n> lines outside tests in <k> repositories, <m> of them in <name>/<file>: more
+than a small task` (`given by hand` after `repositories` when a place got a `--base`), below 300 nothing, or
+with a `--base` `Size: <n> lines outside tests, measured in <k> repositories, given by hand`. `<k>` counts
+every place but one that cannot be measured. Said, as `Size: could not measure: <name>: …` with what to give:
+the repository the command runs in, each group, and each repository that a task path lies in. Quiet: a
+repository merely found directly in a task folder, and the repository or group whose task folder holds a
+repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
+team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
+lines. `origin/main` stands for the default branch the place compares with; a repository below a task path
+is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
+cannot be listed `give --paths that leave it out`.
 
 The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
