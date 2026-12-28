@@ -12,6 +12,12 @@
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: plan-critic no longer remarks on a risk that names no check
+- **What:** In `references/dor-tables.md` the `Covered by` row keeps only its second question, whether each check the plan names for a risk row could fail if its mitigation broke, read wherever the plan names it; a row with no check, an accepted risk and a table with no such column raise no finding by themselves. The row's trial date is 2026-12-09, and `references/finding-format.md` says why.
+- **Why:** The first question's trial found 0 real gaps in 5 findings over the first five reviews that raised it (3 true but idle, 2 noise; one reader), and the owner ended it on 2026-12-27 (`plan-critic-design-gate-rules`, point 9).
+- **Files:** `plugins/core/skills/plan-critic/references/dor-tables.md`, `plugins/core/skills/plan-critic/references/finding-format.md`, `docs/upstream-sync.toml`, `.ai/improvement-hypotheses.md`.
+- **Affected workflows:** plan-critic reviews of a spec's `design.md` or a Medium `spec.md`. No new improvement hypothesis: a check is removed, and the half that stays has its own pending entry.
+
 ### SKILL-MODIFIED: the search for the old wording has one home, and the other pages point to it
 - **What:** `post-task-review`'s `references/rule-text-review.md` gains the section "Searching for the old wording" (When, Where, What, Then), the union of what 13 places said. Each of them keeps its trigger, its own places, its own key and its evidence, and names the section: in `post-task-review` the remedy and batch lines of the same page, `review-checklist.md`'s Step 0 wording-family item and Step 7 promise item, section 2a of `fix-rounds.md`, and the rename and summarizer sweeps of `SKILL.md` (line for line, 499 lines); C5 of `consolidation-critic` (404 lines, unchanged); § 7 of `orchestrate`'s `references/dispatch-gates.md`; `stacked-pr-planner`'s Step 6 plan sweep and the reworded-message trigger of `references/layer-triggers.md`; the guide's bullet on reworded printed lines. Pointers within `post-task-review` and from the guide are links; the others name the section in text, those in the Orchestration pack with "(Core pack, in a release that carries it)".
 - **Why:** the copies gave three methods, and a change to one did not reach the others; the census of `e54ffd79` found 13 places, one of them only by a search with whitespace collapsed.

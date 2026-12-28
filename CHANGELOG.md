@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-27
 
+### SKILL-MODIFIED: plan-critic no longer remarks on a risk that names no check
+- **What:** The `Covered by` row of plan-critic's design table now asks one question: could each check the plan names for a risk row fail if its mitigation broke? The check is read wherever the plan names it, with or without a `Covered by` column. A row with no check, an accepted risk and a table without that column raise no finding by themselves. The one finding stays Minor and report-only, one per document, and its trial is dated from 2026-12-09.
+- **Why:** The row's other half was on trial from 2026-12-06 and found nothing useful: in the first five reviews that raised it, 0 findings were a real gap, 3 were true but changed nothing and 2 were noise (one reader's judgement).
+- **Files:** `plugins/core/skills/plan-critic/references/dor-tables.md`, `plugins/core/skills/plan-critic/references/finding-format.md`, `docs/upstream-sync.toml`, `.ai/improvement-hypotheses.md`, `.ai/ai-changelog.md`, both Core `plugin.json` files.
+- **Affected workflows:** plan-critic reviews of a spec's `design.md` or a Medium `spec.md`. The column stays in the design template.
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: the search for the old wording has one home, and the other pages point to it
 - **What:** `post-task-review`'s `references/rule-text-review.md` gains the section "Searching for the old wording": when to search (a change that rewords, corrects, renames or removes text that people or agents act on), where (the whole tree, untracked files, the ignored folders of specs, plans and briefs, and every unit of a batch), what (the old text by its wording family across line wraps, after a control, and each name and id that stands for it) and what to do with each hit. The pages that said part of it now point there and keep only their own case: in `post-task-review` the remedy and batch lines of the same page, two items of `review-checklist.md`, the reader's sweep in `fix-rounds.md`, and the rename and summarizer sweeps of `SKILL.md`; C5 of `consolidation-critic`; the sweep on a changed decision in `orchestrate`'s `references/dispatch-gates.md`; the plan sweep of `stacked-pr-planner` and its trigger for a reworded message; and the bullet on reworded printed lines in this repository's maintainers' guide.
 - **Why:** at `e54ffd79` the rule stood in 13 places with three methods (the whole pack; every tracked file with whitespace collapsed; the old wording and the names that stand for it), so a change to one left the others saying something else. A line-based search for "old wording" missed one of the 13, which a line wrap split.
