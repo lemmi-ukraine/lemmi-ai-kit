@@ -44,12 +44,12 @@ blocks.
 - **Affected workflows:** `plan-critic`; no code and no behavior changes.
 - **Adopter action:** none.
 
-
 ### SKILL-MODIFIED: `branch-switch` counts untracked files right when `GIT_LITERAL_PATHSPECS` is set
 - **What:** the command Step 2 prints to count untracked files now starts `git --no-literal-pathspecs ls-files`, and the step says why.
 - **Why:** with `GIT_LITERAL_PATHSPECS` set, git read the pathspec `:/` as a file name, so the count was 0 however many untracked files there were (0 of 6 in a test repository, git 2.54) and Step 2 then chose the stash command that takes untracked files along. With the glob or the ignore-case setting beside it, git refused the command and the pipe still printed 0.
 - **Files:** `plugins/core/skills/branch-switch/SKILL.md`, `tests/test_branch_switch_stash_scope_wording.py`, `docs/upstream-sync.toml`, both Core manifests (build stamp), `.ai/ai-changelog.md`, `CHANGELOG.md`.
 - **Affected workflows:** `branch-switch`, Step 2.
+- **Adopter action:** none.
 
 ### INFRA-MODIFIED: `team-project preflight` finds an address pasted into zsh and the lower part of an SSH2 or PuTTY key file, and no longer stops on a `sed` group or a JavaScript test of an address
 - **What:**
@@ -63,7 +63,6 @@ blocks.
 - **Files:** `plugins/core/src/lemmi_ai_kit/leak_check.py`, `secret_forms.py`, `team_project.py` (docstring), `docs/working-on-the-kit.md`, `tests/test_leak_check_queries.py`, `tests/test_secret_forms.py`, `tests/test_team_project.py`
 - **Affected workflows:** publishing a team project (`kit-setup`), which runs `preflight`.
 - **Adopter action:** none.
-
 
 ### SKILL-MODIFIED: the backup before a branch switch lists every untracked file, also from a subfolder
 - **What:** `branch-switch`'s `pre_switch_backup.py` makes `untracked-inventory.txt` of the whole work tree, with names from its top, wherever in the tree it is started. It does so with `GIT_LITERAL_PATHSPECS` set too.
