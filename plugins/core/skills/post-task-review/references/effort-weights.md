@@ -191,13 +191,13 @@ session picks for itself becomes the default.
    measured, so give `--base <commit before the work>` then. Below it a line `Reader: …` says whether the
    fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows it (a file in a
    folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
-   more than 100 lines outside tests, when only tests changed, or when the size could not be measured for
-   another reason than that only tests or uncounted files changed; and whether the report
-   `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed file. Any `Reader:`
-   line but a pass or a waiver makes the last line `no`, and a task with a `spec.md` gets neither line.
-   Give folders, not files, when the task deleted or moved a file: a removed file's name is refused once
-   its removal is committed. Without `--finished` the line `Not checked: size and reader` stands above the
-   last line instead. The table below says what the line prints for each repository it measures.
+   more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
+   whether the report `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed
+   file. Any `Reader:` line but a pass or a waiver makes the last line `no`, and a task with a `spec.md`
+   gets neither line. Give folders, not files, when the task deleted or moved a file: a removed file's name
+   is refused once its removal is committed. Without `--finished` the line `Not checked: size and reader`
+   stands above the last line instead. The table below says what the line prints for each repository it
+   measures.
 
 **What the `Size:` line prints, repository by repository.** A place is one repository the line measures:
 the one the command runs in, each `--repo` group, and each repository below a task path that the line

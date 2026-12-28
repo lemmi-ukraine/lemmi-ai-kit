@@ -1656,6 +1656,60 @@ def test_tc19_a_test_and_a_version_line_are_not_tried(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("docker-compose.test.yml", "pipeline and deploy"),
+        ("requirements_test.txt", "dependency files"),
+        (".env.test.local", "secrets"),
+        (".github/workflows/unit_test.yml", "pipeline and deploy"),
+        ("cloudbuild.test.yaml", "pipeline and deploy"),
+        ("helm/values.test.yaml", "pipeline and deploy"),
+        ("db/migrate/fixtures/seed.sql", "a change of already stored data"),
+        (".githooks/pre_push_test.sh", "hooks"),
+        ("x/skills/y/scripts/fixtures/page.md", None),
+        ("fixtures/AGENTS.md", None),
+        ("src/auth.test.ts", None),
+        ("src/test_payments.py", None),
+        ("scripts/test_delete_users.py", None),
+        ("scripts/test_migrate_names.py", None),
+        ("src/credentials.spec.ts", None),
+    ],
+)
+def test_tc19_a_test_file_is_tried_on_its_place_and_role_only(
+    path: str, kind: str | None
+) -> None:
+    assert _weight_module().reader_kind(path) == kind
+
+
+def test_tc40_a_test_file_in_a_prompt_folder_is_text_that_agents_follow() -> None:
+    weight = _weight_module()
+    assert weight.reader_kind("prompts/test_system.md", ["prompts"]) == _AGENTS
+    assert weight.reader_kind("prompts/test_system.md") is None
+
+
+def test_tc19_a_test_outside_a_test_folder_is_tried_and_one_inside_is_not(
+    tmp_path: Path,
+) -> None:
+    root, base = _seeded(tmp_path)
+    weight = _weight_module()
+    _write(root, "docker-compose.test.yml", "x: 1\n")
+    _write(root, "tests/fixtures/hooks/a.py", "x = 1\n")
+    untracked = weight.measure(root, base, [])
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "work")
+    committed = weight.measure(root, base, [], "HEAD")
+    for size in (untracked, committed):
+        assert (size.tests, size.changed, size.tried) == (
+            True,
+            False,
+            ["docker-compose.test.yml"],
+        )
+        assert weight.reader_kinds(size) == [
+            ("pipeline and deploy", "docker-compose.test.yml")
+        ]
+
+
 def _prompts(tmp_path: Path, text: str) -> list[str]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "AGENTS.md").write_text(text, encoding="utf-8")

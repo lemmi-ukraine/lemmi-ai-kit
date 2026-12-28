@@ -6094,6 +6094,125 @@ def test_tc09_a_size_that_cannot_be_measured_owes_a_reader(tmp_path: Path) -> No
     assert last.startswith(_NO_PASS), last
 
 
+def _version_bump(root: Path) -> None:
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "owed"),
+    [
+        ("CHANGELOG.md", None),
+        ("version", None),
+        (".ai/notes.md", None),
+        ("tests/test_a.py", "only tests"),
+    ],
+)
+def test_tc09_tc19_uncounted_files_committed_alone_give_no_size_line(
+    tmp_path: Path, change: str, owed: str | None
+) -> None:
+    """Once an uncounted file of the task is committed since the base, the size is 0 lines: no
+    `Size:` line, so no "could not measure" stands above a last line that owes no reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    if change == "version":
+        _version_bump(root)
+    else:
+        _lines(root, change, 1)
+    _commit_all(root)
+    done = _finished(root)
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    if owed is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert (
+            reader == f"Reader: owed ({owed}) by a fresh agent, no report at {_REPORT}"
+        )
+
+
+def test_tc09_uncounted_files_nobody_committed_cannot_be_measured_and_owe_a_reader(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "CHANGELOG.md", 1)  # nothing of the task is committed since the base
+    done = _finished(root)
+    assert _size_line(done) == (
+        "Size: could not measure: only tests or uncounted files changed against origin/main; "
+        "give --base <commit before the work>"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc09_uncounted_files_with_a_base_by_hand_are_0_lines(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root)
+    _version_bump(root)
+    done = _finished(root, "--base", base)
+    assert _size_line(done) == (
+        f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+    reader, _ = _reader(done)
+    assert reader is None, reader
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("docker-compose.test.yml", "pipeline and deploy"),
+        ("requirements_test.txt", "dependency files"),
+        (".env.test.local", "secrets"),
+        (".github/workflows/unit_test.yml", "pipeline and deploy"),
+        ("cloudbuild.test.yaml", "pipeline and deploy"),
+        ("helm/values.test.yaml", "pipeline and deploy"),
+        ("db/migrate/fixtures/seed.sql", "a change of already stored data"),
+        (".githooks/pre_push_test.sh", "hooks"),
+        ("tests/fixtures/hooks/a.py", None),
+        ("tests/fixtures/skills/a/SKILL.md", None),
+        ("x/skills/y/scripts/fixtures/page.md", None),
+        ("src/auth.test.ts", None),
+        ("src/test_payments.py", None),
+    ],
+)
+def test_tc19_a_test_file_is_tried_by_its_place_and_name_outside_a_test_folder(
+    tmp_path: Path, path: str, kind: str | None
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 4)
+    _lines(root, path, 1)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    if kind is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert reader == (
+            f"Reader: owed ({kind}: {path}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(_NO_PASS), last
+
+
+def test_tc40_a_test_file_in_a_prompt_folder_is_text_that_agents_follow(
+    tmp_path: Path,
+) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    _lines(root, "src/app.py", 4)
+    _lines(root, "prompts/test_system.md", 1)
+    _commit_all(root)
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (text that agents follow: prompts/test_system.md) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
 def test_tc21_a_linked_worktree_keeps_the_report_in_the_main_checkout(
     tmp_path: Path,
 ) -> None:

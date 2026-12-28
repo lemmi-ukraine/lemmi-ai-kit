@@ -831,6 +831,8 @@ TEST_FILE = re.compile(
     r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
     r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
 )
+# A test file in a test folder is tried on nothing; one outside such a folder still is (`reader_kind`).
+TEST_FOLDER = re.compile(r"(^|/)(tests?|__tests__|spec)/")
 SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
 BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
 GIVE_BASE = "give --base <commit before the work>"
@@ -985,6 +987,8 @@ def measure(
         paths.append(path)
         if TEST_FILE.search(path):
             tests = True
+            if not TEST_FOLDER.search(path):
+                tried.append(path)
             continue
         if only_version(folder, base, tip, path):  # neither counted nor tried
             continue
@@ -1010,7 +1014,7 @@ def measure(
                 paths.append(path)
                 if TEST_FILE.search(path):
                     tests = True
-                else:
+                if not TEST_FILE.search(path) or not TEST_FOLDER.search(path):
                     tried.append(path)
             if not counted(path):
                 continue
@@ -1102,6 +1106,20 @@ READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
         ),
     ),
 )
+# A test file owes nothing for itself, but its place or name can still make it a secrets file, a
+# migration, a hook, a pipeline or a dependency file (`docker-compose.test.yml`,
+# `requirements_test.txt`), or a prompt (`in_prompt_folder`). The words of sign-in, money and
+# deletion, and the names of text that agents follow, are what a test checks or holds: not tried.
+_KIND = dict(READER_KINDS)
+TEST_KINDS: dict[str, re.Pattern[str]] = {
+    "secrets": re.compile(r"(^|/)\.env", re.I),
+    "a change of already stored data": re.compile(
+        r"(^|/)(migrations?|alembic/versions|db/migrate)/", re.I
+    ),
+    "hooks": _KIND["hooks"],
+    "pipeline and deploy": _KIND["pipeline and deploy"],
+    "dependency files": _KIND["dependency files"],
+}
 # A React hook is no hook of git or of a host.
 REACT_HOOK = re.compile(r"(^|/)use[A-Z][^/]*\.(ts|tsx|js|jsx)$")
 PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?(\*\*|__)?Prompt folders:(?(1)\1)(.*)")
@@ -1164,12 +1182,15 @@ def in_prompt_folder(path: str, folders: Sequence[str]) -> bool:
 
 def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
     """The first kind of the list that `path` is by its name, or that its prompt folder makes it;
-    None for none. Tests and version lines are left out before (`measure`)."""
+    None for none. A test file is tried on `TEST_KINDS` only, and a test in a test folder and a
+    version line are left out before (`measure`)."""
     split = word_ends(path)
+    test = TEST_FILE.search(path) is not None
     for kind, pattern in READER_KINDS:
         if kind == "hooks" and REACT_HOOK.search(path):
             continue
-        if pattern.search(split) or pattern.search(path):
+        tried = TEST_KINDS.get(kind) if test else pattern
+        if tried is not None and (tried.search(split) or tried.search(path)):
             return kind
         if kind == AGENT_TEXT and in_prompt_folder(path, prompts):
             return kind
@@ -1177,9 +1198,9 @@ def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
 
 
 def reader_kinds(size: Size, prompts: Sequence[str] = ()) -> list[tuple[str, str]]:
-    """Each kind with its path that the paths of `size` show: every changed path but a test and a
-    settings file that changed only its version line, counted or not; and a prompt that git
-    ignores, which git cannot measure."""
+    """Each kind with its path that the paths of `size` show: every changed path but a test in a
+    test folder and a settings file that changed only its version line, counted or not; and a
+    prompt that git ignores, which git cannot measure."""
     found = [
         (kind, path) for path in size.tried if (kind := reader_kind(path, prompts))
     ]

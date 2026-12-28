@@ -241,7 +241,7 @@ as one. A folder in a task folder that cannot be listed makes the size "could no
 line stands above the last one: from 300 lines, "Size: <n> lines outside tests since <commit>, <n> of
 them in <file>: more than a small task. Owed: the full closing review"; with `--base`, "Size: <n> lines
 outside tests, measured from <commit>, given by hand"; with no change, only tests or uncounted files
-changed, no known default branch, an unknown base or a git failure, "Size: could not measure: <why>.
+changed and none of them committed since the base (once one is, it counts 0 lines), no known default branch, an unknown base or a git failure, "Size: could not measure: <why>.
 Owed: the full closing review". Several repositories are added up, "in <n> repositories", and one that
 cannot be measured makes the task so. A task whose `.specs/<slug>/` holds `spec.md` or
 `requirements.md`, in a measured repository or in the kit project, gets no size line and no reader
@@ -255,7 +255,8 @@ THE FRESH READER AT A FINISHED TASK
 checkout of the repository (with groups, of the first group's), or in the kit project when that
 checkout has no `.ai/`; the slug must then match `[a-z0-9][a-z0-9-]{0,39}`, as `start` asks. A reader
 is owed by names and size (`review_weight.py`, "who gets a second reader"): a changed path of the list,
-a test and a settings file whose only change is its version line left out, a file in a folder that a
+a test in a test folder and a settings file whose only change is its version line left out (a test
+outside one is tried as a secrets, migration, hook, pipeline, dependency or prompt file), a file in a folder that a
 line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignores too), more than 100
 lines outside tests, only tests changed, or a size that could not be measured. The last line of the
 report that starts with `Verdict:`, `Waiting for:` or `Waived:` counts: `Verdict: pass` counts when
@@ -2927,8 +2928,8 @@ def named_size(
 ) -> Any:
     """What the reader's list is tried on in a place whose task paths name only files that never
     count, where the size asks git nothing: what differs from its base when git can tell, else the
-    task paths as named (a test, a lock file or `.ai/review-rules.md` still shows its kind). Nothing
-    for a place with no task path left."""
+    task paths as named (a test, a lock file or `.ai/review-rules.md` still shows its kind), tried
+    as `measure` tries them. Nothing for a place with no task path left."""
     if not place.pathspecs:
         return review_weight.Size(False, 0, "", 0)
     try:
@@ -2936,7 +2937,11 @@ def named_size(
         return review_weight.measure(place.folder, base, place.pathspecs)
     except review_weight.Unmeasured:
         tests = [path for path in place.paths if review_weight.TEST_FILE.search(path)]
-        tried = [path for path in place.paths if path not in tests]
+        tried = [
+            path
+            for path in place.paths
+            if path not in tests or not review_weight.TEST_FOLDER.search(path)
+        ]
         return review_weight.Size(
             False, 0, "", 0, True, place.paths, tried, bool(tests)
         )
