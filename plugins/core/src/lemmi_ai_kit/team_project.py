@@ -1419,12 +1419,11 @@ def _named(entry: str) -> str:
 
 def _held_elsewhere(
     folder: Path, entries: Sequence[str], named: Collection[str], url: str
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     """The folders of `folder`, none of them named by a row (`named`, case folded), that are a
-    clone of `url`, and those whose `.git` folder cannot be read in full, so each of them may be
-    one. Any other folder that cannot be measured, a worktree's included, is no clone to name."""
+    clone of `url`. A folder that cannot be measured, a worktree's included, is no clone to
+    name."""
     found: list[str] = []
-    unread: list[str] = []
     for entry in sorted(entries):
         path = folder / entry
         if entry.startswith(".") or entry.casefold() in named:
@@ -1435,10 +1434,9 @@ def _held_elsewhere(
                 ServiceState.NO_FILES,
             ):
                 found.append(entry)
-        except CouldNotMeasure as problem:
-            if path / ".git" in problem.path.parents:
-                unread.append(entry)
-    return found, unread
+        except CouldNotMeasure:
+            continue
+    return found
 
 
 def judge_services(
@@ -1463,7 +1461,7 @@ def judge_services(
         url = _clone_cell(row)
         service = judge_service(folder, row.service, url, entries)
         if service.state is ServiceState.MISSING and url is not None:
-            held, unread = _held_elsewhere(folder, entries, named, url)
+            held = _held_elsewhere(folder, entries, named, url)
             if held:
                 service = Service(
                     row.service,
@@ -1471,15 +1469,6 @@ def judge_services(
                     f"{', '.join(map(_named, held))}: a clone of its address; rename "
                     f"{'it' if len(held) == 1 else 'one of them'} to {row.service}, the name "
                     "the kit finds the service by",
-                )
-            elif unread:
-                one = len(unread) == 1
-                service = replace(
-                    service,
-                    detail=f"{', '.join(map(_named, unread))}: {'its' if one else 'their'} git "
-                    f"{'folder' if one else 'folders'} could not be read, so "
-                    f"{'it' if one else 'one of them'} may be a clone of this service; look before "
-                    "you run the clone command",
                 )
         judged.append(service)
     return judged
