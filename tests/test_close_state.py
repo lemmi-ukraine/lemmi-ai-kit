@@ -73,7 +73,9 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
-_NOT_CHECKED = "Not checked: size. Add --finished when the task is finished\n"
+_NOT_CHECKED = (
+    "Not checked: size and reader. Add --finished when the task is finished\n"
+)
 
 
 def _run(
@@ -4497,13 +4499,31 @@ def _finished(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
     return _run(root, "--paths", ".", "--no-fetch", "--finished", *flags)
 
 
+_OWED = ". Owed: the full closing review"
+
+
 def _size_line(done: subprocess.CompletedProcess[str]) -> str | None:
-    """The line above the closing one, or None when the closing line stands alone."""
+    """The `Size:` line above the closing one, or None when there is none. A `Reader:` line may
+    stand between them. The words `. Owed: the full closing review` end the line exactly when it
+    says "more than a small task" or "could not measure", which is checked here; the line is given
+    back without them."""
     assert done.returncode == 0, (done.stdout, done.stderr)
     lines = done.stdout.splitlines()
     assert lines and lines[-1].startswith("Safe to close: "), done.stdout
-    assert len(lines) <= 2, done.stdout
-    return lines[0] if len(lines) == 2 else None
+    above = lines[:-1]
+    sizes = [line for line in above if line.startswith("Size: ")]
+    readers = [line for line in above if line.startswith("Reader: ")]
+    assert above == [*sizes, *readers] and len(sizes) <= 1 and len(readers) <= 1, (
+        done.stdout
+    )
+    if not sizes:
+        return None
+    full = sizes[0].endswith(_OWED)
+    line = sizes[0].removesuffix(_OWED)
+    assert full == (
+        line.startswith("Size: could not measure: ") or line.endswith(_SIZE_NOTE)
+    ), sizes[0]
+    return line
 
 
 @pytest.mark.parametrize(("total", "files"), [(299, 1), (300, 1), (299, 12), (300, 12)])
@@ -5736,7 +5756,8 @@ def test_a_groups_task_path_behind_a_folder_that_cannot_be_entered_keeps_the_clo
         closed.chmod(0o700)
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert done.stdout.splitlines()[-1].startswith(
-        "Safe to close: no - team: could not measure: priv is a folder that cannot be listed;"
+        "Safe to close: no - the fresh reader's pass is missing; "
+        "team: could not measure: priv is a folder that cannot be listed;"
     ), done.stdout
 
 
@@ -5779,3 +5800,486 @@ def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() 
         }
         assert names, script  # the walk sees imports at all
         assert names - allowed == neighbours, (script, names - allowed)
+
+
+# --- the fresh reader at a finished task ---------------------------------------------------------
+# The report `.ai/tmp/readers/<slug>.md` and the list of who gets a second reader (TC-15 to TC-19,
+# TC-21, TC-22, TC-37, TC-40). A report's age is set by its file time, never by a wait.
+
+_REPORT = f".ai/tmp/readers/{_SLUG}.md"
+_NO_PASS = "Safe to close: no - the fresh reader's pass is missing; "
+
+
+def _report(folder: Path, *lines: str, age: int = -100) -> Path:
+    """The reader's report in `folder`, its time `age` seconds from now: before every change made
+    in the test when negative, after it when positive."""
+    path = folder / _REPORT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    when = time.time_ns() + age * 1_000_000_000
+    os.utime(path, ns=(when, when))
+    return path
+
+
+def _reader(done: subprocess.CompletedProcess[str]) -> tuple[str | None, str]:
+    """The `Reader:` line, or None, and the last line; `_size_line` checks the order."""
+    _size_line(done)
+    lines = done.stdout.splitlines()
+    readers = [line for line in lines if line.startswith("Reader: ")]
+    return (readers[0] if readers else None), lines[-1]
+
+
+def _hook_change(tmp_path: Path) -> Path:
+    """A finished Small change of 11 lines to `hooks/hooks.json`, committed."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    return root
+
+
+_OWED_HOOK = (
+    f"Reader: owed (hooks: hooks/hooks.json) by a fresh agent, no report at {_REPORT}"
+)
+
+
+def test_tc15_a_hook_change_without_a_report_is_a_no(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    reader, last = _reader(_finished(root))
+    assert reader == _OWED_HOOK
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_tc16_a_newer_report_that_passes_is_a_yes(
+    tmp_path: Path, started: bool
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    if started:
+        _weight_start(root)
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    _report(root, "hooks/hooks.json: ran the hook twice.", "Verdict: pass", age=100)
+    done = _finished(root)
+    reader, last = _reader(done)
+    assert len(done.stdout.splitlines()) == 2, done.stdout
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: yes - finished; "), last
+
+
+@pytest.mark.parametrize(
+    ("lines", "age", "expected"),
+    [
+        (
+            ["Verdict: pass"],
+            -100,
+            "Reader: the report is older than the last change (hooks/hooks.json)",
+        ),
+        (["I looked at it."], 100, f"Reader: no verdict in {_REPORT}"),
+        (["Verdict: maybe"], 100, f"Reader: no verdict in {_REPORT}"),
+        (["Verdict: open"], 100, f"Reader: no verdict in {_REPORT}"),
+        (
+            ["Verdict: open - the hook runs twice"],
+            100,
+            f"Reader: open - the hook runs twice ({_REPORT})",
+        ),
+        (
+            ["Verdict: pass", "Verdict: open - a step is missing"],
+            100,
+            f"Reader: open - a step is missing ({_REPORT})",
+        ),
+        (
+            ["Waiting for: the team reviewer"],
+            100,
+            f"Reader: owed (hooks: hooks/hooks.json) by the team reviewer, the review is not written yet ({_REPORT})",
+        ),
+    ],
+)
+def test_tc17_each_report_that_is_no_pass_is_a_no(
+    tmp_path: Path, lines: list[str], age: int, expected: str
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=age)
+    reader, last = _reader(_finished(root))
+    assert reader == expected
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["Verdict: open - a step is missing", "Verdict: pass"],
+        [
+            "Waiting for: the team reviewer",
+            "https://example.invalid/pull/7",
+            "Verdict: pass",
+        ],
+    ],
+)
+def test_tc17_the_last_verdict_counts(tmp_path: Path, lines: list[str]) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: yes - finished; "), last
+
+
+def _age_tree(root: Path, seconds: int) -> None:
+    """Every file and folder of the work tree, `.git` aside, dated `seconds` ago."""
+    when = time.time_ns() - seconds * 1_000_000_000
+    for folder, names, files in os.walk(root):
+        names[:] = [name for name in names if name != ".git"]
+        for name in files:
+            os.utime(Path(folder) / name, ns=(when, when))
+        os.utime(folder, ns=(when, when))
+
+
+def _five_edits(root: Path, edit: str) -> str:
+    """One edit after the report; the path the `Reader:` line names."""
+    if edit == "renamed":
+        _git(root, "mv", "docs/old.md", "docs/new.md")
+        return "docs/old.md"
+    if edit == "deleted":
+        _git(root, "rm", "-q", "docs/old.md")
+        return "docs/old.md"
+    name = {"test": "tests/test_a.py", "lock": "uv.lock", "changelog": "CHANGELOG.md"}[
+        edit
+    ]
+    _lines(root, name, 1, start=100)
+    return name
+
+
+@pytest.mark.parametrize("edit", ["renamed", "deleted", "test", "lock", "changelog"])
+def test_tc17_any_changed_file_after_the_report_makes_it_old(
+    tmp_path: Path, edit: str
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    for name in ("docs/old.md", "tests/test_a.py", "uv.lock", "CHANGELOG.md"):
+        _lines(root, name, 3)
+    _commit_all(root)
+    base = _head(root)
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    assert _reader(_finished(root, "--base", base))[0] == f"Reader: pass ({_REPORT})"
+    named = _five_edits(root, edit)
+    reader, last = _reader(_finished(root, "--base", base))
+    assert reader == f"Reader: the report is older than the last change ({named})"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_report_where_no_reader_is_owed_counts_all_the_same(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/labels.py", 2)
+    _commit_all(root)
+    _report(root, "Verdict: open - the label is cut off", age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: open - the label is cut off ({_REPORT})"
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc17_a_promised_review_where_no_name_shows_a_risk(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/gate.py", 2)
+    _commit_all(root)
+    _report(root, "Waiting for: the reviewer the person named", age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (what the change does) by the reviewer the person named, the review is not "
+        f"written yet ({_REPORT})"
+    )
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "yes"),
+    [
+        (
+            ['Waived: "ship it, I read it" (2026-12-28)'],
+            'Reader: waived by a person: "ship it, I read it" (2026-12-28)',
+            True,
+        ),
+        (['Waived: "" (2026-12-28)'], f"Reader: no verdict in {_REPORT}", False),
+        (['Waived: "ship it"'], f"Reader: no verdict in {_REPORT}", False),
+        (
+            ['Waived: "ship it" (2026-12-28)', "Verdict: open - x"],
+            f"Reader: open - x ({_REPORT})",
+            False,
+        ),
+    ],
+)
+def test_tc18_a_waiver_needs_words_and_a_date(
+    tmp_path: Path, lines: list[str], expected: str, yes: bool
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=-100)  # a waiver holds whatever its age
+    reader, last = _reader(_finished(root))
+    assert reader == expected
+    start = "Safe to close: yes - finished; " if yes else f"{_NO_PASS}finished; "
+    assert last.startswith(start), last
+
+
+_NONE_OWED = "Safe to close: yes - finished, no reader owed by names and size; "
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"src/login.py": 1}, "sign-in or permissions: src/login.py"),
+        ({"api/AuthController.cs": 1}, "sign-in or permissions: api/AuthController.cs"),
+        ({"config/credentials.py": 1}, "secrets: config/credentials.py"),
+        ({"src/billing/total.py": 1}, "money: src/billing/total.py"),
+        ({"scripts/delete_users.py": 1}, "deletion: scripts/delete_users.py"),
+        ({"db/migrate/1.sql": 1}, "a change of already stored data: db/migrate/1.sql"),
+        ({"AGENTS.md": 1}, "text that agents follow: AGENTS.md"),
+        (
+            {".github/workflows/a.yml": 1},
+            "pipeline and deploy: .github/workflows/a.yml",
+        ),
+        ({"package.json": 1}, "dependency files: package.json"),
+        ({"uv.lock": 1}, "dependency files: uv.lock"),
+        ({"src/labels.py": 101}, "101 lines"),
+        ({"tests/test_a.py": 1}, "only tests"),
+        ({"tests/test_a.py": 1, "CHANGELOG.md": 1}, "only tests"),
+        ({"src/labels.py": 100}, None),
+        ({"src/labels.py": 2}, None),
+        ({"tests/test_a.py": 1, "src/labels.py": 1}, None),
+        ({"authors.md": 1}, None),
+        ({"rolesheet.css": 1}, None),
+        ({"hooks/useCart.ts": 1}, None),
+        ({"token_count.py": 1}, None),
+        ({"CHANGELOG.md": 1}, None),
+    ],
+)
+def test_tc19_tc02_the_reader_line_names_the_kind(
+    tmp_path: Path, changes: dict[str, int], expected: str | None
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    for name, count in changes.items():
+        _lines(root, name, count)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    if expected is None:
+        assert reader is None, reader
+        assert last.startswith(_NONE_OWED), last
+    else:
+        assert (
+            reader
+            == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc19_a_version_line_alone_owes_no_reader(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+def test_tc09_a_size_that_cannot_be_measured_owes_a_reader(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    reader, last = _reader(_finished(root))  # no change against origin/main
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc21_a_linked_worktree_keeps_the_report_in_the_main_checkout(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    (root / ".ai").mkdir()
+    tree = linked_worktree(root, tmp_path / "tree")
+    _git(tree, "switch", "-q", "-c", "more")
+    done = _finished(tree)
+    report = (root / _REPORT).resolve()
+    reader, _ = _reader(done)
+    assert reader is not None and reader.endswith(f"no report at {report}"), reader
+    _report(root, "Verdict: pass", age=100)
+    assert _reader(_finished(tree))[0] == f"Reader: pass ({report})"
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert status.stdout == ""
+
+
+def test_tc21_a_service_without_ai_keeps_it_in_the_kit_project(tmp_path: Path) -> None:
+    team = tmp_path / "team"
+    (team / ".ai").mkdir(parents=True)
+    svc = _seeded_origin(team, "svc")
+    _lines(svc, "hooks/hooks.json", 3)
+    _commit_all(svc)
+    report = (team / _REPORT).resolve()
+    alone, _ = _reader(_finished(svc))
+    grouped, _ = _reader(
+        _run(team, "--repo", "svc", "--paths", "hooks", "--no-fetch", "--finished")
+    )
+    assert alone is not None and alone.endswith(f"no report at {report}"), alone
+    assert grouped == (
+        "Reader: owed (hooks: hooks/hooks.json) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
+def test_tc21_a_slug_with_a_slash_is_refused_with_finished_only(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    refused = _run(root, "--paths", ".", "--no-fetch", "--finished", slug="a/b")
+    assert (refused.returncode, refused.stdout) == (2, ""), refused
+    assert "the slug must match [a-z0-9][a-z0-9-]{0,39} in full" in refused.stderr
+    assert _run(root, "--paths", ".", "--no-fetch", slug="a/b").returncode == 0
+
+
+def test_tc22_a_spec_takes_the_reader_away_and_a_draft_does_not(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    folder = root / ".specs" / _SLUG
+    folder.mkdir(parents=True)
+    (folder / "notes.md").write_text("draft\n", encoding="utf-8")
+    assert _reader(_finished(root))[0] == _OWED_HOOK
+    (folder / "spec.md").write_text("# Spec\n", encoding="utf-8")
+    reader, last = _reader(_finished(root))
+    assert reader is None, reader
+    assert "fresh reader" not in last and "; finished; " in last, last
+
+
+def test_tc37_two_repositories_owe_one_reader_and_one_report(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 60)
+    reader, last = _reader(_both(folder, "--no-fetch"))
+    # alpha, the first group, has no `.ai/`: the report stands in the working folder's kit project
+    assert (
+        reader == f"Reader: owed (120 lines) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc37_a_listed_path_in_the_second_repository_owes_the_reader(
+    tmp_path: Path,
+) -> None:
+    folder = _two_repositories(tmp_path, 20)
+    _lines(folder / "beta", ".github/x.yml", 1)
+    _commit_all(folder / "beta")
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        ".github",
+        "--finished",
+        "--no-fetch",
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (pipeline and deploy: beta/.github/x.yml) by a fresh agent"
+    ), reader
+
+
+def _prompt_repo(tmp_path: Path, agents: str | None) -> Path:
+    root = _seeded_origin(tmp_path, "repo")
+    if agents is not None:
+        (root / "AGENTS.md").write_text(agents, encoding="utf-8")
+        _commit_all(root, "agents")
+        _push_to_main(root)
+    return root
+
+
+_PROMPT_OWED = (
+    "Reader: owed (text that agents follow: backend/prompts/hint.txt) by a fresh agent, "
+    f"no report at {_REPORT}"
+)
+
+
+@pytest.mark.parametrize(
+    "agents",
+    [
+        "# A\n\n### Project rules\n\nPrompt folders: backend/prompts/\n",
+        "# A\n\n- `Prompt folders: backend/prompts/`\n",
+    ],
+)
+def test_tc40_a_prompt_in_a_named_folder_owes_a_reader(
+    tmp_path: Path, agents: str
+) -> None:
+    root = _prompt_repo(tmp_path, agents)
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    assert _reader(_finished(root))[0] == _PROMPT_OWED
+
+
+@pytest.mark.parametrize(
+    "agents", [None, "# A\n\n```\nPrompt folders: backend/prompts/\n```\n"]
+)
+def test_tc40_without_a_line_no_reader_is_owed(
+    tmp_path: Path, agents: str | None
+) -> None:
+    root = _prompt_repo(tmp_path, agents)
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+def test_tc40_a_prompt_git_does_not_hold_owes_a_reader(tmp_path: Path) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: backend/prompts/\n")
+    _lines(root, "src/labels.py", 1)  # so that something counted changed
+    _commit_all(root)
+    _lines(root, "backend/prompts/hint.txt", 1)  # untracked
+    reader, last = _reader(_finished(root))
+    assert reader == _PROMPT_OWED
+    assert "uncommitted task path(s): backend/prompts/hint.txt" in last, last
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(".ai/tmp/\nbackend/prompts/\n", encoding="utf-8")
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (text that agents follow: backend/prompts/) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
+def test_tc40_each_repository_is_read_by_its_own_line(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 20)
+    for name in ("alpha", "beta"):
+        root = folder / name
+        if name == "beta":
+            (root / "AGENTS.md").write_text(
+                "Prompt folders: prompts/\n", encoding="utf-8"
+            )
+            _commit_all(root, "agents")
+            _push_to_main(root)
+        _lines(root, "prompts/a.txt", 1)
+        _commit_all(root)
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "prompts",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        "prompts",
+        "--finished",
+        "--no-fetch",
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (text that agents follow: beta/prompts/a.txt)"
+    ), reader

@@ -239,14 +239,42 @@ give it its own --repo"; given its own `--repo`, it is measured with that group'
 left out of the repository above it, so it is counted once, and two groups of one folder are measured
 as one. A folder in a task folder that cannot be listed makes the size "could not measure" too. One
 line stands above the last one: from 300 lines, "Size: <n> lines outside tests since <commit>, <n> of
-them in <file>: more than a small task"; with `--base`, "Size: <n> lines outside tests, measured from
-<commit>, given by hand"; with no change, only tests or uncounted files changed, no known default
-branch, an unknown base or a git failure, "Size: could not measure: <why>". Several repositories are
-added up, "in <n> repositories", and one that cannot be measured makes the task so. A task whose
-`.specs/<slug>/` holds `spec.md` or `requirements.md`, in a measured repository or in the kit project,
-gets no size line. Without `--finished` the line
-"Not checked: size. Add --finished when the task is finished" stands above the last one, which is as
-it was. The size never changes the last line or the exit code.
+them in <file>: more than a small task. Owed: the full closing review"; with `--base`, "Size: <n> lines
+outside tests, measured from <commit>, given by hand"; with no change, only tests or uncounted files
+changed, no known default branch, an unknown base or a git failure, "Size: could not measure: <why>.
+Owed: the full closing review". Several repositories are added up, "in <n> repositories", and one that
+cannot be measured makes the task so. A task whose `.specs/<slug>/` holds `spec.md` or
+`requirements.md`, in a measured repository or in the kit project, gets no size line and no reader
+line. Without `--finished` the line "Not checked: size and reader. Add --finished when the task is
+finished" stands above the last one, which is as it was. The size never changes the last line or the
+exit code; the reader does.
+
+THE FRESH READER AT A FINISHED TASK
+-----------------------------------
+`--finished` also asks for the fresh reader's report, `.ai/tmp/readers/<slug>.md` in the main
+checkout of the repository (with groups, of the first group's), or in the kit project when that
+checkout has no `.ai/`; the slug must then match `[a-z0-9][a-z0-9-]{0,39}`, as `start` asks. A reader
+is owed by names and size (`review_weight.py`, "who gets a second reader"): a changed path of the list,
+a test and a settings file whose only change is its version line left out, a file in a folder that a
+line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignores too), more than 100
+lines outside tests, only tests changed, or a size that could not be measured. The last line of the
+report that starts with `Verdict:`, `Waiting for:` or `Waived:` counts: `Verdict: pass` counts when
+the report is newer than every changed path (for one that is gone, the folder it stood in); `Waived:
+"<words>" (<YYYY-MM-DD>)` counts and shows the words. A report that is there counts where no reader is
+owed too. One line stands below the size's:
+
+    Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
+    Reader: owed (<why>, or what the change does) by <who>, the review is not written yet (<report>)
+    Reader: pass (<report>)
+    Reader: open - <the words of the verdict> (<report>)
+    Reader: no verdict in <report>
+    Reader: the report is older than the last change (<path>)
+    Reader: waived by a person: "<words>" (<date>)
+
+The first note of the last line is "finished, no reader owed by names and size" when no reader is
+owed and no report is there, else "finished". Any `Reader:` line but a pass or a waiver puts the
+reason "the fresh reader's pass is missing" before every other reason. What a change does, which no
+name shows, outranks this list on the first page of `post-task-review`; the script cannot see it.
 
 EXIT CODES
     0  the line was printed
@@ -279,7 +307,7 @@ from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
 from types import FrameType, ModuleType
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 FETCH_SECONDS = 30
 # How long git, and what it started, may take to end by themselves before they are killed: git needs
@@ -2366,6 +2394,7 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     work, the team usage check and the kit project, as `report` orders them; then each group's
     push note, the lessons note and the scratch notes."""
     slug, running, scratch = args.slug, args.running, args.scratch
+    refuse_bad_slug(args.finished, slug)
     reasons: list[str] = []
     notes: list[str] = []
     names = group_names([folder for folder, _ in groups])
@@ -2382,9 +2411,19 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     families, unmeasured, unlisted = (
         group_sizes(groups, names, args.bases) if args.finished else ([], [], [])
     )
-    for line in size_lines(
+    size = size_lines(
         args.finished, slug, families, unmeasured, kit=kit, unlisted=unlisted
-    ):
+    )
+    first = Path(groups[0][0])
+    report_file = report_place(first, kit, slug) if size.checked else first
+    reader, missing_pass, finished = reader_state(
+        size, report_file, shown_place(report_file, Path.cwd())
+    )
+    if missing_pass is not None:  # it comes before the reasons given before it existed
+        reasons.insert(0, missing_pass)
+    if finished is not None:
+        notes.insert(0, finished)
+    for line in [*size.lines, *reader]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2473,6 +2512,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def report(args: argparse.Namespace) -> int:
     """Measure and print the line; every refusal is exit 2 with nothing on stdout."""
+    refuse_bad_slug(args.finished, args.slug)
     top = git(Path.cwd(), "rev-parse", "--show-toplevel")
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
@@ -2535,6 +2575,12 @@ def report(args: argparse.Namespace) -> int:
         kit=kit,
         unlisted=unlisted,
     )
+    report_file = report_place(root, kit, args.slug) if size.checked else root
+    reader, missing_pass, finished = reader_state(
+        size, report_file, shown_place(report_file, root)
+    )
+    if missing_pass is not None:  # it comes before the reasons given before it existed
+        reasons.insert(0, missing_pass)
     notes = [
         *nested_notes,
         *unread,
@@ -2550,7 +2596,9 @@ def report(args: argparse.Namespace) -> int:
             0,
             f"{len(ignored)} task path(s) git-ignored (kept on disk, never committed): {shown}",
         )
-    for line in size:
+    if finished is not None:
+        notes.insert(0, finished)
+    for line in [*size.lines, *reader]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2586,7 +2634,7 @@ Top = tuple[str, Path, list[str], str | None]
 # section 3, the table of the `Size:` line): the repository of the call or a group; a repository below
 # that a task path lies in or names; one merely found directly in a task folder.
 TOP, NAMED, FOUND = "top", "named", "found"
-NOT_CHECKED = "Not checked: size. Add --finished when the task is finished"
+NOT_CHECKED = "Not checked: size and reader. Add --finished when the task is finished"
 
 
 class Place(NamedTuple):
@@ -2686,6 +2734,28 @@ def said(place: Place, family: list[tuple[Place, bool]]) -> bool:
     )
 
 
+class Finished:
+    """What `--finished` found: the lines above the last one that the size prints, why a reader is
+    owed by names and size (None for none), whether a spec takes the size and the reader away, and
+    each changed path, as the lines name it and where it lies, for the age of the reader's report.
+    Without `--finished` only the line `Not checked: …`, and nothing else is checked."""
+
+    def __init__(
+        self,
+        lines: list[str],
+        *,
+        checked: bool = True,
+        owed: str | None = None,
+        spec: bool = False,
+        changed: Sequence[tuple[str, Path]] = (),
+    ) -> None:
+        self.lines = lines
+        self.checked = checked
+        self.owed = owed
+        self.spec = spec
+        self.changed = list(changed)
+
+
 def size_lines(
     finished: bool,
     slug: str,
@@ -2694,16 +2764,17 @@ def size_lines(
     *,
     kit: Path | None = None,
     unlisted: Sequence[str] = (),
-) -> list[str]:
+) -> Finished:
     """The lines above the last one: the size of a finished task, measured by the neighbour
     `review_weight.py` in each place, or the note that it was not checked, every name escaped
-    (`one_line`). Each family is a top folder and the repositories below it (`size_family`). The
-    rule, place by place, is the table of the `Size:` line in section 3 of effort-weights.md. A
-    `.specs/<slug>/` with a spec in a measured folder or in the kit project takes the line away;
-    the start record is looked for in each of them too. Loaded only here, because two test files
-    load this script alone."""
+    (`one_line`); and what the reader needs (`Finished`). Each family is a top folder and the
+    repositories below it (`size_family`). The rule, place by place, is the table of the `Size:`
+    line in section 3 of effort-weights.md; a size that could not be measured owes the full closing
+    review and a reader. A `.specs/<slug>/` with a spec in a measured folder or in the kit project
+    takes the line and the reader away; the start record is looked for in each of them too. Loaded
+    only here, because two test files load this script alone."""
     if not finished:
-        return [NOT_CHECKED]
+        return Finished([NOT_CHECKED], checked=False)
     import review_weight  # the neighbour in this folder, which Python searches first
 
     looked = [place.folder for family in families for place in family]
@@ -2713,7 +2784,7 @@ def size_lines(
         for folder in looked
         for name in ("spec.md", "requirements.md")
     ):
-        return []
+        return Finished([], spec=True)
     # A top whose task paths all stand in repositories below it is no place of its own.
     families = [
         [place for place in family if place.pathspecs or place.note] or family[:1]
@@ -2735,11 +2806,13 @@ def size_lines(
             f"give --paths that leave {them} out"
         )
     else:
-        return [
-            one_line(each)
-            for each in measured_size(review_weight, slug, families, places, looked)
-        ]
-    return [one_line(line)]
+        return measured_size(review_weight, slug, families, places, looked)
+    return reader_needs(review_weight, places, {}, line, unknown=True)
+
+
+# What `measured_size` found in each place for the reader (`reader_needs`), by `id` of the place:
+# the place's `review_weight.Size` and the prompt folders its `AGENTS.md` names.
+Seen = dict[int, tuple[Any, list[str]]]
 
 
 def measured_size(
@@ -2748,10 +2821,13 @@ def measured_size(
     families: list[list[Place]],
     places: list[Place],
     looked: list[Path],
-) -> list[str]:
-    """The `Size:` line of `size_lines` once nothing stops it before measuring: each place in the
-    first row of the table that fits it, then the first one that cannot be measured, else the
-    first "no change" that is `said`, else the sum."""
+) -> Finished:
+    """The `Size:` line of `size_lines` once nothing stops it before measuring, with what the reader
+    needs (`reader_needs`): each place in the first row of the table that fits it, then the first
+    one that cannot be measured, else the first "no change" that is `said`, else the sum. A place
+    whose task paths name only files that never count asks git nothing for its size; the reader's
+    list is still tried on it (`named_size`)."""
+    seen: Seen = {}
     lines = 0
     top, top_lines = "", 0
     bases: list[str] = []
@@ -2764,9 +2840,14 @@ def measured_size(
             try:
                 if not place.pathspecs and place.note:
                     raise review_weight.Unmeasured(place.note)
+                prompts = review_weight.prompt_folders(place.folder)
                 if review_weight.named_uncounted(place.folder, place.paths):
                     if place.given is not None:
                         bases.append(review_weight.commit_of(place.folder, place.given))
+                    seen[id(place)] = (
+                        named_size(review_weight, place, slug, looked),
+                        prompts,
+                    )
                     answers.append((place, False))
                     continue
                 base, against = review_weight.size_base(
@@ -2782,9 +2863,15 @@ def measured_size(
                 )
             except review_weight.Unmeasured as exc:
                 why = str(exc).replace(review_weight.GIVE_BASE, advice)
-                return [
-                    f"Size: could not measure: {f'{place.name}: {why}' if named else why}"
-                ]
+                why = f"{place.name}: {why}" if named else why
+                return reader_needs(
+                    review_weight,
+                    places,
+                    seen,
+                    f"Size: could not measure: {why}",
+                    unknown=True,
+                )
+            seen[id(place)] = (size, prompts)
             bases.append(base)
             answers.append((place, size.changed or committed))
             if size.changed:
@@ -2804,27 +2891,199 @@ def measured_size(
                 )
     for place, why, family in silent:
         if len(places) == 1 or said(place, family):
-            return [f"Size: could not measure: {why}"]
+            return reader_needs(
+                review_weight,
+                places,
+                seen,
+                f"Size: could not measure: {why}",
+                unknown=True,
+            )
     by_hand = any(place.given is not None for place in places)
     hand = ", given by hand" if by_hand else ""
+    line = ""
     if lines >= review_weight.SIZE_LIMIT:
         since = (
             f"in {len(places)} repositories"
             if len(places) > 1
             else f"since {bases[0][:8]}"
         )
-        return [
+        line = (
             f"Size: {lines} lines outside tests {since}{hand}, {top_lines} of them in {top}: "
-            "more than a small task"
-        ]
-    if by_hand:
+            f"more than a small task. {review_weight.OWED_FULL}"
+        )
+    elif by_hand:
         measured = (
             f"in {len(places)} repositories"
             if len(places) > 1
             else f"from {bases[0][:8]}"
         )
-        return [f"Size: {lines} lines outside tests, measured {measured}{hand}"]
-    return []
+        line = f"Size: {lines} lines outside tests, measured {measured}{hand}"
+    return reader_needs(review_weight, places, seen, line, lines)
+
+
+def named_size(
+    review_weight: ModuleType, place: Place, slug: str, looked: list[Path]
+) -> Any:
+    """What the reader's list is tried on in a place whose task paths name only files that never
+    count, where the size asks git nothing: what differs from its base when git can tell, else the
+    task paths as named (a test, a lock file or `.ai/review-rules.md` still shows its kind). Nothing
+    for a place with no task path left."""
+    if not place.pathspecs:
+        return review_weight.Size(False, 0, "", 0)
+    try:
+        base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
+        return review_weight.measure(place.folder, base, place.pathspecs)
+    except review_weight.Unmeasured:
+        tests = [path for path in place.paths if review_weight.TEST_FILE.search(path)]
+        tried = [path for path in place.paths if path not in tests]
+        return review_weight.Size(
+            False, 0, "", 0, True, place.paths, tried, bool(tests)
+        )
+
+
+def reader_needs(
+    review_weight: ModuleType,
+    places: list[Place],
+    seen: Seen,
+    line: str,
+    lines: int = 0,
+    *,
+    unknown: bool = False,
+) -> Finished:
+    """The `Finished` of the size line `line` ("" for none): the kinds of the list on what each
+    place changed (`seen`), each changed path for the age of the reader's report, and why a reader
+    is owed. A size that could not be measured (`unknown`) owes the full closing review and a
+    reader, `not measured` unless a kind is named."""
+    kinds: list[tuple[str, str]] = []
+    paths: list[tuple[str, Path]] = []
+    tests = any_changed = False
+    for place in places:
+        named = len(places) > 1 or place.role != TOP
+
+        def shown(path: str, name: str = place.name, named: bool = named) -> str:
+            return one_line(f"{name}/{path}" if named else path)
+
+        result = seen.get(id(place))
+        if result is None:  # not measured: the task paths as given stand for the change
+            paths += [(shown(path), place.folder / path) for path in place.paths]
+            continue
+        size, prompts = result
+        tests = tests or size.tests
+        any_changed = any_changed or size.changed
+        here = review_weight.reader_kinds(size, prompts)
+        kinds += [(kind, shown(path)) for kind, path in here]
+        paths += [(shown(path), place.folder / path) for path in size.paths]
+        ignored = [path for _, path in here if path in size.ignored]
+        paths += [(shown(path), place.folder / path) for path in ignored]
+    tests_only = tests and not any_changed
+    if unknown:
+        owed = review_weight.owed_reason(kinds, 0, tests_only) or "not measured"
+        line = f"{line}. {review_weight.OWED_FULL}"
+        return Finished([one_line(line)], owed=owed, changed=paths)
+    owed = review_weight.owed_reason(kinds, lines, tests_only)
+    return Finished([one_line(line)] if line else [], owed=owed, changed=paths)
+
+
+READERS = (".ai", "tmp", "readers")
+NO_PASS = "the fresh reader's pass is missing"
+WAIVED = re.compile(r'Waived: "(.*\S.*)" \((\d{4}-\d{2}-\d{2})\)')
+OPEN = re.compile(r"Verdict: open - (.*\S.*)")
+WAITING = re.compile(r"Waiting for: (.*\S.*)")
+MARKS = ("Verdict:", "Waiting for:", "Waived:")
+
+
+def refuse_bad_slug(finished: bool, slug: str) -> None:
+    """With `--finished` the slug names the reader's report file, so it is refused as `start`
+    refuses it; without, a call runs as it always did."""
+    if not finished:
+        return
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    if not review_weight.SLUG.fullmatch(slug):
+        raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,39} in full")
+
+
+def report_place(folder: Path, kit: Path | None, slug: str) -> Path:
+    """The reader's report: `.ai/tmp/readers/<slug>.md` in the main checkout of the repository
+    `folder` is in, beside the start records; for one without its own `.ai/`, that of the kit
+    project."""
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    main = review_weight.main_worktree(folder) or folder
+    if not (main / ".ai").is_dir() and kit is not None:
+        main = review_weight.main_worktree(kit) or kit
+    return main.joinpath(*READERS, f"{slug}.md")
+
+
+def shown_place(path: Path, root: Path) -> str:
+    """A path as the lines print it: from `root` when it lies there, else whole."""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def changed_at(path: Path) -> int:
+    """When `path` changed, in nanoseconds; for one that is gone, the time of the folder it stood
+    in, or of the next one above that is still there."""
+    for each in (path, *path.parents):
+        try:
+            return each.lstat().st_mtime_ns if each == path else each.stat().st_mtime_ns
+        except OSError:
+            continue
+    return 0
+
+
+def reader_state(
+    finish: Finished, report: Path, shown: str
+) -> tuple[list[str], str | None, str | None]:
+    """The `Reader:` line (none or one), the reason for `no` it brings, and the note `finished…`
+    that stands first among the notes. The last line of the report that starts with `Verdict:`,
+    `Waiting for:` or `Waived:` counts; a pass counts only when the report is newer than every
+    changed file. A report that is there counts where no reader is owed too."""
+    if not finish.checked:
+        return [], None, None
+    if finish.spec:
+        return [], None, "finished"
+    try:
+        text = report.read_text(encoding="utf-8", errors="replace")
+        written = report.stat().st_mtime_ns
+    except FileNotFoundError:
+        if finish.owed is None:
+            return [], None, "finished, no reader owed by names and size"
+        line = f"Reader: owed ({finish.owed}) by a fresh agent, no report at {shown}"
+        return [line], NO_PASS, "finished"
+    except OSError:
+        return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
+    stripped = [line.strip() for line in text.splitlines()]
+    marks = [line for line in stripped if line.startswith(MARKS)]
+    last = marks[-1] if marks else ""
+    if waived := WAIVED.fullmatch(last):
+        words, day = waived[1].strip(), waived[2]
+        return [f'Reader: waived by a person: "{words}" ({day})'], None, "finished"
+    if last == "Verdict: pass":
+        # The report itself is left out, where git does not ignore it.
+        newer = [
+            (changed_at(path), name)
+            for name, path in finish.changed
+            if not same_folder(path, report)
+        ]
+        newer = [each for each in newer if each[0] >= written]
+        if newer:
+            name = max(newer)[1]
+            line = f"Reader: the report is older than the last change ({name})"
+            return [line], NO_PASS, "finished"
+        return [f"Reader: pass ({shown})"], None, "finished"
+    if opened := OPEN.fullmatch(last):
+        return [f"Reader: open - {opened[1].strip()} ({shown})"], NO_PASS, "finished"
+    if waiting := WAITING.fullmatch(last):
+        why = finish.owed or "what the change does"
+        line = (
+            f"Reader: owed ({why}) by {waiting[1].strip()}, the review is not written yet "
+            f"({shown})"
+        )
+        return [line], NO_PASS, "finished"
+    return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
 
 
 def stop_run(signum: int, frame: FrameType | None) -> None:
