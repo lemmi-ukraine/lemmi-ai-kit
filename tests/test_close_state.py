@@ -5431,6 +5431,19 @@ def test_row1_row3_a_team_close_with_documents_only_gives_the_services_lines(
     assert _size_line(_service_close(tmp_path, "--paths", ".")) == known
 
 
+def test_row1_a_task_folder_that_never_counts_gives_the_services_lines(
+    tmp_path: Path,
+) -> None:
+    """A folder all of whose files never count, named as a task path with its files uncommitted,
+    is row 1 as its files are: 0 lines, and the service's lines stand."""
+    team, _ = _team_and_service(tmp_path)
+    _lines(team, "tasks/FEATURE-x.md", 3)
+    assert _size_line(_service_close(tmp_path, "--paths", "tasks")) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
 def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
     tmp_path: Path,
 ) -> None:
@@ -5549,6 +5562,23 @@ def test_row5_a_repository_merely_found_in_a_task_folder_stays_quiet(
     )
 
 
+def test_a_repository_named_in_a_task_folder_with_lines_keeps_its_top_quiet(
+    tmp_path: Path,
+) -> None:
+    """`--paths . svc/src`: the service stands directly in the top's task folder `.` and has
+    counted lines, so the top's "no change" is quiet and the service's lines stand."""
+    root = _seeded_origin(tmp_path, "repo")
+    (root / ".gitignore").write_text("svc/\n", encoding="utf-8", newline="\n")
+    _commit_all(root)
+    _push_to_main(root)
+    _cloned_inside(tmp_path, root / "svc", 401)
+    done = _run(root, "--paths", ".", "svc/src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
 def test_row6_a_start_record_without_this_worktree_cannot_be_measured(
     tmp_path: Path,
 ) -> None:
@@ -5573,6 +5603,57 @@ def test_row6_a_start_record_without_this_worktree_cannot_be_measured(
     assert _size_line(_finished(part, "--base", started)) == (
         f"Size: 510 lines outside tests since {started[:8]}, given by hand, 510 of them in "
         f"src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_worktree_added_after_start_with_nothing_merged_gives_the_size(
+    tmp_path: Path,
+) -> None:
+    """`start` ran in the main checkout and the whole work went to a worktree added after it,
+    nothing merged: the branch left the default branch at a commit the record holds, so no work of
+    the task can be missing, and the size stands."""
+    root = _seeded_origin(tmp_path, "repo")
+    _weight_start(root)
+    work = tmp_path / "work-tree"
+    _git(root, "worktree", "add", "-q", "-b", "feature", str(work))
+    _lines(work, "src/a.py", 401)
+    _commit_all(work)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(work)) == (
+        f"Size: 401 lines outside tests since {base[:8]}, 401 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_start_record_that_holds_only_another_repository_leaves_this_one_measured(
+    tmp_path: Path,
+) -> None:
+    """The service's own start record, read for the team project as well, does not hold the team
+    project: it says nothing about it, and the team project's lines count."""
+    team, svc = _team_and_service(tmp_path)
+    # Two seeds made in one second are one commit: the team project's default branch moves on, so
+    # that its fork is no commit the service's record holds.
+    _lines(team, "docs/a.md", 2)
+    _commit_all(team)
+    _push_to_main(team)
+    _weight_start(svc)
+    _lines(team, "README.md", 5)
+    _commit_all(team)
+    done = _run(
+        tmp_path,
+        "--repo",
+        "team",
+        "--paths",
+        "README.md",
+        "--repo",
+        "svc",
+        "--paths",
+        "src",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        "Size: 406 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
     )
 
 
@@ -5637,6 +5718,26 @@ def test_a_folder_that_cannot_be_listed_in_a_group_cannot_be_measured(
         "Size: could not measure: repo/src: 1 folder(s) in it cannot be listed; "
         "give --paths that leave it out"
     )
+
+
+@_NOT_ROOT
+def test_a_groups_task_path_behind_a_folder_that_cannot_be_entered_keeps_the_closing_line(
+    tmp_path: Path,
+) -> None:
+    """Before Python 3.14 the size's look at the task paths raised there: a traceback, exit 1 and
+    no closing line."""
+    team, _ = _team_and_service(tmp_path)
+    _lines(team, "priv/a.md", 1)
+    closed = team / "priv"
+    closed.chmod(0)
+    try:
+        done = _service_close(tmp_path, "--paths", "priv/a.md")
+    finally:
+        closed.chmod(0o700)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert done.stdout.splitlines()[-1].startswith(
+        "Safe to close: no - team: could not measure: priv is a folder that cannot be listed;"
+    ), done.stdout
 
 
 @_POSIX_NAMES

@@ -2666,15 +2666,21 @@ def said(place: Place, family: list[tuple[Place, bool]]) -> bool:
     """Whether "no change" (or uncommitted tests alone) in `place` makes the task "could not
     measure", among several places: never for a repository merely found in a task folder, always
     for one a task path lies in, and for the repository of the call or a group unless a repository
-    in its folder, found there or given as a group, has counted lines or a commit since its base
-    (`family` holds each place with that answer)."""
+    in its folder, found there, given as a group or standing directly in one of its task folders,
+    has counted lines or a commit since its base (`family` holds each place with that answer)."""
     if place.role != TOP:
         return place.role == NAMED
     here = os.path.realpath(place.folder)
     return not any(
         changed
         and other is not place
-        and other.role != NAMED
+        and (
+            other.role != NAMED
+            or any(
+                same_folder(other.folder.parent, place.folder / path)
+                for path in place.paths
+            )
+        )
         and os.path.realpath(other.folder).startswith(here + os.sep)
         for other, changed in family
     )

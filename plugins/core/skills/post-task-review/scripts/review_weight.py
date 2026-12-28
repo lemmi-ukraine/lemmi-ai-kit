@@ -885,9 +885,10 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
 def named_uncounted(folder: Path, paths: Sequence[str]) -> bool:
     """Whether no file the task paths can name ever counts, by the names alone: each a file that
     `counted` leaves out, or a folder all of whose files it leaves out (`.specs/x`, `tasks`); true
-    for no path. A folder named `tests` is not one: a tool in it counts."""
+    for no path. A folder named `tests` is not one: a tool in it counts. `os.path.isdir`, because
+    `Path.is_dir` raises before Python 3.14 for a path behind a folder that cannot be entered."""
     return all(
-        not counted(f"{path.rstrip('/')}/x" if (folder / path).is_dir() else path)
+        not counted(f"{path.rstrip('/')}/x" if os.path.isdir(folder / path) else path)
         for path in paths
     )
 
@@ -1030,12 +1031,15 @@ def record_places(folder: Path, slug: str, elsewhere: Sequence[Path]) -> list[Pa
     return list(dict.fromkeys(places))
 
 
-def started_at(folder: Path, slug: str, elsewhere: Sequence[Path] = ()) -> str | None:
+def started_at(
+    folder: Path, slug: str, elsewhere: Sequence[Path] = (), fork: str = ""
+) -> str | None:
     """The HEAD of this worktree in the first start record of the task that names it, looked for
     where `record_places` says; None where no record names it. Raises Unmeasured for a record that
     is there and cannot be read, and for one that holds this repository but not this worktree (one
-    added since the start): the start it holds would be dropped without a word. Other folders a
-    record names need not exist any more."""
+    added since the start) when work can be missing: `fork`, where the branch left the default
+    branch, is neither a commit the record holds nor an ancestor of one, so the start it holds would
+    be dropped without a word. Other folders a record names need not exist any more."""
     here = real(folder)
     common: str | None = None
     held = False
@@ -1058,13 +1062,24 @@ def started_at(folder: Path, slug: str, elsewhere: Sequence[Path] = ()) -> str |
                 held = True  # this worktree had no commit at the start
             if without is None and not held:
                 common = common if common is not None else real(common_dir(folder))
-                if repo.common == common:
+                if repo.common == common and not any(
+                    holds(folder, fork, each)
+                    for each in {*repo.refs.values(), *(h for _, h in repo.trees if h)}
+                ):
                     without = place
     if without is not None and not held:
         raise Unmeasured(
             f"the start record {without} does not hold this worktree; {GIVE_BASE}"
         )
     return None
+
+
+def holds(folder: Path, older: str, newer: str) -> bool:
+    """Whether `newer` holds the commit `older`; false for a commit that is gone."""
+    try:
+        return text(git(folder, "merge-base", older, newer)).strip() == older
+    except Unmeasured:
+        return False
 
 
 def size_base(
@@ -1079,7 +1094,7 @@ def size_base(
         return commit_of(folder, given), "given by hand"
     branch = default_branch_ref(folder)
     fork = text(git(folder, "merge-base", "HEAD", branch)).strip()
-    start = started_at(folder, slug, elsewhere)
+    start = started_at(folder, slug, elsewhere, fork)
     if start is not None and start != fork:
         try:
             older = text(git(folder, "merge-base", start, fork)).strip() == start

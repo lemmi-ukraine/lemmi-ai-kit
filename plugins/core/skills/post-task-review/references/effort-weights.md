@@ -195,7 +195,8 @@ the one the command runs in, each `--repo` group, and each repository below a ta
 measures. A repository whose task paths all lie in repositories below is no place of its own. A place's
 base is where its branch left the default branch, or the commit of a start record that holds this worktree
 when that commit is older (other folders the record names may be gone); `--base` gives it by hand. A place
-stands in the first row that fits it. A `spec.md` or `requirements.md` in `.specs/<slug>/` of a measured
+stands in the first row that fits it, but a repository or a folder that cannot be listed inside a task
+folder comes before every row. A `spec.md` or `requirements.md` in `.specs/<slug>/` of a measured
 repository or of the kit project means no `Size:` line at all.
 
 | The place | One place | One place, `--base` | Several places | Several places, its own `--base` |
@@ -216,7 +217,8 @@ the repository the command runs in, each group, and each repository that a task 
 repository merely found directly in a task folder, and the repository or group whose task folder holds a
 repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
 team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
-lines. `origin/main` stands for the default branch the place compares with; a repository below a task path
+lines when its files or folders are named (`tasks`, `.ai`); given as `.` with nothing committed since its
+base, it is said: name them, or give `--base`. `origin/main` stands for the default branch the place compares with; a repository below a task path
 is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
 cannot be listed `give --paths that leave it out`.
 
