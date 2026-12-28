@@ -37,6 +37,22 @@ blocks.
 
 ## 2026-12-28
 
+### INFRA-MODIFIED: team map and team project: a clone and a link held as text that the checks could not judge are named
+- **What:** `team-project status`: a clone whose `.git/objects/pack` may not be listed is that service's `could not measure` line, and the run goes on to the other services; it ended in a bare `error:` line. A list of files that `core.splitIndex` keeps in two files is not read, and the service's line says that its files were not checked. `scaffold`: a first run makes no `CLAUDE.md` where `AGENTS.md` links to `claude.md` on a disk that ignores letter case; it names an `AGENTS.md` or `CLAUDE.md` that is a link held as text also when the file lacks nothing; where git cannot be asked, it writes nothing into a file that holds just the path of another one. A `.ai/team-rules.md` that is such a link, saved with a line end, stops the run in place of putting the path into the team block. `spec-check --write-baseline` and `brief-check` write no `accepted-findings.json` that git keeps as a link. The dry run of `service-index` reads through a `CLAUDE.md` held as the text of a link. The printed way out of such a text says to note the path, what to write into the new file, and to `git add` it.
+- **Why:** each was left open by a review of the team map or the team project: the run ended without an answer for the other services, took a half clone for a whole one, or wrote into, or asked for lines in, a file that git keeps as a link.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `link_text.py`, `scaffold.py`, `service_index.py`, `accepted_findings.py` and `cli.py`, kit-setup's `SKILL.md` and two reference pages, four test files, the build stamps of Core.
+- **Affected workflows:** `team-project status`, `scaffold`, `service-index`, `spec-check` and `brief-check` where a baseline is written.
+- **Adopter action:** none.
+- **Limits:** where git cannot be asked, only `scaffold` leaves such a file, and only one that names a file that is there. The team project's own clone gets no line about a split list. A closed folder in the workspace that was asked still stops `status`. Tried on macOS; the case of a disk that ignores letter case is skipped on one that does not.
+
+### INFRA-MODIFIED: a closed folder beside an extra checkout of the team project no longer stops the team map's answer
+- **What:** asked in an extra checkout (a git worktree) of the team project, `team-map`, `team-map --view` and `spec-check` open only the folders that the team map's rows name when they ask whether the folder beside it holds services of its own. In the specs layout one folder there that may not be read ended `spec-check` in `could not measure`, and left `team-map` with `unknown` or `not measured` for the services.
+- **Why:** a folder of another name, such as the data folder of a database that runs in a container, can be no service of the map, so it had no bearing on the answer.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` and `workspace.py`, `tests/test_team_view.py`, the build stamps of Core.
+- **Affected workflows:** the team map's lookup and view, and `spec-check`, in a team project.
+- **Adopter action:** none.
+- **Limits:** a folder under a service's name that may not be read still stops the answer, and so does one in the folder that was given to the run, as in any workspace.
+
 ### SKILL-MODIFIED: the clean-up's `refs` counts more forms of a path from an initiative, and its gates stop for a link they cannot follow
 - **What:** in the script of `initiative-cleanup`,
   - `refs` with a file of an initiative as the target also counts its path from the initiative with a mark glued before it (`_briefs/T4.md_`, `+briefs/T4.md`, a long dash or an arrow, also behind a word), behind several names that stand for folders (`S/L/briefs/T4.md`) and behind two slashes (`S//briefs/T4.md`). The path is read with its marks and without them, so a folder whose own name holds one (`_drafts/`) counts as before, and a file or a folder around the page of the name with its mark still counts as what the line means;
