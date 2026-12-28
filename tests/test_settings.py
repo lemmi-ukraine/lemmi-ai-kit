@@ -1159,10 +1159,15 @@ def test_task_paths_that_did_not_change_are_not_matched_by_a_path_of_the_team(
     ]
 
 
-def test_a_change_of_the_teams_file_merged_before_the_branch_left_main_owes_no_reader(
+def test_a_teams_file_lowered_with_the_work_on_main_and_pushed_owes_a_reader(
     tmp_path: Path,
 ) -> None:
-    root = seeded(tmp_path, team_text='release = "1.6.0"\n')
+    locked = 'locked = ["small-tasks"]\n'
+    root = seeded(tmp_path, team_text=f'[settings]\nsmall-tasks = "full"\n{locked}')
+    git(root, "switch", "-q", "main")
+    write(root / "app" / "a.py", "a = 1\n")
+    commit(root)
+    git(root, "push", "-q", "origin", "main")
     started = subprocess.run(
         [sys.executable, "-B", str(REPO_ROOT / REVIEW_WEIGHT), "start", "--slug", SLUG],
         cwd=root,
@@ -1172,16 +1177,14 @@ def test_a_change_of_the_teams_file_merged_before_the_branch_left_main_owes_no_r
         timeout=120,
     )
     assert started.returncode == 0, (started.stdout, started.stderr)
-    team(root, 'release = "1.7.0"\n')  # merged on main after the task's start record
+    # Lowered in the commit of the work itself.
+    team(root, f'[settings]\nsmall-tasks = "short"\n{locked}')
+    write(root / "app" / "a.py", "a = 2\n")
     commit(root)
-    git(root, "push", "-q", "origin", "work:main")
-    changed(root, "harmless")
-    assert close(root, "--paths", "src") == ["yes"]
-    team(root, 'release = "1.8.0"\n')  # this branch's own change still owes one
-    assert close(root, "--paths", "src") == [
-        owed("the team's settings: .ai/team-kit.toml"),
-        "no",
-    ]
+    git(root, "push", "-q", "origin", "main")
+    lines = close(root, "--paths", "app/a.py")
+    assert owed("the team's settings: .ai/team-kit.toml") in lines, lines
+    assert lines[-1] == "no", lines
 
 
 def test_in_a_service_with_its_own_ai_folder_the_close_and_the_command_name_the_unread_settings(

@@ -1433,16 +1433,13 @@ TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
 
 
 def team_file_changes(folder: Path, base: str) -> list[str]:
-    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from where
-    HEAD left the default branch (from `base` when that branch is not known), committed or not,
-    taken away, or new and not ignored, from its top. Who changes one can take a check away, so the
-    close looks for it whatever the task paths name; a start record older than that point would
-    count a change that others merged since."""
-    try:
-        branch = default_branch_ref(folder)
-        base = text(git(folder, "merge-base", "HEAD", branch)).strip()
-    except Unmeasured:
-        pass  # no known default branch: the base of the size
+    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from `base`,
+    committed or not, taken away, or new and not ignored, from its top. Who changes one can take a
+    check away, so the close looks for it whatever the task paths name. With a start record older
+    than a change that others merged, that change counts too."""
+    # `base` is the size's own base, never the merge base of HEAD and the default branch: for work
+    # committed on the default branch and pushed, that merge base is HEAD, and a lowered value
+    # would not be seen.
     found = nul_fields(
         git(folder, "diff", "--name-only", "-z", "--no-renames", base, "--", TEAM_FILES)
     )
