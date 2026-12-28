@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [INFRA-ADDED] Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving twelve skills out of Core into four packs of their own and Python, we expect a session with Core alone to carry 8,902 fewer characters (4,284 in place of 13,186) of skill descriptions without a skill going missing after an update, because the four packs come with Core on Claude Code 2.1.331 or newer and the update line names every kit plugin.
+- **Signal:** The questions and reports about a missing kit skill after an update (an issue in the repository, or a session read by `hypothesis-validator` that shows a skill not found or a `Not run:` line for a moved skill's plugin), from the merge commit that lands this change until 2027-03-31; baseline: none such for the release before. Confirmed: at most one such case, and it was settled by the steps of `docs/migrating-to-1.6.0.md`. Refuted: three or more cases, or one that those steps did not settle. Otherwise INCONCLUSIVE.
+- **Risk:** People on Codex or an older Claude Code update Core alone and lose the moved skills until they read the page; a project that switches Core off gets none of the four.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+
 ### [SKILL-MODIFIED] the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
 - **Category:** Quality
 - **Hypothesis:** By letting a team name its own close steps in `.ai/team-kit.toml` and printing each matching one as a `Project step` line right above the last closing line, we expect the agent's report at the close to say what came of each such step, because the sentence stands where every finished task ends and asks for exactly that.
