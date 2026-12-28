@@ -477,11 +477,11 @@ def _fields(value: object, what: str) -> dict[str, object]:
     return fields
 
 
-def _folder(value: object, what: str) -> Path:
+def _folder(value: object, what: str, exists: bool = True) -> Path:
     if (
         not isinstance(value, str)
         or not os.path.isabs(value)
-        or not os.path.isdir(value)
+        or (exists and not os.path.isdir(value))
     ):
         raise Unmeasured(
             f"the record's {what} is not an absolute existing folder: {value!r}"
@@ -495,7 +495,9 @@ def _object_id(value: object, what: str) -> str:
     return value
 
 
-def load(path: Path, slug: str) -> Start:
+def load(path: Path, slug: str, *, folders_exist: bool = True) -> Start:
+    """The record at `path`. With `folders_exist` off, as the size reads it, a folder the record names
+    need not exist any more: another session may have removed its worktree since the start."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -521,14 +523,14 @@ def load(path: Path, slug: str) -> Start:
     result = Start(slug, started, float(epoch))
     for item in _items(body.get("repos"), "repos"):
         repo = _fields(item, "repo")
-        common = _folder(repo.get("common_dir"), "repo folder")
+        common = _folder(repo.get("common_dir"), "repo folder", folders_exist)
         found: list[tuple[Path, str | None]] = []
         for entry in _items(repo.get("worktrees"), "worktrees"):
             fields = _fields(entry, "worktree")
             head = fields.get("head")
             found.append(
                 (
-                    _folder(fields.get("path"), "worktree"),
+                    _folder(fields.get("path"), "worktree", folders_exist),
                     None if head is None else _object_id(head, "worktree HEAD"),
                 )
             )
@@ -550,7 +552,7 @@ def load(path: Path, slug: str) -> Start:
             str(name) for name in _items(fields.get("entries"), "workspace entries")
         ]
         result.workspaces.append(
-            (_folder(fields.get("path"), "workspace folder"), names)
+            (_folder(fields.get("path"), "workspace folder", folders_exist), names)
         )
     if not result.repos:
         raise Unmeasured("the record holds no repository")
@@ -880,6 +882,34 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
     )
 
 
+def named_uncounted(folder: Path, paths: Sequence[str]) -> bool:
+    """Whether no file the task paths can name ever counts, by the names alone: each a file that
+    `counted` leaves out, or a folder all of whose files it leaves out (`.specs/x`, `tasks`); true
+    for no path. A folder named `tests` is not one: a tool in it counts."""
+    return all(
+        not counted(f"{path.rstrip('/')}/x" if (folder / path).is_dir() else path)
+        for path in paths
+    )
+
+
+def committed_since(folder: Path, base: str, pathspecs: list[str]) -> bool:
+    """Whether a file in the pathspecs differs between `base` and HEAD: something of the task there
+    is committed since the base, so the base is the task's and not one its work already left."""
+    return bool(
+        git(
+            folder,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            base,
+            "HEAD",
+            "--",
+            *pathspecs,
+        )
+    )
+
+
 def new_file_lines(folder: Path, name: str) -> int:
     """The lines of a file git does not hold yet, as `git diff --numstat` would count it: a link is
     its target, one line."""
@@ -1002,9 +1032,14 @@ def record_places(folder: Path, slug: str, elsewhere: Sequence[Path]) -> list[Pa
 
 def started_at(folder: Path, slug: str, elsewhere: Sequence[Path] = ()) -> str | None:
     """The HEAD of this worktree in the first start record of the task that names it, looked for
-    where `record_places` says; None where no record is there. Raises Unmeasured for a record that
-    is there and cannot be read: the start it holds would be dropped without a word."""
+    where `record_places` says; None where no record names it. Raises Unmeasured for a record that
+    is there and cannot be read, and for one that holds this repository but not this worktree (one
+    added since the start): the start it holds would be dropped without a word. Other folders a
+    record names need not exist any more."""
     here = real(folder)
+    common: str | None = None
+    held = False
+    without: Path | None = None
     for place in record_places(folder, slug, elsewhere):
         try:
             place.stat()
@@ -1014,10 +1049,21 @@ def started_at(folder: Path, slug: str, elsewhere: Sequence[Path] = ()) -> str |
             raise Unmeasured(
                 f"the record {place} cannot be read ({exc.strerror})"
             ) from exc
-        for repo in load(place, slug).repos:
+        for repo in load(place, slug, folders_exist=False).repos:
             for path, head in repo.trees:
-                if head is not None and real(path) == here:
+                if real(path) != here:
+                    continue
+                if head is not None:
                     return head
+                held = True  # this worktree had no commit at the start
+            if without is None and not held:
+                common = common if common is not None else real(common_dir(folder))
+                if repo.common == common:
+                    without = place
+    if without is not None and not held:
+        raise Unmeasured(
+            f"the start record {without} does not hold this worktree; {GIVE_BASE}"
+        )
     return None
 
 

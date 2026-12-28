@@ -5158,12 +5158,14 @@ def test_a_base_reaches_the_one_repository_below_the_task_paths(tmp_path: Path) 
     assert _size_line(done) == (
         "Size: could not measure: --base belongs to repo; give svc, two each its own --repo"
     )
-    # A repository below with no change is told how to give it its own base.
+    # A repository below with no change is told how to give it its own base, by a folder that opens
+    # from any working folder.
     _push_to_main(svc)
     done = _run(root, "--paths", "svc/src", "--no-fetch", "--finished")
     assert _size_line(done) == (
         "Size: could not measure: svc: no change against origin/main; "
-        "give it its own --repo svc --paths … --base <commit before the work>"
+        f"give it its own --repo {os.path.realpath(svc)} --paths … "
+        "--base <commit before the work>"
     )
 
 
@@ -5270,8 +5272,10 @@ def test_a_folder_that_cannot_be_listed_in_a_task_folder_cannot_be_measured(
         done = _run(root, "--paths", "src", "--no-fetch", "--finished")
     finally:
         closed.chmod(0o700)
+    # A base does not help there; narrower task paths do, and the line says so.
     assert _size_line(done) == (
-        "Size: could not measure: src: 1 folder(s) in it cannot be listed"
+        "Size: could not measure: src: 1 folder(s) in it cannot be listed; "
+        "give --paths that leave it out"
     )
 
 
@@ -5365,6 +5369,293 @@ def test_a_spec_in_the_second_repository_takes_the_size_line_away(
     spec.parent.mkdir(parents=True)
     spec.write_text("# Spec\n", encoding="utf-8")
     assert _size_line(_both(folder)) is None
+
+
+# --- the size place by place: the table of the `Size:` line in effort-weights.md section 3 --------
+# Each test names its row of that table. A place is one repository the size measures.
+
+
+def _team_and_service(tmp_path: Path, lines: int = 401) -> tuple[Path, Path]:
+    """A team project and a service beside it, the service with `lines` code lines committed."""
+    team = _seeded_origin(tmp_path, "team")
+    svc = _seeded_origin(tmp_path, "svc")
+    _lines(svc, "src/a.py", lines)
+    _commit_all(svc)
+    return team, svc
+
+
+_TEAM_DOCUMENTS = ("tasks/FEATURE-x.md", ".ai/handoffs/2026-12-28-x.md", "CHANGELOG.md")
+
+
+def _team_close(folder: Path, *team: str) -> subprocess.CompletedProcess[str]:
+    return _run(
+        folder,
+        "--repo",
+        "team",
+        *team,
+        "--repo",
+        "svc",
+        "--paths",
+        "src",
+        "--no-fetch",
+        "--finished",
+    )
+
+
+def test_row1_row3_a_team_close_with_documents_only_gives_the_services_lines(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-1: a group where only task documents, hand-offs, a changelog or lessons
+    changed made the service's known lines "could not measure", and `--base` did not help."""
+    team, _ = _team_and_service(tmp_path)
+    lessons_file = f".ai/learnings/{_SLUG}.md"
+    for name in (*_TEAM_DOCUMENTS, lessons_file):
+        _lines(team, name, 3)
+    known = (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+    # Row 1: task paths that name only uncounted files, uncommitted.
+    named = ("--paths", *_TEAM_DOCUMENTS, lessons_file)
+    assert _size_line(_team_close(tmp_path, *named)) == known
+    # Row 1: a group with only a lessons path has no task path left, and counts 0.
+    assert _size_line(_team_close(tmp_path, "--paths", lessons_file)) == known
+    # Row 1 with a base by hand: 0 lines in the sum, and the line says so.
+    by_hand = (
+        "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
+        f"svc/src/a.py: {_SIZE_NOTE}"
+    )
+    assert _size_line(_team_close(tmp_path, *named, "--base", "HEAD")) == by_hand
+    # Row 3: given as a folder, the documents committed since the base.
+    _commit_all(team)
+    assert _size_line(_team_close(tmp_path, "--paths", ".")) == known
+
+
+def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-1, the base: a group in row 4 or 5 given `--base` counts 0 lines."""
+    team, _ = _team_and_service(tmp_path)
+    exclude = team / ".git" / "info" / "exclude"
+    exclude.write_text(".ai/tmp/\ntasks/\n.ai/handoffs/\n", encoding="utf-8")
+    _lines(team, "tasks/FEATURE-x.md", 3)
+    _lines(team, ".ai/handoffs/2026-12-28-x.md", 3)
+    # Row 5, said: given as `.`, the folder may hold code, and git sees nothing in it.
+    assert _size_line(_team_close(tmp_path, "--paths", ".")) == (
+        "Size: could not measure: team: no change against origin/main; "
+        "give --base <commit before the work>"
+    )
+    assert _size_line(_team_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
+        "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
+        f"svc/src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_row1_task_paths_that_never_count_are_0_lines_in_one_repository(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root, "origin/main")
+    _lines(root, f".specs/{_SLUG}/notes.md", 40)
+    _lines(root, "tasks/FEATURE-x.md", 10)
+    _commit_all(root)
+    flags = ("--no-fetch", "--finished")
+    documents = ("--paths", f".specs/{_SLUG}", "tasks/FEATURE-x.md")
+    assert _size_line(_run(root, *documents, *flags)) is None
+    lessons = ("--paths", f".ai/learnings/{_SLUG}.md")
+    assert _size_line(_run(root, *lessons, *flags)) is None
+    assert _size_line(_run(root, *documents, "--base", base, *flags)) == (
+        f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+
+
+def test_rows3_to_5_one_repository_with_a_base_is_measured_whatever_it_shows(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-1: tests alone, with the right base given, are measured and are 0."""
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root, "origin/main")
+    measured = f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    # Row 5: no change.
+    assert _size_line(_finished(root, "--base", base)) == measured
+    # Row 4: a test changed and not committed.
+    _lines(root, "tests/test_a.py", 50)
+    assert _size_line(_finished(root)) == (
+        "Size: could not measure: only tests or uncounted files changed against origin/main; "
+        "give --base <commit before the work>"
+    )
+    assert _size_line(_finished(root, "--base", base)) == measured
+    # Row 3: committed since the base, so the base is the task's: 0 lines, nothing printed.
+    _commit_all(root)
+    assert _size_line(_finished(root)) is None
+    assert _size_line(_finished(root, "--base", base)) == measured
+
+
+def _merged_service_inside(tmp_path: Path) -> tuple[Path, Path]:
+    """A repository with 3 own lines committed, and a service cloned inside it whose 400 lines are
+    already on the service's default branch."""
+    root = _seeded_origin(tmp_path, "repo")
+    (root / ".gitignore").write_text("svc/\n", encoding="utf-8", newline="\n")
+    _lines(root, "README.md", 3)
+    _commit_all(root)
+    svc = _cloned_inside(tmp_path, root / "svc", 400)
+    _push_to_main(svc)
+    return root, svc
+
+
+def test_row5_a_repository_a_task_path_names_is_said_beside_own_paths(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-2: own paths and a repository below in one call left the merged 400 lines
+    of the repository below unmeasured and unsaid ("3 lines ... measured in 2 repositories")."""
+    root, svc = _merged_service_inside(tmp_path)
+    base = _head(root, "origin/main")
+    said = (
+        "Size: could not measure: svc: no change against origin/main; "
+        f"give it its own --repo {os.path.realpath(svc)} --paths … "
+        "--base <commit before the work>"
+    )
+    mixed = ("--paths", "README.md", "svc/src", "--no-fetch", "--finished")
+    assert _size_line(_run(root, *mixed)) == said
+    assert _size_line(_run(root, "--base", base, *mixed)) == said
+    # The same as groups: the service given its own --repo inside the other group's task folder.
+    done = _run(
+        tmp_path,
+        "--repo",
+        "repo",
+        "--paths",
+        ".",
+        "--repo",
+        "repo/svc",
+        "--paths",
+        "src",
+        "--no-fetch",
+        "--finished",
+    )
+    assert _size_line(done) == (
+        "Size: could not measure: svc: no change against origin/main; "
+        "give --base <commit before the work>"
+    )
+
+
+def test_row5_a_repository_merely_found_in_a_task_folder_stays_quiet(
+    tmp_path: Path,
+) -> None:
+    root, _ = _merged_service_inside(tmp_path)
+    base = _head(root, "origin/main")
+    done = _run(root, "--base", base, "--paths", ".", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: 4 lines outside tests, measured in 2 repositories, given by hand"
+    )
+
+
+def test_row6_a_start_record_without_this_worktree_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-3: a start record that holds this repository but not this worktree, one
+    added since the start, was dropped in silence, and the work already merged was not counted."""
+    root = _seeded_origin(tmp_path, "repo")
+    _git(root, "switch", "-q", "main")
+    started = _head(root)
+    _weight_start(root)
+    _lines(root, "src/a.py", 500)
+    _commit_all(root)
+    _git(root, "push", "-q", "origin", "main")
+    part = tmp_path / "part-two"
+    _git(root, "worktree", "add", "-q", "-b", "part-two", str(part))
+    _lines(part, "src/a.py", 10, start=500)
+    _commit_all(part)
+    starts = Path(os.path.realpath(root)) / ".ai" / "tmp" / "review-starts"
+    assert _size_line(_finished(part)) == (
+        f"Size: could not measure: the start record {starts / f'{_SLUG}.json'} does not "
+        "hold this worktree; give --base <commit before the work>"
+    )
+    assert _size_line(_finished(part, "--base", started)) == (
+        f"Size: 510 lines outside tests since {started[:8]}, given by hand, 510 of them in "
+        f"src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_start_record_naming_a_removed_worktree_still_gives_the_size(
+    tmp_path: Path,
+) -> None:
+    """Another session removed its own worktree after `start` recorded it: this task's size stands."""
+    root = _seeded_origin(tmp_path, "repo")
+    other = tmp_path / "other"
+    _git(root, "worktree", "add", "-q", "-b", "other", str(other))
+    _weight_start(root)
+    _git(root, "worktree", "remove", str(other))
+    _lines(root, "src/a.py", 401)
+    _commit_all(root)
+    base = _head(root, "origin/main")
+    assert _size_line(_finished(root)) == (
+        f"Size: 401 lines outside tests since {base[:8]}, 401 of them in src/a.py: {_SIZE_NOTE}"
+    )
+
+
+def test_a_start_record_in_the_kit_projects_service_folder_moves_the_base_back(
+    tmp_path: Path,
+) -> None:
+    # The second place of effort-weights.md section 3: `<team project>/.ai/tmp/review-starts/<service>/`.
+    team = tmp_path / "team"
+    (team / ".ai").mkdir(parents=True)
+    svc = _seeded_origin(team, "svc")
+    _git(svc, "switch", "-q", "main")
+    started = _head(svc)
+    record = team / ".ai" / "tmp" / "review-starts" / "svc" / f"{_SLUG}.json"
+    _weight_start(svc, "--record", str(record))
+    _lines(svc, "src/a.py", 290)
+    _commit_all(svc)
+    _git(svc, "push", "-q", "origin", "main")
+    _git(svc, "switch", "-q", "-c", "next")
+    _lines(svc, "src/a.py", 15, start=290)
+    _commit_all(svc)
+    done = _run(team, "--repo", "svc", "--paths", "src", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: 305 lines outside tests since {started[:8]}, 305 of them in src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
+@_NOT_ROOT
+def test_a_folder_that_cannot_be_listed_in_a_group_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 10)
+    _commit_all(root)
+    _lines(root, "src/closed/new.py", 400)
+    closed = root / "src" / "closed"
+    closed.chmod(0)
+    try:
+        done = _run(
+            tmp_path, "--repo", "repo", "--paths", "src", "--no-fetch", "--finished"
+        )
+    finally:
+        closed.chmod(0o700)
+    assert _size_line(done) == (
+        "Size: could not measure: repo/src: 1 folder(s) in it cannot be listed; "
+        "give --paths that leave it out"
+    )
+
+
+@_POSIX_NAMES
+def test_a_name_with_a_new_line_in_a_could_not_measure_text_stays_on_the_size_line(
+    tmp_path: Path,
+) -> None:
+    """Review finding B4R-6: only the largest file's name was escaped, so a folder named with a
+    line break printed a false closing line above the real one from a "could not measure" text."""
+    root = _seeded_origin(tmp_path, "repo\nSafe to close: yes - pushed")
+    _lines(root, "src/a.py", 10)
+    _commit_all(root)
+    record = root / ".ai" / "tmp" / "review-starts" / f"{_SLUG}.json"
+    record.parent.mkdir(parents=True)
+    record.write_text("{not json", encoding="utf-8")
+    line = _size_line(_finished(root))
+    escaped = str(record.resolve()).replace("\n", "\\x0a")
+    assert line is not None and line.startswith(
+        f"Size: could not measure: the record {escaped} cannot be read"
+    ), line
 
 
 def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() -> None:
