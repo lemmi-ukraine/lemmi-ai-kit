@@ -1483,6 +1483,71 @@ def _scope(root: Path, pathspecs: list[str], *, code_only: bool = False) -> int:
     )
 
 
+def _stored_ends(root: Path, path: str, style: str) -> str:
+    """The line ends git would store for a new file: `lf` where adding it converts them
+    (core.autocrlf, an attribute), else those it has. Git itself is asked, by the id it would give."""
+    if style != "crlf":
+        return style
+    as_it_is = _git(root, "hash-object", "--no-filters", "--", path)
+    return "lf" if _git(root, "hash-object", "--", path) != as_it_is else style
+
+
+# What git reads as a pattern in a path. `?` stands for each, so the caller compares the folder itself.
+_PATTERN_SIGNS = re.compile(r"[*?\[\]\\]")
+# The answers so far, by folder and ending. None in place of a folder stands for the whole repository.
+_Ends = dict[tuple[str | None, str], dict[str, int]]
+
+
+def _stored_forms(
+    root: Path, folder: str | None, ending: str, new: set[str]
+) -> dict[str, int]:
+    """How many tracked files of an ending git stores with LF and how many with CRLF, in one folder or,
+    for None, in the repository. A file of `new` does not count, or two new files would vouch for each
+    other, and neither does one that git stores with no line end, with both kinds or as binary."""
+    inside = f"{_PATTERN_SIGNS.sub('?', folder)}/" if folder else ""
+    start = "**/" if folder is None else inside
+    spec = f":(icase,glob){start}*{_PATTERN_SIGNS.sub('?', ending)}"
+    forms: dict[str, int] = {}
+    for record in _split_nul(_git(root, "ls-files", "--eol", "-z", "--", spec)):
+        told, _, other = record.partition("\t")
+        form = told.split(" ")[0].removeprefix("i/")
+        here = folder is None or other.rpartition("/")[0] == folder
+        same = here and Path(other).suffix.lower() == ending and other not in new
+        if same and form in ("lf", "crlf"):
+            forms[form] = forms.get(form, 0) + 1
+    return forms
+
+
+def _neighbour_ends(
+    root: Path, path: str, new: set[str], seen: _Ends
+) -> tuple[str, dict[str, int]]:
+    """Those counts for the folder of a path, else for the repository, and the words for which. A name
+    without an ending is looked up in its folder only."""
+    folder, ending = path.rpartition("/")[0], Path(path).suffix.lower()
+    for at in (folder, None) if ending else (folder,):
+        if (at, ending) not in seen:
+            seen[at, ending] = _stored_forms(root, at, ending, new)
+        if forms := seen[at, ending]:
+            return "the repository" if at is None else "its folder", forms
+    return "", {}
+
+
+def _new_file_ends(
+    root: Path, path: str, style: str, new: set[str], seen: _Ends
+) -> str | None:
+    """What is wrong with a new file's line ends, "" for nothing, and None when no neighbour, or
+    neighbours of both kinds, say which are right."""
+    where, forms = _neighbour_ends(root, path, new, seen)
+    if len(forms) != 1:
+        return None
+    form = _stored_ends(root, path, style)
+    if form in forms:
+        return ""
+    ((other, count),) = forms.items()
+    kind = Path(path).suffix or "such"
+    return f"NEW, git would store {form}; the {count} {kind} file(s) of {where} are stored {other}"
+
+
 def _no_extension_row(file: Path) -> str:
     """A file with no extension: the shell row if its first line starts a shell. A link holds none."""
     first = _stored(file)[:256].split(b"\n")[0]
@@ -1992,6 +2057,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"review_core: base={args.base} ({sha[:7]}){unused}")
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
+    # Every new file, one outside a plan too: section 4 holds none of them against another.
+    new_files = {path for letter, path in tracked if letter == "A"} | set(untracked)
     entries: list[str] | None = None
     planned: list[str] = []
     forbidden: list[_Said] = []
@@ -2476,6 +2543,8 @@ def main(argv: list[str] | None = None) -> int:
     report.open(4, "Line endings (worktree against the base's stored form)")
     tally: dict[str, int] = dict.fromkeys(_STYLE_ORDER, 0)
     flagged = 0
+    unjudged: list[str] = []
+    neighbours: _Ends = {}
     status_of = {path: letter for letter, path in tracked}
     for path in present:
         style, lf, crlf = _style(_stored(root / path))
@@ -2487,7 +2556,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{path}\tmixed (lf={lf} crlf={crlf})\tMIXED")
         else:
             stored = ""
-            if status_of.get(path, "A") not in ("A", "?"):
+            wrong: str | None = ""
+            if path in new_files and style in ("lf", "crlf"):
+                try:
+                    wrong = _new_file_ends(root, path, style, new_files, neighbours)
+                except _GitError as exc:
+                    report.fail(f"line endings: git could not compare {path} ({exc})")
+            elif status_of.get(path, "A") not in ("A", "?"):
                 blob = _git(root, "cat-file", "blob", f"{sha}:{path}", ok=(0, 128))
                 stored = _style(blob)[0]
             if stored in ("lf", "crlf") and style in ("lf", "crlf") and stored != style:
@@ -2501,12 +2576,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"{path}\t{style}\tCHANGED stored {stored}, now {style} [i/{eol.group(1) if eol else '?'} w/{eol.group(2) if eol else '?'}]"
                 )
+            elif wrong:
+                flagged += 1
+                print(f"{path}\t{style}\t{wrong}")
             else:
+                if wrong is None:
+                    unjudged.append(path)
                 print(f"{path}\t{style}")
     kinds = ", ".join(f"{kind} {tally[kind]}" for kind in _STYLE_ORDER if tally[kind])
     print(f"endings: {kinds or 'no files'}; flagged {flagged} of {len(present)}")
+    named = ", ".join(unjudged[:5]) + (", ..." if unjudged[5:] else "")
     print(
-        "LIMIT: 'stored' is the blob at the base; core.autocrlf or .gitattributes can explain a CHANGED row."
+        "LIMIT: 'stored' is the blob at the base; core.autocrlf or .gitattributes can explain a CHANGED row. "
+        "A new file has no blob there: what git would store for it is held against the tracked files of its "
+        "ending in its folder, else in the repository, other new files apart. Without such files, or with "
+        f"some of each kind, it is not judged: {f'{len(unjudged)} ({named})' if unjudged else 'none'}"
     )
 
     report.open(5, "Lint and format scope")

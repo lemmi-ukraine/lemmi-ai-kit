@@ -1426,6 +1426,185 @@ def test_line_endings_flag_mixed_and_converted_files_and_skip_binary(
     )
 
 
+def _cup_repo(repo: Path, committed: dict[str, bytes]) -> Path:
+    """A repository that holds the given files as committed, byte for byte."""
+    _base_repo(repo)
+    for name, data in committed.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_bytes(data)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "cups")
+    return repo
+
+
+def _ends(run: _Run) -> tuple[dict[str, list[str]], str, str]:
+    """Section 4's rows by path, its count line and its LIMIT line."""
+    section = _section(run, 4)
+    rows = {x.split("\t")[0]: x.split("\t")[1:] for x in section if "\t" in x}
+    return rows, section[-2], section[-1]
+
+
+_LF, _CRLF = b"CUP = 1\nLID = 2\n", b"CUP = 1\r\nLID = 2\r\n"
+_LF_CUPS = {"lib/cups.py": _LF, "lib/lids.py": _LF, "lib/__init__.py": b""}
+
+
+@pytest.mark.parametrize(
+    ("path", "against"),
+    [
+        ("lib/trays.py", "the 2 .py file(s) of its folder are stored lf"),
+        # No file of its ending in its folder, so the repository's: the two above, and src/.
+        ("tools/trays.py", "the 4 .py file(s) of the repository are stored lf"),
+        # A folder whose name is a pattern to git.
+        ("lib/[id]/trays.py", "the 1 .py file(s) of its folder are stored lf"),
+        # An ending in other letters, and a name without one.
+        ("lib/trays.Kettle", "the 1 .Kettle file(s) of its folder are stored lf"),
+        ("lib/Trayfile", "the 1 such file(s) of its folder are stored lf"),
+    ],
+)
+def test_a_new_file_with_other_line_ends_than_its_neighbours_is_flagged(
+    tmp_path: Path, path: str, against: str
+) -> None:
+    """Nothing is stored for a new file, so nothing was compared, and its row read as clean."""
+    beside = {"lib/cups.KETTLE": _LF, "lib/Cupfile": _LF}
+    beside |= {"lib/[id]/cups.py": _LF} if "[" in path else {}
+    repo = _cup_repo(tmp_path / "repo", _LF_CUPS | beside)
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_bytes(_CRLF)
+
+    rows, count, limit = _ends(_run(repo))
+
+    assert rows[path] == ["crlf", f"NEW, git would store crlf; {against}"]
+    assert count == "endings: crlf 1; flagged 1 of 1"
+    assert limit.endswith("not judged: none")
+
+
+def test_new_folders_ask_git_once_for_the_line_ends_of_the_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its answer is the same for every folder that holds no file of the ending, and in a large
+    repository it is the dearest question of the section."""
+    repo = _cup_repo(tmp_path / "repo", _LF_CUPS)
+    folders = ("amber", "brass", "cobalt")
+    for folder in folders:
+        (repo / folder).mkdir()
+        (repo / folder / "trays.py").write_bytes(_CRLF)
+    trace = tmp_path / "git-trace.txt"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+
+    rows, count, _ = _ends(_run(repo))
+
+    against = (
+        "NEW, git would store crlf; the 4 .py file(s) of the repository are stored lf"
+    )
+    assert rows == {f"{folder}/trays.py": ["crlf", against] for folder in folders}
+    assert count == "endings: crlf 3; flagged 3 of 3"
+    asked = [
+        line
+        for line in trace.read_text(encoding="utf-8").splitlines()
+        if ":(icase,glob)**/*.py" in line
+    ]
+    assert len(asked) == 1, asked
+
+
+def test_a_new_file_that_git_cannot_store_is_not_checked_and_ends_no_run(
+    tmp_path: Path,
+) -> None:
+    """A clean filter that fails, as a missing large-file program does: git gives no id for the file."""
+    repo = _cup_repo(tmp_path / "repo", {"lib/cups.kettle": _LF})
+    _git(repo, "config", "filter.steep.clean", "false")
+    _git(repo, "config", "filter.steep.required", "true")
+    _write(repo / ".git" / "info" / "attributes", "trays.kettle filter=steep\n")
+    (repo / "lib" / "trays.kettle").write_bytes(_CRLF)
+    (repo / "lib" / "trays.py").write_bytes(_LF)
+
+    run = _run(repo)
+
+    rows, count, _ = _ends(run)
+    told = [x for x in _section(run, 4) if x.startswith("NOT CHECKED: line endings: ")]
+    assert len(told) == 1 and "git could not compare lib/trays.kettle (" in told[0], (
+        _section(run, 4)
+    )
+    assert rows["lib/trays.py"] == ["lf"]
+    assert count == "endings: lf 1, crlf 1; flagged 0 of 2"
+    assert run.result.returncode == 2
+
+
+def test_two_new_files_do_not_vouch_for_each_other(tmp_path: Path) -> None:
+    """Both are staged, so git tracks them. With a plan that covers one of them, the other one is
+    no neighbour either."""
+    repo = _cup_repo(tmp_path / "repo", _LF_CUPS)
+    for name in ("jugs", "trays"):
+        (repo / "lib" / f"{name}.py").write_bytes(_CRLF)
+    _git(repo, "add", "-A")
+    against = "NEW, git would store crlf; the 2 .py file(s) of its folder are stored lf"
+
+    rows, count, _ = _ends(_run(repo))
+    planned = _run(repo, "--plan", str(_plan_file(tmp_path, "lib/trays.py")))
+
+    assert rows == dict.fromkeys(["lib/jugs.py", "lib/trays.py"], ["crlf", against])
+    assert count == "endings: crlf 2; flagged 2 of 2"
+    assert _ends(planned)[0] == {"lib/trays.py": ["crlf", against]}
+
+
+@pytest.mark.parametrize(
+    ("committed", "name", "new", "setting", "judged"),
+    [
+        pytest.param(_LF_CUPS, "lib/trays.py", _LF, None, True, id="the-same-ends"),
+        pytest.param(
+            {**_LF_CUPS, "lib/lids.py": _CRLF},
+            "lib/trays.py",
+            _CRLF,
+            None,
+            False,
+            id="both-forms",
+        ),
+        pytest.param(
+            {"lib/cups.txt": _LF},
+            "lib/trays.kettle",
+            _CRLF,
+            None,
+            False,
+            id="no-file-of-its-ending",
+        ),
+        # Names without an ending have nothing in common but that, so another folder's say nothing.
+        pytest.param(
+            {"lib/Cupfile": _LF, "tools/cups.txt": _LF},
+            "tools/Trayfile",
+            _CRLF,
+            None,
+            False,
+            id="no-ending-and-none-like-it-in-its-folder",
+        ),
+        pytest.param(
+            _LF_CUPS, "lib/trays.py", _CRLF, "true", True, id="git-converts-it"
+        ),
+    ],
+)
+def test_a_new_file_with_sound_line_ends_is_not_flagged(
+    tmp_path: Path,
+    committed: dict[str, bytes],
+    name: str,
+    new: bytes,
+    setting: str | None,
+    judged: bool,
+) -> None:
+    """The controls. Where nothing says which form is right, the LIMIT line names the file."""
+    repo = _cup_repo(tmp_path / "repo", committed)
+    if setting is not None:
+        _git(repo, "config", "core.autocrlf", setting)
+    (repo / name).write_bytes(new)
+
+    run = _run(repo)
+    rows, count, limit = _ends(run)
+
+    form = "lf" if new == _LF else "crlf"
+    assert rows[name] == [form]
+    assert count == f"endings: {form} 1; flagged 0 of 1"
+    assert limit.endswith("not judged: none") is judged
+    assert (f"not judged: 1 ({name})" in limit) is not judged
+    assert run.result.returncode == 0
+
+
 def test_lint_scope_names_the_tool_and_lists_what_nothing_covers(tasked: _Run) -> None:
     rows = {
         line.split("\t")[0]: line.split("\t")[1:]
