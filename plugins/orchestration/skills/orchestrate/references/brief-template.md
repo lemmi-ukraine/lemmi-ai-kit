@@ -60,7 +60,7 @@ that names none means the project has none.
   workers from these files, replace that sentence with the writer rule: the brief names one writer
   for each entry (the worker in its own branch, the session that receives the return, or the next
   consolidation) and adds the files to that writer's set; any other worker returns its drafts and
-  lists each as not done, with the writer's name, under `## Status` in a hand-off.>
+  lists each as not done, with the writer's name, under `## Status` in a hand-off.> A sub-agent drafts its lessons instead (Close step 3).
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, the
   free-disk check before a wave (its floor is in `scratch-cleanup.md` § 4; copy no number here),
   and the free space below which a worker stops (start with 2 GB); section 2 of the worker
@@ -144,8 +144,8 @@ an agent stopped before it returns loses only the work since.
    whatever the size of the task (a hand-written review does not replace it), if you have not
    already run it. Both run BEFORE the handoff. A worker without the Skill tool reads the skill's
    steps and says so in its closing message.
-3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings store (your
-   file in `.ai/learnings/`), put the lesson drafts in your handoff and say so in your closing message.
+3. Lessons: a sub-agent runs no `lemmi-ai-kit-core:task-learnings`, in Step 8 either: its handoff holds
+   its lesson drafts and `Lessons: not run - drafted for <who started you>`. A session runs it.
 4. Save everything into the handoff (the report file or return note your brief names).
 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
    language, no internal ids, with the review's step list and the lessons result in it, and say

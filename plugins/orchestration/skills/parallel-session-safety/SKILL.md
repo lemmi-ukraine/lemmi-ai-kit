@@ -154,7 +154,7 @@ CLI's `lint` subcommand detects the duplicate-header/spliced-entry artifacts a m
 in scope, for every session, regardless of the partition — state this explicitly in each brief rather than relying
 on the worker to infer the exception. A scope rule that does not name its own exceptions gets read as exempting the
 obligations too. If the project or the plan bars workers from them, the brief names one writer for each entry, and any
-other worker returns its drafts as not done, naming that writer (`orchestrate`, item 5).
+other worker returns its drafts as not done, naming that writer (`orchestrate`, item 5). A sub-agent's lessons always go that way, to the session that started it (`orchestrate`, item 9).
 
 ## 5. A Docker test stack that pins a name or a port is globally exclusive
 
