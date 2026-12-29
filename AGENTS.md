@@ -254,8 +254,8 @@ Uses: orchestrate (workflow), agent-delegate (task)
   each other's answers, then synthesize.
 - A session or worker that may write files, on a task that may outlive its turn, its context or its usage window (a
   wave, a delegated task, a hand-off), writes a checkpoint to the file its brief or hand-off names, else to a notes
-  file it creates: a sub-agent once it has read its brief, after each finished item and before a long step; a session
-  at each milestone and at least hourly. It says what is done, what is left, where the results are, and the next wake
+  file of its own: a sub-agent on reading its brief, then per finished item and ahead of a long step; a session per
+  milestone, and hourly at the least. It says what is done, what is left, where the results are, and the next wake
   condition. One stopped by a usage limit, a network error or a crash resumes from its latest checkpoint, re-checked
   by command, and loses only the work since (Orchestration pack: `agent-delegate` worker preamble, section 3).
 - Pass an explicit `model` on every sub-agent call, because a call that names none inherits its
@@ -294,7 +294,7 @@ Uses: prior-art-review (workflow), practice-inventory (task), practice-fit (task
 - Hardcode an absolute local path — a drive-letter path, `/Users/…`, `/home/…`, or a per-machine session directory — in a shared skill, script, or doc. These are machine-specific, so a hardcoded path works for exactly ONE person. Derive at runtime instead: relative to the referring file, repo-root-relative, `${CLAUDE_SKILL_DIR}`, or `Path(__file__)` / `Path.home()`. Enforced by the skill-reviewer portability check.
 - Ask for a credential (a token, a password, an API key) in the conversation, write one into a file, or pass one as a command-line argument. The person enters it at a prompt that does not echo it, or in a credential store, and a script reads it from there without printing it: a secret typed into the conversation stays in its history, one on a command line stays in the shell's history and can be read by other users of the machine while the command runs, and a file can be committed or synced. A placeholder is not a credential: an example file may name the variable and leave its value empty for the person to set. If one is pasted anyway, tell the person to rotate it.
 - Build scope the task didn't ask for. Volunteering speculative features, fallbacks, or examples "just in case" is over-engineering — surface optional scope as a decision in the plan and implement it only on approval.
-- Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: give coupled/load-bearing pieces to one worker, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS verify its actual output against the definition of done, by bounded commands and a fresh reviewer, before integrating.
+- Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: put interdependent (load-bearing) pieces in one worker's hands, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS verify its actual output against the definition of done, by bounded commands and a fresh reviewer, before integrating.
 - Edit a file you read earlier in the session without re-reading it first when it may have changed since — a file open in the IDE, touched by a linter/formatter, edited as part of a sibling change, or an append-only log (`.ai/*.md`). For append-heavy markdown, copy an Edit's `old_string` verbatim from a fresh Read of the target region — never reconstruct it from memory.
 - `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout. Glob lists files, never folders, so list a folder with `ls`. With `path` narrowed, begin a pattern that has a folder part with `**/`: under a `path` inside the session's working tree, `*/SKILL.md` finds nothing where `**/SKILL.md` finds every file. Read an empty Glob answer as absence only after a call with the same `path` and pattern shape has found a file you know is there.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
@@ -481,8 +481,8 @@ paths and nothing else" above is about sessions that write here.
   test that pins its wording: see Testing model); the gates need a clone with its own `uv sync --dev`
   venv, because an export has no git and fails tests on both sides (7 of 103 and 23 of 869 existing
   tests did).
-- **Read the usage window before a wave, and have every worker save a checkpoint to a file once it
-  has read its brief, after each finished item and before a long step, a session at least hourly.**
+- **Read the usage window before a wave, and have every worker save a checkpoint to a file on reading
+  its brief, then per finished item and ahead of a long step, a session hourly at the least.**
   Two of three workers died to usage-limit and access errors mid-wave, a worker that dies returns
   exactly what one that found nothing returns, and usage limits stopped 311 of 978 sub-agents
   (2026-12-03 window). With no usage reading, start one pilot and grow the wave as agents return
