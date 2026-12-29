@@ -250,10 +250,10 @@ Run the artifact-kind gate before dispositioning specs, briefs, instruments, cap
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds --root .specs/<initiative> --list
 ```
 
-Each file gets exactly one kind and a life-ending condition. Kind is not disposition: pending
-instruments, rollback anchors, and result corpora stay even when they look like scratch. Use
-[references/artifact-kinds.md](references/artifact-kinds.md) for the full taxonomy and the required
-`extraction` / `fundep` sub-gates.
+Each file gets exactly one kind and a life-ending condition. Kind is not disposition: pending instruments,
+rollback anchors and result corpora stay though they look like scratch, and a hand-off goes only when no
+open task and no newer note names it and what it says stands elsewhere. The taxonomy and the required
+`extraction` / `fundep` sub-gates: [references/artifact-kinds.md](references/artifact-kinds.md).
 
 ## Step 4 - Retire, don't just delete
 **Three preconditions gate EVERY deletion. All must pass, in this order, or the file stays:**
@@ -353,7 +353,7 @@ Only once 4a and 4b both pass:
 | Spec for work that was **parked** | **Keeps its revival trigger.** Deleting it destroys the decision *not* to build — exactly what stops the next initiative re-deriving it |
 | Genuine scratch under `.ai/tmp/` | Go — **only after 4c below**. Gate captures, one-off scripts, intermediate JSON. Never the folder's own `.gitignore`: kit-setup manages it |
 | **Anything under `.ai/tmp/` that is an INPUT, not an output** | **KEEP — never swept.** See 4c: `.ai/tmp/` is not one class |
-| Hand-offs in `.ai/handoffs/` | Go. They are pointers by contract; the durable fact is elsewhere in git. Never the folder's own `.gitignore`: kit-setup manages it |
+| Hand-offs in `.ai/handoffs/` | Go, once Step 3b's condition holds: search the open tasks and the newer notes for the file's name, and read it for a fact that git holds nowhere else. Never the folder's own `.gitignore`: kit-setup manages it |
 | Every other kind — decision record, scaffolding, rollback anchor, instrument, result | **Step 3b owns these.** Disposition is that kind's life-ending condition, not this table. Measurement corpora and raw exports in particular: keep, and move somewhere durable — they have been lost once with no copy anywhere |
 
 ### 4c. `.ai/tmp/` is NOT one class — classify by content, never by directory

@@ -162,6 +162,10 @@ Leave the untracked estate **entirely alone**. Verified lossless: after `stash p
 the original patch was byte-identical. Reserve `-u` for when the untracked files are your own task's,
 never when they are the repo's standing cross-initiative state.
 
+**Not in the folder of a team project** (it holds the team map, the tasks and the shared docs): between
+the stash and the `stash pop` other sessions there read tasks without their latest lines and write on top
+of them. Run the operation in a clone or worktree of your own (12p), or ask first.
+
 ---
 
 ### 12f. Your BASE is a draft until it commits — re-verify every finding against what landed

@@ -6545,7 +6545,7 @@ def _kit_texts(prepared: _Prepared) -> list[str]:
             held = "empty" if workspace.present(path) else "none yet"
             lines.append(
                 f"{shown(path, root)}: {held}; kit-setup's team setup shows the kit's draft of rules "
-                "for tasks and docs"
+                "for tasks, docs and git"
             )
     except CouldNotMeasure as problem:
         lines.append(problem.render(root))

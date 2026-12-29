@@ -137,7 +137,7 @@ team files and writes them on your yes:
 | `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
 - **What it asks about tasks and docs.** Which folder is the docs home, only when you have a `docs/` of your
-  own; whether the kit's draft of rules for tasks and docs goes into `.ai/team-rules.md`; and whether to add a
+  own; whether the kit's draft of rules for tasks, docs and git goes into `.ai/team-rules.md`; and whether to add a
   line to `.gitignore`, where git would ignore one of these places.
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
   folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,

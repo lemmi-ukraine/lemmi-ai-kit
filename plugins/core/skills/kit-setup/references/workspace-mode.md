@@ -199,7 +199,7 @@ overwrites one that is there. The lead edits its `release` line to move the team
 `team-project` status check and `service-index` run compare their own kit with it.
 
 **The team's rules.** Rules the team wants in every session go into `.ai/team-rules.md`, which the lead
-commits: step 5 copies it into the team block word for word. The kit has a draft for tasks and docs,
+commits: step 5 copies it into the team block word for word. The kit has a draft for tasks, docs and git,
 `${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/team/team-rules.md`. For it, or any other draft:
 
 1. Read `.ai/team-rules.md` and the draft.
