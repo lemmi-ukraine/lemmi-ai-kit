@@ -44,8 +44,8 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   has no row for the end (724 journals on one machine held `launched`, `started`, `result` and
   `failed` rows and no other), an agent can leave no closing row (of about 4,000 agents in one
   machine's journals 88 left a `failed` row and about 950 nothing after `started`), and a later stage
-  can be conditional, so nobody knows how many results to wait for: a loop that waited for two ended
-  while a later agent was still at work, and two more waits ran into their time limit (observed once).
+  may depend on a condition, so how many results will come is not known ahead: a loop that waited for
+  two ended while a later agent still worked, and two more waits ran into their time limit (observed once).
   Do other work until the notice comes; a wait that must be a command watches the task's output file,
   with a ceiling. For an early result read the journal once, one line per row, with no loop around it.
 - **Check the journal for a stage with no result.** A verifier stage that returned no commit id
@@ -68,12 +68,12 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   that points at its saved record before you resume, so a resume can never re-apply an edit.
   Behind a `pipeline()` or a limiter a later stage is called when an earlier agent ends, so the
   order of the calls differs from run to run: a stopped review got 6 of its 18 saved results back,
-  the scouts called in a fixed order, and eight finished deep reviews ran again (observed once). Give
-  every agent of a fan-out that may outlive a usage window a stable label at launch, and continue the
-  run by label instead: find in the journal the labels with no `result` (a `started` row carries the
+  the scouts called in a fixed order, and eight finished deep reviews ran again (observed once). In a
+  fan-out that could run past a usage window, fix each agent's label at launch and carry the run on
+  by label instead: find in the journal the labels with no `result` (a `started` row carries the
   label and the agent id, a `result` row the id), and launch a script that runs only those, each with
-  its brief unchanged, from its file or else from the agent's transcript (in its first or second user
-  row, behind `The computed task text follows:`, every line indented by two spaces).
+  its brief unchanged, from its file or else from the agent's transcript (look in one of its first
+  two user rows for `The computed task text follows:`; below it each line is indented two spaces).
 - **Never stop a running workflow to change its pace.** A stop ends every agent in flight (observed
   once in a consumer project: six agents ended within 0.07 s of each other with no result, about an
   hour of agent time), and the bullet above says what a resume then repeats. Choose the pool, the

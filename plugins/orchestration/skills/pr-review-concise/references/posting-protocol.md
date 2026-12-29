@@ -20,9 +20,9 @@ When the pull request's repository is not the checkout's, the call that compares
 
 What `gh` refuses on the way:
 
-- **`--slurp` with `--jq` or `--template`.** Save a `--paginate --slurp` listing to a file and count or
-  filter there; `--jq` works only without `--slurp`, and a filter with double quotes breaks inside a
-  PowerShell wrapper.
+- **`--slurp` with `--jq` or `--template`.** Write the `--paginate --slurp` output to a file, then count
+  or filter that file; `--jq` needs `--slurp` left off, and double quotes in a filter are mangled when
+  PowerShell wraps the call.
 - **A job's log**, until `--allow-escape-sequences` is passed
   ([reading-the-change.md](reading-the-change.md#a-claim-about-a-check-is-settled-by-the-jobs-log)).
 - **`gh pr edit` with a token that lacks `read:org`**: `pr-comment-resolver`'s auth note says what works.
@@ -93,11 +93,11 @@ subsequent commit modifies the line".
 
 A stack that is being merged moves under the review: freeze each pull request again and repeat § 1, as
 above, right before its create call, and post on the live head; a layer merged in the meantime stops as
-above. In one run the replayed layers had new head ids with the same patch, and merged layers that had been
-retargeted to the trunk, with a larger diff, still held the reviewed lines as added lines, so all 16
+above. In one run the replayed layers got fresh head ids while their patch stayed the same; layers already
+merged and retargeted to the trunk, with a larger diff, still showed the reviewed lines as added ones, so all 16
 anchors resolved. Of its 64 `COMMENT` reviews 31 went onto pull requests that were merged already: the host
-takes such a review, so only that stop keeps one off a merged layer. Where the trunk requires
-resolved conversations, tell whoever merges which layers will carry inline comments: each open thread
+takes such a review, so only that stop keeps one off a merged layer. Where the trunk demands that
+conversations be resolved, let the person who merges know which layers will get inline comments: each open thread
 holds that merge until it is resolved or the operator says to merge over it, and in that run the admin
 override they had allowed covered only the review rule.
 

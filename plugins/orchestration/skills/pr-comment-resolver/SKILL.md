@@ -84,7 +84,7 @@ Rules:
   ±1 even when the quote is perfect, and a line number recalled from an earlier Read is a fabrication
   risk.
 - **Name the ref each fact was read at.** In a stack, check a configuration fact (a setting, a default, a flag
-  on the settings class) at the owning layer and at the first layer that deploys it: a flag missing at two layers
+  on the settings class) both in the layer that owns it and in the lowest one that deploys it: a flag missing at two layers
   came in with the deploy files one layer up, and a verdict that named no ref nearly added a needless validator.
 - **A comment you cannot reproduce is `OPERATOR-DECISION`, not `INVALID`.** Report UNKNOWN and name
   what would settle it.
@@ -244,8 +244,8 @@ there; do not re-derive it.
 Run the fast suite after the **first** layer of a stacked change, not after the last — the same doc
 records why. **Before you report fixes in several layers as ready, run the suite once on all of them merged onto the
 top of the stack** (`.ai/git-stacked-pr-workflow.md` § *Prove the composition, not only the merge*, in Core's packaged
-copy where an older one lacks it) and record that ref and result beside the per-branch runs. A clean `git merge-tree` proves
-only that the text merges; a test or a code path in a layer above can still break (one run: five fix branches, 241 tests, 9 minutes).
+copy where an older one lacks it) and note the merged ref and what it returned next to each branch's own run. A `git merge-tree`
+that comes out clean shows that the text combines, no more: a test or a code path higher up can still fail (one run: five fix branches, 241 tests, 9 minutes).
 
 ## Step 4 — Before any cascade: back up, then stop
 
@@ -356,7 +356,7 @@ told you. Confirmation is `Fixed.` — the diff carries the argument.
 | `VALID`, fixed, non-obvious *what* | `Fixed in <sha> — <one clause>.` | ≤120 |
 | `INVALID` | the single disqualifying fact, one sentence, no preamble | ≤250 |
 | `OUT-OF-SCOPE` | `Out of scope here — tracked in <task file / PR #N>.` | ≤120 |
-| `OPERATOR-DECISION` | `With the operator — <the call in ≤8 words>.` On a review posted from the operator's own account: `Hold for now: we are deciding <the call>.` | ≤120 |
+| `OPERATOR-DECISION` | `With the operator — <the call in ≤8 words>.` On a review posted from the operator's own account: `On hold until we have decided <the call>.` | ≤120 |
 | `STALE-ANCHOR` | `Anchor moved to <symbol>; re-verdicted there: <one clause>.` | ≤160 |
 
 **First check whose account posted the review.** If it was the operator's own, the reply goes out under the

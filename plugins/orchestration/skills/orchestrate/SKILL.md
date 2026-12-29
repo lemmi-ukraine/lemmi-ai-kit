@@ -208,11 +208,11 @@ Every delegation gets a written brief. A good brief has exactly:
      window recorded 284 clarifying calls across 62 sessions, the largest cluster being "scope / what
      next"; two sessions dispatched into work a peer already owned while holding the tool that would
      have told them. Asking is free to you and expensive to the reader, and that asymmetry is
-     invisible from inside a session. A question that depends on a running helper's result waits for it. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
+     invisible from inside a session. A question that hinges on a helper still running is asked after it reports. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
    - **Expand every internal id, board code, metric name and acronym on first use.** A term of art
      needs one defining clause, and a decision question states your recommendation first, then the
-     options (both from one recorded case). Give each decision question one example of what a user
-     sees, or say what a yes starts; for the process's own documents (design, tasks, test plan), say what each does for the operator's goal.
+     options (both from one recorded case). Tie each decision question to a user-visible example or to
+     the work a yes sets off; for the process's own documents (design, tasks, test plan), say what each does for the operator's goal.
      Unparsed questions recurred in four consecutive measured windows: *any* turn must be readable.
    - **The human-facing summary is the hand-off's `## Orchestrator summary`, said again as the
      closing message.** The rest is for the next agent; keep this to ≤10 plain-language bullets.
@@ -234,11 +234,11 @@ both in [references/dispatch-gates.md](references/dispatch-gates.md) §1–§2.
 ### 1. Plan first, then execute
 Decompose the goal into briefs. Present the plan — subtasks, routing, parallel groups, what you
 keep for yourself — before dispatching (run the plan-critic self-review first, per AGENTS.md).
-Give coupled, load-bearing pieces to one worker; parallelize only independent, bounded ones.
-**What the operator waits for comes first:** a second reading, a wording pass or work for a later run
-follows it, named in one line as open (6 waits in 4 sessions stood behind work that did not change the
-result). A result they have seen and ask for goes into place at once, its known wrong points in one line,
-and is corrected there; hold it back only for an error that does harm when used, and say so with the minutes it takes, and with a lighter check where one exists.
+Put coupled, load-bearing work on a single worker and fan out only bounded, independent work.
+**Deliver first what the operator is waiting on:** polishing, a second reading and later-run work come
+after it, listed in a single line as still open (in 4 sessions, 6 waits sat behind work that left the
+result unchanged). A result they have looked at and want is put in place without delay, its known faults
+in one line, and fixed there; withhold it only for a fault that would harm whoever uses it, and then say so, with the minutes the fix needs and any quicker check.
 
 **First, is this an initiative rather than a task?** If the work has more than one deliverable, AND
 will outlive this session, AND has an operator gate before it is done — **stop and run
@@ -288,8 +288,8 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request. In two
   initiatives run this way each coordinator ran 7 test runs while its sub-agents ran 224 and 118, and neither session
   compacted ([fan-out-budget.md](references/fan-out-budget.md) §4; `initiative-planner` step 3 records which slices need a session).
-  Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves, or patching a document or page yourself after its review, is a dispatch trigger, not
-  diligence:** one worker applies the points you accepted.
+  Your thread keeps plan, briefs, verification and synthesis: **your edits to production files wave after wave, or to a reviewed document or page, call for dispatch,
+  however careful they feel:** the accepted points go to a single worker.
 - **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
   chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
   in log files (in a wave, the full suite and the type check run after it, one at a time, and each worker runs only the tests that read what it changed: [limit-recovery](references/limit-recovery.md)); else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, its runs' exit
@@ -302,7 +302,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   reads) to sub-agents first. A compaction is not a hand-off: re-read the checkpoint and re-derive state from git before the next
   action (two coordinators that compacted once carried on so to a finished build or close). Write the continuation note at the first wave boundary and keep it current, for
   a crash, not as a plan to leave. Hand over to a successor only as the last resort, when you cannot shrink your own growth any more
-  or the operator asks, and end every wave with the decision: "continuing, N waves left; <what the operator waits for> due <time>, from <the measured run it rests on>" (else that time marked "a guess") or "handing over: <reason>". A mechanism
+  or the operator asks, and end every wave with the decision: "continuing, N waves left; <what the operator waits for> by <time>, going by <a measured run like it>" (with no such run, mark that time "a guess") or "handing over: <reason>". A mechanism
   invented mid-initiative goes into §2a before any hand-over: one orchestrator used headless dispatch 7×, its successor 0×.
 
 ### 2. Dispatch
@@ -439,8 +439,8 @@ definition-of-done check yourself (or have fast-worker run it), and reconcile ag
 outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)). For a change that stands alone (no other patch can still change it), start the fresh reviewer on its diff (or `pr-review-concise`, if its pull request is open) at the `committed` line of the builder's checkpoint, not at its return, ahead of its close on purpose (`post-task-review`, `references/fix-rounds.md`, section 3): a later `committed` line gets the reader of a fix round, the reviewer gets the hand-off when it comes, and the push and the merge wait for the return.
 **A verifier is an instrument too.** Give it one to three controls: real claims with one fact changed, planted unmarked by the
 dispatcher or invented by the pass. Trust its confirmations only if it rejected every control; a return without control
-results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder), and have a workflow's script drop the findings about
-the controls before any step that acts on findings: one repair step built work to make a false plant true. A fresh reader (a new agent that re-derives each claim from the pinned source) gets
+results is unverified. Keep the key out of every file the verifier can open (the artifact, its brief, the run folder), and have a workflow's script strip the findings on
+the controls so that no step which acts on findings ever sees them: one repair step built work to make a false plant true. A fresh reader (a new agent that re-derives each claim from the pinned source) gets
 a brief with at most four claims per pass, a tool-call budget stated in the brief and, from the repository, the counting traps its AGENTS.md lists, if any; the author re-runs every finding it cites.
 A note's status line and update time, and a workflow's findings, are claims too, and a wave that read secrets leaves transcripts to scan: [references/reading-returns.md](references/reading-returns.md).
 To check a returned note's Verification commands: [references/return-note-verification.md](references/return-note-verification.md). How many agents a fan-out or a review may use, on which model, and how a batch closes: [references/fan-out-budget.md](references/fan-out-budget.md).

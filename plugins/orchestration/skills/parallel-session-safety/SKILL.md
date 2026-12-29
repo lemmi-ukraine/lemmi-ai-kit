@@ -90,8 +90,8 @@ before calling anything a violation. A check that cannot distinguish a violation
 Current clients let an `Edit` pass over another writer's fresh change unless your `old_string` is gone (0 of 5,754
 refused as stale from 2.1.356 on, 6 of them over such a change; older ones refused, "modified since read"). A full
 `Write` passes too and wipes that change: the client refuses it only for a file you have not read since the last
-context cut. So do not wait for an error: heed the client's note that a file changed, and before the save read the
-file again or run `git diff -- <path>`. Treat a change you did not make in an **owned** file as possible pre-completion:
+context cut. Expect no error: act on the client's notice that a file changed, and look at the file once more, or
+run `git diff -- <path>`, before you save. Treat a change you did not make in an **owned** file as possible pre-completion:
 
 - **Re-read** the file and **verify** its state against the spec / source-of-truth.
 - If it already satisfies the target: **VERIFY-don't-reapply.** Re-applying the drafted edit
@@ -107,9 +107,9 @@ Section 3 catches a peer editing the file under you. The costlier version is a p
 fixed it, on a branch you are not on** — and no amount of grepping the working tree can see that.
 
 Measured: a session swept the tree for a false capability claim and rewrote all five sites it found.
-A peer branch pushed the day before had already rewritten two of them **and shipped the working tool
-the claim said was impossible**: one commit away on an unmerged branch, where no `grep -r` over the
-worktree looks. Both branches then owned the same two files, and the duplicate half was reverted.
+A peer's branch, pushed a day earlier, had redone two of them **and shipped the working tool that the
+claim called impossible**: one commit away, on an unmerged branch that no `grep -r` over the worktree
+sees. With both branches now holding those two files, the repeated half was reverted.
 
 - **Before editing any shared skill, rule, or always-loaded doc, ask whether the fix already exists
   elsewhere:** `git log --all -m -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
@@ -135,9 +135,9 @@ session's report) and let the convergence session produce the canonical artifact
 > Example: a review skill wrote its report under one fixed name to the repo root (14 records in a
 > fortnight) until it got a per-run `{date}-{slug}` path. Check any new skill's default output path.
 
-**A script that a live run uses is such a surface too, so never edit it in place:** bash reads it while
-it runs, and the edit lands mid-run (one run misparsed its own summary). Edit a copy and swap it in
-when no run is live, or have the script run a copy of itself. Poll a lock every 2 seconds: a 90-second
+**Scripts that a running job uses are shared surfaces as well, so never change one where it lies:** bash
+reads as it goes, so an edit takes effect mid-run (one run misparsed its own summary). Change a copy and
+move it into place between runs, or let the script execute a copy of itself. Poll a lock every 2 seconds: a 90-second
 wait that polled every 10 lost three times in a row to a peer's back-to-back runs, and 2 ended that.
 
 ### 4a. The partition never exempts the completion checklist
@@ -192,10 +192,10 @@ one file had gained a required field and its caller was not saved yet. Minutes l
   opposite reasons (the same trap as `git status --untracked-files=no`). Pair every snapshot with
   `git status --porcelain --untracked-files=all -- <dir>`, and settle "is this file tracked?" with
   `git ls-files --error-unmatch <path>`.
-- **A lock around the run does not cover the checkout before it.** Two jobs checked out their branches in
-  one clone, then took the lock. The commit id printed before the lock was right; only the count told that
-  one suite had run the other tree (338 tests where its branch has 341). Use one clone per live job, or have
-  every job check out inside the lock, then print the commit id and check the count against the branch's.
+- **Locking the run leaves the earlier checkout unprotected.** Two jobs each checked out their own branch in
+  one clone and only then took the lock. A commit id printed ahead of the lock was correct; the test count
+  alone gave away that one suite had run the other tree (338 tests where its branch has 341). Give each live job
+  its own clone, or do every checkout under the lock, print the commit id and confirm the test count matches that branch.
 - Arrange an explicit "no one edits while this runs" hand-off for anything reported as a gate.
   Isolate the writers as §11 says (the project's rule, and a declared disjoint file set each); in one
   shared checkout the hand-off (or sequential dispatch) is the available mechanism.

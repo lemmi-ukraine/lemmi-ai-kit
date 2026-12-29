@@ -104,11 +104,11 @@ The Process above changes in three places:
      which is how 28 commits of 7 commit types landed in one PR. If no topology exists yet, the
      dispatch is premature: run `stacked-pr-planner` first.
 
-   **Have the dispatch brief, or a successor prompt, read cold, once, before you hand it over.** Give
-   it to one read-only agent that has none of the conversation, with the repository and the documents
-   it names, and ask for its first actions, what it would have to guess, statements that the files
-   contradict, conflicts with the spec or the project's rules, risks, and exit criteria it cannot
-   meet; plant a few true and a few false quotes as controls, and apply or answer every item. One pass
+   **Have the dispatch brief, or a successor prompt, read cold, once, before you hand it over.** The
+   reader is one read-only agent that never saw this conversation; give it the text, the repository
+   and every document the text cites. Ask for its first moves, its guesses, claims the files disprove,
+   clashes with the spec or project rules, risks and exit criteria out of reach; seed a few real and a
+   few invented quotes to test it, then fix or answer each finding. One pass
    over a prompt of about 190 lines gave 30 corrections, 7 of them to false or stale statements and
    none a blocker (observed once). Your own re-read does not replace it, because you hold the facts
    that the prompt leaves out. It costs what a cold read or a fresh read of a document costs

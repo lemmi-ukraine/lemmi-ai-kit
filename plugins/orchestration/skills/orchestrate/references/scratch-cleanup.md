@@ -86,9 +86,9 @@ worker that builds large data states says: never copy a large table or its datab
 `CREATE DATABASE ... TEMPLATE` copy costs the host its size); measure inside a transaction that is
 rolled back, and turn one state into the next in place; read the free space of the drive that holds
 that file before each build, export or smaller copy, and stop below the brief's floor (start with
-2 GB); remove the container with `docker rm -f -v`, or its anonymous volume stays (1.4 GB here). What
-gives the space back is a compaction with Docker and WSL stopped, and that is the operator's call,
-never a worker's.
+2 GB); remove the container with `docker rm -f -v`, or its anonymous volume stays (1.4 GB here). Only
+compacting that disk, with Docker and WSL shut down, frees the space, and that decision belongs to the
+operator, never to a worker.
 
 ## 5. The delete itself
 

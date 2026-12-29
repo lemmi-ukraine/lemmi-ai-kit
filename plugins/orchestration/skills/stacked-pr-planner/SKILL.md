@@ -167,15 +167,15 @@ independent work imports cascade cost, merge-train coupling and force-push blast
 
 **Then ask it backwards: does A still build without B?** A layer must build without the ones above it, and the
 forward question misses a task that removes, renames or changes a member whose readers a later task rewrites. Run
-`git grep -n <member> <base>` for each such member, name the task that rewrites each reader, and keep those tasks in
-the layer that removes it. Give every layer a compile gate that reaches its readers (for a page, the app build): in
-one plan lint, type check and tests would all have passed on a layer whose app did not build.
+`git grep -n <member> <base>` for each such member, and for every reader note which task rewrites it; those tasks
+belong to the layer that takes the member away. Each layer also needs a compile check that covers the readers of
+what it changes (for a page that is the app build): in one plan lint, type check and tests would all have passed on a layer whose app did not build.
 
 **Choose the base of shared work (a change for trunk that a stack merges too) by that stack.** Cut at trunk's tip,
 it drags trunk's newer commits into the stack: in one run three commits (73 files), with a conflict in payment code.
-Run `git merge-tree --write-tree <stack top> <trunk>`. If it conflicts, base the work on
-`git merge-base <trunk> <stack top>`, once `git diff --stat <merge-base> <trunk> -- <paths you change>` prints nothing:
-that branch merged clean into both.
+Run `git merge-tree --write-tree <stack top> <trunk>`. On a conflict, start the work from the commit that
+`git merge-base <trunk> <stack top>` prints, provided `git diff --stat <merge-base> <trunk> -- <paths you change>` is empty:
+such a branch merged cleanly into both.
 
 **In a multi-service initiative, ask per contract edge.** A pull request is based on a branch of its
 own repository, so repositories never stack: a pull request depends on one in another repository
@@ -213,9 +213,9 @@ come from a vendor marketing white paper, not peer-reviewed work; cite Google if
 **Once the branches exist, try the other open pull requests before you call the layout free of conflicts** (how:
 `.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it*, in Core's packaged copy where an older one
 lacks it). In one run the plan's own 29 merged clean in every order tried, while 40 of the 112 others conflicted only
-because of the plan. Report which side must resolve if the other lands first. Where other work may land first, keep
-the files it shares with the plan in top layers: there a conflict is resolved once, in a bottom layer it is also
-carried up through every layer above.
+because of the plan. Name the side that would have to resolve, should the other merge first. When another change could
+get in ahead of yours, put the files it has in common with the plan in top layers: a conflict there is solved a single time,
+while in a bottom layer it also climbs through all the layers above.
 
 ## Step 5 — Emit the layer table
 

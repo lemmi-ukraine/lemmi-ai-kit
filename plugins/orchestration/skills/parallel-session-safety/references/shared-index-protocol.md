@@ -307,8 +307,8 @@ last written, how large it is, how many tool calls it holds, or a count of one l
 transcript: it is where an operator's paste lands, so printing it copies whatever was pasted (a
 token, a credential) into your own transcript, where it stays on disk.
 
-**To find who holds a task, read the checkpoints: no list of sessions names a task.** `ListAgents` shows
-a name, a state and an age. `claude agents --json` prints (client 2.1.358) one object for each live
+**To find who holds a task, read the checkpoints: no list of sessions names a task.** `ListAgents` gives
+just name, state and age. `claude agents --json` prints (client 2.1.358) one object for each live
 session, interactive or background, with its `sessionId`, `cwd`, `name` and status (`--all` adds finished
 background ones); the id is the file name of the session's transcript. A memory index can call a running step
 "not started", because its session writes memory only at its close. Before you act on a hand-off or a
@@ -320,8 +320,8 @@ transcript, so run `grep -l '<task slug>'` over the transcripts written in the l
 Each hit but your own is a candidate, not proof, since a session can name a task it does not hold; it is
 live when `claude agents --json` prints its id. Where the client prints no ids, a listed name's transcript
 is the one that holds the line `This session is <name>` (`grep -l` again), once that session has called
-`ListAgents` itself. If a live session holds your task, tell the operator
-and stand down or ask for a split, before you touch a clone, a branch or a thread: twice in two days
+`ListAgents` itself. If your task is held by a live session, tell the operator, then
+step back or ask to have the work divided, before you touch a clone, a branch or a thread: twice in two days
 one task had gone to two sessions minutes apart.
 
 A checkpoint's write time is not a peer's liveness: a session can work for hours before its next

@@ -29,19 +29,19 @@ in the document is later than the stamp would catch this mechanically; it is not
 
 **Let a command write the time, never type it.** A brief that says "take every time from `date`" is
 not enough: three workers had that sentence and still typed, one of them four wrong times in an
-hour. Of 48 typed checkpoint headings 30 were later than the moment they were written, by up to 43
-minutes; a worker that then let `date` write them had its next two right. The command that writes
+hour. Of 48 typed checkpoint headings, 30 showed a time ahead of the clock (up to 43 minutes
+ahead); a worker that switched to `date` then got its next two right. The command that writes
 the text reads the clock:
 
-- an entry of a checkpoint or a log: `echo "## $(date '+%Y-%m-%d %H:%M')" 'ITEM' >> FILE`, with ITEM
-  in single quotes and free of apostrophes, because in double quotes the shell runs what stands in
-  backticks;
+- an entry of a checkpoint or a log: `echo "## $(date '+%Y-%m-%d %H:%M')" 'ITEM' >> FILE`, where
+  ITEM sits in single quotes and holds no apostrophe (inside double quotes the shell would run
+  whatever stands in backticks);
 - a hand-off's line:
   `sed -i.bak "s/^Written: .* by /Written: $(date '+%Y-%m-%d %H:%M') by /" FILE && rm FILE.bak`;
 - a commit's time: `git log -1 --format=%ci`; a saved file's: its modification time; a count: the
   script that counted.
 
-Before a hand-off, compare each time in it with `date` and with the files' modification times.
+Before handing over, hold each time in the hand-off against `date` and the files' modification times.
 
 ## What some rules of the worker preamble rest on
 

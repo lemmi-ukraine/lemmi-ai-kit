@@ -52,12 +52,12 @@ How many readers a patch gets, and the order of a batch's close, are in the `pos
 - Give each builder's patch one reviewer on Opus. A large code patch gets two blind readers, its fix rounds
   read together get two blind readers of their own, and a script that acts on a remote gets one more, as
   that file's section 2 says. A mutation probe is a script fired at a planted control, never an agent.
-- Have each fix builder run the tests that read what it changed and the lint of the projects it changed,
-  and run the type check and the whole affected set (the changed projects and all that depend on them)
-  once, on the merged integration branch, as [limit-recovery](limit-recovery.md) leaves the heavy lanes
-  to after a wave. A round of three small fixes took 2 h 20 min and about 2.3M tokens, a second reader and a
-  correction round included, because each of three parallel builders ran the affected set, up to 31
-  projects, with one test worker at a time on a machine short of memory.
+- Each fix builder runs the tests that read its change and the lint for each project it touched; the
+  type check and the whole affected set (the changed projects and everything depending on them) run
+  once, on the merged integration branch, since [limit-recovery](limit-recovery.md) keeps the heavy lanes
+  for after a wave. Three small fixes once cost 2 h 20 min and about 2.3M tokens (counting a second reader
+  and one round of corrections), as each of three parallel builders ran the affected set, as many as 31
+  projects, on a single test worker because memory was tight.
 - The batch gets one cold read, by one agent over the integrated tree. A cold read per builder repeats
   what the first integrated gate run and the batch's read already find.
 - A reviewer that stops, or returns nothing on its planted claim, leaves its patch unreviewed. Resume or
@@ -102,8 +102,8 @@ run's where the cell counts its agents.
 | Worker that copies 21 components into a style sheet with a test page and audits | 346K | 76 | | 1 Sonnet, 2026-12-15 |
 | Fix agent of a design stage | 387K | | 22 | 1 Sonnet, 2026-12-07 |
 
-- **Bound a worker by a number of tool calls and the item to finish first: a token figure in its brief
-  does not bound it**, because it cannot see its tokens. Twelve workers of one project all went over
+- **Limit a worker by tool calls, and name the item it should complete first: a token figure written
+  into a brief limits nothing**, because it cannot see its tokens. Twelve workers of one project all went over
   such a figure, to between 1.1 and 2.9 times it. It has no counter of its calls either, yet of 36
   workers whose own brief gave a number of calls, 34 kept it within 10%, while 74 of the 195 that had
   read a general stop line in the worker preamble passed that one, so the preamble gives none any more.
@@ -121,13 +121,13 @@ run's where the cell counts its agents.
   of it in analysts that a limit stopped before they returned: add about a fifth for such losses.
 - A plan review or a cold read takes about one full-suite run in wall time, so start it beside the
   suite rather than after it.
-- A worker that builds, tests and waits for Docker costs about twice a read-only reviewer: waits for a
-  slot, extra proof runs and log reading come on top of the fix. Where the machine's Docker is shared,
-  give it one batched slot for the red runs and one for the green runs, and have it read only the
-  verdict lines of its logs. Plan 300K or more even for a single commit, because its full checks cost
-  the same whatever the size of the diff.
-- Every fan-out brief forbids network calls, unless the fetch is the job or has a time limit: one
-  `WebFetch` hung for 7.5 of a pilot's 32 minutes.
+- Building, testing and waiting on Docker make a worker cost about double a read-only reviewer: slot
+  waits, extra proof runs and reading logs add to the fix itself. With a shared Docker, let it batch its
+  red runs into one slot and its green runs into another, and read from its logs only the lines that
+  give the verdict. Budget 300K or more even for one commit, as the full checks are no cheaper for a
+  small diff.
+- Bar network calls in every fan-out brief, except where fetching is the task itself or is time-limited:
+  one `WebFetch` hung for 7.5 of a pilot's 32 minutes.
 - A judgement pass over many items: budget tool calls per item in the brief, forbid exploratory
   scripts, precompute shared lookups once and checkpoint per item. Briefs that allowed "a probe where
   cheap" cost 34K to 60K tokens an item, and two of eight analysts wrote only probe scripts. Ask for
@@ -144,10 +144,10 @@ run's where the cell counts its agents.
   tokens and 30 died at the limit. Start such a wave only with the window its verification needs, or
   have each finder verify its own top findings; say in the report which findings were re-checked by
   hand. Leftovers go to the next builder as red-test-first items. When the finders audit finished work
-  against its spec, give them a field for what allows an entry (the task field, change row or
-  exception), refute only the entries they cannot classify, and count these before you launch, because
-  each one is an agent: a script that turned an informational list into unmet items sent 48 of its 49
-  refuters after allowed entries, in an audit of 60 agents and 11.9M tokens. Give a verifier's schema
+  against its spec, give them a field naming what permits an entry (a task's field, a change row or an
+  exception), send refuters only to the entries they cannot place, and count these before launch, since
+  each costs an agent: one script that took a merely informational list for unmet items aimed 48 of 49
+  refuters at permitted entries, in an audit of 60 agents and 11.9M tokens. Give a verifier's schema
   a `missed` field: in one plan challenge the verifiers confirmed all 63 items, and what changed the
   plan stood among the 15 they listed as missed. Size workflows that run at the same time together,
   per model. A pilot shows what an agent costs in tokens, and its share of the window only when a

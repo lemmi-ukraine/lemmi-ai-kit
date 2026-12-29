@@ -18,16 +18,16 @@ that names none means the project has none.
 - Shell hook: a leading `NAME=value` assignment before a command can be denied. Put the value inline,
   write multi-step logic to a script file, or use the interpreter's UTF-8 mode flag instead of an
   environment variable.
-- Unread file: a save to a file you have not opened with the Read tool can be refused, and a `cat`,
-  `sed` or `git show` view does not count. Read each file before its first Edit or Write, and again
-  after a compaction or a resume, your own notes included. Change a note with Edit, not with a full
-  Write: after a compaction 20 of 24 such writes were refused and 76 of 76 edits passed.
+- Unread file: a save to a file you have not opened with the Read tool can be refused, and looking
+  at it with `cat`, `sed` or `git show` does not open it. Read a file before you first Edit or
+  overwrite it, and once more after a resume or a compaction, your own notes too. Update notes by
+  Edit instead of rewriting them: after a compaction 20 of 24 full Writes were refused and 76 of 76 edits passed.
 - Report file: a harness may refuse a sub-agent's write of a file named like a report (report,
   findings, summary, analysis). If yours does, return the report instead (preamble section 4); the
   refusal ends the report file only, and your checkpoint, never named like that, is still written.
 
 ## Goal (one concern)
-<single outcome this worker owns; a list it must answer item by item goes into a file this brief names>
+<single outcome this worker owns; put any list it must answer point by point in a file named here>
 **Problem:** <what is wrong or missing today>
 **Value:** <what is better, for whom, once this is done; a volume target such as "N items processed" is not value>
 
@@ -47,10 +47,10 @@ that names none means the project has none.
   one-off a size, such as one expression or tens of lines ("a short one-off" became a 560-line
   transcription of that code)>
 - Budget: <how many sessions this work needs and how it splits, written before phase 1>
-- Stop line: <for a sub-agent, a number of tool calls and the item to finish first, never a number of
-  tokens, which it cannot see (calls by kind of worker: `fan-out-budget.md`, section 3). For a session,
+- Stop line: <for a sub-agent, a tool-call count with the item it completes first, never a token
+  count, which it cannot see (calls by kind of worker: `fan-out-budget.md`, section 3). For a session,
   unit, number, and the command that measures it, with a new number in every prompt that continues
-  it. The line never separates a written change from its test: finish both. For context size the
+  it. Even at this line, a written change still gets its test: finish both. For context size the
   command can be
   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
   only reads and never stops or advises>
@@ -127,15 +127,15 @@ an agent stopped before it returns loses only the work since.
   light, and a hand-back that holds code is full either way; at a stop that a later session will
   close, a printed `Close weight: light` asks for Step 9, the checkpoint and the close line only.
 - Checkpoint: create `<the hand-off file, or a notes file not named like a report>` as soon as you
-  have read this brief, and add to it after each finished item and before any step that runs long,
-  gates included, each line by a command that prints its own time and slug, so the command writes
+  have read this brief; then log a line for every item you complete and ahead of any long step, a
+  gate run too, each line by a command that prints its own time and slug, so the command writes
   the time and you never type one:
   `printf '%s %s %s\n' "$(date -u +%FT%TZ)" "<task slug>" 'STATUS' >> FILE` (single quotes round the
   status, because a code span between double quotes runs as a command, and no apostrophe in it,
   which would end the quote; a quoted heredoc writes `$(date)` as text, and in a shared file the
   slug says whose line it is). Section 3 of the worker preamble says what the checkpoint holds and
-  how a stopped worker is resumed from it. After a compaction open this brief and your checkpoint,
-  re-check the last finished item by command, and go on. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
+  how a stopped worker is resumed from it. If a compaction happens, open this brief and your checkpoint,
+  confirm your last completed item with a command, then carry on. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
@@ -296,16 +296,16 @@ the brief: apply each one to the brief you are about to send.
   session that needs the checks asks for the pull request. Before the push,
   `git log <base>..<branch> --format=%B | grep -n -i -E 'push|CI after|session|developer'` finds
   such words while an amend is still cheap.
-- **A brief that ends in a commit or a walk of the app in a browser puts the read-through and the
-  search for dependents before it**, or allows one replacement commit or a second walk: the Close
+- **A brief closing on a commit or an in-browser walk of the app schedules the read-through and the
+  dependents search ahead of that**, or permits one replaced commit or a repeat walk: the Close
   block runs after the last work step, and in one run its review cost a replaced commit and found
   a second file to change, outside the worker's set; in another, a second walk (about 20 minutes).
 - **A rule pasted into every brief must hold for every worker and every project it reaches.**
   Name the kinds of worker it goes to (a native sub-agent, each external CLI) and put the fallback,
   or a pointer to the project's own value, in the rule itself: the close block once told external
   CLI workers, which have no Skill tool, to run a skill through it, and its hard-coded hand-off
-  marker `v3` drew 25 override sentences in the briefs of a consumer project that pins `v1`. Read
-  each role's rules against its own task as well: a ban on opening the decisions, meant to keep the
+  marker `v3` drew 25 override sentences in the briefs of a consumer project that pins `v1`. Check
+  every role's rules against that role's task too: a ban on opening the decisions, meant to keep the
   readers blind, also went to the agent that had to compare their findings with those decisions, and
   it left the comparison out. Give the comparing step rules of its own: blindness ends there.
 - **A brief that lists acceptance criteria names who ticks the boxes and who writes the Status
@@ -363,7 +363,7 @@ the brief: apply each one to the brief you are about to send.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
   in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
-- **Workers that fill one verdict table get each verdict's counting rule, not only its name.** Two
+- **Give workers who share a verdict table the rule for counting each verdict, not just its label.** Two
   analysts marked layers as stays, changes or goes; one counted members added in a new layer as a
   change and the other did not, so 7 stay and 5 change stood against 12 stay for two options that
   read alike under either rule. Say, for example, that the layers below a new one stay and the new
@@ -380,8 +380,8 @@ the brief: apply each one to the brief you are about to send.
   session's working folder: give each arm the same read-fence sentence, and list every tool call in
   each transcript for a path outside the run folder, fired at a planted violation before the first
   run. Where the brief allows a fixed list of calls, let the same script compare each agent's
-  `tool_use` blocks, except its hand-back call, with that list, and write PASS or the calls seen
-  beside the result: of 16 agents one had made 5 calls where 3 were allowed
+  `tool_use` blocks, except its hand-back call, with that list, and note next to each result PASS or
+  which calls it made: of 16 agents one had made 5 calls where 3 were allowed
   ([where a transcript lies](../../agent-delegate/references/hand-back-and-stamps.md), and how to
   copy the answer from it by script). By default a native sub-agent also starts with your
   instructions (every CLAUDE.md file your session loads), so record its trial as "not isolated".
@@ -414,23 +414,23 @@ the brief: apply each one to the brief you are about to send.
   the spec alone.
 - **A reviewer judges your decisions, not only the worker's code.** Give it each decided item of the
   brief with the reason, the alternative you rejected and the acceptance criterion it touches, and
-  run it after the gate and before the close. All three blockers that reviews found in one project
-  stood in such decisions: the worker had followed the brief, the tests were green and the
-  orchestrator had read every changed file.
+  let it run between the gate and the close. All three blockers that reviews found in one
+  project sat in decisions of that kind, although the brief had been followed, every test passed and
+  the orchestrator had read each changed file.
 - **A scout's return has a required `premise_problems` field** (item 3 of Report back), and you read
   it before you write the spec: two waves of five and four read-only scouts returned 36 and 32. Give
   scouts a product request sentence by sentence, as claims, before any acceptance scenario is
-  written (one request held three false premises). Each broken premise goes into the problem
-  statement with its source, marked as read in the code or measured on data; ask the requester only
-  what the code cannot answer.
+  written (one request held three false premises). Each broken premise is written into the problem
+  statement, noting where it came from and whether code or data showed it; ask the requester only
+  where code cannot settle it.
 - **Resolve each pack's cache folder when writing the brief.** Each pack in the plugin cache has its
   own version folder, so a path typed with another pack's version does not exist: list the pack's
   folder and paste the resolved path.
 - **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
   file only as an "Only in" line.
-- **The scope check of a wave that writes one tree reads "every changed path lies in exactly one
-  declared row"**, a row being one writer's folders and file patterns. "The status without my files
-  is empty" cannot hold while siblings write (five of five workers reported it). Keep the rows in a
+- **Phrase the scope check of a wave that writes one tree as "each changed path belongs to just one
+  row you declared"**, a row meaning one writer's folders and file patterns. No worker can show that
+  the status lists only its own files while siblings write (five of five workers reported it). Keep the rows in a
   file a script reads, hash the dirty set at launch
   ([12g](../../parallel-session-safety/references/shared-index-protocol.md)), and give every worker
   the one command of your own script that lists each changed path in no row or in two, tried first
@@ -449,8 +449,8 @@ the brief: apply each one to the brief you are about to send.
   and one narrowing hid a caller the design had missed.
 - **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
   copy** that writes nothing when a count differs, and compare the applied folder with the builder's
-  copy byte for byte before reading the diff. For edits to shared documents, ask for the new
-  versions in `edited/` beside `pristine/` copies and their hashes before any live file is touched:
-  after a limit stop one coordinator found the live files equal to the pristine ones, read the diff
-  and applied the edited copies, with nothing to run again (observed once). Check a resumed worker's
+  copy byte for byte before reading the diff. For edits to shared documents, ask for new versions
+  under `edited/`, originals under `pristine/` and their hashes before a live file changes:
+  after a limit stop one coordinator saw that the live files still matched `pristine/`, reviewed the
+  difference and copied `edited/` over, rerunning nothing (observed once). Check a resumed worker's
   files against such copies, not against its checkpoint.

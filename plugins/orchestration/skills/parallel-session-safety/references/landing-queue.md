@@ -133,13 +133,13 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   newer note, not to repair the old one.
 - **Before you edit a hand-off or a prompt, look for a successor that has started from it:** the
   successor stub the note names, a newer note whose `Digest:` line names this file, a live session whose
-  transcript names it (12l). Once there is one, your edit makes the sha256 it pinned false under its reader: put the changed
-  facts in your own note and in a message (one prompt was edited about 18 minutes after its successor
-  had started). For an edit with no successor yet, or one you cannot avoid, put a dated line directly
+  transcript names it (12l). Once there is one, your edit makes the sha256 it pinned false under its reader: write what changed
+  into your own note and send it as a message instead (one prompt was edited about 18 minutes after its
+  successor had started). For an edit with no successor yet, or one you cannot avoid, put a dated line directly
   under the title, where a resuming reader looks first, leave line 1's contract label in place, and
-  keep the (old, new) pairs: a restored file must hash to the recorded digest. A prompt written ahead
-  of a gate says which of its statements that gate will change, or names the command instead of its
-  output: one said that nothing was pushed, 38 minutes before the push.
+  keep the (old, new) pairs: a restored file must hash to the recorded digest. Where you write a prompt
+  before a gate, mark which of its statements the gate will change, or give the command rather than
+  its output: one said that nothing was pushed, 38 minutes before the push.
 - **Read a rebase's conflict from the index stages** (`git show :1:`, `:2:` and `:3:` of the file),
   not from the markers, whose sides swap in a rebase; resolve ledger and one-line-note conflicts with
   a helper that refuses every shape it was not built for, and check each auto-merged ledger hunk's

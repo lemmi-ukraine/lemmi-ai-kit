@@ -123,7 +123,7 @@ Blocker or Major whose fix is one trivial change (step 2), posted as `todo (bloc
 
 ### A claim about a check is settled by the job's log
 
-"Red on purpose" or "the suite passed" in a description stays a claim until you have read the log. First
+A description that says its tests fail on purpose, or that the suite passed, is a claim until you read the log. First
 group the head's check runs (`repos/{owner}/{repo}/commits/<headRefOid>/check-runs`) by the run id in their
 `details_url`: an edit to the pull request can start a second run that skips the tests and shows the gate
 failed beside a real run that passed.
@@ -133,10 +133,10 @@ gh api repos/{owner}/{repo}/actions/runs/{run_id}/jobs > jobs.json              
 gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/{job_id}/logs > job.log   # refused without the flag
 ```
 
-Strip the colour codes and quote the test runner's summary line: `2 failed, 322 passed, 17 skipped`, with
-the two tests named, made one "red on purpose" an observed fact. A quiet log names no test file, so a file
+Strip the colour codes and quote the test runner's summary line: `2 failed, 322 passed, 17 skipped`, naming
+both failures, turned one claim of failing on purpose into an observed fact. A quiet log names no test file, so a file
 name that is not found proves nothing: quote each shard's counts and the job that checks that every test
-was collected, for a middle layer of a stack those of the top layer, which contains it.
+was collected; where the reviewed layer sits mid-stack, quote these from the top layer, which contains it.
 
 ## Scope: what the change causes or worsens
 

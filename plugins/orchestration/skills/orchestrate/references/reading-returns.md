@@ -121,20 +121,20 @@ that others have noted. When the operator has allowed the push of branches that 
 these steps yourself, all but the reading of step 3:
 
 1. Extract for each branch the commit messages (authors by name only), the changed files and the diff
-   without context. Of a branch that removes a secret keep the added lines only, masked, because its
-   removed lines are the secret.
+   without context. For a branch that deletes a secret, keep just the additions, masked, since what it
+   deletes is that secret.
 2. Search the extracts for key shapes, e-mail addresses, local paths, names that only your workspace
    uses, spec ids and an attribution line the project bars, with a search fired at planted cases first.
-   It does not see an old value that has no key's shape, so collect the removed values in memory, look
-   for each one and for its pieces of ten characters in every message and added line, and print counts
-   only.
+   A value without the shape of a key slips past that search, so hold the removed values in memory,
+   hunt for each, and for every ten-character piece of it, in all messages and added lines, and print
+   only counts.
 3. Give read-only readers the extracts and nothing else. Each returns a verdict per branch, every
    sentence that the push itself makes wrong ([brief-template.md](brief-template.md), "A commit message
    holds nothing that the push makes wrong") and the last line it saw: when that is not the extract's
    last line, the read is unfinished. Check in git each note that names a file, and decide every note
    in writing.
-4. Look for push settings in the git config, and let a dry run of one branch per repository show that
-   you may write (it sends nothing). Then push by a script that stops when the branch tip, the remote
+4. Check the git config for push settings, and prove you have write access with one dry-run push of a
+   single branch in each repository (it sends nothing). Then push by a script that stops when the branch tip, the remote
    base or the absence of the name on the remote is not as expected, pushes one full ref with no force,
    no tag and no upstream, and reads the remote tip back.
 

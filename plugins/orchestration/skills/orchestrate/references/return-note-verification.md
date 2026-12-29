@@ -57,9 +57,9 @@ disposition in a copy and show that the checker reports it, with the probe scrip
 
 Controls that come out right say that the instrument works, not how much it checked. A script that
 ran the evidence commands of workers' returns again got all four controls of each group right, yet
-matched only 29 of 163 claims: 85 were skipped, because it split commands at a `|`, `;` or `&&` inside
-quotes before it held them against its list of allowed ones, and 49 differed, because it compared
-output of several lines as one string (observed once). Beside the controls' result print how many of
+agreed on just 29 claims out of 163; it skipped 85, because it cut commands at a `|`, `;` or `&&` inside
+quotes before checking them against its allow-list, and 49 came out different, because it compared
+multi-line output as a single string (observed once). Beside the controls' result print how many of
 all claims matched, differed and were skipped; split a command with a quote-aware parser (`shlex` in
 Python) and compare output as a set of lines.
 

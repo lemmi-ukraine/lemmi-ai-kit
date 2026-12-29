@@ -52,8 +52,8 @@ built-in `/code-review`.
 positives. Use this skill wherever the pack is installed; `/review` is the fallback where it is not.
 `/code-review` takes a pull-request number too. Given a bare one, with `gh` logged out and no remote in the
 working directory, it once reviewed the checked-out branch and its uncommitted diff instead, without saying so,
-until the usage limit stopped it: give it the pull request's URL (after the operator's own `gh auth login`) or
-start it inside the clone, and read which diff it took before it spends the window.
+until the usage limit stopped it: hand it the pull request's URL (once the operator has run `gh auth login`
+themselves) or start it in the clone, and see which diff it picked up before it burns the window.
 
 **Not `context: fork`,** deliberately: posting is an outward action that needs an operator approval
 loop in the main session (step 8). Finding-generation is read-only by instruction — do not edit files
@@ -239,8 +239,8 @@ Comments' `question` for "a potential concern but not quite sure".)
 - If a check is blocked by a missing tool or credential, report **UNKNOWN** and name what would
   retrieve the fact. Do not substitute a proxy's output.
 - **An author's red or mutant log counts for this commit only when the hashes it recorded match it.** The
-  script behind it logs, before it runs, the sha256 of `git diff -- <tested paths>` (after `git add -N` on a
-  new file, which that diff leaves out otherwise) and of each file it swaps out; compare them with
+  script behind it records, before running, a sha256 taken over `git diff -- <tested paths>` (after `git add -N`
+  on a new file, which that diff leaves out otherwise) and over each file it swaps out; compare them with
   `git diff <parent> <commit> -- <the same paths>` and `git show <commit>:<path>`, each piped to `sha256sum`.
   On a match, quote the result as a run of this commit's tests. On a mismatch, or with no hashes, the log may
   belong to an earlier draft: run it again where the change may be run
