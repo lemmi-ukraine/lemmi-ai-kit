@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -52,9 +53,9 @@ _MATRIX = (
 )
 
 # A peer's untracked code file in a shared checkout: one definition more than the default
-# --max-symbols (30), so read whole the tree crosses the cap on the peer's names alone. The test's
+# --max-symbols (150), so read whole the tree crosses the cap on the peer's names alone. The test's
 # control run shows the crossing, so a changed default fails the control rather than passing.
-_PEER_BULK = "".join(f"def peer_name_{n:02d}(): return {n}\n" for n in range(31))
+_PEER_BULK = "".join(f"def peer_name_{n:03d}(): return {n}\n" for n in range(151))
 _DELIVERABLE = "# kept out of git\n"
 _NOT_LISTED = "(not listed; run without --plan to list them)"
 
@@ -3719,6 +3720,502 @@ def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> Non
             "left-edge line",
         ):
             assert kind in told[1], (kind, limit)
+
+
+# Members that no keyword opens, one small file a language. The pattern named one of the five in the first
+# file, none in the next two and, in the last, the word `class` of `enum class SteepState`. `label`, a field
+# with no modifier, stays unseen, and the LIMIT line says so.
+_SHELF_TS = """\
+export class KettleShelf {
+  private readonly lid: Lid;
+  label = "blue";
+  fill(cups: number): void {
+    if (cups > 3) {
+      this.lid.close();
+    }
+  }
+  async pour(): Promise<void> {
+    await this.lid.open();
+  }
+}
+export const askForTea: () => void = () => {
+  return;
+};
+"""
+_SHELF_CS = """\
+internal sealed class KettleShelf
+{
+    private readonly ILid<Cup> _lid = new Lid<Cup>();
+    public string Label { get; private set; }
+    public async Task<Dictionary<string, int>> PourAsync(int cups, CancellationToken token)
+    {
+        const int spare = 1;
+        return await _lid.Open(cups + spare, token);
+    }
+}
+public record TeaOrder(string Leaf, int Cups);
+"""
+_SHELF_JAVA = """\
+public record TeaOrder(String leaf, int cups) {
+    private static final Map<String, List<Integer>> STEEPING = new HashMap<>();
+    public <T extends Leaf> List<T> leavesOf(Class<T> kind) {
+        final String name = kind.getName();
+        return shelf.find(name);
+    }
+}
+"""
+_SHELF_KT = """\
+data class TeaOrder(val leaf: String, val cups: Int)
+enum class SteepState { DRY, WET }
+internal class KettleShelf(private val lid: Lid) {
+    override fun pour(cups: Int) {
+        val spare = 1
+    }
+    fun <T : Leaf> List<T>.asLabel(): String = joinToString()
+}
+"""
+
+
+def _named(run: _Run) -> dict[str, str]:
+    """Each derived name of section 3 with its label."""
+    found = (re.match(r"(\S+) \(([^)]+)\): \d+ hits", x) for x in _section(run, 3))
+    return {row[1]: row[2] for row in found if row}
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "names"),
+    [
+        (
+            "web/shelf.ts",
+            _SHELF_TS,
+            {"KettleShelf", "lid", "fill", "pour", "askForTea"},
+        ),
+        (
+            "app/Shelf.cs",
+            _SHELF_CS,
+            {"KettleShelf", "_lid", "Label", "PourAsync", "TeaOrder"},
+        ),
+        ("app/TeaOrder.java", _SHELF_JAVA, {"TeaOrder", "STEEPING", "leavesOf"}),
+        (
+            "app/Shelf.kt",
+            _SHELF_KT,
+            {"TeaOrder", "SteepState", "KettleShelf", "pour", "asLabel"},
+        ),
+    ],
+    ids=["typescript", "csharp", "java", "kotlin"],
+)
+def test_members_that_no_keyword_opens_are_named_in_four_languages(
+    tmp_path: Path, path: str, text: str, names: set[str]
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / path, text)
+    run = _run(repo)
+    assert _named(run) == dict.fromkeys(names, "added")
+    assert any(
+        line.startswith(f"symbols: {len(names)} derived ") for line in _section(run, 3)
+    )
+    limits = [line for line in _section(run, 3) if line.startswith("LIMIT")]
+    assert any("with no modifier" in line for line in limits), limits
+
+
+# Each further form of a member, one a line, with the name it gives. The types around a name hold arrows,
+# commas, brackets and generic arguments of their own.
+_FORMS = {
+    "web/forms.ts": {
+        "  static #poured = 0;": "poured",
+        "  readonly leaf?: string;": "leaf",
+        "  private handlers: Map<string, () => void> = new Map();": "handlers",
+        "  @Input() public label: string;": "label",
+        "  protected abstract heat(): Promise<void>;": "heat",
+        "  public get total(): number {": "total",
+        "  get size() {": "size",
+        "  set spare(value) {": "spare",
+        "  *leaves() {": "leaves",
+        "  async open(": "open",
+        "  sort<T extends Leaf>(items: T[]): { first: T } {": "sort",
+        "  onPour = (event: Event) => {": "onPour",
+        "export const load = async (id: string): Promise<void> => {": "load",
+        "export const loadAll = (": "loadAll",
+        "const pick = item => item.id;": "pick",
+        "const same = <T,>(x: T) => x;": "same",
+        "var later = function (cup) {": "later",
+        "export const Shelf: React.FC<Props> = ({ cups, lids }) => {": "Shelf",
+        "export const enum Leaf {": "Leaf",
+        "export declare function boil(cup: Cup): void;": "boil",
+        "function* steep() {": "steep",
+        "function *rinse() {": "rinse",
+        "const cup$ = (id) => id;": "cup$",
+    },
+    "app/Forms.cs": {
+        "    public string Title": "Title",
+        "    public string? Subtitle => null;": "Subtitle",
+        "    public int[] Sizes { get; }": "Sizes",
+        "    public (int Left, int Right) Pair() => (1, 2);": "Pair",
+        "    private readonly Func<string, (int, int)> _pick;": "_pick",
+        "    public static TOut Map<TIn, TOut>(this TIn cup)": "Map",
+        "    [Required] public string Leaf { get; set; }": "Leaf",
+        "    required string Origin { get; init; }": "Origin",
+        "    public event EventHandler<Args>? Changed;": "Changed",
+        "    private const int MaxCups = 5;": "MaxCups",
+        "    protected Forms(ILid lid) : base(lid)": "Forms",
+        "    public delegate void Poured(int cups);": "Poured",
+        "public readonly record struct Cup(int Size);": "Cup",
+        "public sealed record class Pot;": "Pot",
+        "    static int _poured;": "_poured",
+        "    partial void OnPoured();": "OnPoured",
+        "    abstract protected void Heat();": "Heat",
+    },
+    "app/Forms.java": {
+        "    private String[] names = {};": "names",
+        "    private @Nullable String title;": "title",
+        '    @Column(name = "leaf") private String leaf;': "leaf",
+        "    @Override public String toString() {": "toString",
+        "    default void rinse() {": "rinse",
+        "    protected Forms(Lid lid) {": "Forms",
+        "public @interface Poured {": "Poured",
+        "public sealed interface Leaf permits Green {": "Leaf",
+        "public non-sealed class Green {": "Green",
+    },
+    "app/Forms.kt": {
+        "    private val store by lazy { Store() }": "store",
+        "    override val size get() = 1": "size",
+        "    private val String.head: Char": "head",
+        "    private val <T> List<T>.tail: List<T>": "tail",
+        "    lateinit var lid: Lid": "lid",
+        "    const val MAX_CUPS = 3": "MAX_CUPS",
+        "    suspend fun load(": "load",
+        "fun interface Listener {": "Listener",
+        "data object Empty : Leaf": "Empty",
+        "    companion object Factory {": "Factory",
+        "typealias Cups = List<Cup>": "Cups",
+    },
+}
+
+
+@pytest.mark.parametrize("path", _FORMS)
+def test_each_form_of_a_member_gives_its_name(tmp_path: Path, path: str) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / path, "\n".join(_FORMS[path]) + "\n")
+    assert _named(_run(repo)) == dict.fromkeys(_FORMS[path].values(), "added")
+
+
+# Lines that begin or end as a member does and define nothing: statements, calls with a function as
+# their last argument, local values, accessors, constructors of a script class.
+_NO_MEMBERS = {
+    "web/calls.tsx": """\
+  if (ready) {
+  while (cups > 3) {
+  switch (cup.kind) {
+  for (const cup of cups) {
+  } catch (error) {
+  return pour(cups);
+  return (cup: Cup): boolean => {
+  pour(cups);
+  describe("pour", () => {
+  it("pours", async () => {
+  useEffect(() => {
+  constructor(private lid: Lid) {
+  static {
+  onPour: () => {
+      onClick={() => {
+  const total = (cups + spare) * shelf.map((cup) => cup.size).length;
+  const [open, setOpen] = useState(false);
+  same === (cup) => {
+  * private note: nothing
+export default class extends Kettle {
+""",
+    "app/Calls.cs": """\
+        if (cups > 3)
+        const int spare = 3;
+        await PourAsync(1, token);
+        new TeaOrder("green", 2),
+        new Cup { Size = 1 },
+        async cup => await PourAsync(cup),
+        async (cup) =>
+        get => _size; private set;
+        private set;
+    public int this[int at] => at;
+    public static Cup operator +(Cup left, Cup right) => left;
+    Task Load(int id);
+    [HttpGet("cups")]
+""",
+    "app/Calls.java": """\
+        final String name = cup.name();
+        default:
+        default -> pour();
+    static {
+        synchronized (lock) {
+        return pour();
+        new Kettle() {
+import static shelf.Cups.pour;
+    @Override
+""",
+    "app/Calls.kt": """\
+        val spare = 3
+        private set
+    private constructor(
+    companion object {
+    init {
+        when (cups) {
+        object : Listener {
+        is Leaf -> pour()
+    fun `pours tea`() {
+""",
+}
+
+
+@pytest.mark.parametrize("path", _NO_MEMBERS)
+def test_lines_that_only_look_like_members_give_no_name(
+    tmp_path: Path, path: str
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / path, _NO_MEMBERS[path])
+    run = _run(repo)
+    assert _named(run) == {}
+    assert any(
+        x.startswith("symbols: 0 derived from definition lines, 0 given; skipped by")
+        for x in _section(run, 3)
+    )
+
+
+# Members that the script does not name, one for each part of the sentence that says so.
+_UNSEEN = {
+    "web/unseen.ts": "  leaf: string;\n  Dry = 1,\n  rinse(\n  boil() { return 1; }\n",
+    "app/Unseen.cs": "    string _leaf;\n    Dry,\n    Cup Pour(int cups)\n",
+    "app/Unseen.java": "    String leaf;\n    DRY,\n    Cup pour(int cups) {\n",
+    "app/Unseen.kt": "    val leaf = 1\n    DRY,\n",
+}
+
+
+def test_the_limits_name_each_kind_of_member_that_the_script_does_not_see(
+    tmp_path: Path,
+) -> None:
+    """A session reads there what it has to pass with --symbol."""
+    repo = _base_repo(tmp_path / "repo")
+    for path, text in _UNSEEN.items():
+        _write(repo / path, text)
+    run = _run(repo)
+    assert _named(run) == {}
+    limits = [line for line in _section(run, 3) if line.startswith("LIMIT")]
+    no_modifier = "a field, an enum's member or a method with no modifier"
+    assert [no_modifier in line for line in limits] == [True, True], limits
+    assert (
+        "nor is a script's method whose parameters begin on the next line or whose line goes on "
+        "behind its `{`; pass each with --symbol" in limits[1]
+    )
+
+
+def test_a_changed_member_lists_its_readers_as_a_changed_function_does(
+    tmp_path: Path,
+) -> None:
+    """The four ways a member changes: on its own line, on a line of its parameters below it, in its
+    body, and by going away. A parameter that is a field too ends no signature."""
+    shelf_cs = _SHELF_CS.replace(
+        "(int cups, CancellationToken token)",
+        "(\n        int cups,\n        CancellationToken token)",
+    )
+    shelf_kt = _SHELF_KT.replace(
+        "KettleShelf(private val lid: Lid)",
+        "KettleShelf(\n    private val lid: Lid,\n    private val clock: Clock,\n)",
+    )
+    repo = _base_repo(tmp_path / "repo")
+    base = {
+        "app/Shelf.cs": shelf_cs,
+        "app/Shelf.kt": shelf_kt,
+        "web/shelf.ts": _SHELF_TS,
+    }
+    edits = {
+        "app/Shelf.cs": (
+            ("        int cups,\n", "        int cups,\n        int size,\n"),
+        ),
+        "app/Shelf.kt": (("clock: Clock", "timer: Clock"),),
+        "web/shelf.ts": (
+            ("cups > 3", "cups > 4"),
+            ("  async pour(): Promise<void> {\n    await this.lid.open();\n  }\n", ""),
+            ("= () => {", "= async () => {"),
+        ),
+    }
+    for path, text in base.items():
+        _write(repo / path, text)
+    readers = ("PourAsync", "KettleShelf", "fill", "pour", "askForTea")
+    _write(repo / "lib" / "reader.rb", "\n".join(readers))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "shelves")
+    for path, changes in edits.items():
+        _write(repo / path, _edited(base[path], changes))
+
+    lines = _section(_run(repo), 3)
+
+    assert (
+        "PourAsync (signature changed): 2 hits in 2 files; 1 outside the changed set"
+        in lines
+    )
+    assert any(x.startswith("KettleShelf (signature changed): ") for x in lines), lines
+    assert any(x.startswith("pour (removed): ") for x in lines), lines
+    assert any(x.startswith("askForTea (signature changed): ") for x in lines), lines
+    assert f"fill{_LABEL}2 hits in 2 files; 1 outside the changed set" in lines
+    assert lines.count("  UNKNOWN\tlib/reader.rb\t1 hit(s)") == len(readers), lines
+
+
+_COMMON = (
+    "dependents: Size: 17 outside file(s) not listed (over --max-files 15): no keyword opens this name, "
+    "which can be a common word; --symbol Size with a higher --max-files lists them"
+)
+_CUT = (
+    "NOT CHECKED: dependents: Size: 2 more outside file(s) not listed (--max-files 15)"
+)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "given", "told", "rows", "code"),
+    [
+        pytest.param("public string Size;", "", (), _COMMON, 0, 0, id="a-property"),
+        pytest.param(
+            "public int Size(\n    int cups)\n{\n    return 1;\n}",
+            "public int Size(\n    int cups)\n{\n    return 2;\n}",
+            (),
+            _COMMON,
+            0,
+            0,
+            id="the-body-of-a-method",
+        ),
+        pytest.param(
+            "public class Size\n{\n    // one\n}",
+            "public class Size\n{\n    // two\n}",
+            (),
+            _CUT.removeprefix("NOT CHECKED: "),
+            15,
+            0,
+            id="the-body-of-a-class",
+        ),
+        pytest.param("public class Size { }", "", (), _CUT, 15, 2, id="a-class"),
+        pytest.param(
+            "public string Size;", "", ("--symbol", "Size"), _CUT, 15, 2, id="asked-for"
+        ),
+    ],
+)
+def test_a_name_that_no_keyword_opens_can_be_common_and_is_counted_then(
+    tmp_path: Path,
+    before: str,
+    after: str,
+    given: tuple[str, ...],
+    told: str,
+    rows: int,
+    code: int,
+) -> None:
+    """A property is often a word that half the code holds. A run over such a change passed before the
+    script named it, and its first fifteen files are any files. A class of the same reach still ends
+    the run with exit 2, and so does a name that the session asked for."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "app" / "Cup.cs", f"{before}\n")
+    for n in range(17):
+        _write(repo / "lib" / f"reader_{n}.cs", "// Size\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a common word")
+    _write(repo / "app" / "Cup.cs", f"{after}\n")
+
+    run = _run(repo, *given)
+
+    lines = _section(run, 3)
+    assert told in lines
+    assert sum(line.startswith("  UNKNOWN\tlib/reader_") for line in lines) == rows
+    assert run.result.returncode == code
+
+
+def test_names_that_a_keyword_opens_are_searched_before_the_other_ones(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "app" / "Shelf.cs",
+        "public class Zinc\n{\n    public int Amber;\n    public int Brass;\n}\n",
+    )
+    run = _run(repo, "--max-symbols", "2")
+    assert list(_named(run)) == ["Zinc", "Amber"]
+    assert (
+        "NOT CHECKED: dependents: 1 symbol(s) not searched (over --max-symbols 2): Brass"
+        in _section(run, 3)
+    )
+
+
+def test_names_that_only_test_files_give_are_searched_last_and_fail_no_run(
+    tmp_path: Path,
+) -> None:
+    """In C# a test is a public method with a long name that nothing calls, and a change has many. With
+    --tests the project's own entries say which files are tests."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "app" / "Shelf.cs", "public class Shelf\n{\n    public int Zinc;\n}\n"
+    )
+    _write(
+        repo / "Shelf.Tests" / "ShelfTests.cs",
+        "public class ShelfTests\n{\n    public void Amber_is_poured()\n    public void Brass_is_poured()\n}\n",
+    )
+    rest = "dependents: 2 symbol(s) that only test files give not searched (over --max-symbols 3): "
+
+    run = _run(repo, "--max-symbols", "3")
+    assert list(_named(run)) == ["Shelf", "Zinc", "ShelfTests"]
+    assert f"{rest}Amber_is_poured, Brass_is_poured" in _section(run, 3)
+    assert run.result.returncode == 0
+
+    turned = _run(repo, "--max-symbols", "3", "--tests", "app/")
+    assert list(_named(turned)) == ["ShelfTests", "Amber_is_poured", "Brass_is_poured"]
+    assert f"{rest}Shelf, Zinc" in _section(turned, 3)
+
+
+def test_many_fields_with_an_open_bracket_in_their_text_are_read_at_once(
+    tmp_path: Path,
+) -> None:
+    """Such a field opens no parameters. When each was read on to the end of the file, the two files
+    took more than a minute."""
+    repo = _base_repo(tmp_path / "repo")
+    files = {
+        "app/Faces.cs": (
+            "public class Faces\n{",
+            '    public const string Face# = ":(";',
+        ),
+        "web/faces.ts": (
+            "export class Faces {",
+            "  static readonly face# = ':(';",
+        ),
+    }
+    for many in (2000, 2001):
+        for path, (head, field) in files.items():
+            fields = (field.replace("#", str(n)) for n in range(many))
+            _write(repo / path, "\n".join((head, *fields, "}\n")))
+        if many == 2000:
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "faces")
+    start = time.perf_counter()
+    run = _run(repo)
+    elapsed = time.perf_counter() - start
+    assert _named(run) == {"Face2000": "added", "face2000": "added"}
+    assert elapsed < 20, f"{elapsed:.1f} s"
+
+
+def test_a_long_line_of_openers_is_read_at_once(tmp_path: Path) -> None:
+    """Each line would take minutes if the time grew with the square of its length."""
+    repo = _base_repo(tmp_path / "repo")
+    many = 60_000
+    for suffix in ("ts", "cs", "java", "kt"):
+        lines = (
+            "public " * many,
+            "  private " + "a<" * many,
+            "  pour(" + "(" * many,
+            "  pour(" + ") " * many + "{",
+            "  const pour = " + "<" * many,
+            "  const pour: " + "() => " * many,
+            "  private " + "[" * many,
+            "[" * many,
+            "@a" * many,
+            "  private val " + "a." * many,
+        )
+        _write(repo / "app" / f"long.{suffix}", "\n".join(lines) + "\n")
+    start = time.perf_counter()
+    run = _run(repo)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 20, f"{elapsed:.1f} s"
+    assert run.result.stderr == ""
 
 
 def test_a_python_file_with_an_upper_case_extension_is_read_as_python(

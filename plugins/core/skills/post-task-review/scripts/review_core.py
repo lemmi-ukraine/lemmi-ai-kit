@@ -78,12 +78,15 @@ USAGE (from anywhere inside the repository)
                      Git takes a `..` out by the text. Where a link before it leads elsewhere on
                      disk, a NOT CHECKED line says so
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
-    --max-symbols N  search at most N names (default 30): the --symbol names first, then the
-                     derived ones by name, those that only a file git shows as binary gives last;
-                     the rest are printed as NOT CHECKED
+    --max-symbols N  search at most N names (default 150): the --symbol names first, then the
+                     derived ones by name, those that a keyword opens before the others, then those that
+                     only test files give, and those that only a file git shows as binary gives last; the
+                     rest are printed as NOT CHECKED, but names of test files alone are a plain count
     --max-files N    list at most N readers outside the diff per name (default 15); the rest are
                      counted as NOT CHECKED, so a long list is never silently cut
-                     (a name whose body or value alone changed skips --max-symbols; past N its rest is a plain count)
+                     (a name whose body or value alone changed skips --max-symbols; past N its rest is a plain
+                     count. A member that no keyword opens is often a common word: past N its readers are a
+                     count alone, and --symbol NAME with a higher N lists them)
     --tests PATH     replace the printed rule for test paths with the project's own entries, written
                      as in --plan (a trailing `/` covers a directory, `*?[` makes a pattern); a
                      project directory such as MyApp.Tests/ is a test path only this way
@@ -178,6 +181,198 @@ _DEFINITION = re.compile(
     rf"^\s*{_MODIFIERS}(?:def|class|function|func|fn|struct|enum|trait|interface|type)\s+"
     r"(?:\([^)]*\)\s*)?([^\W\d]\w*)"
 )
+
+
+class _Defined(NamedTuple):
+    """The definition that a line opens."""
+
+    name: str
+    end: int  # the column after the name
+    function: bool  # it takes parameters: what is defined inside it counts for it
+    keyword: bool  # a keyword opens it, not a modifier or its form alone
+
+
+class _Grammar(NamedTuple):
+    """How a language opens the members that no keyword opens. `opens` holds the modifiers that only a
+    member starts with, `beside` those that a local value or a type can start with too. `types`
+    finds the keywords of a type or a function, joined ones as one, and the name behind them, `marks`
+    what stands before the modifiers: attributes, annotations, decorators. The words of `never` stand
+    where a name does and are none."""
+
+    opens: frozenset[str]
+    beside: frozenset[str]
+    types: re.Pattern[str]
+    marks: re.Pattern[str]
+    never: frozenset[str]
+
+
+def _words(text: str) -> frozenset[str]:
+    return frozenset(text.split())
+
+
+_NAME = r"(?:[^\W\d]|\$)[\w$]*"
+_SCRIPT = _Grammar(
+    _words(
+        "public private protected static readonly abstract override declare accessor"
+    ),
+    _words("export default async get set"),
+    re.compile(
+        rf"(?:(?:class|interface|(?:const\s+)?enum|type|namespace|function)\s+|function\s*\*\s*)({_NAME})"
+    ),
+    re.compile(r"@[\w.]+(?:\([^()]*\))?\s*"),
+    _words("constructor function global extends"),
+)
+_CSHARP = _Grammar(
+    _words(
+        "public private protected internal static readonly virtual override abstract sealed partial "
+        "extern volatile required event"
+    ),
+    frozenset(),
+    re.compile(
+        rf"(?:class|struct|interface|enum|record(?:\s+(?:class|struct))?)\s+({_NAME})"
+    ),
+    re.compile(r"\[[^\]]*\]\s*"),
+    _words("get set init this"),
+)
+_JAVA = _Grammar(
+    _words(
+        "public private protected static abstract synchronized native transient volatile default"
+    ),
+    _words("final strictfp sealed non-sealed"),
+    re.compile(rf"(?:class|interface|enum|record|@interface)\s+({_NAME})"),
+    re.compile(r"@(?!interface\b)[\w.]+(?:\([^()]*\))?\s*"),
+    frozenset(),
+)
+_KOTLIN = _Grammar(
+    _words("public private protected internal open override abstract lateinit const"),
+    _words(
+        "final sealed data enum inner value annotation companion suspend inline tailrec operator infix "
+        "external expect actual"
+    ),
+    re.compile(rf"(?:class|interface|object|typealias|fun\s+interface)\s+({_NAME})"),
+    re.compile(r"@(?:\w+:)?[\w.]+(?:\([^()]*\))?\s*"),
+    frozenset(),
+)
+# The other languages of `_CODE_EXTENSIONS` open each member with a keyword of `_DEFINITION`.
+_GRAMMARS: dict[str, _Grammar] = {
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"), _SCRIPT),
+    ".cs": _CSHARP,
+    ".java": _JAVA,
+    ".kt": _KOTLIN,
+}
+# Words that open a statement and stand before a `(` as a method's name does.
+_NO_NAME = _words("if for while switch catch with return")
+_MODIFIER = re.compile(r"([a-z-]+)\s+")
+_TOKEN = re.compile(rf"{_NAME}|=>|->|\S")
+_KOTLIN_VALUE = re.compile(
+    rf"(?:val|var)\s+(?:<[^=:({{]*>\s*)?(?:[\w<>?, ]*\.)?({_NAME})"
+)
+_METHOD = re.compile(rf"\*?\s*#?({_NAME})\s*(?:<[^()]*>)?\s*(?=\()")
+_VALUE = re.compile(rf"(?:(?:const|let|var)\s+)?({_NAME})\s*(?=[:=])")
+_GIVES = re.compile(r"(?<![=!<>])=(?![=>])")
+_FUNCTION = re.compile(
+    rf"\s*(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?(?:(?P<open>\()|{_NAME}\s*=>))"
+)
+
+
+def _word_before_sign(
+    text: str, at: int, whole_line: bool
+) -> tuple[str, int, bool] | None:
+    """The word right before the first bracket, sign or colon from `at` on, the column after it, and
+    whether that sign is `(`. What stands in `<...>` or `[...]` is part of a type, and so is a `(...)`
+    that no word stands before. With `whole_line` the end of the line counts as a sign after two words,
+    a type and a name: C# puts the brace on the next line."""
+    depth, words, name, end, near = 0, 0, "", 0, False
+    for token in _TOKEN.finditer(text, at):
+        sign = token[0]
+        if depth:
+            depth += (sign in ("<", "(", "[")) - (sign in (">", ")", "]"))
+        elif sign in ("<", "[") or (sign == "(" and not words):
+            depth = 1
+        elif sign in ("(", "{", "=", "=>", "->", ";", ":"):
+            return (name, end, sign == "(") if near else None
+        elif re.match(_NAME, sign):
+            if sign == "operator":
+                return None
+            words, name, end, near = words + 1, sign, token.end(), True
+        elif sign not in ("?", "!", "*"):
+            near = False
+    return (name, end, False) if near and whole_line and words > 1 else None
+
+
+def _closing(text: str, at: int) -> int:
+    """The column at which the parenthesis at `at` closes on this line, or -1."""
+    depth = 0
+    for found in re.compile(r"[()]").finditer(text, at):
+        depth += 1 if found[0] == "(" else -1
+        if not depth:
+            return found.start()
+    return -1
+
+
+def _script_function(text: str, at: int, before: set[str]) -> tuple[str, int] | None:
+    """The name, and the column after it, of a method with no modifier or of a function given to a name,
+    in TypeScript or JavaScript. A call looks like a method until its line ends: only a method's
+    parentheses are followed by `{`, with a type between them or none."""
+    if method := _METHOD.match(text, at):
+        close = _closing(text, method.end())
+        rest = text[close + 1 :].strip() if close >= 0 else ""
+        body = rest == "{" or (rest.startswith(":") and rest.endswith("{"))
+        if body or before & {"async", "get", "set"}:
+            return method[1], method.end(1)
+    given = _VALUE.match(text, at)
+    value = _GIVES.search(text, given.end()) if given else None
+    head = _FUNCTION.match(text, value.end()) if value else None
+    if given and head:
+        close = _closing(text, head.start("open")) if head["open"] else -1
+        # A `(` that this line leaves open has the parameters below it.
+        if close < 0 or re.match(r"\s*(?::.*)?=>", text[close + 1 :]):
+            return given[1], given.end(1)
+    return None
+
+
+def _member(text: str, grammar: _Grammar) -> _Defined | None:
+    """What a line defines in a language of `_GRAMMARS`: after a keyword of a type or a function, else
+    after a modifier that only a member starts with, else, in a script, by its form."""
+    at = len(text) - len(text.lstrip())
+    while mark := grammar.marks.match(text, at):
+        at = mark.end()
+    opens, before = False, set[str]()
+    typed = grammar.types.match(text, at)
+    while not typed and (word := _MODIFIER.match(text, at)):
+        if word[1] not in grammar.opens and word[1] not in grammar.beside:
+            break
+        opens = opens or word[1] in grammar.opens
+        before.add(word[1])
+        at = word.end()
+        typed = grammar.types.match(text, at)
+    if typed:
+        return _Defined(typed[1], typed.end(1), typed[0].startswith("function"), True)
+    if grammar is _KOTLIN:
+        if re.compile(r"fun\s").match(text, at):
+            found = _word_before_sign(text, at + 3, False)
+            return _Defined(*found, True) if found and found[2] else None
+        value = _KOTLIN_VALUE.match(text, at) if opens else None
+        return _Defined(value[1], value.end(1), False, False) if value else None
+    if opens and (found := _word_before_sign(text, at, grammar is _CSHARP)):
+        return _Defined(*found, False)
+    if grammar is _SCRIPT and (made := _script_function(text, at, before)):
+        return _Defined(*made, True, False)
+    return None
+
+
+def _defined(text: str, suffix: str) -> _Defined | None:
+    """The definition that a line of a code file opens. `suffix` is the file's, in small letters."""
+    grammar = _GRAMMARS.get(suffix)
+    found = _member(text, grammar) if grammar else None
+    if found is None and (line := _DEFINITION.match(text)):
+        function = re.search(r"\b(?:def|fn|func|function) ", line[0]) is not None
+        found = _Defined(line[1], line.end(1), function, True)
+    if found and grammar and (found.name in _NO_NAME or found.name in grammar.never):
+        return None
+    return found
+
+
 # The name, or the list of names (`A, B = 1, 2`), that a line at the left edge gives a value.
 _ASSIGNMENT = re.compile(
     rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[^\W\d]\w*\s*[,=]\s*)*[^\W\d]\w*)\s*(?::[^=]+)?=(?![=>])"
@@ -1172,23 +1367,27 @@ def _in_any(entry: str, paths: list[str]) -> bool:
     return any(_covers(entry, path) for path in paths)
 
 
-def _definition(text: str, path: str) -> str | None:
-    if Path(path).suffix.lower() not in _CODE_EXTENSIONS:
-        return None
-    found = _DEFINITION.match(text)
-    return found.group(1) if found else None
+def _definition(text: str, path: str) -> _Defined | None:
+    suffix = Path(path).suffix.lower()
+    return _defined(text, suffix) if suffix in _CODE_EXTENSIONS else None
 
 
-def _closing_line(lines: list[str], number: int, column: int) -> int | None:
-    """The line on which the parentheses counted from `column` of line `number` balance, or None
-    when another definition line or the end of the file comes first. A parenthesis in a string or
-    a comment is counted like any other."""
+def _closing_line(
+    lines: list[str], number: int, opener: _Defined, suffix: str
+) -> int | None:
+    """The line on which the parentheses counted from the name of `opener` on line `number` balance, or
+    None when another definition line or the end of the file comes first. A field is no such line,
+    because among the parameters of a constructor one can be a field too, unless `opener` is a field
+    itself: a lone parenthesis in the text of each of many fields would be read on to the file's end.
+    A parenthesis in a string or a comment is counted like any other."""
     depth = 0
+    field = not (opener.keyword or opener.function)
     for at in range(number, len(lines) + 1):
         text = lines[at - 1]
-        if at > number and _DEFINITION.match(text):
+        other = _defined(text, suffix) if at > number else None
+        if other and (field or other.keyword or other.function):
             return None
-        for char in text[column if at == number else 0 :]:
+        for char in text[opener.end if at == number else 0 :]:
             if char in "()":
                 depth += 1 if char == "(" else -1
                 if not depth:
@@ -1196,18 +1395,18 @@ def _closing_line(lines: list[str], number: int, column: int) -> int | None:
     return None
 
 
-def _signature_spans(text: str) -> list[tuple[int, int, str]]:
-    """(first line, last line, name) of each definition whose parentheses open on its own line,
+def _signature_spans(text: str, suffix: str) -> list[tuple[int, int, _Defined]]:
+    """(first line, last line, definition) of each definition whose parentheses open on its own line,
     after the name, and close on a later line."""
     lines = text.split("\n")
-    spans: list[tuple[int, int, str]] = []
+    spans: list[tuple[int, int, _Defined]] = []
     for number, line in enumerate(lines, start=1):
-        found = _DEFINITION.match(line)
-        if found is None or "(" not in line[found.end(1) :]:
+        found = _defined(line, suffix)
+        if found is None or "(" not in line[found.end :]:
             continue
-        last = _closing_line(lines, number, found.end(1))
+        last = _closing_line(lines, number, found, suffix)
         if last is not None and last > number:
-            spans.append((number, last, found.group(1)))
+            spans.append((number, last, found))
     return spans
 
 
@@ -1233,9 +1432,12 @@ def _inside_python(data: bytes, numbers: set[int], old: bool) -> set[str]:
     return names
 
 
-def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set[str]:
+def _changed_inside(
+    path: str, data: bytes, numbers: set[int], old: bool
+) -> dict[str, bool]:
     """The definitions and left-edge assignments around the lines `numbers` of one version of a file
-    whose own line did not change, and in the old version each left-edge name such a line sets.
+    whose own line did not change, and in the old version each left-edge name such a line sets. False
+    beside a name says that a member has it which no keyword opens.
     Outside Python they are read by indentation: git's hunk header names a class for its method.
     So is a Python file its parser cannot read, or would number unlike git, whose lines these are."""
     lines = data.decode("utf-8", "replace").split("\n")
@@ -1252,31 +1454,38 @@ def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set
             )
         else:
             try:
-                return _inside_python(data, numbers, old)
+                return dict.fromkeys(_inside_python(data, numbers, old), True)
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 pass
         print(
             f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
         )
-    names: set[str] = set()
-    around: list[tuple[int, re.Match[str]]] = []
+    names: dict[str, bool] = {}
+    suffix = Path(path).suffix.lower()
+    around: list[tuple[int, dict[str, bool], bool]] = []
     for number, line in enumerate(lines, start=1):
         indent = len(line) - len(line.lstrip())
         if line.strip() and line[indent] not in ")]}{":
             around = [outer for outer in around if outer[0] < indent]
-        nested = any(re.search(r"\b(def|fn|func|function) ", o[0]) for _, o in around)
-        found = None if nested else _DEFINITION.match(line) or _ASSIGNMENT.match(line)
-        if found and (number not in numbers or (old and found.re is _ASSIGNMENT)):
-            around.append((indent, found))
+        if not any(function for _, _, function in around):
+            found = _defined(line, suffix)
+            given = None if found else _ASSIGNMENT.match(line)
+            if found and number not in numbers:
+                around.append((indent, {found.name: found.keyword}, found.function))
+            elif given and (old or number not in numbers):
+                held = dict.fromkeys(re.findall(r"\w+", given[1]), True)
+                around.append((indent, held, False))
         if number in numbers:
-            names.update(re.findall(r"\w+", " ".join(outer[1] for _, outer in around)))
+            for _, held, _ in around:
+                for name, keyed in held.items():
+                    names[name] = keyed or names.get(name, False)
     return names
 
 
 def _continued_signatures(
-    root: Path, base: str, diff: str, keep: set[str], inside: set[str]
-) -> set[tuple[str, str]]:
-    """Names whose signature a changed continuation line changes, each with its path: a removed or
+    root: Path, base: str, diff: str, keep: set[str], inside: dict[str, bool]
+) -> set[tuple[_Defined, str]]:
+    """Definitions whose signature a changed continuation line changes, each with its path: a removed or
     added line inside the parentheses that an unchanged definition line opens, read in the version
     the line belongs to (the base's blob for a removed line, the working tree's file for an added
     one)."""
@@ -1286,7 +1495,7 @@ def _continued_signatures(
             old, new = hunk.old_line, hunk.new_line
             changed[(hunk.path, "removed")].update(range(old, old + len(hunk.removed)))
             changed[(hunk.path, "added")].update(range(new, new + len(hunk.added)))
-    names: set[tuple[str, str]] = set()
+    names: set[tuple[_Defined, str]] = set()
     for (path, side), numbers in changed.items():
         if not numbers:
             continue
@@ -1294,10 +1503,16 @@ def _continued_signatures(
             data = _git(root, "cat-file", "blob", f"{base}:{path}", ok=(0, 128))
         else:
             data = (root / path).read_bytes() if _holds_lines(root / path) else b""
-        inside |= _changed_inside(path, data, numbers, side == "removed")
-        for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
+        for name, keyed in _changed_inside(
+            path, data, numbers, side == "removed"
+        ).items():
+            inside[name] = keyed or inside.get(name, False)
+        suffix = Path(path).suffix.lower()
+        for first, last, found in _signature_spans(
+            data.decode("utf-8", "replace"), suffix
+        ):
             if first not in numbers and any(first < n <= last for n in numbers):
-                names.add((name, path))
+                names.add((found, path))
     return names
 
 
@@ -1328,31 +1543,52 @@ def _code_diff(root: Path, base: str) -> str:
     ).decode("utf-8", "replace")
 
 
+class _Derived(NamedTuple):
+    """The names section 3 derives. `sides` holds them in the order to search them, each with the sides
+    of the diff that hold it, `skipped` those that the skip rule dropped, `tested` those that only test
+    files give. `loose` are the names that no keyword opens anywhere in the change, those of a changed
+    body included."""
+
+    sides: dict[str, set[str]]
+    skipped: set[str]
+    tested: set[str]
+    loose: set[str]
+
+
 def _derive_symbols(
     root: Path,
     base: str,
     untracked: list[str],
     keep: set[str],
-    inside: set[str],
+    inside: dict[str, bool],
     marked: set[str],
-) -> tuple[dict[str, set[str]], set[str]]:
+    tests: set[str],
+) -> _Derived:
     """Names a definition line adds or removes in a path of `keep` (the changed set), names whose
     signature a changed continuation line changes (both sides, so "signature changed"), and the
     names the skip rule dropped. Fills `inside` with what `_changed_inside` reads.
-    The names come in the order to search them: by name, those that only a file of `marked` (one
-    git shows as binary) gives after all the others, so that a large generated file pushes no
-    other name past --max-symbols."""
+    They are searched by name, those that no keyword opens after the others, then those that only a file
+    of `tests` gives, and those that only a file of `marked` (one git shows as binary) gives after all
+    of them, so that neither a test's long names nor a large generated file push another name past
+    --max-symbols."""
     seen: dict[str, set[str]] = {}
     skipped: set[str] = set()
     unmarked: set[str] = set()
+    untested: set[str] = set()
+    keyed: set[str] = set()
 
-    def note(name: str, side: str, path: str) -> None:
+    def note(found: _Defined, side: str, path: str) -> None:
+        name = found.name
         if _SKIPPED.fullmatch(name):
             skipped.add(name)
             return
         seen.setdefault(name, set()).add(side)
         if path not in marked:
             unmarked.add(name)
+        if path not in tests:
+            untested.add(name)
+        if found.keyword:
+            keyed.add(name)
 
     diff = _code_diff(root, base)
     current, in_header = "", False
@@ -1366,32 +1602,43 @@ def _derive_symbols(
         elif line.startswith("@@"):
             in_header = False
         elif not in_header and line[:1] in ("+", "-") and current in keep:
-            name = _definition(line[1:], current)
-            if name:
-                note(name, "added" if line[0] == "+" else "removed", current)
+            found = _definition(line[1:], current)
+            if found:
+                note(found, "added" if line[0] == "+" else "removed", current)
     # A formatter splits a long signature one parameter per line, so a parameter added there
     # changes no definition line; its function still has a changed signature.
-    for name, path in _continued_signatures(root, base, diff, keep, inside):
-        note(name, "added", path)
-        note(name, "removed", path)
+    for found, path in _continued_signatures(root, base, diff, keep, inside):
+        note(found, "added", path)
+        note(found, "removed", path)
     for path in untracked:
         file = root / path
         if Path(path).suffix.lower() in _CODE_EXTENSIONS and _holds_lines(file):
             for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
-                name = _definition(line, path)
-                if name:
-                    note(name, "added", path)
-    order = sorted(seen, key=lambda name: (name not in unmarked, name))
-    return {name: seen[name] for name in order}, skipped
+                found = _definition(line, path)
+                if found:
+                    note(found, "added", path)
+    keyed.update(name for name, opened in inside.items() if opened)
+    loose = (seen.keys() | inside.keys()) - keyed
+    tested = seen.keys() - untested
+    order = sorted(
+        seen,
+        key=lambda name: (name not in unmarked, name in tested, name in loose, name),
+    )
+    sides = {name: seen[name] for name in order}
+    return _Derived(sides, skipped, tested, loose)
 
 
 # One line of `git grep -n -z`: the name, which can hold a line break, the number and the text.
-_HIT = re.compile(r"([^\0]+)\0(\d+)\0[^\n]*\n?")
+_HIT = re.compile(r"([^\0]+)\0(\d+)\0([^\n]*)\n?")
+# How many names one search asks for: starting git costs as much as the search, and a line that holds a
+# common word costs as much as the names asked for.
+_NAMES_A_SEARCH = 30
 
 
 def _search(
-    root: Path, name: str, roots: list[str], whole_word: bool
-) -> dict[str, list[int]]:
+    root: Path, names: list[str], roots: list[str], whole_word: bool
+) -> list[tuple[str, int, str]]:
+    """The path, the number and the text of each line that holds one of the names."""
     command = [
         "grep",
         "--no-color",  # `color.ui=always` would put codes into the names and numbers read below
@@ -1401,20 +1648,40 @@ def _search(
         "-I",
         "-F",
         *(["-w"] if whole_word else []),
-        "-e",
-        name,
+        *(part for name in names for part in ("-e", name)),
         "--",
         *roots,
     ]
-    hits: dict[str, list[int]] = {}
     found = _git(root, *command, ok=(0, 1)).decode("utf-8", "replace")
-    for path, number in _HIT.findall(found):
-        hits.setdefault(path, []).append(int(number))
-    return hits
+    return [(path, int(number), text) for path, number, text in _HIT.findall(found)]
 
 
 def _is_code(path: str) -> bool:
     return Path(path).suffix.lower() in _CODE_EXTENSIONS
+
+
+def _search_words(
+    root: Path, names: list[str], roots: list[str]
+) -> dict[str, dict[str, list[int]]]:
+    """For each name the lines that hold it as a word, by code file. Git finds the lines for many names
+    at once; which of them a line holds is told here by git's own rule for a word: beside it stands no
+    ASCII letter, digit or `_`."""
+    hits: dict[str, dict[str, list[int]]] = {name: {} for name in names}
+    for start in range(0, len(names), _NAMES_A_SEARCH):
+        part = names[start : start + _NAMES_A_SEARCH]
+        plain = {name for name in part if re.fullmatch(r"[A-Za-z0-9_]+", name)}
+        other = {
+            name: re.compile(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])")
+            for name in part
+            if name not in plain
+        }
+        for path, number, text in _search(root, part, roots, whole_word=True):
+            if _is_code(path):
+                held = plain.intersection(re.findall(r"[A-Za-z0-9_]+", text))
+                held.update(name for name, word in other.items() if word.search(text))
+                for name in held:
+                    hits[name].setdefault(path, []).append(number)
+    return hits
 
 
 def _code_pathspecs(roots: list[str]) -> list[str]:
@@ -1648,6 +1915,11 @@ def _is_test_path(path: str, entries: list[str] | None) -> bool:
     )
 
 
+def _test_rule(root: Path, given: list[str] | None) -> list[str] | None:
+    """The --tests entries as git lists them, or None, which stands for the printed rule."""
+    return None if given is None else [_as_listed(root, entry) for entry in given]
+
+
 def _is_assertion(text: str, tokens: list[str]) -> bool:
     line = text.strip()
     if not line or line.startswith(_COMMENT_STARTS):
@@ -1835,11 +2107,7 @@ def _test_changes(
     each hunk that removes or changes an assertion in an edited test or a shared test helper.
     `entries` is the plan read in main() (None when there is none or it was unreadable), and
     `outside` the changed paths it does not cover (None unless the plan is in effect)."""
-    rule: list[str] | None = (
-        None
-        if args.tests is None
-        else [_as_listed(root, entry) for entry in args.tests]
-    )
+    rule = _test_rule(root, args.tests)
     tokens: list[str] = args.assertion
     print(
         "test paths: "
@@ -2048,7 +2316,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--symbol", action="append", default=[])
     parser.add_argument("--roots", nargs="+", default=["."], type=_entry, action=_Once)
     parser.add_argument("--matrix", action=_Once)
-    parser.add_argument("--max-symbols", type=int, default=30, action=_Once)
+    parser.add_argument("--max-symbols", type=int, default=150, action=_Once)
     parser.add_argument("--max-files", type=int, default=15, action=_Once)
     parser.add_argument("--tests", nargs="+", type=_entry, action=_Once)
     parser.add_argument("--assertion", action="append", default=[], type=_token)
@@ -2415,20 +2683,22 @@ def main(argv: list[str] | None = None) -> int:
                     )
 
     report.open(3, "Dependents of changed and given names")
-    derived: dict[str, set[str]] = {}
-    skipped: set[str] = set()
-    inside: set[str] = set()
+    derived = _Derived({}, set(), set(), set())
+    inside: dict[str, bool] = {}
     # An untracked file is read from disk whatever git would show of it.
     marked = {path for path, count in counts.items() if count[0] == "-"} - set(untracked)
+    rule = _test_rule(root, args.tests)
+    tests = {path for path in changed_set if _is_test_path(path, rule)}
     try:
-        derived, skipped = _derive_symbols(
-            root, args.base, untracked, changed_set, inside, marked
+        derived = _derive_symbols(
+            root, args.base, untracked, changed_set, inside, marked, tests
         )
     except _GitError as exc:
         report.fail(f"dependents: the diff could not be read ({exc})")
+    skipped = derived.skipped
     labels = {
         name: "signature changed" if sides == {"added", "removed"} else sorted(sides)[0]
-        for name, sides in derived.items()
+        for name, sides in derived.sides.items()
     }
     given = [name for name in dict.fromkeys(args.symbol) if name not in labels]
     # Every name given with --symbol is searched first, one the diff also derives included, so
@@ -2488,22 +2758,31 @@ def main(argv: list[str] | None = None) -> int:
     beside = {n for n in inside if labels.get(n, "added") == "added"} - set(args.symbol)
     named = sorted(n for n in beside - labels.keys() if not _SKIPPED.fullmatch(n))
     quiet: list[str] = []
-    for name in names[: max(args.max_symbols, 0)] + named:
+    searched = names[: max(args.max_symbols, 0)] + named
+    asked = [name for name in searched if name not in args.symbol]
+    as_words: dict[str, dict[str, list[int]]] = {}
+    try:
+        as_words = _search_words(root, asked, code_specs)
+    except _GitError as exc:
+        fail = report.fail if labels.keys() & set(asked) else print
+        fail(f"dependents: the search for {len(asked)} derived name(s) failed ({exc})")
+    # A property is often a word that half the code holds, so past the cap the first files of a name that
+    # no keyword opens are any files. It gives its count alone, and ends no run with exit 2.
+    common = derived.loose - set(args.symbol)
+    for name in searched:
         label = labels.get(name, _INSIDE if name in beside else "given")
         everywhere = name in args.symbol
-        try:
-            hits = _search(
-                root,
-                name,
-                roots if everywhere else code_specs,
-                whole_word=not everywhere,
-            )
-        except _GitError as exc:
-            fail = print if label == _INSIDE else report.fail
-            fail(f"dependents: the search for {name} failed ({exc})")
+        hits: dict[str, list[int]] | None = as_words.get(name)
+        if everywhere:
+            hits = {}
+            try:
+                for path, number, _ in _search(root, [name], roots, whole_word=False):
+                    hits.setdefault(path, []).append(number)
+            except _GitError as exc:
+                report.fail(f"dependents: the search for {name} failed ({exc})")
+                continue
+        if hits is None:
             continue
-        if not everywhere:
-            hits = {path: lines for path, lines in hits.items() if _is_code(path)}
         outside_diff = sorted(path for path in hits if path not in changed_set)
         if label == _INSIDE and not outside_diff:
             quiet.append(name)
@@ -2513,20 +2792,32 @@ def main(argv: list[str] | None = None) -> int:
             f"{len(outside_diff)} outside the changed set"
         )
         if label != "added" or everywhere or name in beside:
+            more = len(outside_diff) - args.max_files
+            if more > 0 and name in common:
+                print(
+                    f"dependents: {name}: {len(outside_diff)} outside file(s) not listed (over --max-files "
+                    f"{args.max_files}): no keyword opens this name, which can be a common word; "
+                    f"--symbol {name} with a higher --max-files lists them"
+                )
+                continue
             for path in outside_diff[: max(args.max_files, 0)]:
                 print(f"  UNKNOWN\t{path}\t{len(hits[path])} hit(s)")
-            if len(outside_diff) > args.max_files:
+            if more > 0:
                 (print if name in beside else report.fail)(
-                    f"dependents: {name}: {len(outside_diff) - args.max_files} more outside file(s) "
-                    f"not listed (--max-files {args.max_files})"
+                    f"dependents: {name}: {more} more outside file(s) not listed (--max-files {args.max_files})"
                 )
         if not hits:
             surface = scope_all if everywhere else scope_code
             print(f"  none found over {surface} files in scope")
-    rest = names[max(args.max_symbols, 0) :]
+    left = names[max(args.max_symbols, 0) :]
+    of_tests = [x for x in left if x in derived.tested and x not in args.symbol]
+    rest = [name for name in left if name not in of_tests]
+    cut = f"not searched (over --max-symbols {args.max_symbols})"
     if rest:
-        report.fail(
-            f"dependents: {len(rest)} symbol(s) not searched (over --max-symbols {args.max_symbols}): {', '.join(rest[:8])}"
+        report.fail(f"dependents: {len(rest)} symbol(s) {cut}: {', '.join(rest[:8])}")
+    if of_tests:
+        print(
+            f"dependents: {len(of_tests)} symbol(s) that only test files give {cut}: {', '.join(of_tests[:8])}"
         )
     listing = ("ls-files", "-zoi", "--exclude-standard")
     # `.git`, which git never lists: a root deep in another repository alone makes git fail.
@@ -2550,7 +2841,7 @@ def main(argv: list[str] | None = None) -> int:
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), among others a function whose decorator alone changed, "
-        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
+        "a field, an enum's member or a method with no modifier, a constant typed with no colon, changed by `+=`, or whose name holds a combining mark or stands in brackets or beside a starred name or an attribute, "
         "or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
@@ -2561,7 +2852,9 @@ def main(argv: list[str] | None = None) -> int:
         "config-driven wiring are invisible to it) and a common name over-counts. Derived names come only from "
         "definition lines and from changed lines inside the parentheses a definition line opens after its name "
         "(a parenthesis in a string or a comment is counted; a decorator and a parameter list that opens on a "
-        "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files; a name given with --symbol is searched in every "
+        "later line are not seen, and a name is read up to its first combining mark), and are searched only in code files. In TypeScript, JavaScript, C#, Java and "
+        "Kotlin a member that no keyword opens is read by its modifier, in the first two a function also by its form: a field, an enum's member or a method with no modifier is not "
+        "seen, nor is a script's method whose parameters begin on the next line or whose line goes on behind its `{`; pass each with --symbol. A name given with --symbol is searched in every "
         "file as a fixed string, so add a flag, a key or a message that way. An added name prints counts only: "
         "nothing written earlier can have read a name that did not exist, so its outside hits are collisions "
         "(list them with --symbol NAME). Record each UNKNOWN as checked and unaffected, checked and updated, "
