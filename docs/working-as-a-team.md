@@ -435,7 +435,7 @@ branch that the service's remote named `origin` calls its default.
 | `yes, not noted` | cloned here, and git wrote down no such fetch, as in a clone just made | none; the next `git fetch origin` there sets the day |
 | `yes` alone | cloned here, and the kit read no shared branch: the services lie in a monorepo, this one has no `origin`, or something else stopped it | none; when it is neither of the first two, run the same command without `--view`: the line it prints for that service gives the reason |
 | `no` in the last column | the kit found no clone under this name directly in the team folder. One may still be on your machine, for example in a folder below, behind a link, under a name with other capitals, or under another name when the row has no clone URL or the service has two rows. It says nothing about your teammates | none, unless you need the code; then look for such a clone before you make one |
-| `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it |
+| `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it. Look first for a Compose file in it that sets no project name: its data volume hangs on the old folder name, and the service would start with an empty database |
 | `not known` in the last column | the kit could not list the services on your machine, or the command was given the specs repository and the services lie in the folder above it; a line below the table says which | follow that line |
 
 **When a service stays `changed`,** its row may be out of date. Your agent can bring it up to date; ask:

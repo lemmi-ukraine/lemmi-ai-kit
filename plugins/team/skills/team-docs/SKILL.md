@@ -68,7 +68,8 @@ service counts as not checked: say which of the two, and give the member these c
 `git remote set-branches --add origin "*"` (only if the clone is bare or follows one branch), then `git fetch origin`, then
 `git remote set-head origin --auto`. Read only services that the status in step 1 calls `present`, or `present`
 with another remote or none: in an empty folder git would answer for the team project around it. One that the status finds in a
-folder of another name counts as not checked until the member renames that folder. **In a monorepo** the status lists no
+folder of another name counts as not checked until the member renames that folder, after a look for a Compose file in it that sets no
+project name, because its data volume hangs on the old folder name. **In a monorepo** the status lists no
 service: each service folder that the team map names counts, and its `<main>` is the team project's.
 
 When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and reading fetches the

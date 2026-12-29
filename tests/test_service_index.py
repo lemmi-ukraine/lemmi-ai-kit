@@ -15211,8 +15211,9 @@ def test_no_add_flag_is_printed_that_would_fail_or_that_a_shell_would_read(
 ) -> None:
     """A git folder with no row whose name no table cell can hold, or holds a character some
     shell reads inside double quotes: the dry run and the write name the reason and the way out,
-    print no `--add`, and exit 0. The control, a name with a space and signs no shell reads
-    there, keeps its flag."""
+    a rename with a warning about the data volume that hangs on the old name, print no `--add`,
+    and exit 0. The control, a name with a space and signs no shell reads there, keeps its
+    flag."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     stray_added(ws, name)
     for flags in ((), ("--write",)):
@@ -15222,7 +15223,8 @@ def test_no_add_flag_is_printed_that_would_fail_or_that_a_shell_would_read(
         if said is None:
             assert line.endswith(f'--add "{name}"'), line
         else:
-            assert said in line and line.endswith("; rename the folder"), line
+            assert said in line and "; rename the folder" in line, line
+            assert "Compose file" in line and "data volume" in line, line
             assert "--add" not in line
 
 

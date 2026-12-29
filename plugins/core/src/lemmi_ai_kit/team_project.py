@@ -226,6 +226,14 @@ LOCAL_ONLY_FOLDERS = (
     "consolidation-gates",
 )
 
+# What stands beside every advice of this module to rename a folder that can hold a service. Docker
+# Compose names a project after its folder when nothing else names it, and each volume after the
+# project, so under the new name a service starts with a new, empty volume.
+COMPOSE_FIRST = (
+    "first look there for a Compose file that sets no project name, because its data volume "
+    "hangs on the old folder name"
+)
+
 # Where the kit is published, and the marketplace name its packs install from.
 KIT_REPOSITORY = "lemmi-ukraine/lemmi-ai-kit"
 MARKETPLACE = "lemmi"
@@ -1468,7 +1476,7 @@ def judge_services(
                     ServiceState.OTHER_FOLDER,
                     f"{', '.join(map(_named, held))}: a clone of its address; rename "
                     f"{'it' if len(held) == 1 else 'one of them'} to {row.service}, the name "
-                    "the kit finds the service by",
+                    f"the kit finds the service by; {COMPOSE_FIRST}",
                 )
         judged.append(service)
     return judged
@@ -3443,7 +3451,7 @@ def where(start: Path) -> Outcome:
             return Outcome(
                 (
                     f"could not measure: the path {path} holds a character that does not print, "
-                    "such as a line break; rename that folder",
+                    f"such as a line break; rename that folder; {COMPOSE_FIRST}",
                     "where: could not measure",
                 ),
                 2,

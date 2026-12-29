@@ -368,10 +368,11 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
 ) -> None:
     """The team-status-repairs task: billing's clone sits in `billing-work`, whose address is
     the row's written another way. `status` names that folder and prints no clone command, which
-    would make a second copy. A second such clone is named too and none is picked. The controls,
-    each still `missing` with its command: a folder of another address, one another row names,
-    here in another letter case, a link to a clone, and a worktree, whose address is not read. The
-    folders are only read."""
+    would make a second copy. A second such clone is named too and none is picked. The line that
+    asks for a rename warns about the data volume that hangs on the old name. The controls, each
+    still `missing` with its command: a folder of another address, one another row names, here in
+    another letter case, a link to a clone, and a worktree, whose address is not read. The folders
+    are only read."""
     project = team(tmp_path, [(name, url(name)) for name in SERVICES])
     repository(project / "Orders", origin=url("billing"))
     repository(project / "billing-fork", origin="https://other.test/team/billing.git")
@@ -389,20 +390,23 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     )
     before = snapshot(held)
     one = cli(capsys, "status", project)
-    assert (
+    (line,) = [text for text in one.lines if text.startswith("billing: ")]
+    assert line.startswith(
         "billing: present, other folder: billing-work: a clone of its address; rename it to "
-        "billing, the name the kit finds the service by" in one.lines
+        "billing, the name the kit finds the service by"
     ), one.out
+    assert "Compose file" in line and "data volume" in line, line
     assert clone_commands(one) == [], one.out
     assert one.code == 1, one.out
     assert snapshot(held) == before
     repository(project / "billing-2", origin=url("billing"))
     two = cli(capsys, "status", project)
-    assert (
+    (line,) = [text for text in two.lines if text.startswith("billing: ")]
+    assert line.startswith(
         "billing: present, other folder: billing-2, billing-work: a clone of its address; "
         "rename one of them to billing, the name the kit finds the service by"
-        in two.lines
     ), two.out
+    assert "Compose file" in line and "data volume" in line, line
     assert clone_commands(two) == [], two.out
 
 

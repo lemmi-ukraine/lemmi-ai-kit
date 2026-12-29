@@ -6035,7 +6035,8 @@ def _filled_line(service: str, item: _Filled, root: Path) -> str:
 SHELL_READS_RE = re.compile(r'["$`\\!%]')
 SHELL_READS = (
     "its name holds a character that a shell reads inside double quotes, so no flag to paste is "
-    "printed; rename the folder"
+    "printed; rename the folder, but look first for a Compose file in it that sets no project "
+    "name: its data volume hangs on the old folder name"
 )
 
 
@@ -6072,7 +6073,8 @@ def _not_in_map(strays: Sequence[str]) -> list[str]:
         if not _cell_safe(name):
             what = (
                 "its folder name cannot be written into a table cell, so it can get no row; "
-                "rename the folder"
+                "rename the folder, but look first for a Compose file in it that sets no project "
+                "name: its data volume hangs on the old folder name"
             )
         elif SHELL_READS_RE.search(name):
             what = SHELL_READS

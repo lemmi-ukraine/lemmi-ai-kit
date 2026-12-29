@@ -747,7 +747,10 @@ writer's. So a write never takes one member's clone state for the team's:
   such a folder only while the service's own is missing. `--add` would give one service two rows, so
   rename the folder to the service's name, or leave a second clone out of the map. Where the
   name cannot stand in a table cell, or holds a character a shell reads inside double quotes, the run
-  prints the reason in place of the flag, `--accept` too: rename the folder. The first write takes every child, a worktree
+  prints the reason in place of the flag, `--accept` too: rename the folder. **Before you rename one, look
+  in it for a Compose file that sets no project name** (no `name:` at its top, no `COMPOSE_PROJECT_NAME`):
+  its data volume hangs on the old folder name, and under the new one the service starts with an empty
+  database. The first write takes every child, a worktree
   of a listed service and a member's personal clone too: move those out before it, or delete their
   rows after it. A row deleted from the map file stays out until a write names it with `--add`; in
   the old layout it comes back with the next write.
