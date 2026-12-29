@@ -29,8 +29,8 @@ repository with its HEAD, every branch and tag with its commit, every stash entr
 of each `--workspace` folder (a folder with no commit of its own, whose top-level files `check`
 compares by file time). `check` takes every scope from the record, never from the command line, and
 needs the current repository to be one of the recorded ones. A record is never replaced without
-`--force`, and `--force` is refused while the record shows changes since its start: a flag must not turn
-a full into a light.
+`--force`, and `--force` is refused while the record shows changes since its start, or while the system
+refuses to read it: a flag must not turn a full into a light.
 
 `check` lists the offenders, one line each, then ends with one line:
 
@@ -160,6 +160,43 @@ def find_program(name: str) -> str:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
+
+
+# A copy of the support CLI's `SWAP_WAITS`, `_last_write` and `swap_in` (lemmi_ai_kit.whole_file),
+# because a skill script imports only the standard library. tests/test_whole_file.py keeps them
+# equal.
+SWAP_WAITS = (0.02, 0.04, 0.08, 0.16)
+
+
+def _last_write(path: str | os.PathLike[str]) -> tuple[int, int] | None:
+    """The size and the time of the last write of the file at `path`; None where they cannot be
+    asked, as for a file that is not there."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_size, info.st_mtime_ns
+
+
+def swap_in(temporary: str | os.PathLike[str], dest: str | os.PathLike[str]) -> None:
+    """Put the finished file `temporary` in the place of `dest` with `os.replace`.
+
+    Windows refuses that while another program, an editor or a virus scanner for one, holds the
+    old file open, and such a hold is often over in a moment. So a `PermissionError` is tried again
+    after each pause in `SWAP_WAITS`, unless the old file was written to meanwhile: what another
+    program saved stays, and the refusal is raised as it is, as it is after the last try. Any other
+    error is raised at once.
+    """
+    before = _last_write(dest)
+    for wait in SWAP_WAITS:
+        try:
+            os.replace(temporary, dest)
+            return
+        except PermissionError:
+            time.sleep(wait)
+            if _last_write(dest) != before:
+                raise
+    os.replace(temporary, dest)
 
 
 def git(folder: Path, *args: str) -> bytes:
@@ -356,7 +393,9 @@ def start(args: argparse.Namespace) -> int:
     if target.exists() and args.force:
         try:
             existing = load(target, args.slug)
-        except Unmeasured:
+        except Unmeasured as error:
+            if isinstance(error.__cause__, PermissionError):
+                raise  # its changes were not checked, so --force does not replace it
             existing = None  # a record that cannot be read may be replaced
         if existing is not None and evaluate(existing, here):
             raise Unmeasured(
@@ -417,7 +456,7 @@ def start(args: argparse.Namespace) -> int:
             json.dump(record, stream, indent=2)
             stream.write("\n")
         if args.force:
-            os.replace(temporary, target)
+            swap_in(temporary, target)
         else:
             try:
                 os.link(temporary, target)

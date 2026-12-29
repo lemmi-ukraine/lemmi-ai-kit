@@ -8,22 +8,41 @@ in every writer of the kit that swaps a file in.
 
 from __future__ import annotations
 
+import ast
 import contextlib
+import datetime
 import errno
+import importlib.util
+import io
 import os
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import pytest
 
+from lemmi_ai_kit import usage_sweep
+from lemmi_ai_kit.usage_sweep import (
+    STATUS_NAME,
+    ExtractorRun,
+    RunState,
+    StatusReason,
+    SweepPlace,
+    run_extractor,
+    write_status,
+)
 from lemmi_ai_kit.whole_file import write_whole
 
 OLD = b"the old page\n"
 NEW = b"a line of the new page\n" * 100
+
+PACK = Path(__file__).resolve().parents[1] / "plugins" / "core"
+ORIGINAL = PACK / "src" / "lemmi_ai_kit" / "whole_file.py"
+# The script that runs on its own, so it holds a copy of the swap.
+REVIEW_WEIGHT = PACK / "skills" / "post-task-review" / "scripts" / "review_weight.py"
 
 # The writer is named on the command line: the one under test, or a write in place, which is the
 # control. The exit code is the error's number.
@@ -136,7 +155,50 @@ def _page_writer(root: Path, monkeypatch: pytest.MonkeyPatch) -> _Writer:
     return _Writer(path, write)
 
 
-WRITERS = {"page": _page_writer}
+def _status_writer(root: Path, monkeypatch: pytest.MonkeyPatch) -> _Writer:
+    """The usage sweep's status file, written once before."""
+    output = root / "output"
+    first = datetime.date(2026, 12, 1)
+    swept = (RunState.SWEPT, StatusReason.SWEPT)
+    assert write_status(output, first, first, *swept) is None
+
+    def write() -> str | None:
+        return write_status(output, first, first + datetime.timedelta(days=1), *swept)
+
+    return _Writer(output / STATUS_NAME, write)
+
+
+def _record_writer(root: Path, monkeypatch: pytest.MonkeyPatch) -> _Writer:
+    """`review_weight.py start --force` over a start record that shows no change, the script
+    loaded from its file and run in a repository of its own."""
+    spec = importlib.util.spec_from_file_location("review_weight", REVIEW_WEIGHT)
+    assert spec is not None and spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    main = cast(Callable[[list[str]], int], script.main)
+    repo = root / "repo"
+    repo.mkdir()
+    for words in (
+        ["init", "-q"],
+        ["config", "user.name", "fixture"],
+        ["config", "user.email", "fixture@example.invalid"],
+        ["commit", "-q", "--allow-empty", "-m", "base"],
+    ):
+        git = ["git", "-c", "commit.gpgsign=false", *words]
+        subprocess.run(git, cwd=repo, check=True, capture_output=True)
+    monkeypatch.chdir(repo)
+    assert main(["start", "--slug", "swap"]) == 0
+
+    def write() -> str | None:
+        told = io.StringIO()
+        with contextlib.redirect_stderr(told):
+            code = main(["start", "--slug", "swap", "--force"])
+        return None if code == 0 else told.getvalue()
+
+    return _Writer(repo / ".ai" / "tmp" / "review-starts" / "swap.json", write)
+
+
+WRITERS = {"page": _page_writer, "status": _status_writer, "record": _record_writer}
 
 
 @contextlib.contextmanager
@@ -145,10 +207,11 @@ def _held(
     monkeypatch: pytest.MonkeyPatch,
     let_go_after: float | None,
     save: str = "",
+    call: str = "replace",
 ) -> Generator[list[PermissionError]]:
     """`path` held by another process while the block runs, or, with `let_go_after`, until that
-    many seconds after the first swap the system refused. At that refusal the holder first saves
-    `save` into the file, when one is given. Yields the refusals."""
+    many seconds after the first `os.<call>` on it that the system refused. At that refusal the
+    holder first saves `save` into the file, when one is given. Yields the refusals."""
     holder = subprocess.Popen(
         [sys.executable, "-B", "-c", HOLDER, str(path)],
         stdin=subprocess.PIPE,
@@ -157,12 +220,12 @@ def _held(
     )
     assert holder.stdin is not None and holder.stdout is not None
     to_holder, from_holder = holder.stdin, holder.stdout
-    real = os.replace
+    real = cast(Callable[..., None], getattr(os, call))
     refused: list[PermissionError] = []
 
-    def replace(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
+    def noted(first: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         try:
-            real(source, target)
+            real(first, *args, **kwargs)
         except PermissionError as error:
             refused.append(error)
             if let_go_after is not None and len(refused) == 1:
@@ -175,9 +238,9 @@ def _held(
         assert holder.stdout.readline() == "held\n"
         with monkeypatch.context() as patched:
             # Replaces a function to prove a guard bites (AGENTS.md, Testing model): it passes
-            # every swap on and notes the refused ones, so a run in which the holder was not in
+            # every call on and notes the refused ones, so a run in which the holder was not in
             # the way cannot pass.
-            patched.setattr(os, "replace", replace)
+            patched.setattr(os, call, noted)
             yield refused
     finally:
         to_holder.close()
@@ -191,24 +254,26 @@ def _refuse(
     times: int,
     error: type[OSError] = PermissionError,
     save: str = "",
+    call: str = "replace",
 ) -> list[OSError]:
-    """Swaps onto `target` are refused the first `times` times and go through after. At the first
-    refusal `save` is written into the target, as by another program, when one is given. Returns
-    the list of refusals, which fills as they happen."""
-    real = os.replace
+    """`os.<call>` on `target` (a swap onto it, or its removal) is refused the first `times`
+    times and goes through after. At the first refusal `save` is written into the target, as by
+    another program, when one is given. Returns the refusals, which fill as they happen."""
+    real = cast(Callable[..., None], getattr(os, call))
     refused: list[OSError] = []
 
-    def replace(source: str | os.PathLike[str], to: str | os.PathLike[str]) -> None:
-        if Path(to).name == target.name and len(refused) < times:
+    def refusing(first: str | os.PathLike[str], *args: str, **kwargs: object) -> None:
+        onto = args[-1] if args else first
+        if Path(onto).name == target.name and len(refused) < times:
             if save and not refused:
                 target.write_text(save, encoding="utf-8")
-            refused.append(error(errno.EACCES, "the test refuses the swap"))
+            refused.append(error(errno.EACCES, "the test refuses the call"))
             raise refused[-1]
-        real(source, to)
+        real(first, *args, **kwargs)
 
     # Replaces a function to prove a guard bites (AGENTS.md, Testing model): no deterministic
-    # setup refuses a swap a chosen number of times on every system.
-    monkeypatch.setattr(os, "replace", replace)
+    # setup refuses a call a chosen number of times on every system.
+    monkeypatch.setattr(os, call, refusing)
     return refused
 
 
@@ -314,3 +379,91 @@ def test_only_a_permission_error_is_tried_again_and_never_for_long(
     assert (len(refused) > 1) is tried_again
     assert len(waits) == len(refused) - 1 and sum(waits) <= 1 / 3
     assert path.read_bytes() == OLD and os.listdir(tmp_path) == ["page.md"]
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        pytest.param(True, marks=_WINDOWS_ONLY, id="second-process"),
+        pytest.param(False, id="planted"),
+    ],
+)
+def test_a_sweep_waits_out_a_hold_on_its_old_status(
+    held: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before the extractor runs, the old status file is removed, and a hold of a moment there is
+    waited out as at the swap. The extractor is a stand-in that does nothing and exits 0."""
+    extractor = tmp_path / "extractor.py"
+    extractor.write_text("", encoding="utf-8")
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", extractor)
+    place = SweepPlace(tmp_path, tmp_path / "output", tmp_path, ".")
+    place.output.mkdir()
+    status = place.output / STATUS_NAME
+    status.write_bytes(OLD)
+    hold = (
+        _held(status, monkeypatch, let_go_after=0.1, call="unlink")
+        if held
+        else contextlib.nullcontext(_refuse(monkeypatch, status, 2, call="unlink"))
+    )
+    with hold as refused:
+        ran = run_extractor(tmp_path, place, [])
+    assert refused and ran == ExtractorRun(RunState.SWEPT) and not status.exists()
+
+
+@pytest.mark.parametrize("writer", WRITERS)
+def test_a_ctrl_c_in_a_pause_leaves_no_temporary_file(
+    writer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = WRITERS[writer](tmp_path, monkeypatch)
+    refused = _refuse(monkeypatch, case.target, times=1000)
+    pause = time.sleep
+
+    def interrupt(first: float, *args: object, **kwargs: object) -> None:
+        if refused:
+            raise KeyboardInterrupt
+        pause(first)
+
+    # Replaces a function to put a Ctrl-C into the pause: no setup delivers one there.
+    monkeypatch.setattr(time, "sleep", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        case.write()
+    assert os.listdir(case.target.parent) == [case.target.name]
+
+
+def test_force_leaves_a_record_it_may_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A record held so that it cannot be read cannot be checked for changes, so `--force` does
+    not replace it, even once the hold has ended."""
+    case = _record_writer(tmp_path, monkeypatch)
+    before = case.target.read_bytes()
+    read = Path.read_text
+
+    def refuse(first: Path, *args: str | None, **kwargs: str | None) -> str:
+        if first.name == case.target.name:
+            raise PermissionError(errno.EACCES, "the test refuses the read")
+        return read(first, *args, **kwargs)
+
+    # Replaces a function to prove a guard bites (AGENTS.md, Testing model): no setup refuses a
+    # read on every system.
+    monkeypatch.setattr(Path, "read_text", refuse)
+    said = case.write()
+    assert said is not None and "the test refuses the read" in said
+    assert case.target.read_bytes() == before
+
+
+def _definition(script: Path, name: str) -> str:
+    """The one top-level definition of `name` in `script`, as its syntax tree prints."""
+    found = [
+        node
+        for node in ast.parse(script.read_text(encoding="utf-8")).body
+        if (isinstance(node, ast.FunctionDef) and node.name == name)
+        or (isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == name)
+    ]
+    assert len(found) == 1, (script.name, name)
+    return ast.dump(found[0])
+
+
+@pytest.mark.parametrize("name", ["SWAP_WAITS", "_last_write", "swap_in"])
+def test_the_copy_in_the_standalone_script_is_the_original(name: str) -> None:
+    assert _definition(REVIEW_WEIGHT, name) == _definition(ORIGINAL, name)

@@ -46,6 +46,19 @@ def swap_in(temporary: str | os.PathLike[str], dest: str | os.PathLike[str]) -> 
     os.replace(temporary, dest)
 
 
+def remove_held(path: Path) -> None:
+    """Remove the file at `path` if there is one. A `PermissionError`, as Windows raises while
+    another program holds the file, is tried again after each pause in `SWAP_WAITS` and raised as
+    it is after the last try."""
+    for wait in SWAP_WAITS:
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(wait)
+    path.unlink(missing_ok=True)
+
+
 def write_whole(dest: Path, content: bytes) -> None:
     """Make `content` the bytes of the file `dest`, in a folder that exists. A link at `dest` is
     replaced, not followed: a caller that must keep it asks first.
