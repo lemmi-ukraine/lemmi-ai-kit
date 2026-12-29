@@ -225,9 +225,9 @@ re-reads everything before it on each turn, so in one measured run its six turns
 together: size a real run at about 2M tokens, and give that agent the answer to each stop in one
 message.
 
-Where a full run is too costly, run the skill read-only on a real input to its first stop for the
-person, where it would present its plan, with the spec out of the agent's reach so that the run tests
-the skill alone. Two such plan-only runs, after both reviews and a fix round, cost about 0.3M tokens
+When a complete run would cost too much, let the skill work read-only on real input up to its first
+stop, where it would show the person its plan, and keep the spec away from the agent so that only the
+skill is tested. Two such plan-only runs, after both reviews and a fix round, cost about 0.3M tokens
 each and listed 36 friction items together, 4 of them high for one skill (no procedure for a common
 case, a state its steps did not cover). A plan that matches the spec unprompted is evidence that the
 skill guides to it. Triage the items as below, and say in the Phase 9 summary that nothing after the
@@ -321,6 +321,6 @@ Should NOT trigger:
   spawning the content reviewer (Phase 6) — fixing structural issues first avoids
   the content reviewer flagging problems that are already addressed
 - **Respect approval gates**: Always wait for user confirmation at Phase 3 before building
-- **Validation is Phase 8** (mandatory for non-trivial skills): never skip the one real run, or, where
-  a full run is too costly, the plan-only run that Phase 8 describes — it is a numbered phase, not an
+- **Validation is Phase 8** (mandatory for non-trivial skills): never skip the one real run, or the
+  plan-only run of Phase 8 when a complete run would cost too much — it is a numbered phase, not an
   optional extra; only trivial pure-reference skills may skip it, explicitly.
