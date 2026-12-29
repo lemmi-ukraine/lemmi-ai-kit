@@ -22,7 +22,10 @@ description: >
 
 ### Step 1: Analyze the Changes
 
-Run `git diff --staged` (or `git diff` if nothing is staged) to understand:
+Run `git diff --staged`. When nothing is staged and a commit was asked for, stage this task's files by
+name (`git add -- <path> <path>`), never the whole tree (`git add -A`, `git add .`, `git commit -a`): that
+takes in what another session or the person left unfinished. Say which changed files stay out. When only
+the message was asked for, stage nothing and read `git diff -- <those paths>`. From the diff, understand:
 
 - What files were modified, added, or removed
 - The nature of the change (new feature, bug fix, refactor, docs, test, chore)

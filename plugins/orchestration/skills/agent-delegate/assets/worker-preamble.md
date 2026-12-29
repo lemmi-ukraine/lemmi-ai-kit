@@ -124,6 +124,18 @@ A script that plants a mutation in a file to fire a guard keeps the pristine cop
 and restores from it first on any start: a stop between a mutation and its restore leaves the
 mutation in the tree, and a patch cut from that tree would ship it.
 
+Before a script edits files that matter, or stops processes, let it show what it would do:
+
+- **On copies first.** Run it over copies and compare the counts with the ones you expect. It lists
+  every mismatch before its first write and writes once, at the end. Leave the checked copies beside
+  the hashes of the originals: after a stop your coordinator can still put them in place, and sees by
+  the hash when an original has changed meanwhile.
+- **A settings file is parsed before and after,** and only the values you named may differ.
+- **A script that stops processes runs once without its stop command** and prints its list: one process
+  you know to be yours must stand on it, and one that is older than your run must not.
+- **Encode first, write beside the target, then swap it in** (`os.replace`). A write straight into the
+  target empties the file before the new text is there. When the disk is full, rewrite nothing.
+
 ---
 
 ## 2 · Working tree
@@ -136,6 +148,18 @@ Assume this checkout is shared and that other sessions are writing to it right n
   Your return names it.
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
+- **In a checkout that others write to, run none of the four commands that throw away unsaved text:**
+  `git restore <path>`, `git checkout -- <path>`, `git reset --hard`, `git clean`. Not for an edit of your
+  own either: by then the file can hold a neighbour's lines, and git has no copy of what was never
+  committed. Take your edit back with a reverse patch of your own hunks (`git apply -R <patch>`), or
+  from the copy you made before it; for a file that git does not know yet only the copy helps, because
+  no plain diff holds it. `git restore --staged <your path>` stays allowed, since it changes no file, and
+  in a clone or worktree that nobody else writes to all four are yours to use.
+- **A container outlives the shell that started it.** Give yours a name or a label that says whose it is
+  ([scratch-cleanup](../../orchestrate/references/scratch-cleanup.md), section 1). At the end stop and
+  remove only what carries it. A list from before you began (`docker ps -aq`) helps you look and proves
+  nothing: what a neighbour has started since is new on it too. Report a container whose owner you cannot
+  tell, and never clean the whole machine (`docker system prune`, `docker volume prune`).
 - **Never create a git worktree** unless explicitly asked.
 - **If your Edit tool needs a prior read (Claude Code's does), Read a file before you first Edit or
   overwrite it, and once more after a resume or a compaction, your own notes too.** Looking at it

@@ -30,16 +30,24 @@ which partitions every target into tracked, untracked and ignored files first (i
   worktree, a folder a hand-off names as kept.
 - When you are unsure whose a path is, or whether it is still needed, report it with its size and
   ask. Do not delete it.
+- **A container, an image or a volume carries a name or a label that says whose it is:** a name that
+  begins with the task's slug, `--label task=<slug>`, or `-p <slug>` for a Compose stack. It goes by
+  that name or by its id, a scratch container together with its unnamed volumes
+  (`docker rm -f -v <name>`). Nothing goes through a command that cleans the whole machine:
+  `docker system prune`, `docker volume prune` and `docker rm $(docker ps -aq)` take a neighbour's
+  stopped container, or the data it left, for rubbish. Without a name nobody can clean up at all: on
+  one machine 78 volumes had piled up, and only the time each was made hinted at its owner.
 
 ## 2. When
 
-a. **After each worker returns** and its result is verified: its throwaway copies, such as scratch
-   clones, review copies, `git archive` exports, and the test-run trees of green runs. A scratch
-   clone is deleted only when `git status --porcelain` in it prints nothing and every commit in it
-   is on the remote or saved as a patch in a kept place; otherwise it is kept and reported. A
-   failing run's tree stays until someone has read it, then goes. A patch, a log the verification
-   cites, a checkpoint, and a capture or export a result was computed from that cannot be fetched
-   again (`initiative-cleanup` § 4c) are results, not scratch: they stay where the brief put them.
+a. **After each worker returns** and its result is verified: the containers it started, and its
+   throwaway copies, such as scratch clones, review copies, `git archive` exports, and the test-run
+   trees of green runs. A scratch clone is deleted only when `git status --porcelain` in it prints
+   nothing and every commit in it is on the remote or saved as a patch in a kept place; otherwise it is
+   kept and reported. A failing run's tree stays until someone has read it, then goes. A patch, a log
+   the verification cites, a checkpoint, and a capture or export a result was computed from that cannot
+   be fetched again (`initiative-cleanup` § 4c) are results, not scratch: they stay where the brief put
+   them.
 b. **When a branch is handed over and its tip is on the remote:** remove its worktree with
    `git worktree remove <worktree>`, never with `--force`; the branch is never deleted. First check:
    - `git ls-remote origin refs/heads/<branch>` prints the commit that
