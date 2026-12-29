@@ -121,7 +121,8 @@ EXIT CODES
        letter case on a disk that ignores case, or through a link) where a change was missed or
        cannot be told (where nothing changed, a NOTE names git's spelling), a plan none of whose
        changes was read and a path of which a link leads out of the repository, a plan path behind
-       links that lead to each other, no Commands section to read, a changed test file that git
+       links that lead to each other, no command in a Commands section (one in plain words, with no
+       code block, passes unless it names a tool this script knows), a changed test file that git
        printed no hunk for, more names or rows than a cap allows, a --roots entry under which git
        lists no file on disk, that lies outside the repository or whose `..` a link leads elsewhere, a
        --tests entry that matches no such file and no changed path, a changed file or a folder this
@@ -1554,28 +1555,61 @@ def _no_extension_row(file: Path) -> str:
     return _SHELL_ROW if _SHELL_LINE.match(first) else _NO_EXTENSION
 
 
-def _commands(root: Path) -> tuple[str, list[str]] | None:
+def _said(line: str, commented: bool) -> tuple[str, bool]:
+    """What a line says outside HTML comments, "" for nothing, and whether a comment is open at its end.
+    `commented` says that one was open before it. A stub that marks a gap (`TODO`) says nothing."""
+    text = f"<!--{line}" if commented else line
+    said = re.sub(r"<!--.*?(?:-->|$)", "", text).strip()
+    if re.match(r"[>*\s-]*TODO\b", said):
+        said = ""
+    return said, text.rfind("<!--") > text.rfind("-->")
+
+
+class _Commands(NamedTuple):
+    """A Commands section: its file, its lines, and whether it is in plain words, with no code block."""
+
+    source: str
+    lines: list[str]
+    plain: bool
+
+
+def _commands(root: Path) -> _Commands | None:
+    """The commands in the code blocks of AGENTS.md's Commands section, else of CLAUDE.md's, else the
+    first of the two sections that is in plain words: a folder that has no command of its own says so
+    in a sentence. An empty section, one of comments and stubs alone, or one whose code block holds no
+    command, is none of these."""
+    in_words: _Commands | None = None
     for name in ("AGENTS.md", "CLAUDE.md"):
         file = root / name
         if not file.is_file():
             continue
         lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
         level = 0
-        fenced = False
+        fence = ""
+        commented = False
+        blocks = 0
         found: list[str] = []
+        words: list[str] = []
         for line in lines:
-            heading = re.match(r"^(#{1,6})\s+(.*)$", line) if not fenced else None
+            mark = line.lstrip()[:3]
+            heading = re.match(r"^(#{1,6})\s+(.*)$", line) if not fence else None
             if heading and level == 0 and re.match(r"Commands\b", heading.group(2)):
                 level = len(heading.group(1))
             elif heading and level and len(heading.group(1)) <= level:
                 break
-            elif level and line.lstrip().startswith("```"):
-                fenced = not fenced
-            elif level and fenced and line.strip() and not line.strip().startswith("#"):
+            elif level and mark in ("```", "~~~") and fence in ("", mark):
+                fence = "" if fence else mark
+                blocks += 1
+            elif level and fence and line.strip() and not line.strip().startswith("#"):
                 found.append(line.strip())
+            elif level and not fence and not heading:
+                said, commented = _said(line, commented)
+                words += [said] if said else []
         if found:
-            return name, found
-    return None
+            return _Commands(name, found, False)
+        if words and not blocks and in_words is None:
+            in_words = _Commands(name, words, True)
+    return in_words
 
 
 def _matrix_rows(text: str) -> list[tuple[str, str]]:
@@ -2595,23 +2629,29 @@ def main(argv: list[str] | None = None) -> int:
 
     report.open(5, "Lint and format scope")
     commands = None
-    missing = "no AGENTS.md or CLAUDE.md with a Commands section at the repository root"
+    missing = "no AGENTS.md or CLAUDE.md with a command in its Commands section"
     try:
         commands = _commands(root)
     except OSError as exc:
         missing = f"{Path(str(exc.filename)).name} unreadable ({exc.strerror})"
+    text = "\n".join(commands.lines) if commands else ""
+    named = {
+        tool: ext
+        for tool, ext in _TOOLS.items()
+        if re.search(rf"(?<![\w-]){re.escape(tool)}(?![\w-])", text)
+    }
     if commands is None:
         report.fail(f"lint scope ({missing})")
+    elif commands.plain and named:
+        report.fail(
+            f"lint scope ({commands.source} names {', '.join(sorted(named))} in its Commands section "
+            "outside a code block; put each command into one, or leave the tool's name out where it is no command)"
+        )
     else:
-        source, lines = commands
-        text = "\n".join(lines)
-        named = {
-            tool: ext
-            for tool, ext in _TOOLS.items()
-            if re.search(rf"(?<![\w-]){re.escape(tool)}(?![\w-])", text)
-        }
+        form = "is in plain words " if commands.plain else ""
+        size = f"{len(commands.lines)} line(s){', no code block' if commands.plain else ''}"
         print(
-            f'commands: {source} section "Commands" ({len(lines)} line(s)); tools named: {", ".join(sorted(named)) or "none"}'
+            f'commands: {commands.source} section "Commands" {form}({size}); tools named: {", ".join(sorted(named)) or "none"}'
         )
         by_extension: dict[str, list[str]] = {}
         for path in present:

@@ -1628,6 +1628,128 @@ def test_lint_scope_without_a_commands_section_is_not_checked(tmp_path: Path) ->
     assert any(line.startswith("NOT CHECKED: lint scope") for line in _section(run, 5))
 
 
+def _run_with_commands(tmp_path: Path, section: str, claude: str = "") -> _Run:
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "AGENTS.md", f"# Agents\n\n## Commands\n\n{section}\n## Style\n\nruff\n"
+    )
+    if claude:
+        _write(repo / "CLAUDE.md", f"# Claude\n\n## Commands\n\n{claude}\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "commands")
+    _do_task(repo)
+    return _run(repo)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        pytest.param(
+            "This folder has no build of its own.\n\n### Services\n\nEach `AGENTS.md` below names its own.\n",
+            id="sentences",
+        ),
+        pytest.param(
+            "<!-- each service runs\nits own ruff -->\nNo command here.\n<!-- a --> See each service.\n",
+            id="a-comment-over-two-lines-says-nothing",
+        ),
+    ],
+)
+def test_a_commands_section_in_plain_words_is_named_as_such_and_passes(
+    tmp_path: Path, words: str
+) -> None:
+    """A folder that holds several services has no command of its own and says so in a sentence.
+    That read as a missing section, a red line that nobody could mend."""
+    run = _run_with_commands(tmp_path, words)
+    section = _section(run, 5)
+    assert not any(line.startswith("NOT CHECKED") for line in section), section
+    assert run.result.returncode == 0
+    assert (
+        'commands: AGENTS.md section "Commands" is in plain words (2 line(s), no code block); '
+        "tools named: none"
+    ) in section
+    assert (
+        "lint scope: 0 of 6 changed file(s) have a named tool; 6 have none" in section
+    )
+
+
+@pytest.mark.parametrize(
+    ("section", "why"),
+    [
+        pytest.param(
+            "Run `ruff check` and prettier before each commit.\n",
+            "AGENTS.md names prettier, ruff in its Commands section outside a code block; "
+            "put each command into one, or leave the tool's name out where it is no command",
+            id="a-tool-in-a-sentence",
+        ),
+        pytest.param(
+            "Run ruff before each commit.\n\n```bash\nuv run pytest -q\n```\n",
+            None,
+            id="a-tool-beside-a-code-block",
+        ),
+        pytest.param(
+            "```bash\n# TODO(project): name the test command\n```\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="a-code-block-without-a-command",
+        ),
+        pytest.param(
+            "The commands of this folder:\n\n```bash\n# TODO(project): name them\n```\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="a-sentence-above-such-a-block",
+        ),
+        pytest.param(
+            "TODO(project): lint not found\n> TODO: name the tests\n- TODO: the type check\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="stubs-that-mark-a-gap",
+        ),
+        pytest.param(
+            "<!-- write the commands\nof this project here -->\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="a-comment-over-two-lines",
+        ),
+        pytest.param(
+            "\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="an-empty-section",
+        ),
+        pytest.param(
+            "<!-- lemmi-ai-kit:begin commands -->\n<!-- lemmi-ai-kit:end commands -->\n",
+            "no AGENTS.md or CLAUDE.md with a command in its Commands section",
+            id="the-markers-of-an-empty-block",
+        ),
+    ],
+)
+def test_a_commands_section_that_leaves_a_question_does_not_pass_as_plain_words(
+    tmp_path: Path, section: str, why: str | None
+) -> None:
+    """The second case is as before: the commands are those of the block."""
+    run = _run_with_commands(tmp_path, section)
+    lines = _section(run, 5)
+    if why is None:
+        assert (
+            'commands: AGENTS.md section "Commands" (1 line(s)); tools named: none'
+            in lines
+        )
+        return
+    assert lines == [f"NOT CHECKED: lint scope ({why})"]
+    assert run.result.returncode == 2
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_a_code_block_in_the_other_file_is_read_before_plain_words(
+    tmp_path: Path, fence: str
+) -> None:
+    run = _run_with_commands(
+        tmp_path,
+        "The commands stand in the other file.\n",
+        f"{fence}bash\nuv run ruff check .\n{fence}\n",
+    )
+    assert (
+        'commands: CLAUDE.md section "Commands" (1 line(s)); tools named: ruff'
+        in _section(run, 5)
+    )
+    assert run.result.returncode == 0
+
+
 def test_an_extensionless_shell_script_gets_its_own_row_and_no_tool(
     tmp_path: Path,
 ) -> None:
