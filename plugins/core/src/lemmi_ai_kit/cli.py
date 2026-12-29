@@ -314,12 +314,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs, the registers, .ai/.ignore and .ai/ruff.toml. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs and registers, .ai/.ignore, .ai/ruff.toml) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
     )
     scaffold_p.add_argument(
         "--dry-run",

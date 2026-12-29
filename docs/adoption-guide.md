@@ -419,6 +419,7 @@ told to establish every fact from a real file and to leave an honest
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
+| `.ai/.ignore`, `.ai/ruff.toml` | [What an agent's search finds](#what-an-agents-search-finds-in-the-local-folders) in those folders: the hand-offs and the retrospective reports and, in a search without a file pattern, no file named like one with keys. The second file keeps the Python formatter ruff, which reads the first one too, out of both folders | **yours** — never overwritten |
 
 Every file in that table, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
@@ -444,6 +445,51 @@ flowchart RL
     plugin -- "workflows add as you work" --> logs
     plugin -- "workflows write" --> specs
 ```
+
+### What an agent's search finds in the local folders
+
+A search program skips what git ignores and then answers "no files found", so an agent's search passed over
+hand-offs that were there. `.ai/.ignore` opens `.ai/handoffs/` and `.ai/retrospectives/` to it. ripgrep reads that
+file, and git does not, so both folders stay out of your commits. Tried on 2026-12-29: the search tool of Claude Code
+2.1.358, ripgrep 14.1.1 and 15.0.0 with `--hidden`, and
+[the kit's own file search](../plugins/core/README.md#fff-file-search). Codex: not tried.
+
+- **What still finds nothing.** A plain `rg word` from the project's top passes over `.ai/`, because the name begins
+  with a dot: add `--hidden`. A rule of your own for `.ai/` as a whole, in the root `.gitignore` or in
+  `.git/info/exclude`, keeps both folders shut to every search from above. One line in a `.ignore` at the project's
+  top, `!/.ai/`, mends both, and ruff then goes through the rest of `.ai/` too. Setup writes no file there; add it
+  yourself if you want it.
+- **What stays shut.** Files named like one that holds keys, such as `.env` or `*.pem`; a key in a file with any other
+  name is found. `.ai/tmp/`, `.ai/usage/` and `.ai/consolidation-gates/` stay shut too, so a clone or a worktree
+  in `.ai/tmp/` keeps its own ignore rules. In one that lies among the hand-offs they do not count: there only `.git/`,
+  `node_modules/` and `.venv/` stay out. **A search with a file pattern (`glob`) outranks this file:** `*.json` finds a
+  `credentials.json` in a hand-off's folder, and `.ai/**` reads a folder that two lines of yours shut. So keep keys and
+  people's data out of both folders.
+- **A folder with people's data** that lies in `.ai/` all the same is shut to a search without a file pattern by two
+  lines of yours at the end of `.ai/.ignore`, here for a folder named `survey-answers`, wherever in `.ai/` it lies:
+
+  ```text
+  survey-answers/
+  **/survey-answers/**
+  ```
+
+  The first keeps out a search from above, the second one that starts in the folder.
+- **ruff reads `.ai/.ignore` too,** so its format command would rewrite Python files in the two folders;
+  `.ai/ruff.toml` keeps it out of them. ruff follows only the settings file nearest to a Python file. So the line
+  `extend` in this one names your project's own, `.ruff.toml`, `ruff.toml` or `pyproject.toml`, and every other Python
+  file in `.ai/` keeps your style. Change the line when that file gets another name: while it names a file that is not
+  there, every run of ruff in the project stops with an error. Setup names what it finds at the project's top: settings
+  that you write later, a `ruff.toml` added beside a `pyproject.toml`, and settings in a folder above the project reach
+  those files once the line names them, and a later setup run leaves it as it is. A run with `--config <file>` does not
+  read `.ai/ruff.toml`, so put `extend-exclude = [".ai/handoffs", ".ai/retrospectives"]` into that file. Any other
+  program that reads `.ignore` files sees the two folders as well.
+- **An older project** gets both files from a plain run of the helper below, which writes only what is missing, or by
+  hand: copy them from a run on an empty folder and, if your project has settings for ruff, take the `# ` off the
+  `extend` line in `.ai/ruff.toml` and name your settings file in it. Put neither file into the `.ai/` of a service that
+  holds only working folders (`tmp`, `handoffs`, `retrospectives`, `tasks`): with any other file in it, the kit takes
+  that service for a project of its own, and its lessons no longer go to your team project. There, write the lines into
+  a `.ignore` at the service's top, each folder with `.ai/` in front (`!/.ai/handoffs/`, `!/.ai/handoffs/**`) and the
+  key names below them, and the `extend-exclude` line above into the service's own settings for ruff.
 
 ### Running it without an agent
 
@@ -910,8 +956,8 @@ are written down, and your reasonable fear is that installing something called a
 
 #### What actually happens to your existing files
 
-The scaffold classifies `AGENTS.md`, `CLAUDE.md`, the `.ai/` state logs and the
-two `.ai/` registers as *seed* files: it writes them **only if they do not already exist**. If yours
+The scaffold classifies `AGENTS.md`, `CLAUDE.md`, the `.ai/` state logs, the
+two `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` as *seed* files: it writes them **only if they do not already exist**. If yours
 exists and differs from the template, it is left byte-for-byte alone and reported
 as kept.
 
@@ -926,13 +972,13 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 13  seeded: 6  overwritten: 0  unchanged: 0
+[dry-run] written: 14  seeded: 8  overwritten: 0  unchanged: 0
 
-[dry-run] written 13 new kit-managed file(s):
+[dry-run] written 14 new kit-managed file(s):
   - .ai/git-stacked-pr-workflow.md
   - ...
 
-[dry-run] seeded 6 new project-owned file(s):
+[dry-run] seeded 8 new project-owned file(s):
   - .ai/ai-changelog.md
   - ...
 
@@ -948,14 +994,15 @@ that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is liste
 under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
-> `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
+> `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers, your `.ai/.ignore` with the lines that
+> keep a folder shut, your `.ai/ruff.toml` and a hand-off template that
 > differs from the kit's, with fresh templates. It skips a file it would write through a
 > link (a `CLAUDE.md` that links to `AGENTS.md`, say) or outside the project, and lists it in
 > the report's last block. There is no reason to pass it during adoption. Before either flag,
 > the same command with `--dry-run --diff` added names each file it would replace and shows,
 > line by line, what it would lose. (`--force` is
 > milder — it touches only the kit-managed files, which are everything the scaffold
-> places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
+> places under `.ai/` except the state logs, the registers, `.ai/.ignore` and `.ai/ruff.toml`: today `.ai/templates/`,
 > `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
 > `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/`, `.ai/usage/` and
 > `.ai/consolidation-gates/`. It never touches a seed
@@ -1203,8 +1250,8 @@ side.
 
 Skills live in the plugin, not in your repository, so they update when the plugin
 updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your
-`.ai/` state logs and your two `.ai/` registers are yours and are never updated behind you. The rest of what the
-helper places under `.ai/` is kit-managed, as the table in
+`.ai/` state logs, your two `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` are yours and are never updated behind
+you. The rest of what the helper places under `.ai/` is kit-managed, as the table in
 [section 4](#4-set-up-a-project) shows: a plain run skips a file that differs from
 the kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
 overwrites it, and `--dry-run` shows the plan first, naming each file. `--dry-run
@@ -1254,7 +1301,8 @@ After an update that changed detection or templates, optionally re-run:
 ```
 
 which touches only marked blocks and asks before changing any block you have
-hand-edited.
+hand-edited. It adds no file: a plain `/lemmi-ai-kit-core:kit-setup` run writes those that a
+newer kit brings and your project lacks.
 
 The marketplaces serve `main` by default; each release is a tag on `main` whose
 number the packs carry. On Claude Code you can [install a numbered release](#stay-on-a-numbered-release) instead.

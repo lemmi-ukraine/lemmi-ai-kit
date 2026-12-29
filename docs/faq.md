@@ -134,7 +134,12 @@ Switching a pack or one skill off, and adding a step of your own, is [another pa
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
 Your project owns the first two files, the `.ai/` intake and logs, and two
-registers it fills in, `.ai/critical-journeys.md` and `.ai/review-rules.md`. The kit
+registers it fills in, `.ai/critical-journeys.md` and `.ai/review-rules.md`. Yours too are
+`.ai/.ignore`, which lets an agent's search find the hand-offs and retrospective reports that
+git ignores, and `.ai/ruff.toml`, which keeps the Python formatter ruff out of them. Keep keys
+and people's data out of both folders:
+[what a search finds there](adoption-guide.md#what-an-agents-search-finds-in-the-local-folders)
+says why. An older project gets both files when you run setup again, or by hand. The kit
 manages the spec templates, the hand-off template, the stacked-PR workflow note
 and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
 `.ai/retrospectives/`, `.ai/usage/` and `.ai/consolidation-gates/`, so git ignores the scratch files,
@@ -300,7 +305,8 @@ tab, select `lemmi` and turn auto-update on ([the host's
 instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
 
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your `.ai/` intake
-and logs, and your `.ai/critical-journeys.md` and `.ai/review-rules.md` are yours and
+and logs, your `.ai/critical-journeys.md` and `.ai/review-rules.md`, and your
+`.ai/.ignore` and `.ai/ruff.toml` are yours and
 are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
