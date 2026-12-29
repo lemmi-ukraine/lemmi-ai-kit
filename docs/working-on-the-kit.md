@@ -1063,9 +1063,9 @@ does not wait for the new gate.
   live worktree. Name what both walks still miss.
 - Find a task's newest hand-off by its `Written:` line, never by name: a same-day `--part` note
   sorts by its suffix, and name order picked the wrong note for 12 of 19 tasks. Take as candidates only
-  names that match whole, `<date>-<slug>.md` or `<date>-<slug>--<part>.md`, as the hook behind the
-  compaction card does: the glob `*-<slug>.md` also takes the note of `other-<slug>`, and that note's
-  `Safe to close: yes` closes the wrong task.
+  names that match whole, `<date>-<slug>.md` or `<date>-<slug>--<part>.md`, as `lint handoffs` does:
+  the glob `*-<slug>.md` also takes the note of `other-<slug>`, and that note's `Safe to close: yes`
+  closes the wrong task.
 - Count hand-offs with the functions the lint reads them with (`checks.handoff_files`,
   `_ledger_lines`, `read_digest_lines`) in a short script, never with `ls | grep` or `uniq`: a slug
   containing `readme` and three CRLF notes made 2 of 6 shipped figures wrong. Exclude a README by its
