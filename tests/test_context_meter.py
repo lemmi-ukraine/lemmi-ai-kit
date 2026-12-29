@@ -1,15 +1,18 @@
-"""The context meter prints three numbers for one transcript, and says so when it cannot measure.
+"""The context meter prints the size of one session's context, and says so when it cannot measure.
 
 `orchestrate/scripts/context_meter.py` reads ONE session transcript (a JSON-lines file) and prints the
 context size of the session's own thread: the input, cache-creation and cache-read tokens of the last
 main-thread assistant record whose usage is above zero, that size as a percent of a window the caller
-states, and the number of distinct tool calls. It is a meter and not a usage guard: it never stops or
+states, how much an answer adds and how many still fit, and the number of distinct tool calls. After a
+compaction the size is that of the newest answer since, else the one the compaction record states, and
+a printed word says which. It is a meter and not a usage guard: it never stops or
 advises, writes nothing and starts no process. A transcript it cannot read (a missing file, an empty
-one, a line that is not a JSON object, no usage record, a usage block with absent fields) prints
+one, a line that is not a JSON object, no usage record, a usage block with absent fields, a compaction
+with no size and no answer since) prints
 `NOT MEASURED: <reason>` and exits 2, because no reading is not a zero reading.
 
 THE SURFACE, in numbers the tests assert: 1 script, run as a subprocess in the form the brief template
-names (the command line is what a worker meets); 3 reported fields; 10 transcripts it cannot measure;
+names (the command line is what a worker meets); 6 reported fields; 11 transcripts it cannot measure;
 and 1 bullet of the brief template, directly under its Budget line. Every transcript is written by the
 test into a temporary folder. The two checks that read text (the template bullet and the script's own
 source) are each fired at a planted fixture that holds the old shape and at near-misses, so a pass
@@ -34,7 +37,14 @@ _ORCHESTRATE = _REPO_ROOT / "plugins" / "orchestration" / "skills" / "orchestrat
 _SCRIPT = _ORCHESTRATE / "scripts" / "context_meter.py"
 _TEMPLATE = _ORCHESTRATE / "references" / "brief-template.md"
 
-_REPORTED = ("context_tokens", "percent_of_window", "tool_calls")
+_REPORTED = (
+    "context_tokens",
+    "read_from",
+    "percent_of_window",
+    "growth_per_answer",
+    "answers_left",
+    "tool_calls",
+)
 _NOT_MEASURED = "NOT MEASURED:"
 # Words that sit in every record's text block. The meter reads text and must never print any of it.
 _MARKER = "transcript-words-the-meter-never-prints"
@@ -79,8 +89,11 @@ def _assistant(
     *,
     tools: tuple[str, ...] = (),
     sidechain: bool | None = False,
+    at: str | None = None,
+    ident: str | None = None,
 ) -> dict[str, object]:
-    """One assistant record; `sidechain=None` leaves the flag out, as a record of another type does."""
+    """One assistant record; `sidechain=None` leaves the flag out, as a record of another type does.
+    `at` is its time and `ident` the id of the answer, which the client repeats on each record of one."""
     blocks: list[dict[str, object]] = [{"type": "text", "text": _MARKER}]
     blocks.extend(
         {"type": "tool_use", "id": ident, "name": "Read", "input": {}}
@@ -89,10 +102,60 @@ def _assistant(
     message: dict[str, object] = {"role": "assistant", "content": blocks}
     if usage is not None:
         message["usage"] = usage
+    if ident is not None:
+        message["id"] = ident
     record: dict[str, object] = {"type": "assistant", "message": message}
     if sidechain is not None:
         record["isSidechain"] = sidechain
+    if at is not None:
+        record["timestamp"] = at
     return record
+
+
+def _time(minute: int) -> str:
+    """A time in the form the client writes, `minute` minutes into an invented day."""
+    return f"2031-04-02T{minute // 60:02d}:{minute % 60:02d}:00.000Z"
+
+
+def _compaction(
+    stated: object, minute: int = 5, *, sidechain: bool = False
+) -> list[dict[str, object]]:
+    """What the client writes when it compacts, in the shape and the order read from saved transcripts
+    of 2026-12: the record itself, which states a size, then what it hands back to the model, each with
+    an earlier time than the record and none with a usage, and the summary. Every value is invented."""
+    meta: dict[str, object] = {
+        "trigger": "auto",
+        "preTokens": 180_000,
+        "durationMs": 61_000,
+        "preservedMessages": {
+            "anchorUuid": "u-1",
+            "uuids": ["u-1"],
+            "allUuids": ["u-1"],
+        },
+    }
+    if stated is not None:
+        meta["postTokens"] = stated
+    common: dict[str, object] = {"isSidechain": sidechain}
+    earlier = {**common, "timestamp": _time(minute - 1)}
+    return [
+        {
+            **common,
+            "type": "system",
+            "subtype": "compact_boundary",
+            "content": _MARKER,
+            "level": "info",
+            "compactMetadata": meta,
+            "timestamp": _time(minute),
+        },
+        {**earlier, "type": "attachment", "attachment": {"type": "invoked_skills"}},
+        {
+            **earlier,
+            "type": "user",
+            "isCompactSummary": True,
+            "isVisibleInTranscriptOnly": True,
+            "message": {"role": "user", "content": _MARKER},
+        },
+    ]
 
 
 def _user(text: str = "hello") -> dict[str, object]:
@@ -118,7 +181,7 @@ def _fields(out: str) -> dict[str, str]:
 
 
 def _measured(path: Path, *args: str) -> dict[str, str]:
-    """The three reported fields of a run that must have measured."""
+    """The reported fields of a run that must have measured."""
     run = _run(str(path), *args)
     assert run.code == 0, f"exit {run.code}; stdout {run.out!r}; stderr {run.err!r}"
     fields = _fields(run.out)
@@ -193,6 +256,159 @@ def test_a_blank_line_is_not_a_malformed_line(tmp_path: Path) -> None:
     """Near-miss for the malformed-line rule: a blank line holds no record and is not one."""
     path = _write(tmp_path, ["", _assistant(_usage(1, 2, 3)), "   ", ""])
     assert _measured(path)["context_tokens"] == "6"
+
+
+# --- after a compaction -----------------------------------------------------------------------
+
+_FULL = _assistant(_usage(4_000, 6_000, 170_000), at=_time(1), ident="msg_full")
+_ANSWER = "newest answer"
+_RECORD = "compaction record"
+
+
+def test_five_transcripts_around_a_compaction(tmp_path: Path) -> None:
+    """Before it, right after it, right after it with the old answers written behind the record once
+    more, and after the next answer; the fifth, a record without a size, is among the transcripts that
+    cannot be measured. The meter printed 180000 for all but the fourth."""
+    summary = _compaction(21_000)
+    after = _assistant(_usage(5, 4_995, 20_000), at=_time(6), ident="msg_next")
+    old = _assistant(_usage(3_000, 5_000, 160_000), at=_time(0), ident="msg_old")
+    cases = {
+        "before": ([_FULL], "180000", _ANSWER),
+        "right after": ([_FULL, *summary], "21000", _RECORD),
+        "with the old answers": ([_FULL, *summary, old, _FULL], "21000", _RECORD),
+        "after the next answer": ([_FULL, *summary, after], "25000", _ANSWER),
+    }
+    for name, (records, size, source) in cases.items():
+        fields = _measured(_write(tmp_path, [_user(), *records]))
+        assert (fields["context_tokens"], size) == (size, size), (name, fields)
+        assert source in fields["read_from"], (name, fields)
+        assert ("a floor" in fields["read_from"]) is (source == _RECORD), (name, fields)
+
+
+def test_the_figures_over_a_stated_size_are_bounds(tmp_path: Path) -> None:
+    """A compaction record leaves out what every prompt starts with, so its size is a floor: a share
+    or a count of answers printed as a plain number would promise room that is not there."""
+    before = _answers(150_000, 156_000, 162_000, start=1)
+    path = _write(tmp_path, [*before, *_compaction(20_000, 20)])
+    fields = _measured(path, "--window", "200000")
+    assert fields["context_tokens"] == "20000"
+    assert fields["percent_of_window"] == "at least 10.0"
+    assert fields["growth_per_answer"].split(" ")[0] == "6000"
+    assert fields["answers_left"] == "at most 30"
+
+
+def test_the_last_of_two_compactions_counts(tmp_path: Path) -> None:
+    between = _assistant(_usage(0, 0, 90_000), at=_time(6), ident="msg_between")
+    path = _write(
+        tmp_path, [_FULL, *_compaction(21_000), between, *_compaction(30_000, 9)]
+    )
+    assert _measured(path)["context_tokens"] == "30000"
+
+
+def test_a_helper_s_compaction_is_not_the_session_s(tmp_path: Path) -> None:
+    path = _write(tmp_path, [_FULL, *_compaction(21_000, sidechain=True)])
+    fields = _measured(path)
+    assert fields["context_tokens"] == "180000"
+    assert _ANSWER in fields["read_from"]
+
+
+def test_another_system_record_with_a_size_is_no_compaction(tmp_path: Path) -> None:
+    record, *_ = _compaction(21_000)
+    path = _write(tmp_path, [_FULL, {**record, "subtype": "compact_planned"}])
+    fields = _measured(path)
+    assert fields["context_tokens"] == "180000"
+    assert _ANSWER in fields["read_from"]
+
+
+def test_an_answer_of_the_same_moment_as_the_record_is_an_old_one(
+    tmp_path: Path,
+) -> None:
+    same = _assistant(_usage(0, 0, 160_000), at=_time(5), ident="msg_same")
+    path = _write(tmp_path, [_FULL, *_compaction(21_000, 5), same])
+    assert _measured(path)["context_tokens"] == "21000"
+
+
+def test_without_times_the_order_in_the_file_decides(tmp_path: Path) -> None:
+    record, *_ = _compaction(21_000)
+    del record["timestamp"]
+    path = _write(tmp_path, [_FULL, record, _assistant(_usage(0, 0, 25_000))])
+    assert _measured(path)["context_tokens"] == "25000"
+
+
+# --- how much an answer adds, and how many still fit ---------------------------------------------
+
+
+def _answers(*sizes: int, start: int = 10) -> list[dict[str, object]]:
+    return [
+        _assistant(_usage(0, 0, size), at=_time(start + n), ident=f"msg_{start + n}")
+        for n, size in enumerate(sizes)
+    ]
+
+
+def test_the_growth_is_that_of_the_last_ten_answers(tmp_path: Path) -> None:
+    """The jump of a first large read is eleven answers back, so it is not in the figure."""
+    sizes = (10_000, *range(60_000, 71_000, 1_000))
+    path = _write(tmp_path, _answers(*sizes))
+    fields = _measured(path, "--window", "100000")
+    assert fields["context_tokens"] == "70000"
+    assert fields["growth_per_answer"].split(" ")[0] == "1000"
+    assert fields["answers_left"] == "30"
+    assert _measured(path)["answers_left"] == "NOT GIVEN"
+
+
+def test_an_answer_written_as_several_records_counts_once(tmp_path: Path) -> None:
+    """The client writes one record for each block of an answer, each with the same id and size."""
+    twice = [record for record in _answers(10_000, 14_000, 18_000) for _ in range(3)]
+    fields = _measured(_write(tmp_path, twice), "--window", "50000")
+    assert fields["growth_per_answer"].split(" ")[0] == "4000"
+    assert fields["answers_left"] == "8"
+
+
+def test_answers_without_an_id_count_one_a_record(tmp_path: Path) -> None:
+    records = [_assistant(_usage(0, 0, size)) for size in (10_000, 14_000)]
+    fields = _measured(_write(tmp_path, records), "--window", "50000")
+    assert fields["growth_per_answer"].split(" ")[0] == "4000"
+
+
+def test_a_fall_in_size_that_no_compaction_explains_is_no_growth(
+    tmp_path: Path,
+) -> None:
+    """The size can fall with no record that says why. Added to the rises, one such fall made the
+    answers left unknown, or far too many, for the next ten answers."""
+    sizes = (100_000, 104_000, 74_000, 78_000, 82_000)
+    fields = _measured(_write(tmp_path, _answers(*sizes)), "--window", "200000")
+    assert fields["growth_per_answer"] == "4000 (mean of the last 3 rises)"
+    assert fields["answers_left"] == "29"
+
+
+def test_no_growth_is_counted_across_a_compaction(tmp_path: Path) -> None:
+    """The answers before it still say how much one adds; the fall in size is no growth."""
+    path = _write(
+        tmp_path,
+        [
+            *_answers(150_000, 156_000, 162_000, start=1),
+            *_compaction(20_000, 20),
+            *_answers(50_000, 56_000, start=21),
+        ],
+    )
+    fields = _measured(path, "--window", "200000")
+    assert fields["growth_per_answer"].split(" ")[0] == "6000"
+    assert fields["answers_left"] == "24"
+
+
+@pytest.mark.parametrize(
+    "sizes", [(10_000,), (10_000, 10_000), (20_000, 12_000)], ids=str
+)
+def test_without_growth_the_answers_left_are_not_known(
+    tmp_path: Path, sizes: tuple[int, ...]
+) -> None:
+    fields = _measured(_write(tmp_path, _answers(*sizes)), "--window", "50000")
+    assert fields["answers_left"] == "NOT KNOWN"
+
+
+def test_a_full_window_leaves_no_answer(tmp_path: Path) -> None:
+    fields = _measured(_write(tmp_path, _answers(10_000, 60_000)), "--window", "50000")
+    assert (fields["percent_of_window"], fields["answers_left"]) == ("120.0", "0")
 
 
 # --- the window ---------------------------------------------------------------------------------
@@ -332,6 +548,10 @@ def _only_zero_usage(folder: Path) -> Path:
     return _write(folder, [_assistant(_usage(0, 0, 0, 0))])
 
 
+def _a_compaction_without_a_size(folder: Path) -> Path:
+    return _write(folder, [_FULL, *_compaction(None)])
+
+
 _UNMEASURABLE = (
     pytest.param(_missing, id="missing-file"),
     pytest.param(_empty, id="empty-file"),
@@ -345,12 +565,13 @@ _UNMEASURABLE = (
     pytest.param(_empty_usage_block, id="empty-usage-block"),
     pytest.param(_usage_with_a_non_integer_field, id="usage-with-a-non-integer-field"),
     pytest.param(_only_zero_usage, id="only-zero-usage"),
+    pytest.param(_a_compaction_without_a_size, id="a-compaction-without-a-size"),
 )
 
 
 def test_the_surface_is_stated_in_numbers() -> None:
-    assert len(_REPORTED) == 3
-    assert len(_UNMEASURABLE) == 10
+    assert len(_REPORTED) == 6
+    assert len(_UNMEASURABLE) == 11
     assert _SCRIPT.is_file(), _SCRIPT
     assert _TEMPLATE.is_file(), _TEMPLATE
     assert len(checks.PATH_PATTERNS) >= 3, "the audit's own path shapes are not there"
@@ -369,6 +590,15 @@ def test_a_transcript_that_cannot_be_measured_says_so(
     assert not printed, f"a reading was printed beside NOT MEASURED: {printed}"
     assert _MARKER not in run.out
     assert _MARKER not in run.err
+
+
+@pytest.mark.parametrize("stated", [None, 0, True, "21000"], ids=repr)
+def test_a_compaction_that_states_no_size_says_nothing_was_measured_since(
+    tmp_path: Path, stated: object
+) -> None:
+    run = _run(str(_write(tmp_path, [_FULL, *_compaction(stated)])))
+    assert run.code == 2, run
+    assert "nothing measured since the compaction on line 2" in run.out, run.out
 
 
 def test_a_malformed_line_is_named_by_number_and_never_echoed(tmp_path: Path) -> None:
