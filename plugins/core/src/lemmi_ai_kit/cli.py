@@ -173,6 +173,7 @@ A blank project or target folder is refused there too.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import sys
@@ -484,10 +485,13 @@ def _build_parser() -> argparse.ArgumentParser:
         nargs="?",
         metavar="FILE",
         help=(
-            "with 'handoffs', check only this hand-off; with 'body', the file that holds "
+            "with 'handoffs', check only this hand-off; with 'learnings', check only this "
+            "file of the store and say how many entries were read in it, its Repeats fields "
+            "still looked up in the whole store; with 'body', the file that holds "
             "the pull request's text; with 'overview', the spec's overview.md; write it "
             "right after the target. A relative path "
-            "resolves against the project root, not the working directory. With "
+            "resolves against the project root, not the working directory (with 'learnings' "
+            "against the root of the project whose store is read). With "
             "'handoffs', a README named here is checked too, and after the note's own "
             "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
             "later, latest date first, then those of its own day (a file name orders days, "
@@ -513,8 +517,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "print the entry inventory (line, title, per-section counts) instead of linting; "
-            "for 'learnings', of each file of the store under its path, then their total, and "
-            "exit 2 when a part of the store cannot be read"
+            "for 'learnings', of each file of the store under its path, or of the FILE alone, then "
+            "their total, and exit 2 when a part of the store cannot be read"
         ),
     )
     lint_p.add_argument(
@@ -1602,10 +1606,36 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
     return _LintRun(failing, read=scanned > 0)
 
 
+def _store_file(named: str, root: Path, store: checks.LearningsStore) -> str:
+    """The path, as the store lists it, of the file a `lint learnings FILE` run names.
+
+    A relative path resolves against the root of the project whose store is read, as a hand-off's
+    does (`_handoff_file`), and the absolute path that `learnings-file` prints for a service works
+    too. A file the store does not list is a usage error: a clean run over it would say nothing,
+    since no reader counts or drains it.
+    """
+    candidate = Path(named)
+    path = candidate if candidate.is_absolute() else root / candidate
+    for where, _ in (*store.texts, *store.unreadable):
+        with contextlib.suppress(OSError):  # the disk knows a path in another spelling
+            if os.path.samefile(root / where, path):
+                return where
+    raise _UsageError(
+        checks.ascii_safe(
+            f"no lesson file of this project's store: {checks.display_path(path, root)}"
+        )
+    )
+
+
 def _lint_learnings(
-    root: Path, named: bool, since: date | None, inventory_only: bool
+    root: Path,
+    named: bool,
+    since: date | None,
+    inventory_only: bool,
+    file: str | None = None,
 ) -> _LintRun:
-    """The `learnings` target: the learnings store, linted or, under `--list-entries`, listed.
+    """The `learnings` target: the learnings store, or the one `file` of it, linted or, under
+    `--list-entries`, listed.
 
     The store is the legacy buffer and the files of `.ai/learnings/`, read once
     (`checks.read_learnings_store`). With neither there it is not found: skipped under `all`,
@@ -1614,6 +1644,11 @@ def _lint_learnings(
     decides the exit: 1 beside a failing finding, else 2, never the 0 a skipped file gives. A
     file standing at `.ai`, or a link there that points nowhere, is such a store, both parts NOT
     CHECKED, never one not found.
+
+    A named file is linted alone, so what another session left in its own file fails no run of
+    this one, and the last line says how many entries were read. Its `Repeats` fields name entries
+    of the whole store, so a part of the store that cannot be read is NOT CHECKED here too; the
+    listing of one file needs that file only.
     """
     store = checks.read_learnings_store(root)
     legacy = checks.display_path(checks.target_path("learnings", root), root)
@@ -1626,23 +1661,36 @@ def _lint_learnings(
             )
         print(checks.ascii_safe(f"{legacy} and {folder}: not found, skipped"))
         return _LintRun(0, read=False)
+    only = None if file is None else _store_file(file, root, store)
+    texts = [(where, text) for where, text in store.texts if only in (None, where)]
+    entries = sum(len(checks.learning_entries(text)) for _, text in texts)
+    unreadable = [
+        (where, why)
+        for where, why in store.unreadable
+        if not inventory_only or only in (None, where)
+    ]
     failing = 0
     if inventory_only:
-        for where, text in store.texts:
+        for where, text in texts:
             for line in checks.inventory(text, where):
                 print(checks.ascii_safe(line))
     else:
-        failing = _report_lint(
-            "learnings", checks.lint_learnings_store(store, root, since)
+        read = (
+            f"{entries} entries read in {only}, Repeats looked up in "
+            f"{len(store.texts)} file(s)"
         )
-    for where, why in store.unreadable:
+        failing = _report_lint(
+            "learnings",
+            checks.lint_learnings_store(store, root, since, only),
+            None if only is None else read,
+        )
+    for where, why in unreadable:
         print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
     if inventory_only:
-        listed = sum(len(checks.learning_entries(text)) for _, text in store.texts)
-        print(f"--- learnings: {listed} entries in {len(store.texts)} file(s) ---")
-    if not store.unreadable:
+        print(f"--- learnings: {entries} entries in {len(texts)} file(s) ---")
+    if not unreadable:
         return _LintRun(failing, read=bool(store.texts))
-    parts = ", ".join(where for where, _ in store.unreadable)
+    parts = ", ".join(where for where, _ in unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
 
@@ -1887,9 +1935,9 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         )
     if target == _OVERVIEW_TARGET:
         return _lint_overview(root, args)
-    if named_file is not None and target != "handoffs":
+    if named_file is not None and target not in ("handoffs", "learnings"):
         raise _UsageError(
-            f"FILE is only valid with the 'handoffs' target, not '{target}' "
+            f"FILE is only valid with the 'handoffs' and 'learnings' targets, not '{target}' "
             "(the 'body' and 'overview' targets take one too)"
         )
     if list_commands and target != "handoffs":
@@ -1939,7 +1987,9 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             if named_file is not None:
                 _print_same_task_notes(root, named_file, changed=False)
         elif name == "learnings":
-            run = _lint_learnings(store_root, target != "all", since, inventory_only)
+            run = _lint_learnings(
+                store_root, target != "all", since, inventory_only, named_file
+            )
         elif name == checks.INSTRUCTIONS_TARGET:
             if inventory_only:
                 continue
