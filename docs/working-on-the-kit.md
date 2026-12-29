@@ -342,7 +342,9 @@ read files or a repository the package did not write.
   kept: the mode, the refusal of a read-only file, the owner, ACLs, extended attributes, hard links,
   a folder that refuses new files (it now stops a write that an in-place write made) and a Ctrl-C
   (`except BaseException` for the clean-up, because the temporary name holds the process id and no
-  later run removes it). `write_whole` in `whole_file.py` keeps the mode and the refusal, and cleans up.
+  later run removes it). `write_whole` in `whole_file.py` keeps the mode and the refusal, cleans up,
+  and swaps with `swap_in`, which a new writer calls too: it waits out a program that holds the old
+  file for a moment.
 
 ## Tests that read every shipped file
 
