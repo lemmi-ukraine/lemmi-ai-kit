@@ -1,12 +1,22 @@
-"""The scaffold's local-only folders: one self-ignoring ignore file each, and no other.
+"""The scaffold's local-only folders: one self-ignoring ignore file each, and what a search finds in them.
 
 Several skills call `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/` gitignored,
 and a scaffold that never ignored them left an adopter free to commit hand-offs,
 retrospective reports and scratch files; the usage ledger in `.ai/usage/` records nothing
 in a git project until git ignores it. Each folder now gets ONE `.gitignore` holding a
 star and an exception for itself, so git ignores every note in the folder but not the
-file that says so. No other ignore file is written: the project's root `.gitignore` is
-never touched.
+file that says so. No other file with rules for git is written: the project's root
+`.gitignore` is never touched.
+
+A search program skips what git ignores, so an agent's search answered "nothing found" for
+hand-offs that were there. `.ai/.ignore`, which ripgrep reads and git does not, opens the
+hand-offs and the look-backs to it, and `.ai/ruff.toml` keeps the formatter, which reads that
+file too, out of both. The scratch folder stays as shut as git's rules make it, because clones
+and worktrees lie there, and an opened folder outranks the ignore rules of a repository inside it.
+
+The search cases start the real ripgrep, the program `rg` on the PATH; without one they are
+skipped, and the reason names it. The other cases need no search program: one holds that the
+names of key files stand where they win, and one starts the ruff that the kit pins.
 
 The git cases ask real `git check-ignore` in a repository built in `tmp_path`, with the
 system config pointed at an empty file and the global one naming an empty excludes file
@@ -17,12 +27,14 @@ the scaffold's behalf nor hide one from it.
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from lemmi_ai_kit import scaffold
 from lemmi_ai_kit.manifest import Manifest, load_manifest
+from lemmi_ai_kit.secret_forms import REFUSED_NAMES
 
 _SKILL_MD = (
     Path(__file__).resolve().parents[1]
@@ -43,6 +55,28 @@ _LOCAL_ONLY = (
     ".ai/consolidation-gates",
 )
 _SELF_IGNORING = b"*\n!.gitignore\n"
+# The two of them that a search finds, and the two files that see to it, by hand for the same reason.
+_SEARCHED = (".ai/handoffs", ".ai/retrospectives")
+_SEARCH_RULES = ".ai/.ignore"
+_FORMATTER_SETTINGS = ".ai/ruff.toml"
+# The word the searches look for, which no file of the scaffold holds.
+_WORD = "quillwort"
+# One file for each key name that the search rules hold beside the kit's push list, by hand as well.
+_MORE_KEY_FILES = (
+    "kettle.env",
+    "kettle.key",
+    "kettle.pem",
+    "kettle.ppk",
+    ".npmrc",
+    "appsettings.json",
+    "AppSettings.Kettle.json",
+    "hosts.yml",
+    "local.settings.json",
+    "secrets.json",
+    "secrets.kettle.toml",
+    "secrets.yaml",
+    "secrets.yml",
+)
 
 
 @pytest.fixture(scope="module")
@@ -92,7 +126,65 @@ def _ignored(repo: Path, relative: str) -> bool:
 
 
 def _ignore_files(relatives: list[str]) -> list[str]:
-    return sorted(r for r in relatives if r.rsplit("/", 1)[-1] == ".gitignore")
+    names = (".gitignore", ".ignore")
+    return sorted(r for r in relatives if r.rsplit("/", 1)[-1] in names)
+
+
+def _plant(repo: Path, relative: str, text: str) -> str:
+    path = repo / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return relative
+
+
+def _found_from(repo: Path, start: str) -> list[str]:
+    """The files in which a search that starts in the folder `start` finds `_WORD`, hidden folders
+    included, as an agent's search tool asks for it. The developer's own settings and ignore rules
+    stay out."""
+    program = shutil.which("rg")
+    if program is None:
+        pytest.skip(
+            "ripgrep is not here: no program `rg` on the PATH, so no search ran"
+        )
+    options = ("--no-config", "--no-ignore-global", "--hidden", "--files-with-matches")
+    done = subprocess.run(
+        (program, *options, _WORD, start),
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if done.returncode not in (0, 1):
+        pytest.fail(f"rg could not search (exit {done.returncode}): {done.stderr}")
+    lines = (line.replace("\\", "/") for line in done.stdout.splitlines())
+    return sorted(line.removeprefix("./") for line in lines)
+
+
+def _plant_key_files(repo: Path, folder: str) -> None:
+    """One file with the word for each name the kit refuses to push, a word in place of its star, and
+    for each further name."""
+    names = {name.replace("*", "kettle") for name in REFUSED_NAMES}
+    assert len(names) == len(REFUSED_NAMES) >= 20
+    for name in (*names, *_MORE_KEY_FILES):
+        _plant(repo, f"{folder}/{name}", f"{_WORD}\n")
+
+
+def _format(folder: Path) -> None:
+    """Runs the format command that `AGENTS.md` is seeded with, `ruff format .`, in `folder`."""
+    ruff = Path(sys.executable).with_name(
+        "ruff.exe" if sys.platform == "win32" else "ruff"
+    )
+    assert ruff.is_file(), f"ruff is not installed beside {sys.executable}"
+    done = subprocess.run(
+        (str(ruff), "format", "--no-cache", "."),
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
 
 
 def test_plan_puts_one_self_ignoring_file_in_each_local_only_folder(
@@ -169,6 +261,219 @@ def test_self_ignoring_files_follow_the_managed_file_rules(
     assert edited.read_bytes() == _SELF_IGNORING
 
 
+@pytest.mark.parametrize("folder", _SEARCHED)
+@pytest.mark.parametrize("rule", [None, "{}/", "{}", "{}/*", "/{}/**"])
+def test_a_search_from_the_top_finds_the_notes_and_no_key_file(
+    git_repo: Path, manifest: Manifest, folder: str, rule: str | None
+) -> None:
+    """In a new project, and in an older one whose root `.gitignore` names the folder itself."""
+    if rule is not None:
+        _plant(git_repo, ".gitignore", f"{rule.format(folder)}\n")
+    scaffold.scaffold(git_repo, manifest)
+    results = f"{folder}/2031-04-02-blue-kettle-results"
+    notes = [
+        _plant(git_repo, f"{folder}/2031-04-02-blue-kettle.md", f"The {_WORD}.\n"),
+        _plant(git_repo, f"{results}/table.md", f"| {_WORD} |\n"),
+        # The near miss: a note about keys is no key file.
+        _plant(git_repo, ".ai/learnings/secrets-in-env.md", f"{_WORD}\n"),
+    ]
+    _plant_key_files(git_repo, folder)
+    _plant_key_files(git_repo, results)
+    for closed in (".ai/tmp/run/note.md", ".ai/usage/ledger.jsonl"):
+        _plant(git_repo, closed, f"{_WORD}\n")
+
+    assert _found_from(git_repo, ".") == sorted(notes)
+
+
+def test_the_scratch_folder_stays_shut_wherever_a_search_starts(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    """In a git project by its own `.gitignore`. Where git is not used a search reads no `.gitignore`,
+    and the line in `.ai/.ignore` keeps the folder, which can grow very large, out of a search from above."""
+    scaffold.scaffold(tmp_path, manifest)
+    note = _plant(tmp_path, ".ai/tmp/run/note.md", f"{_WORD}\n")
+
+    assert _found_from(tmp_path, ".") == []
+    assert _found_from(tmp_path, ".ai/tmp") == [note]
+
+    (tmp_path / ".git").mkdir()
+    for start in (".", ".ai/tmp", ".ai/tmp/run"):
+        assert _found_from(tmp_path, start) == [], start
+
+
+@pytest.mark.parametrize(
+    ("place", "open_files"),
+    [
+        pytest.param(".ai/tmp/blue-kettle", ["src/app.py"], id="scratch"),
+        # Below an opened folder its own `.gitignore` does not count, which the guide says. The three
+        # folders that no search is meant for stay shut there as well.
+        pytest.param(
+            ".ai/handoffs/blue-kettle-results/clone",
+            ["generated/count.py", "src/app.py"],
+            id="hand-offs",
+        ),
+    ],
+)
+def test_a_repository_in_a_local_folder_for_a_search_and_for_the_formatter(
+    git_repo: Path, manifest: Manifest, place: str, open_files: list[str]
+) -> None:
+    """A clone or a worktree there, whose own `.gitignore` shuts `generated/`. Both programs start in it,
+    and the formatter once more at the project's top, from where it reaches neither place."""
+    scaffold.scaffold(git_repo, manifest)
+    inner = git_repo / place
+    unformatted = f'{_WORD}="kettle"\n'
+    files = [
+        _plant(inner, relative, unformatted)
+        for relative in (
+            ".git/hooks/count.py",
+            ".venv/lib/count.py",
+            "generated/count.py",
+            "node_modules/lib/count.py",
+            "src/app.py",
+        )
+    ]
+    _plant(inner, ".gitignore", "generated/\nnode_modules/\n.venv/\n")
+
+    def rewritten() -> list[str]:
+        return [f for f in files if (inner / f).read_bytes() != unformatted.encode()]
+
+    assert _found_from(inner, ".") == open_files
+
+    _format(git_repo)
+    assert rewritten() == []
+    _format(inner)
+    assert rewritten() == open_files
+
+
+def test_two_lines_keep_a_folder_shut_wherever_a_search_starts(
+    git_repo: Path, manifest: Manifest
+) -> None:
+    """The two lines are the ones that the file's own last comment shows, with the name filled in."""
+    scaffold.scaffold(git_repo, manifest)
+    rules = git_repo / _SEARCH_RULES
+    shown = [
+        line.removeprefix("# ").replace("<folder>", "people")
+        for line in rules.read_text(encoding="utf-8").splitlines()
+        if "<folder>" in line
+    ]
+    assert len(shown) == 2, shown
+    with rules.open("a", encoding="utf-8", newline="\n") as file:
+        file.write("".join(f"{line}\n" for line in shown))
+    note = _plant(git_repo, ".ai/handoffs/blue-kettle.md", f"{_WORD}\n")
+    for place in (".ai/handoffs", ".ai/handoffs/run", ".ai/retrospectives/run"):
+        _plant(git_repo, f"{place}/people/list.md", f"{_WORD}\n")
+        _plant(git_repo, f"{place}/people/deep/list.md", f"{_WORD}\n")
+
+    assert _found_from(git_repo, ".") == [note]
+    assert _found_from(git_repo, ".ai/handoffs") == [note]
+    for start in (
+        ".ai/handoffs/people",
+        ".ai/handoffs/people/deep",
+        ".ai/handoffs/run",
+        ".ai/handoffs/run/people",
+        ".ai/retrospectives",
+        ".ai/retrospectives/run",
+        ".ai/retrospectives/run/people/deep",
+    ):
+        assert _found_from(git_repo, start) == [], start
+
+
+def test_each_key_file_name_stands_below_every_line_that_opens_a_folder(
+    manifest: Manifest,
+) -> None:
+    """The last line that matches wins, so a name above such a line would be found again, and so would
+    the folders of a repository that lies there. This case holds the kit's two lists together where no
+    search program is installed."""
+    planned = {item.relative: item.content for item in scaffold.plan(manifest)}
+    lines = planned[_SEARCH_RULES].decode("utf-8").splitlines()
+    opened = [number for number, line in enumerate(lines) if line.startswith("!")]
+    for folder in _SEARCHED:
+        assert f"!{folder.removeprefix('.ai')}/**" in lines
+    below = lines[max(opened) + 1 :]
+    assert len(REFUSED_NAMES) >= 20
+    shut = (*REFUSED_NAMES, ".git/", "node_modules/", ".venv/")
+    assert [name for name in shut if name not in below] == []
+
+
+_SINGLE = 'quote-style = "single"\n'
+_DOUBLE = 'quote-style = "double"\n'
+
+
+@pytest.mark.parametrize(
+    ("settings", "written"),
+    [
+        pytest.param(
+            {"pyproject.toml": f"[tool.ruff.format]\n{_SINGLE}"},
+            "name = 'kettle'\n",
+            id="pyproject.toml",
+        ),
+        pytest.param(
+            {
+                "pyproject.toml": f"[tool.ruff.format]\n{_DOUBLE}",
+                "ruff.toml": f"[format]\n{_SINGLE}",
+            },
+            "name = 'kettle'\n",
+            id="ruff.toml-wins-over-pyproject.toml",
+        ),
+        pytest.param(
+            {
+                "pyproject.toml": f"[tool.ruff.format]\n{_DOUBLE}",
+                "ruff.toml": f"[format]\n{_DOUBLE}",
+                ".ruff.toml": f"[format]\n{_SINGLE}",
+            },
+            "name = 'kettle'\n",
+            id="the-hidden-ruff.toml-wins-over-both",
+        ),
+        pytest.param({}, 'name = "kettle"\n', id="no-settings-file"),
+    ],
+)
+def test_the_formatter_keeps_out_of_both_folders_and_to_the_project_s_settings(
+    git_repo: Path, manifest: Manifest, settings: dict[str, str], written: str
+) -> None:
+    """The formatter started at the project's top. It reads `.ai/.ignore` too, and one settings file a
+    Python file, the nearest above it."""
+    for name, text in settings.items():
+        _plant(git_repo, name, text)
+    scaffold.scaffold(git_repo, manifest)
+    unformatted = 'name="kettle"\n'
+    kept = [
+        _plant(git_repo, f"{folder}/blue-kettle-results/count.py", unformatted)
+        for folder in _SEARCHED
+    ]
+    formatted = [
+        _plant(git_repo, relative, unformatted)
+        for relative in ("src/count.py", ".ai/tools/count.py")
+    ]
+    _format(git_repo)
+
+    now = {name: (git_repo / name).read_text(encoding="utf-8") for name in kept}
+    assert now == dict.fromkeys(kept, unformatted)
+    now = {name: (git_repo / name).read_text(encoding="utf-8") for name in formatted}
+    assert now == dict.fromkeys(formatted, written)
+
+
+@pytest.mark.parametrize("relative", [_SEARCH_RULES, _FORMATTER_SETTINGS])
+def test_an_edited_copy_of_either_file_is_the_project_s(
+    tmp_path: Path, manifest: Manifest, relative: str
+) -> None:
+    """A project adds its own folders with people's data to the one and names its own settings in
+    the other, so no refresh may write over them. A project that lacks a file gets it."""
+    scaffold.scaffold(tmp_path, manifest)
+    copy = tmp_path / relative
+    seeded = copy.read_bytes()
+    edited = seeded + b"# a line of the project\n"
+    copy.write_bytes(edited)
+
+    for force in (False, True):
+        report = scaffold.scaffold(tmp_path, manifest, force=force)
+        assert report.by_action("skipped-seed") == [relative]
+        assert copy.read_bytes() == edited
+
+    copy.unlink()
+    assert scaffold.scaffold(tmp_path, manifest).by_action("seeded") == [relative]
+    assert copy.read_bytes() == seeded
+
+
 def test_the_scaffold_writes_no_other_ignore_file(
     tmp_path: Path, manifest: Manifest
 ) -> None:
@@ -180,7 +485,7 @@ def test_the_scaffold_writes_no_other_ignore_file(
         report = scaffold.scaffold(tmp_path, manifest)
         assert root_ignore.read_bytes() == project_rules
         assert _ignore_files([r.relative for r in report.results]) == sorted(
-            f"{folder}/.gitignore" for folder in _LOCAL_ONLY
+            [_SEARCH_RULES, *(f"{folder}/.gitignore" for folder in _LOCAL_ONLY)]
         )
 
 
