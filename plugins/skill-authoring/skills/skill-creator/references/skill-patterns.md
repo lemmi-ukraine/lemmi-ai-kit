@@ -482,6 +482,10 @@ Key techniques:
   file. In the same test put a file beside it that must still print, so that a rule that hides
   everything fails too. Equal device and inode numbers are no proof on every file system (Python 3.11
   on ReFS), so never leave a file unread because its pair was seen.
+- **A test script that needs a provider's key reads it by itself, from where the person entered it, and
+  stops at a live one,** which it knows by the prefix or the account that the provider gives it: a test
+  run can charge a card, send a message or delete a record. The line it stops with names the variable and
+  no part of the value.
 - **A script that copies or reads the files of a list resolves each path, source and destination, and
   checks that it stays inside its folder, at the call that opens it.** Every program that reads the
   list does so itself: `realpath` in one does not cover its sibling. A copy that keeps links (`cp -P`,

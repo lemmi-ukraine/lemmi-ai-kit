@@ -12,7 +12,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 **Input & Data**
 - Where does untrusted input enter the system? Is it validated before use?
-- Is sensitive data masked in logs, error responses, and API payloads?
+- Is sensitive data masked in logs, error responses, and API payloads? In the text of an exception too: a handler logs it, and a parser, a validator or a database driver repeats in it the very input that it refused.
 - Are secrets loaded through the project's own configuration mechanism — not hardcoded, and not read ad hoc inside business logic?
 
 **Surface Area**
