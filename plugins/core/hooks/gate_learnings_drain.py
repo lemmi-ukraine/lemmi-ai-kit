@@ -1414,7 +1414,10 @@ def kit_folder(folder: str, launched: str | None) -> str:
 
 def main():
     try:
-        payload = json.load(sys.stdin)
+        # The bytes, as UTF-8: on Windows the text stream decodes in the console's code page.
+        payload = json.loads(
+            sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
+        )
         tool = payload.get("tool_name", "")
         ti = payload.get("tool_input", {}) or {}
     except Exception:
