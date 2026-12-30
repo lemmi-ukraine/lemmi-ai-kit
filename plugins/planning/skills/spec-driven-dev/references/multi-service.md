@@ -607,7 +607,9 @@ changed contract, add no list.
 The list is the overview's Key decisions: each decision becomes a D row, one line that names the
 contract and its options, whose Detail cell links the contract table, whose Gate is `design` (`spec`
 at the Medium STOP) and whose Approval cell stays empty until the design is approved
-([overview-and-changes.md](overview-and-changes.md#the-seven-sections)). In the example, each of
+([overview-and-changes.md](overview-and-changes.md#the-seven-sections)). In a Large spec a decision
+of this list that is one of the at most three big ones is asked by itself first, and the yes to the
+design does not cover it (SKILL.md, Stage Approval Protocol). In the example, each of
 C1's decisions is a row of its own.
 
 ## Running `spec-check`

@@ -19,6 +19,35 @@ This model makes Gherkin intuitive for AI system specifications: every pipeline 
 
 ---
 
+## How the Request Was Read
+
+A short request can be read in more than one way, and the first document hides which one was taken: the
+person sees a wrong reading only in the finished work. So the Problem Statement opens with the readings
+taken, one line each, where another one would build something else:
+
+```markdown
+**How I read the request** (correct what is wrong):
+- "{the words}": {the reading taken}, not {the other one}, because {what in the request or the code speaks for it}
+```
+
+For "send customers their invoice again":
+
+```markdown
+**How I read the request** (correct what is wrong):
+- "again": when the customer asks for it, not as a second mail to everybody, because the request came from the support desk
+- "their invoice": the file as it was issued, not one made anew with today's address, because an issued invoice is never changed
+```
+
+- **Only a real second reading gets a line.** A line that nobody would doubt ("customers: the people who
+  buy from us") hides the one that matters. No line at all is a good answer.
+- **Nothing speaks for either reading?** Then it is a question for the person (the ambiguity scan of
+  `spec-driven-dev`, two at most) and not a line.
+- **A claim in the request that proved false** is something else and stands below these lines, with how it
+  was found.
+- **Corrected?** Write the person's reading in, and search the document for what rested on the old one.
+
+---
+
 ## Gherkin Syntax Reference
 
 ### Basic scenario

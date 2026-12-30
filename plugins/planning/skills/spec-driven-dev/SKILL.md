@@ -80,6 +80,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {the four answers, each yes with its reason; when the table was read, the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
+{Medium and Large only} Stops for your yes: {N} ({each by what it shows you}); the first {finish time}, all of it built {finish time} ({measured on <a run like it> | a guess})
 {only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
@@ -112,6 +113,10 @@ acceptance scenario rests on it. Put a false one in the Problem Statement with h
 in the code, or measured), and put to the requester only what the code leaves open. One request held
 three false premises; two waves of read-only scouts, whose return had a required `premise_problems`
 field (what in their brief did not hold), brought back 36 and 32.
+
+Where its words allow another reading that would build something else, write down the one you took, a line each, at the head of the
+first document's Problem Statement, and show these lines at the first stop, for the person to correct. No such words, no line. Form and
+example: "How the Request Was Read" in `references/requirements-guide.md` of the `plan-critic` skill.
 
 Ask at most **2 clarifying questions** to the user when **any** of these triggers apply:
 
@@ -248,7 +253,9 @@ changes). Say so explicitly rather than silently omitting it.
 
 **Ask in the person's words, not the process's,** in the line `Needed from you:` that opens the reply. Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
 
-Every STOP gate in the pipeline above expects one of four responses from the user:
+**A Large spec's big decisions are asked first, each by itself.** At the requirements and the design gate, look for a decision in the document that is dear to undo, reaches many places, changes what a thing is, or that you are unsure of. Ask at most three, before the yes to the document, each with its options (the smallest version among them), what each costs, and your recommendation. That yes does not cover a decision so asked: only the pick does. Often there is none: say so, and ask no small one to be safe. One question asked apart got another answer than the recommended one, and five tasks were opened again.
+
+Every STOP gate in the pipeline above expects one of five responses from the user:
 
 | Response | Action |
 |----------|--------|
@@ -256,6 +263,9 @@ Every STOP gate in the pipeline above expects one of four responses from the use
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
 | Silence or ambiguous response | Ask again, in the words above, whether they approve or want changes |
 | The gate handed over ("decide it without me") | With the Orchestration pack, a panel that is given the code, not only the documents. First gate: plan-critic's run 2 reader with its planted false claim (a fresh reader for a Medium spec too), then 3 judges (product, engineering, adversary) plus an arbiter; each later gate: that reader as the challenger, and one judge. Without Orchestration, that one reader gets the code and you decide on its findings. In one spec the two panels cost 1.7M and 0.9M sub-agent tokens, and even the smaller one caught four Majors missed by the author and both of the drafters. Record an answer as `decided <date>` and an approval as `approved <date>`, both `by the panel on <who>'s delegation` (without Orchestration `by the session on <who>'s delegation`), never as the user's own |
+| The gate waived ("go on without my yes", "skip this stop") | Nobody decides in the user's place, so nothing is approved: record `waived <date> by <who>: "<their words>"`, and go on. It holds for the stops their words name, else for this one. An open `Q-` question stays open, and what it blocks waits. "Back on Monday" is no waiver: do what needs no answer. Waived or handed over? Take it as handed over, which has the document read. Never offer a waiver or ask for one |
+
+A change of `scope` stops the work after a waiver and after a hand-over too.
 
 **Read the free text of every dialog answer before going on.** Four such answers in two specs changed the scope or a rule: log each as a revision of the document shown, or, when it changes an approved one, as a `design` or `scope` row ([the three kinds](references/overview-and-changes.md#the-three-kinds)), agreed by that answer. An option left unticked is an open question: ask once more with concrete alternatives, and neither drop nor apply it. Use the dialog from the first stop, no more than three questions per go (a long message of numbered questions was not read as questions), one thing in each, with a case where the answer changes what somebody sees and room for "I do not know" (then ask who can tell, and by when), and list the simplest path, with its measured cost, among the options, so nobody must counter with a question to get it.
 
