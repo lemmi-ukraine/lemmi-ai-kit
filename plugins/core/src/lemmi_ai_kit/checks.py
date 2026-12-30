@@ -3425,6 +3425,8 @@ def lint_handoff(
 INSTRUCTIONS_TARGET = "instructions"
 INSTRUCTIONS_FILE = "AGENTS.md"
 INSTRUCTIONS_OVERRIDE = "AGENTS.override.md"
+# From this share of the budget on, a file that fits gets a NOTE: one rule more can be the one cut.
+INSTRUCTIONS_NEAR_PERCENT = 95
 CODEX_CONFIG = ".codex/config.toml"
 CODEX_BUDGET_KEY = "project_doc_max_bytes"
 CODEX_HOME_VARIABLE = "CODEX_HOME"
@@ -3690,7 +3692,8 @@ def instructions_report(
     line of its own, leave of the budget, and the verdict is on the sum; the global file's bytes
     stand on a line of their own, outside it, since Codex loads that file whole and spends
     `project_doc_max_bytes` on project files only, and a global file that cannot be read is a NOTE
-    beside the verdict. Every `#` heading from the cut line on is listed, the heading on
+    beside the verdict. A sum that fits says how many bytes are left, with a NOTE from
+    INSTRUCTIONS_NEAR_PERCENT on. Every `#` heading from the cut line on is listed, the heading on
     the cut line among them: its section is lost. At a budget of 0 the cut is
     before line 1, and every heading is listed."""
     root_file = files.root_file
@@ -3738,7 +3741,18 @@ def instructions_report(
         )
     verdict = f"{INSTRUCTIONS_TARGET}: {total} of {budget.size} bytes, "
     if total <= budget.size:
-        lines.append(f"{verdict}fits")
+        room = budget.size - total
+        lines.append(f"{verdict}fits, {room} bytes left")
+        if total and total * 100 >= budget.size * INSTRUCTIONS_NEAR_PERCENT:
+            findings.append(
+                LintFinding(
+                    root_file.where,
+                    1,
+                    f"NOTE: {root_file.where}{' with the files above it' if spent else ''} is near "
+                    f"Codex's budget: {room} bytes left, and a rule that goes past them is cut",
+                    note=True,
+                )
+            )
         return lines, findings
     left = max(budget.size - spent, 0)
     cut_line = instructions_cut(root_file.data, left) or 1
