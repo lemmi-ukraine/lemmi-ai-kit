@@ -161,6 +161,9 @@ itself both rules give the same answer, and the case could not tell them apart
   red run already showed today's query and its statement count, 3 where the case expected 4. Tally failures
   test by test, never case by case: in one frontend suite the names of the tests that failed over 28 planted
   defects, held against the file's 55 tests, showed which tests no defect had reached.
+- **A case that cannot be set up on the old code** (its table, field or page is not there yet) has no red
+  run to show there. Give it to the first layer of the work where it can be set up, and see it red on
+  that layer without the step that it proves.
 - **A capture of today's behaviour (a characterization test), taken before a change that must keep
   it, needs three things.** First, begin and end markers where it shares a file with new cases: hash
   the marked block, because the file's own hash moves with each new case, import and formatter pass,

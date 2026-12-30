@@ -13,6 +13,10 @@ What each remaining test asserts:
 * `test_the_join_gate_flags_a_test_that_already_passes_on_the_export`: The planted known positive: a T lane test of something that exists before the feature exits 0 on the export, so the gate reports that it proves nothing about the feature.
 * `test_the_join_gate_flags_a_test_that_fails_on_the_tree`: the join gate flags a test that fails on the tree
 * `test_the_join_gate_flags_a_test_that_fails_on_the_export_for_another_reason`: the join gate flags a test that fails on the export for another reason
+* `test_the_join_gate_stops_when_a_test_was_loosened_between_the_two_runs`: both runs pass, the checksum of the loosened test differs
+* `test_the_checksum_does_not_move_with_the_line_ends_of_a_checkout`: CRLF in a checkout is no difference, a changed word is
+* `test_an_old_test_file_is_red_on_the_export_in_its_changed_case_only`: the export holds the old version of it; with the T lane's version over it the changed case fails and the untouched one passes
+* `test_both_printed_commands_run_on_a_path_with_a_space`: a scratch folder and a test file with a space in their names
 """
 
 import os
@@ -240,6 +244,37 @@ def _export_line() -> str:
     return found[0]
 
 
+def _checksum_line() -> str:
+    """The one line of the join gate that prints the checksums of the tests, as written there."""
+    lines = _fenced_lines(_section(_read(_PAGE), _JOIN_GATE))
+    found = [line for line in lines if line.startswith("git hash-object ")]
+    assert len(found) == 1, f"{len(found)} checksum lines in the join gate: {lines}"
+    return found[0]
+
+
+def _checksums(folder: Path, files: tuple[str, ...]) -> list[str]:
+    """The page's checksum line, run in `folder` with its placeholder filled."""
+    placeholder = '"<test file>"'
+    line = _checksum_line()
+    assert line.count(placeholder) == 1, line
+    argv = shlex.split(
+        line.replace(placeholder, " ".join(f'"{name}"' for name in files))
+    )
+    done = subprocess.run(
+        argv,
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    assert done.returncode == 0, f"{argv}: {done.stderr}"
+    sums = done.stdout.split()
+    assert len(sums) == len(files), f"{argv}: {sums}"
+    return sums
+
+
 def _option(argv: list[str], name: str) -> str:
     values = [arg[len(name) :] for arg in argv if arg.startswith(name)]
     assert len(values) == 1, f"{len(values)} {name} options in {argv}"
@@ -252,7 +287,7 @@ def _export(toy: _Toy, scratch: Path) -> Path:
     this does it with the standard library: GNU `tar` reads `C:` in a file name as a host."""
     scratch.mkdir(parents=True, exist_ok=True)
     line = _export_line().replace("<start commit>", toy.start)
-    argv = shlex.split(line.replace("<scratch>", shlex.quote(scratch.as_posix())))
+    argv = shlex.split(line.replace("<scratch>", scratch.as_posix()))
     done = subprocess.run(
         argv,
         cwd=toy.repo,
@@ -320,10 +355,18 @@ def test_git_is_installed() -> None:
 
 def test_the_join_gate_names_the_export_command_the_toy_repository_runs() -> None:
     line = _export_line()
-    for part in ("--format=tar", "--prefix=", "--output=<scratch>/", "<start commit>"):
+    for part in (
+        "--format=tar",
+        "--prefix=",
+        "--output=",
+        "<scratch>/",
+        "<start commit>",
+    ):
         assert part in line, f"the git archive line lacks {part!r}: {line!r}"
     block = _fenced_lines(_section(_read(_PAGE), _JOIN_GATE))
-    assert block == [line], f"the join gate prints a command that is not run: {block}"
+    assert block == [line, _checksum_line()], (
+        f"the join gate prints a command that is not run: {block}"
+    )
 
 
 def test_the_export_holds_the_pre_feature_commit_and_none_of_the_new_files(
@@ -372,3 +415,92 @@ def test_the_join_gate_flags_a_test_that_fails_on_the_export_for_another_reason(
         f"{_OTHER_REASON}: fails on the export for another reason",
         f"{_OTHER_REASON}: fails on the tree",
     ]
+
+
+def test_the_join_gate_stops_when_a_test_was_loosened_between_the_two_runs(
+    tmp_path: Path,
+) -> None:
+    """The two runs alone let it pass: the loosened test is green on the tree although the code is
+    wrong. Its checksum is what differs, and an untouched test beside it keeps its own."""
+    toy = _build_toy(tmp_path)
+    (toy.repo / "shop.py").write_text(
+        _SHOP_AFTER.replace("100 + tax_percent", "100"), encoding="utf-8", newline="\n"
+    )
+    files = (_GOOD, _ALREADY_GREEN)
+    exported = _export(toy, tmp_path / "scratch")
+    for name in files:
+        shutil.copyfile(toy.repo / name, exported / name)
+    red = _checksums(exported, files)
+    assert _run(exported, _GOOD).code == 1
+    assert _run(toy.repo, _GOOD).code == 1, "the code is wrong, and the test says so"
+    assert _checksums(toy.repo, files) == red, "nobody has touched a test yet"
+
+    loosened = _T_LANE[_GOOD].replace("== 220", ">= 200")
+    assert loosened != _T_LANE[_GOOD]
+    (toy.repo / _GOOD).write_text(loosened, encoding="utf-8", newline="\n")
+    assert _run(toy.repo, _GOOD).code == 0, "green on wrong code"
+    green = _checksums(toy.repo, files)
+    assert [a == b for a, b in zip(red, green, strict=True)] == [False, True]
+
+
+def test_the_checksum_does_not_move_with_the_line_ends_of_a_checkout(
+    tmp_path: Path,
+) -> None:
+    """A checkout on Windows can hold the same test with CRLF: with git's setting for it, the sums
+    agree, and a changed word still shows."""
+    toy = _build_toy(tmp_path)
+    _git(toy.repo, "config", "core.autocrlf", "true")
+    before = _checksums(toy.repo, (_GOOD,))
+    held = (toy.repo / _GOOD).read_bytes()
+    (toy.repo / _GOOD).write_bytes(held.replace(b"\n", b"\r\n"))
+    assert _checksums(toy.repo, (_GOOD,)) == before
+    (toy.repo / _GOOD).write_bytes(held.replace(b"220", b"200"))
+    assert _checksums(toy.repo, (_GOOD,)) != before
+
+
+def test_an_old_test_file_is_red_on_the_export_in_its_changed_case_only(
+    tmp_path: Path,
+) -> None:
+    """The change breaks one of the two cases of an old test file. The export holds the file's old
+    version, which passes: only the T lane's version, copied over it, shows the red."""
+    name = "check_old.py"
+    old = (
+        "import shop\n\n"
+        "for case, got, wanted in [\n"
+        "    ('empty cart', shop.subtotal([]), 0),\n"
+        "    ('three items', shop.subtotal([10, 10, 10]), 30),\n"
+        "]:\n"
+        "    print('ok' if got == wanted else 'not ok', case)\n"
+    )
+    new = old.replace(", 30)", ", 27)")
+    assert new != old
+    repo = tmp_path / "toy"
+    repo.mkdir()
+    _git(repo, "init", "--quiet")
+    (repo / "shop.py").write_text(_SHOP_BEFORE, encoding="utf-8", newline="\n")
+    (repo / name).write_text(old, encoding="utf-8", newline="\n")
+    _git(repo, "add", "--", "shop.py", name)
+    _git(repo, "commit", "--quiet", "-m", "the pre-feature commit")
+    toy = _Toy(repo, _git(repo, "rev-parse", "HEAD"))
+    (repo / name).write_text(new, encoding="utf-8", newline="\n")
+
+    exported = _export(toy, tmp_path / "scratch")
+    assert _run(exported, name).output.splitlines() == [
+        "ok empty cart",
+        "ok three items",
+    ]
+    shutil.copyfile(repo / name, exported / name)
+    assert _run(exported, name).output.splitlines() == [
+        "ok empty cart",
+        "not ok three items",
+    ]
+
+
+def test_both_printed_commands_run_on_a_path_with_a_space(tmp_path: Path) -> None:
+    toy = _build_toy(tmp_path)
+    name = "check the total.py"
+    shutil.copyfile(toy.repo / _GOOD, toy.repo / name)
+    exported = _export(toy, tmp_path / "a scratch folder")
+    assert (exported / "shop.py").is_file()
+    shutil.copyfile(toy.repo / name, exported / name)
+    assert _checksums(exported, (name,)) == _checksums(toy.repo, (name,))

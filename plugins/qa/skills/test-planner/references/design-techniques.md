@@ -168,6 +168,12 @@ different from the right rule's. One datum rarely does it; usually it takes one 
 of the rule. Then add a negative control to each case: the value a wrong rule would produce, which
 the result must not be.
 
+**The first wrong rule to list is what the code does today:** a case whose datum gives the same value
+before and after the change cannot show the change. Three wordings each ask for one case more: a rule
+that counts, for input that must not be counted, beside the input that must; "unconditionally" or
+"always", for the condition switched off; an ordered list of checks, for an input that passes the first
+check and fails a later one.
+
 Two shapes recur. **Rounding:** whole-unit inputs never exercise it, so pick intermediate values
 that land on a tie and just off one. **Precedence:** a specific setting equal to the default proves
 nothing about which one wins, so give the specific setting a different value, once above the
