@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] `cite-check` also follows links, compares quotes and reads several repositories in one run, and the steps that left this to the eye name it
+- **Category:** Speed
+- **Hypothesis:** By giving the look back over sessions one command that holds each quote of its draft against the saved session texts, and a line that says to write no checker, we expect a look back to write almost no quote checker of its own, because the page asked for a check of every quote and named no command that does it. On record before the change: 18 quote checkers written in the one look back that was counted.
+- **Signal:** The look back over sessions due by 2027-01-22: the scripts that its session and its sub-agents wrote or passed inline to compare quoted text with the session texts, counted in their transcripts, on a build whose `cite-check --help` names `--quotes`. Read by the session that runs that look back. Refuted by three or more; confirmed by two or fewer when the command ran over its report at least once; otherwise inconclusive.
+- **Risk:** The session takes a passed run for a full one although most quotes name no source: the number of quotes that the last run could not judge stands in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — `cite-check` also follows links, compares quotes and reads several repositories in one run, and the steps that left this to the eye name it
+
 ### [INFRA-MODIFIED] the commands that the pages print pass the kit's own shell guard, a project can have three more kinds of call refused, and its computers' traps get a page
 - **Category:** Quality
 - **Hypothesis:** By refusing a script that stands in the command once it holds a quote, a backslash or a pattern, and by naming the file as the way that is left, we expect the scripts that break between two shells to become fewer than half in a project that switches `deny_inline_script` on, because those are the signs that a shell changes or cuts on the way, and a file that is started by its path passes through none. On record before the change: 25 broken scripts in 19 sessions of one project within ten days. Over about 29,000 calls that sessions had made, the option would have refused 193.
