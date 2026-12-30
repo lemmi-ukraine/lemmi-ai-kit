@@ -41,6 +41,9 @@ repository's examples):
 **pytest was NOT run** — no test verdict in this document is an executed result.
 ```
 
+- **The project's own commands are the gates**: build, type check, tests and lint as its AGENTS.md
+  § Commands writes them, in its language, never the ones of the example above. A gate it has no command for
+  is reported as "the project names none", not replaced by a guess.
 - **Scope is part of the result.** The project's lint command (AGENTS.md § Commands) can exit 0
   over its own scope while a wider scope exits 1 on pre-existing violations. A gate name without
   its scope is not a result.

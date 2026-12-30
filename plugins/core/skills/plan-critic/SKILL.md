@@ -429,7 +429,7 @@ For each finding:
   4. If the fix requires information only the user has after 2 iterations: mark `[UNRESOLVED]`
 
 In a later run (the run cap in When This Skill Activates), resolve only the classes the run cap
-names; drop every other finding, a Minor included, without fixing or surfacing it.
+names; drop every other finding, a Minor included, without fixing or surfacing it, but one that a project's rule lowered from Blocker or Major.
 
 **Who reads this value?** A fix that changes what a field means or when it is set ("only when the
 state is ready" becomes "whatever the state") greps every reader of that field, in the document and
@@ -456,7 +456,7 @@ line it changed, and states the diff's result: eight fixing runs' records descri
   [references/finding-format.md](references/finding-format.md), and state the count in the record line; an
   unresolved Major alone never makes a document NOT APPROVED. A `spec-check` or `cite-check` Major shown
   unfixed (Steps 2.8 and 2.9) is listed and counted the same way.
-- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
+- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4); but one that a project's rule lowered from Blocker or Major is listed with both severities, in every run. Report-only findings are listed, never fixed (Step 4).
 - **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
   later, names the record of each mandated gate that covered it, or says "not run" beside that
   gate: this skill's saved review or its record line after the document, post-task-review's Step

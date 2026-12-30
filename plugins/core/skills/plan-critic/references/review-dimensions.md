@@ -135,7 +135,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 **Testing Strategy**
 - Are happy-path, error and edge cases included, each at the level (or profile) the project's testing conventions assign?
-- Are external dependencies faked only at the project's sanctioned seams — never by patching application code?
+- Do the tests replace only what the project's testing rules let a test replace?
 - Do asynchronous outcomes use bounded waits rather than fixed sleeps?
 - Is every command the plan prints shown running in the state it exists for (the leak is there, the
   clone failed), in folders that the plan's own commands made? In five patches whose plans had been

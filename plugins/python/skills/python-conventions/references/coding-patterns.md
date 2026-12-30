@@ -357,6 +357,11 @@ def _sanitize_close_reason(reason: str | None) -> str | None:
 Applies to **any** new log statement carrying client-supplied free text — close reasons, headers,
 message excerpts.
 
+**Level and fields of a log call.** Take the logger from the project's own helper where it has one (often
+`setup_logger(__name__)`). The level says who has to act: `error` when a person must, `warning` when the code
+helped itself, `info` for a step that went as planned. The message stays the same words each time, and what
+differs from call to call (ids, counts, durations) goes into `extra={...}`, where a log search can filter on it.
+
 ## Async Task Lifecycle & Concurrency
 
 ```python

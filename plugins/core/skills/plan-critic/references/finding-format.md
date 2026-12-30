@@ -10,7 +10,13 @@
 | Minor, report-only | A criterion still on trial, marked so in the references | Do not fix; list it with its anchor under "Report-only" (SKILL.md Step 4) |
 | Question | Missing clarity that may reveal a deeper problem | Surface to the user; cannot proceed until answered |
 
-In a later run only the classes named by the run cap (Step 4) are acted on; every other finding is dropped.
+A severity that the project has written down for a fault of its own decides, above or below this
+table, and its required action follows it. The finding names that rule. Where the rule lowers a Blocker or a
+Major, the finding is listed with both severities at the top of the presented document, never fixed or
+dropped in silence, in a later run too.
+
+In a later run only the classes named by the run cap (Step 4) are acted on; every other finding is dropped, but one
+that a project's rule lowered from Blocker or Major.
 
 A report-only criterion is on trial. The kit's maintainers end the trial after five real reviews in
 which it could fire, or on 2027-02-28, whichever comes first (starting values, not calibrated): a

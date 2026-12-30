@@ -83,7 +83,7 @@ the three commands above are the minimum.
 
 1. **High-Level Conceptual Review** — Does the solution align with requirements? Any design flaws?
 2. **Detailed File-by-File Review** — Check every function for correctness, edge cases, resource cleanup
-3. **Project Conventions Review** — Imports, one-class-per-file, feature structure, logging, exceptions (see AGENTS.md § Conventions).
+3. **Project Conventions Review** — Hold the change against what this project has written down (its rules file, its own skills, the installed conventions skill for the language), never against the habits of another stack, and name in the report what was read: [Step 3 of the checklist](review-checklist.md#step-3-convention-compliance).
 4. **Self-Challenge** — Ask adversarial questions: "What could go wrong?", "What if input is empty?"
    **The sharpest question is not "is my reasoning correct?" but "what did I not look at, and how do
    I know that list is complete?"** — [claim-boundaries.md](claim-boundaries.md)
