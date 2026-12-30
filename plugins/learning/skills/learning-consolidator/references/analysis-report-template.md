@@ -20,6 +20,7 @@ Use this template for the Phase 7 summary report after all changes are executed.
 | Promoted to rule | {N} | {list of target files} |
 | Updated skill | {N} | {list of skills updated} |
 | New skill created | {N} | {list of new skills} |
+| Proposed to the kit | {N} | {ids in `.ai/kit-proposals.md`} |
 | Promoted to a folder home | {N} | {list of `.claude/rules/` files, module/feature READMEs and nested AGENTS.md files} |
 | Promoted to code comment | {N} | {list of `file:line` sites} |
 | Merged | {N} entries → {M} merged | — |

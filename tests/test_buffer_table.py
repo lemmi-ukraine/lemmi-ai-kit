@@ -1869,7 +1869,7 @@ def _step_3_actions(skill: str) -> list[str]:
 def test_the_action_list_is_the_step_3_table(script_module: ModuleType) -> None:
     actions = list(cast(tuple[str, ...], script_module.ACTIONS))
     table = _step_3_actions(_text(_SKILL))
-    assert len(table) == 8 and len(actions) == 8
+    assert len(table) == 9 and len(actions) == 9
     assert sorted(actions) == sorted(table)
     planted = _text(_SKILL).replace("| `MERGE_ENTRIES` |", "| `MERGED_ENTRIES` |")
     assert "MERGE_ENTRIES" not in _step_3_actions(planted), (

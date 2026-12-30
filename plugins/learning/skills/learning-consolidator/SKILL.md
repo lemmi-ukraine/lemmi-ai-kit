@@ -202,6 +202,7 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 | `PROMOTE_TO_RULE` | Entry describes a **universal** convention, anti-pattern, or mandatory practice (applies across features) |
 | `PROMOTE_TO_SKILL` | Cluster of 3+ related entries reveals a repeatable body of knowledge worth capturing as a skill |
 | `UPDATE_SKILL` | Entry refines or extends an existing skill's instructions |
+| `PROPOSE_TO_KIT` | The remedy lies in an installed kit skill, script or template → an item in the project's `.ai/kit-proposals.md` |
 | `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`; never the always-loaded surface |
 | `PROMOTE_TO_COMMENT` | **Invariant guard** a future edit could silently break → co-located code comment at the exact site |
 | `MERGE_ENTRIES` | Multiple entries describe the same insight from different angles |
@@ -335,7 +336,7 @@ The full procedure -- concept presentation, the approval gate, the `skill-creato
 
 ### Phase 5: Clean Up the Store
 
-After all promotions are executed, remove only the entries the approved plan lists, keep what the table could not parse, and delete a file only as [§ Draining the Store](references/consolidation-actions.md#draining-the-store) says:
+After all promotions are executed, rehearse the removal by command, then remove only the entries the approved plan lists, keep what the table could not parse, and delete a file only as [§ Draining the Store](references/consolidation-actions.md#draining-the-store) says:
 
 > **Restore point FIRST** — before any removal the operator commits the store as it stands, in its
 > own commit and in their own terminal (a session never names a store file on a shell line), and
@@ -438,11 +439,7 @@ output, then present the reviewed summary. It is a `review`-type skill, so invok
 workflow does not violate the max-1-level nesting rule (same relationship as
 `spec-driven-dev` → `plan-critic`).
 
-This is not a formality and not optional. The 2026-07-31 drain was believed complete when Phase 7
-was drafted; the critic found **6 of 87 entries (7%) deleted without a home** — one of them
-cross-referenced from a skill as if it existed — plus **4 false claims already written into
-always-loaded rules**, an auto-loaded skill contradicting itself, and a provider claim promoted from
-a single unverifiable forum post as fact.
+This is not optional: it found 6 of 87 entries without a home in a drain that was believed complete.
 
 Resolve every **Blocker** (deleted knowledge, a false claim already shipped) before reporting the
 consolidation complete, and fold the critic's corrections into the Phase 7 changelog entry and
