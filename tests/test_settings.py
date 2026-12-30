@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -981,6 +982,108 @@ def test_a_change_of_the_teams_file_owes_a_reader_where_the_task_paths_never_cou
     ]
 
 
+def test_without_a_known_default_branch_a_change_of_the_teams_file_that_is_not_committed_owes_a_reader(
+    tmp_path: Path,
+) -> None:
+    """Task paths that are only files that never count, in a repository whose `origin/HEAD` git
+    does not know, as after `git init` and a first push."""
+    root = seeded(tmp_path, team_text='[settings]\nrisk-paths = ["app/session"]\n')
+    git(root, "remote", "set-head", "origin", "--delete")
+    write(root / "CHANGELOG.md", "# Changes\n")
+    commit(root)
+    assert close(root, "--paths", "CHANGELOG.md") == ["yes"]
+    reader = owed("the team's settings: .ai/team-kit.toml")
+    team(root, "[settings]\n")  # a path taken away, not committed
+    assert close(root, "--paths", "CHANGELOG.md") == [reader, "no"]
+    git(root, "rm", "-q", "-f", ".ai/team-kit.toml")  # taken away, not committed
+    assert close(root, "--paths", "CHANGELOG.md") == [reader, "no"]
+    git(root, "restore", "--staged", "--worktree", ".ai/team-kit.toml")
+    team(root / "apps" / "web", "[settings]\n")  # new, in a folder below
+    assert close(root, "--paths", "CHANGELOG.md") == [
+        UNREAD,  # those of the root, for the new file in the folder
+        owed("the team's settings: apps/web/.ai/team-kit.toml"),
+        "no",
+    ]
+    (root / "apps" / "web" / ".ai" / "team-kit.toml").unlink()
+    team(root, "[settings]\n")
+    commit(root)  # committed: not seen without a base ("Not seen" in settings.md)
+    assert close(root, "--paths", "CHANGELOG.md") == ["yes"]
+    found = close(root, "--paths", "CHANGELOG.md", "--base", "main")
+    assert found[-2:] == [reader, "no"]
+
+
+def test_a_teams_file_not_committed_counts_where_the_size_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='[settings]\nrisk-paths = ["app/session"]\n')
+    git(root, "remote", "set-head", "origin", "--delete")
+    changed(root, "harmless")
+    found = close(root, "--paths", "src")
+    assert found[0].startswith("Size: could not measure: "), found
+    assert found[1:] == [owed("not measured"), "no"]
+    passed_before(root / REPORT, root / "src" / "app.py")
+    assert close(root, "--paths", "src")[-2:] == [f"Reader: pass ({REPORT})", "yes"]
+    team(root, "[settings]\n")  # a path taken away after the pass, not committed
+    assert close(root, "--paths", "src")[-2:] == [
+        "Reader: the report is older than the last change (.ai/team-kit.toml)",
+        "no",
+    ]
+    (root / REPORT).unlink()
+    assert close(root, "--paths", "src")[-2:] == [
+        owed("the team's settings: .ai/team-kit.toml"),
+        "no",
+    ]
+
+
+def test_a_folder_given_as_a_repository_takes_no_change_of_the_repository_around_it(
+    tmp_path: Path,
+) -> None:
+    """Git run in a folder that is no repository answers for the one around it."""
+    root = seeded(tmp_path)
+    team(root / "apps" / "web", "[settings]\n")  # not committed
+    found = close(root, "--repo", "apps/web", "--paths", ".")
+    assert found[-2].startswith("Reader: owed (not measured) by a fresh agent"), found
+    assert found[-1] == "no"
+
+
+@pytest.mark.parametrize("path", ["src", "CHANGELOG.md"])
+def test_a_git_status_that_fails_for_the_teams_file_keeps_the_closing_line(
+    tmp_path: Path, path: str
+) -> None:
+    """Replaced to prove the guard bites: the call that asks for the uncommitted team's file."""
+    root = seeded(tmp_path)
+    git(root, "remote", "set-head", "origin", "--delete")
+    changed(root, "harmless")
+    write(root / "CHANGELOG.md", "# Changes\n")
+    commit(root)
+    script = write(
+        tmp_path / "failing.py",
+        f"""import sys
+sys.path.insert(0, {str(CLOSE_STATE.parent)!r})
+import close_state, review_weight
+def fail(folder):
+    raise review_weight.Unmeasured("git status failed: planted")
+review_weight.uncommitted_team_file_changes = fail
+sys.exit(close_state.main(sys.argv[1:]))
+""",
+    )
+    asked = ["--slug", SLUG, "--no-fetch", "--finished", "--paths", path]
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), *asked],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    size, reader, last = done.stdout.splitlines()
+    assert size.startswith("Size: could not measure: ")
+    assert reader == owed("not measured")
+    assert last.startswith("Safe to close: no - "), done.stdout
+
+
 def with_origin(root: Path, outside: Path) -> None:
     """Commits all of the repository `root` on `main`, pushes it to a bare origin in `outside`,
     and goes on on the branch `work`."""
@@ -1228,6 +1331,192 @@ def test_in_a_service_with_its_own_ai_folder_the_close_and_the_command_name_the_
     ]
     team(specs, 'release = "1.6.0"\n')  # no setting there: nothing to say
     assert close(orders, "--paths", "src") == ["yes"]
+
+
+def test_a_change_of_the_team_projects_file_counts_where_its_branch_shares_no_commit_with_main(
+    tmp_path: Path,
+) -> None:
+    """`git merge-base` fails there, as in a shallow clone whose two branches moved apart."""
+    ws = specs_team_layout(tmp_path)
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nrisk-paths = ["app/session"]\n')
+    for root in (specs, orders):
+        with_origin(root, tmp_path)
+    git(specs, "switch", "-q", "--orphan", "apart")
+    git(specs, "checkout", "-q", "main", "--", ".")
+    commit(specs)
+    changed(orders, "harmless")
+    assert close(orders, "--paths", "src") == ["yes"]
+    team(specs, "[settings]\n")  # a path taken away, not committed
+    found = close(orders, "--paths", "src")
+    reader = "Reader: owed (the team's settings: specs/.ai/team-kit.toml) by a fresh"
+    assert (found[0].startswith(reader), found[-1]) == (True, "no"), found
+
+
+FULL_WEB = f"Setting (web): small-tasks = full (the team's). {OWED}"
+FULL_ROOT = f"Setting (repo): small-tasks = full (the team's). {OWED}"
+FULL_READER = owed("small-tasks = full, the team's")
+UNREAD = (
+    "Setting (web): the settings of repo do not count here, because web has an .ai/ folder of "
+    "its own"
+)
+
+
+def one_repository(tmp_path: Path, *full: str) -> Path:
+    """`seeded` with `apps/web/`, a folder with an `.ai/` of its own, and `apps/api/`, whose `.ai/`
+    holds only working files; the team's file of each place in `full` says `full`."""
+    root = seeded(tmp_path)
+    write(root / "apps" / "web" / ".ai" / "README.md", "kit files\n")
+    write(root / "apps" / "api" / ".ai" / "tasks" / "BUG-x.md", "# Task\n")
+    for place in full:
+        team(root / place, '[settings]\nsmall-tasks = "full"\n')
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("full", "files", "expected"),
+    [
+        (["apps/web"], ["apps/web/src/a.py"], [FULL_WEB, FULL_READER, "no"]),
+        (["apps/web"], ["src/a.py"], ["yes"]),
+        (["apps/web"], ["apps/api/a.py"], ["yes"]),
+        (["."], ["apps/web/src/a.py", "apps/web/b.py"], [UNREAD, "yes"]),
+        (["."], ["apps/api/a.py"], [FULL_ROOT, FULL_READER, "no"]),
+        (["."], ["apps/web/a.py", "a.py"], [FULL_ROOT, UNREAD, FULL_READER, "no"]),
+        (
+            [".", "apps/web"],
+            ["a.py", "apps/web/a.py"],
+            [FULL_ROOT, UNREAD, FULL_WEB, FULL_READER, "no"],
+        ),
+    ],
+)
+def test_in_one_repository_each_file_takes_the_settings_of_its_own_kit_project(
+    tmp_path: Path, full: list[str], files: list[str], expected: list[str]
+) -> None:
+    root = one_repository(tmp_path, *full)
+    for file in files:
+        lines_into(root, file, 2)
+    commit(root)
+    assert close(root, "--paths", ".") == expected
+    if files[0].startswith("apps/web/"):  # the same from inside the folder
+        assert close(root / "apps" / "web", "--paths", *files) == expected
+
+
+def test_where_nothing_differs_the_task_paths_say_which_settings_count(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path, "apps/web")
+    for file in ("CHANGELOG.md", "apps/web/CHANGELOG.md"):
+        write(root / file, "# Changes\n")
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    assert close(root, "--paths", "CHANGELOG.md") == ["yes"]
+    strict = [FULL_WEB, FULL_READER, "no"]
+    assert close(root, "--paths", "apps/web/CHANGELOG.md") == strict
+
+
+def test_settings_at_the_top_that_a_folder_leaves_unread_are_named_once_and_by_their_project(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path)
+    team(root, '[settings]\nsmall-tasks = "light"\n')  # its wish is not known
+    write(root / "apps" / "web" / "CHANGELOG.md", "# Changes\n")
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    # Nothing differs: the task path lies in the folder.
+    assert close(root, "--paths", "apps/web/CHANGELOG.md") == [UNREAD, "yes"]
+    ws = specs_team_layout(tmp_path / "team")
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "full"\n')
+    write(orders / "apps" / "web" / ".ai" / "README.md", "kit files\n")
+    for repository in (specs, orders):
+        with_origin(repository, tmp_path)
+    lines_into(orders, "apps/web/a.py", 2)
+    commit(orders)
+    assert close(orders, "--paths", "apps") == [
+        "Setting (web): the settings of the team project specs do not count here, because web has "
+        "an .ai/ folder of its own",
+        "yes",
+    ]
+
+
+def test_risk_paths_of_a_folder_with_its_own_ai_start_at_the_top_of_the_repository(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path)
+    team(root / "apps" / "web", '[settings]\nrisk-paths = ["src", "apps/web/lib"]\n')
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    lines_into(root, "apps/web/src/a.py", 2)
+    commit(root)
+    assert close(root, "--paths", "apps/web") == ["yes"]
+    lines_into(root, "apps/web/lib/a.py", 2)
+    commit(root)
+    assert close(root, "--paths", "apps/web") == [
+        owed("risk-paths: apps/web/lib/a.py"),
+        "no",
+    ]
+
+
+def test_a_link_and_another_repository_are_no_kit_project_of_the_place_that_holds_them(
+    tmp_path: Path,
+) -> None:
+    """Git gives a changed link and a changed submodule as a path without a slash."""
+    by_kit_project = load(str(CLOSE_STATE.relative_to(REPO_ROOT))).by_kit_project
+    web = tmp_path / "apps" / "web"
+    write(web / ".ai" / "README.md", "kit files\n")
+    assert by_kit_project(tmp_path, ["apps/web", "a.py"], []) == [
+        (web, ["apps/web"]),
+        (tmp_path, ["a.py"]),
+    ]
+    (web / ".git").mkdir()
+    assert by_kit_project(tmp_path, ["apps/web"], []) == [(tmp_path, ["apps/web"])]
+    (web / ".git").rmdir()
+    try:
+        (tmp_path / "linked").symlink_to(web, target_is_directory=True)
+    except OSError:
+        return  # no right to make links on this machine
+    assert by_kit_project(tmp_path, ["linked"], []) == [(tmp_path, ["linked"])]
+
+
+def test_a_settings_file_nested_too_deep_to_read_keeps_the_closing_line(
+    tmp_path: Path,
+) -> None:
+    body = f"[settings]\nrisk-paths = {'[' * 100_000}\n"
+    with pytest.raises(RecursionError):
+        tomllib.loads(body)
+    root = seeded(tmp_path, team_text=body)
+    changed(root, "harmless")
+    found = close(root, "--paths", "src")
+    assert found[0].startswith("Setting (repo): does not count: .ai/team-kit.toml: ")
+    assert found[-1] == "no"
+
+
+def test_a_team_map_that_does_not_read_keeps_the_closing_line_of_a_service(
+    tmp_path: Path,
+) -> None:
+    ws = specs_team_layout(tmp_path)
+    specs, orders = ws / "specs", ws / "orders"
+    with_origin(orders, tmp_path)
+    changed(orders, "harmless")
+    map_file = specs / ".ai" / "team-map.md"
+    text = map_file.read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("|--"))
+    write(map_file, text.replace(row, row.removesuffix("---|"), 1))  # a cell too few
+    asked = ["--slug", SLUG, "--no-fetch", "--finished", "--paths", "src"]
+    done = subprocess.run(
+        [sys.executable, "-B", str(CLOSE_STATE), *asked],
+        cwd=orders,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    last = done.stdout.splitlines()[-1]
+    assert last.startswith("Safe to close: no - kit project unknown: "), done.stdout
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
