@@ -207,8 +207,8 @@ Every delegation gets a written brief. A good brief has exactly:
    Plus four operator-interface rules, for **every turn addressed to a human**, not just briefs:
 
    - **Answer your own question first.** Escalate only what you genuinely cannot settle: asking is free to you and expensive to the
-     reader (284 clarifying calls in 62 sessions of one window, most on scope or on what comes next). A question that hinges on a
-     helper still running is asked after it reports. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
+     reader (284 clarifying calls in 62 sessions of one window, most on scope or on what comes next). What hinges on a
+     helper still running is asked after it reports, a choice that is costly to take back after two fresh takes on it (§4). To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
    - **One question holds one thing, shows a case where the answer changes what somebody sees, and leaves room for not knowing.** The form: "Does a month close on its last day or on the 25th?
      I advise the last day. With the 25th, a sale of 28 March stands in April's figures. If you do not know, say so: who can tell us, and by when? I go on with the
      rest." Whatever else you need is a question of its own or a look of yours, never a second half: a yes to a double question fits one half.
@@ -465,10 +465,10 @@ To check a returned note's Verification commands: [references/return-note-verifi
   (`parallel-session-safety` §10) — the resolver stops there and hands back.
 
 ### 4. High-stakes decisions — independent parallel takes
-For decisions that are expensive to get wrong (architecture choice, tricky root-cause, risky
-migration strategy): task 2–3 workers from *different families* (e.g. deep-reasoner + codex, or
-deep-reasoner + codex + grok; codex and grok only as the roster allows) on the same brief **in
-parallel, without showing any of them another's answer**. Synthesize the best of all takes yourself.
+For decisions that are expensive to get wrong or to take back, one you are about to put to the person included: give 2–3 workers one
+brief, **at the same time and none of them shown what another says**: from *different families* where the roster allows, else two or three fresh deep-reasoners. Tell
+them neither your own view nor that you have one. Then give the person each answer in one line, before they choose: where they meet, where they clash, what
+you advise. Agreement proves nothing, since runs of one model share their mistakes; the clash is the useful part.
 Keep your own context lean — request conclusions, not transcripts.
 
 ### 5. Synthesize and report
