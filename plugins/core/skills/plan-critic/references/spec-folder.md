@@ -83,7 +83,8 @@ first folder, and 3 of its 5 files were overwritten with edited ones while nothi
   [Shipped specs](#shipped-specs-the-teams-choice) below), and a file that was ever committed stays
   in git history after it is deleted, so the data stays in the gitignored `.ai/tmp/`, where
   initiative-cleanup never sweeps an input. `research/` records what was derived from it, where it
-  came from and when it was pulled.
+  came from, when it was pulled and on which day the raw data is deleted: four weeks after the pull,
+  unless the project names another day.
 
 ## The Ticket Line
 

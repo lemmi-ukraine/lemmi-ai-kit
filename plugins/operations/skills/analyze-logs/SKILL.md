@@ -7,8 +7,8 @@ description: >
   analysis for large files, session or request lifecycle reconstruction, codebase evidence checks,
   and a structured findings report with task files.
   Use when the user says "analyze logs", "check these logs", "what's wrong in the logs", "debug this",
-  or provides a log file. Do NOT trigger for logging configuration, adding log statements, or
-  log infrastructure changes.
+  "why did the job fail", or provides a log file. Do NOT trigger for logging configuration, adding log
+  statements, or log infrastructure changes.
 argument-hint: "<log-file-path>"
 metadata:
   type: task
@@ -448,6 +448,19 @@ interpretation was right.
 > duration**. State the window and the baseline alongside any such figure.
 
 ## Querying the Log Platform Directly
+
+Three rules come before the first query:
+
+- **Ask first, or work from an export.** A request to read a live system is a yes ("look into the live
+  log"); a question about what happened there is none ("why did the job fail?"), not for its log and not
+  for its database or storage. Look in the project's `AGENTS.md` and docs for a rule that opens this
+  system; with one, go ahead and ask nothing. Without one, name the system and what you would read, and
+  wait for the yes. While nobody answers, or where you have no access, ask for no login: leave the reads
+  ready in a file that a person runs ([references/prepared-queries.md](references/prepared-queries.md)).
+- **Prove a login with one cheap read**, one entry or one row, before you call it good and before you ask
+  for a new one: the tool's own status reads a file on this machine and says nothing about the server.
+- **Give every command a time limit, and start none in the background.** A read that hangs or follows a
+  stream outlives its session: in one project two forgotten ones ran for a day.
 
 When the user needs to search the platform rather than a downloaded file, the method is the same on
 every backend:

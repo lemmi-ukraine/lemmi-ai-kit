@@ -8,6 +8,9 @@ CloudWatch Logs Insights `filter`, to a LogQL stream selector plus line filter, 
 `bool`/`must` query. What does not translate is the *shape* of the questions, and that is the part
 worth copying.
 
+**Who may run them** stands in that section too: a yes or a rule of the project comes first. Without one,
+hand a person the file that [prepared-queries.md](prepared-queries.md) describes, with every name filled in.
+
 Replace `{SERVICE_NAME}` with the service name and `{PROJECT_ID}` with the project id of the
 environment you are querying.
 
