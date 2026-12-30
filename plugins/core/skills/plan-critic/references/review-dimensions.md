@@ -100,10 +100,14 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   kept with its reason? One decision named a single backend file: the claim stayed in the page's
   own template and in three test copies, and every check passed, because each read only the files the
   decision named.
+- Who takes this default? When the plan switches a shared default, a model's most of all, or removes a
+  settings key, does it list every caller that takes the default, each with whether it was measured,
+  and every place that can still set the key, a deployment's own overrides too? A strict reader of
+  settings refuses to start on a key it no longer knows.
 
 **Database & Data Layer**
 - Does this add, modify, or remove schema elements? Is there a migration?
-- Is the migration reversible? Will it lock tables under production load (e.g., `ALTER TABLE` on a large table)?
+- Is the migration reversible? Will it lock tables under production load (e.g., `ALTER TABLE` on a large table), and what bounds the wait for that lock?
 - If the project's conventions require it, are queries going through repositories — not called directly from services?
 
 **Deployment & Rollout**

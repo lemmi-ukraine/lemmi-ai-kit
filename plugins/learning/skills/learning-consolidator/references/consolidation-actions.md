@@ -348,7 +348,9 @@ Each learnings category requires different verification approaches during the Ac
 **Verify by:** checking SDK version and API behavior.
 - Read `pyproject.toml` for the SDK version (e.g., `openai` package version)
 - If the quirk is version-specific, check if we've upgraded past it
-- If the quirk describes API behavior, assume CURRENT unless SDK major version changed
+- If the quirk describes API behavior, compare the model and the day it was seen on, not the library's
+  version alone: a provider changed an error's code within two months with no new library. Not seen
+  again since: keep it with the mark of the next point
 - A claim about a tool, a service or a client from outside, a refusal included, keeps a mark in its
   home: `check at the next use: <what to try>`, with the version it was seen on. `Scope: until:next use`
   asks for that mark and is no expired scope: archive the entry only when a try shows that it no
