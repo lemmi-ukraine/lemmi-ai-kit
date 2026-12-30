@@ -219,8 +219,8 @@ Executing a 152-file archive move, both failures produced output that looked fin
 
 1. `git rm --cached --quiet <paths> | tail -3` reported `exit=0` while git had printed
    `fatal: pathspec ... did not match any files` and staged **zero** deletions — the pipe made `$?`
-   the exit code of `tail`. This is the filtered-verdict trap AGENTS.md documents, hit while working
-   in the repo that documents it. **Never pipe a mutating git command into a formatter**; check `$?`
+   the exit code of `tail`. This is a verdict read through a filter (`references/reading-gate-output.md`
+   in the `post-task-review` skill), hit while working in the repo that warns of it. **Never pipe a mutating git command into a formatter**; check `$?`
    on the bare command.
 2. The pathspec file was CRLF, because Python's `write_text(..., encoding='utf-8')` translates the
    newline on Windows unless `newline=''` is passed; git then treated the trailing CR as part of the

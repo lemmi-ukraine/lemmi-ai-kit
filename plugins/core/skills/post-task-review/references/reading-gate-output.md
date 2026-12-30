@@ -1,7 +1,7 @@
 # Reading a gate's output — how a correct check produced a wrong verdict
 
-AGENTS.md § Do not carries the rule: *a gate's verdict is its log, never its exit code and never a
-filtered tail.* This file is the next layer down — cases where the log **was** read, in full, and the
+The rule: *a gate's verdict is its own whole log, never an exit code alone and never what a filter let
+through.* This file is the next layer down — cases where the log **was** read, in full, and the
 verdict was still wrong, because the instrument or its framing was faulty.
 
 All are measured. Some cost real work: two nearly voided clean runs, one nearly licensed a deletion.
@@ -10,9 +10,9 @@ All are measured. Some cost real work: two nearly voided clean runs, one nearly 
 
 ## 1. `git diff HEAD --stat` is not a stable fingerprint — its BARS rescale
 
-AGENTS.md requires snapshotting `git diff HEAD --stat` before and after any suite run you will
-report, voiding the verdict if the set changed. That rule is right; `--stat` is the wrong instrument
-for it.
+A test run that you will report needs a snapshot of the changed files before it and one after it: when
+the two differ, the verdict is void, because the run read files that somebody was changing. Taken with
+`git diff HEAD --stat`, that snapshot misleads.
 
 `--stat` renders a **proportional histogram scaled to the largest change in the set**. Growing one
 unrelated file rescales the bar on every other row:
