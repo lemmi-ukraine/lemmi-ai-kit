@@ -166,8 +166,9 @@ For each approved verdict:
 
 **REFUTED requires a follow-up action** — a refuted hypothesis means the infrastructure
 change did not deliver; the loop is only closed when one of these is recorded:
-- Adjust or revert the underlying rule/skill change (do it, or open a `tasks/` doc for it),
-  and note the action in the Resolution line; or
+- Adjust or revert the underlying rule/skill change (do it, or open a `tasks/` doc for it; where the
+  line `Tasks:` in the project's AGENTS.md names a tracker, print that task ready to paste and post
+  nothing), and note the action in the Resolution line; or
 - Record in the Resolution line WHY the change stays despite the refuted prediction
   (e.g. value shifted, prediction was too aggressive).
 

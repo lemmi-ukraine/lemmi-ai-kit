@@ -383,6 +383,10 @@ is not reported as unbuilt. Then classify the issue:
   where the log holds evidence the decision lacked, such as a recurrence after a closure, put that
   in the report and ask (Step 6).
 
+**Tasks in a tracker.** Where the line `Tasks:` in the project's AGENTS.md names one, write no task file: print each
+new task, and the evidence that extends an old one, as a text ready to paste, in the form of the template below, and
+post nothing. The report says `Ready to paste, not filed` in place of `Created:`, and whether you could search the tracker.
+
 **Prefix rules** (the project's own task conventions define them; its AGENTS.md names them):
 - `BUG-` — confirmed bugs with clear reproduction path
 - `PROD-` — production/runtime issues (performance, resource leaks, flaky behavior)

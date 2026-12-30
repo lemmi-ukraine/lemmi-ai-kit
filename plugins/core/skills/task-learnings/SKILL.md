@@ -292,7 +292,8 @@ classifier, at the moment of discovery:
 
 - `Home:` — where this should live when drained. **Work-lane rule:** if the finding is a defect
   to fix or a code/pipeline change (WORK, not knowledge), set `Home: tasks:<tasks/FILE.md>` and
-  create/name that task doc in the same step — learnings hold knowledge, task files hold work.
+  create/name that task doc in the same step — learnings hold knowledge, task files hold work. Where the line
+  `Tasks:` names a tracker, write no file: `tasks:<its key there>`, or `tasks:not filed` for a task you only print.
   **Memory rule:** a project lesson goes to the learnings store, never to your private memory alone:
   memory stays on one operator's machine, where no drain reads it and no teammate's session sees
   it. `Home: memory` is only for a pointer or an operator's preference, never a project lesson.
@@ -333,10 +334,12 @@ Two consequences for this step:
   wrong answer, and the entry should name the seam that would have caught it even if that seam does
   not exist yet.
 
-**A defect with a known mechanical fix must not be filed as a learning at all.** File it as work.
-A learning is for knowledge; a known fix is a task. One measured case: a gate defect was diagnosed,
-written up as a learning *and* recorded in the changelog as completed — and the fix never landed.
-Fifteen days later the identical defect blocked the pipeline again.
+**A defect with a known mechanical fix must not be filed as a learning at all.** File it as work, from
+`.ai/templates/task.md` (none there: the headings Problem, Wanted outcome, How to see it); where the line
+`Tasks:` in the project's AGENTS.md names a tracker, print it in the closing message instead, ready to paste
+and marked "not filed", and post nothing. A learning is for knowledge;
+a known fix is a task. One measured case: a gate defect was written up as a learning *and* recorded in the
+changelog as completed, the fix never landed, and fifteen days later the same defect blocked the pipeline again.
 
 ### Step 5: Write Entries to the Learnings Store
 

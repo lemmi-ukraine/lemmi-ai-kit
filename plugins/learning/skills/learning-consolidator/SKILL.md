@@ -215,8 +215,8 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 Record the classification and target (which file to update or create) for each entry.
 
 **Routing-field hints (when the entry carries them):** `Home:` seeds the action/target
-(`tasks:<file>` → the work lane: verify the named task doc exists or create it, then the entry
-archives once the task carries the work; `agents-rule`/`skill:<name>`/`rule:<path>`/`readme:<path>`/`comment:`
+(`tasks:<file>` → the work lane: verify the named task doc exists or create it; for a tracker's key or `not filed`
+create none and ask whether the tracker holds it; the entry archives once the task carries the work; `agents-rule`/`skill:<name>`/`rule:<path>`/`readme:<path>`/`comment:`
 map to the actions above). `Enforce-via:` biases the promotion: when it names `lint`/`test`/
 `template`/`script`, prefer landing the guidance at that mechanical seam over prose — the
 measured record is that mechanical seams change behavior and prose only raises probability.

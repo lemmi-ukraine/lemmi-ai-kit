@@ -75,7 +75,7 @@ If the user's responses change the scope, update your understanding before writi
 
 After challenges are resolved, produce the task file.
 
-**File location:** `tasks/FEATURE-{slug}.md`
+**File location:** `tasks/FEATURE-{slug}.md`, unless the project keeps its tasks in a tracker ("Output" below)
 **Slug:** lowercase, hyphenated, max 5 words.
 
 **Structure:**
@@ -172,7 +172,8 @@ to the user unless a gap requires their input.
 
 ### Phase 4: Review Prompt
 
-After self-review passes, ask the user:
+After self-review passes, ask the user (tasks in a tracker: the first sentence is "The brief stands above, ready to
+paste, and is not filed yet."):
 
 > "Brief is in `tasks/FEATURE-{slug}.md`. Anything to adjust before this goes to the team?
 > When you're ready to implement, run `/lemmi-ai-kit-planning:spec-driven-dev` on this task."
@@ -207,6 +208,8 @@ block it needs — Goal, Hypothesis, Expected value, Falsifiers — none of whic
 
 ## Output
 
-- One file: `tasks/FEATURE-{slug}.md`
+- One file: `tasks/FEATURE-{slug}.md`. Where the line `Tasks:` in the project's AGENTS.md names a tracker, no file:
+  print the whole brief in the reply, ready to paste, say that it is not filed yet, and post nothing. A brief
+  that `initiative-planner` goes on from stays a file, because it reads it back
 - No spec documents (that's `spec-driven-dev`'s job)
 - No implementation code

@@ -20,6 +20,9 @@ uv run pytest tests/
 > convention skills. Keep this section for what is specific to THIS project.
 
 ### Task documents (`tasks/`)
+- Tasks: files in `tasks/`
+  (work kept in a tracker: write its name here instead; the skills for logs, briefs, lessons and predictions then print a
+  task for pasting and file nothing, while a file that the kit reads back stays a file).
 - One task per markdown file; keep focused on a single problem. A bug or a debt starts from `.ai/templates/task.md`.
 - Prefixes: `TECH-` (design), `STRUCT-` (refactor), `PROD-` (runtime), `BUG-` (fix), `FEATURE-` (new work, or when none fits).
 - One slug names a task everywhere: `tasks/<PREFIX>-<slug>.md`, `.specs/<slug>/`, each hand-off
