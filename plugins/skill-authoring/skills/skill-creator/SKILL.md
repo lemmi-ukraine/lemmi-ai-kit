@@ -295,6 +295,7 @@ write the steps, and hold the finished draft against it:
 | The skill | It also holds |
 |---|---|
 | writes, sends or deletes something outside the repository | In the question it asks before a write: the account and the environment that the write goes to, also when its commands fix them, and the output of the tool's own dry run. After the yes that same command runs, without the dry-run flag and with nothing else changed. Ask once where one yes can cover a class: it covers every write that the question lists, or a kind of write with its limits (these six tickets, this account). A write outside it, and each one that cannot be undone, gets a question of its own. The dry run is there for the person to read what goes out; that it tests little is no reason to leave it out. The rest of such a skill: Pattern 9 in [references/skill-patterns.md](references/skill-patterns.md) |
+| makes a page or a report again for each period | A log with one line for each run (the period, the headline figures, whether it went out), which the next run reads first. Before the page goes out, each headline figure is held against the one of the last line; one that moved far is counted again from the raw rows, and the person hears what explains it, or that nothing does |
 
 **Instruction quality rules:**
 - Be specific and actionable (commands, not vague guidance)
