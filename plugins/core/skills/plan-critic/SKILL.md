@@ -343,7 +343,8 @@ Each question must produce either a confident answer or a finding:
      505 at the pinned commit, which lacked 354 of the copy's 416. Search for the rule's own
      expression as well as the function's name, since a copy has another name, and before you call
      something untested, break it in a copy and run every test file that names it or its parts: the
-     gap is real only when all stay green.
+     gap is real only when all stay green. "It cannot", "nothing else" and a figure with a limit:
+     `claim-boundaries.md` in the `post-task-review` skill, "Claims that outran their evidence".
    - **"A check already reports this" is inherited too, until you plant the case and run the check,**
      with a positive control beside it. A bug note was closed partly because an audit would report a
      project skill that shares a kit skill's name: a planted project with two such names got 0 findings
