@@ -150,6 +150,14 @@ Read [evidence and closing rules](references/evidence-and-close.md) for citation
 durability, cross-flow ownership, completeness sweeps and safe document retirement.
 Before closing an edit, read [register and validator pitfalls](references/register-and-validator-pitfalls.md).
 
+**A pointer names the document and the row:** `billing.md` INV-04, never INV-04 alone or "row 12",
+in a register, a README, a code comment and another flow document. Invariants and steps are numbered
+anew in each document, so a bare number found elsewhere leads to a wrong row that exists. Never point at
+a line of a file: it moves with the next edit.
+
+**What an outside service does is UNKNOWN** without its own document or a captured event; the reference
+on evidence says what such a capture has to show.
+
 ## Cross-repository hops
 
 The validator has one project root, so a scenario that leaves this repository never
@@ -230,6 +238,10 @@ lines of a run before and after each edit, the earlier run over an export of the
 corpus and registers at the base (scratch copies only): the candidates that left the
 list must be exactly the ones you meant to dispose.
 
+**An edit owes the pairs that it made, and no others.** Settle each candidate that the later run has and
+the earlier one had not. Those that stood there before belong to whoever takes up that debt: give their
+number in your report, and neither settle them in passing nor call the run clean.
+
 The detector's disagreement predicate is deliberately narrow (FAIL versus UNKNOWN);
 it separately reports FAIL-versus-PASS blind spots. Its candidates do not establish
 runtime reachability or require inventing a cross-flow link.
@@ -251,6 +263,10 @@ Missing-at-ref, parse errors and executable-token differences fail the check, an
 file that is not Python is NOT CHECKED with exit 2. It is a token comparison, not
 proof of complete runtime equivalence; docstrings can be runtime metadata. Run
 project checks appropriate to any edited source.
+
+Before you trim a how-to, count who uses what it teaches: search the code, the scripts and the
+other pages for the command, setting or helper it explains. As long as anybody does, a flow document
+does not replace it, because a flow says what the program does and not how a person does it.
 
 Before trimming old documentation, map every claim, identifier and number to a
 surviving destination or an evidenced retirement. Resolve missing string matches

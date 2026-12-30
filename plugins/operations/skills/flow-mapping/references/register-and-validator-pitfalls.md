@@ -61,6 +61,12 @@ document, so a pass never shows that each cited id exists. To claim that every c
 exists, grep the document for each id's row, and run the same grep on a document that lacks the id
 as the negative control.
 
+**A pile of old findings is priced by reading, not by its count.** Before you plan work on a register
+that has grown for months, or repeat its total, read every finding of the highest severity whole against
+today's code, and a sample of the rest drawn by lot, a dozen or more. Write down for each group how many
+still hold, `k of n`. In one register 63 of the 74 most serious findings were real, and below them 4 of
+the 12 that were read: the total promised far more work than there was.
+
 ## What each parser leaves out
 
 The code index lists declarations, and each language's parser skips some kinds, so a

@@ -16,6 +16,23 @@ Write direct factual prose. Keep uncertainty attached to UNKNOWN; put normative
 constraints and their consequences in Invariants. A diagram legend, when included,
 must immediately follow its diagram and resolve its symbols and scenario IDs.
 
+**The tables hold the facts, a diagram shows them.** A diagram adds none of its own: each
+arrow, condition and state stands in a table row too, and where the two disagree the table
+is right. The validator checks the names in a diagram, not what its arrows say. Which kind of
+diagram, and its "as of" line: `references/human-docs.md` in the `post-task-review` skill.
+
+**Expand a scenario into steps, whatever its verdict, when** its outcome rests on state that
+another file sets, or when a fault, a race or a timeout can strike in the middle. A path that is
+only long needs none.
+
+**A PASS without a test says so** in its evidence and names what blocks a test:
+`code: Rate.current returns the cached rate; untested: the clock is read inside the function`.
+A reader takes a silent row for a tested one. Write `untested:`, not `no test:`, which the validator
+reads as a claim about everything.
+
+A document filled in from top to bottom, which the validator passes:
+`probe-project/scripts/fixtures/flow_map/conformant.md`, in this folder.
+
 ## Skeleton — copy from here
 
 ````markdown
@@ -69,6 +86,9 @@ must immediately follow its diagram and resolve its symbols and scenario IDs.
 | production | `{SETTING}=value` | {ID}-01 | {ID}-02 | `code: deploy/production.yaml deploy value` |
 | development/local | `{SETTING}=other` | {ID}-01, {ID}-02 | _none_ | `code: deploy/development.yaml and docker-compose.yaml values` |
 
+{Where no setting changes what is reachable: one row, `all profiles`, instead of equal rows, with
+the search that found no switch as its evidence.}
+
 ## Symbol index
 
 | symbol | file | scenarios | called by | invariants |
@@ -102,6 +122,7 @@ must immediately follow its diagram and resolve its symbols and scenario IDs.
 
 - **Unmapped symbols:** `{symbol}` — {trivial/dead/missing scenario/UNKNOWN reason}.
 - **Unreached subtrees:** `{path}` — {dead/missing scenario/UNKNOWN reason}.
+- **Calls that no scenario uses:** `{caller}` → `{callee}` — {missing scenario/another flow's/dead}, or _none_.
 - **Verdict distribution:** PASS {N} · UNKNOWN {N} · FAIL {N}.
 
 ## Diagrams
