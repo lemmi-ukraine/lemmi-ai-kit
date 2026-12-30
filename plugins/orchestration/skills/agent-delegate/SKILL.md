@@ -87,8 +87,9 @@ The Process above changes in three places:
      path it names as a stub the hand-off lint accepts, with an operation that fails if the path
      exists (or read the write tool's created-or-replaced answer). An existing path or a reported
      replace is a stop: write nothing more and report it. A failed precondition sets the stub's
-     Status to `blocked`. The stub is [`assets/handoff-stub.md`](assets/handoff-stub.md). (Observed
-     in a small sample, not calibrated.)
+     Status to `blocked` and moves the note to `{YYYY-MM-DD}-{slug}--stopped.md` (`stopped` takes the
+     place of a part; `--stopped2` when that is taken), so that the same brief can start again: look there when no
+     note has come. The stub is [`assets/handoff-stub.md`](assets/handoff-stub.md). (Observed in a small sample, not calibrated.)
    - **Preconditions as command + expected-result pairs**, never prose. `git rev-parse --verify
      <ref>` → resolves. `git status --porcelain` → empty. A prose precondition you author is the
      same defect as trusting one you receive, and it has already shipped false.

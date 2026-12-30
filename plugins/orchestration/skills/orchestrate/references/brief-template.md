@@ -197,11 +197,17 @@ what it finds:
 
 - the state: not started, running in a named window, or done;
 - the repository folder, compared with `git rev-parse --show-toplevel`;
-- the branch, compared with `git rev-parse --abbrev-ref HEAD`.
+- the branch, compared with `git rev-parse --abbrev-ref HEAD`;
+- the commit the brief was written against: `git merge-base --is-ancestor <commit> HEAD` ends with
+  exit 0, also when new commits lie on top of it. Exit 1 says that the branch no longer holds it (it
+  was reset or rebuilt), 128 that this repository does not know it: fetch first, a shallow clone with
+  `--unshallow`.
 
 A line that disagrees with what the delegate finds, or that holds a placeholder, is a stop: the
-delegate sets the hand-off stub's Status to `blocked` and writes nothing more, and says so in one
-sentence. The delegate's first write is the hand-off stub, made only if the return note at the named
+delegate sets the hand-off stub's Status to `blocked`, with the one thing that would lift it, and
+says so in one sentence. Its last write moves the note aside, to `<YYYY-MM-DD>-<slug>--stopped.md`
+(`stopped` takes the place of a part; `--stopped2` when that is taken): the return path is free again,
+and the same line can be pasted once the cause is gone. The delegate's first write is the hand-off stub, made only if the return note at the named
 return path does not exist: that write is the done check. The live-peer check follows it, as
 `SKILL.md` § 2b says: copy that check into the brief's preconditions, and a live peer sets the stub
 `blocked`.
@@ -249,6 +255,9 @@ the brief: apply each one to the brief you are about to send.
   for a hand-off note's: keep each output in a file beside the brief, write "not run" and the reason
   beside each one left unrun, and give the counts run and not run on the `**Revision:**` line.
   A command whose subject does not exist yet is marked "not run" with that reason, not counted as run.
+- **A brief that has a test changed shows that the test is there at the starting commit,** by one
+  precondition for each: `git grep -nF "<test name>" <commit> -- <test file>` -> a line. It prints
+  nothing, with exit 1, for a missing name and for a missing file.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment

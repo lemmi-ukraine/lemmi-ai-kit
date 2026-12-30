@@ -10,7 +10,9 @@ example value from the brief. `Task:` is the slug of that path, its file name be
 given, then ends with your own id, which `Written:` names too: on Claude Code the value of
 `CLAUDE_CODE_SESSION_ID`; where that is empty, the name of your transcript file in the project
 folder, or the id in a task-output path or a workflow journal's `sessionId`, never the folder that
-holds your scratchpad. A failed precondition sets Status to `blocked`, with the reason after a dash.
+holds your scratchpad. A failed precondition sets Status to `blocked`, with the reason and what would lift it after a
+dash; then move this file to `{YYYY-MM-DD}-{slug}--stopped.md` (`stopped` takes the place of a part; `--stopped2` when that is
+taken), so that the brief can start again.
 The seeded hand-off template shows every section and ledger line in full.
 Under Durable anchors, give the brief or note you were given, and each document it names that you must read and not change,
 a `Digest:` line, which `lint handoffs --print-digest <path>` prints. Run `lint handoffs <this file> --check-digests` (exit 0)

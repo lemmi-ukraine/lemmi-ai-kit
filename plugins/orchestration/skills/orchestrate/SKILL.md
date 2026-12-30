@@ -431,8 +431,8 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 - **The first step finds a duplicate.** The first write is the hand-off stub at the return path, made
   only if the path is absent: that is the done check (the return note exists; `git log -1` on its own
   paths). A live-peer check follows it ([12l](../parallel-session-safety/references/shared-index-protocol.md): the checkpoints and
-  transcripts that name the task, your dispatcher's excepted, then files changed in 30 minutes at its target paths). The delegate stops on either, and a live peer sets the stub `blocked`; the
-  [paste line](references/brief-template.md) carries state, repository folder and branch.
+  transcripts that name the task, your dispatcher's excepted, then files changed in 30 minutes at its target paths). The delegate stops on either; a live peer sets the stub `blocked`, and a blocked stub moves aside to
+  `--stopped.md`. The [paste line](references/brief-template.md) carries state, repository folder, branch and commit.
 
 ### 3. Review before merging — results are claims
 A worker's summary is a claim, not verification. For every returned result: check the actual output (the files; for a commit in a worktree, the bounded commands of §1b, with a fresh reviewer on the diff), run the brief's

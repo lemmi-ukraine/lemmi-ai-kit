@@ -37,6 +37,9 @@ on inside `--cli "claude ..."`. So:
   in every unattended session. They produce artifacts; branch state stays with the operator. Write
   each rule out, because `*` is the only wildcard. A rule matches the command as it is written, so
   `Bash(git push *)` does not stop `git -C . push`: it stops a habit, not every push.
+- **See each such rule refuse before you rely on it.** The session's first calls are one harmless form
+  of every command it is denied; for git that is `git <command> -h`, which only prints the usage. One
+  that prints it instead of a refusal was not denied: the session stops there and says which.
 - Approve the narrowest form that works with `--allowedTools`: `Bash(python *)`, not `Bash`.
 
 > **The command in a rule's brackets is not validated for you.** Claude Code warns at startup about a
