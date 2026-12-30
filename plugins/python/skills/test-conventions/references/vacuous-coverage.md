@@ -5,6 +5,8 @@ nothing. These traps are independent of how a dependency is provided, so they ap
 integration test, every pure contract test, and every fake installed at a sanctioned seam.
 The traps that only exist in mock-based suites live in
 [legacy-mock-suite.md](legacy-mock-suite.md).
+What holds in any language (one good test, the right red) is `references/tests-that-can-fail.md` in the
+`post-task-review` skill; where the two differ, this page wins.
 
 ## Vacuous coverage patterns
 
