@@ -222,12 +222,12 @@ Assume this checkout is shared and that other sessions are writing to it right n
   `Blocked: sleep N followed by: CMD`). To wait, start a background job and read its completion
   notice, or use the host's monitor tool (Monitor) with an until-loop on the condition, then run the
   command (under a hand-back tool, wait in the foreground instead: section 4).
-- **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`.** In Claude
-  Code's auto mode a first call that changes folder gets the later calls refused with "no verdict":
-  the review does not cover what would run in the new folder. Nothing in them ran and nothing unsafe
-  was found, so send exactly the named call again, by itself (seen 2026-12-15; batches that left the
-  folder alone were not refused). A sub-agent's `cd` does not carry to its next call (seen
-  2026-12-25), so a command that needs the folder gets the `cd` in its own call, sent outside a batch.
+- **Open no call with `cd`: name the folder where it is used**, with `git -C <dir>`, a program's own
+  option or an absolute path. Where a program knows neither, run a script that moves. In Claude
+  Code's auto mode a first call that moves gets its parallel batch refused with "no verdict": send the
+  named call again, alone. An allow rule for a git command does not cover `git -C <dir>`: a session
+  that cannot ask needs `Bash(git -C <dir> <command> *)` in its allow list (2.1.358, 2026-12-30). Fetch
+  and push with `git -c credential.interactive=false`: a sign-in that nobody sees never ends.
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:

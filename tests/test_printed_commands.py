@@ -2850,9 +2850,11 @@ _WHOLE_FENCE = re.compile(
 _REMOTE_READ = re.compile(
     r"""\bgit\b[^`\n;|&]*?\sshow\s+(?P<quote>["'])(?P<branch>[^"':]+/[^"':]+):(?P<path>[^"']*)(?P=quote)"""
 )
-# A sentence that asks for a call which the guard refuses: one that opens with an assignment.
+# A sentence that asks for a call which the guard refuses: one that opens with an assignment, or a `cd`
+# that stands in a call of its own.
 _ASKS_FOR_A_REFUSED_CALL = re.compile(
-    r"(?:start|open|begin)\s+(?:every|each)\s+[^.]{0,80}\bwith\s+the\s+assignment",
+    r"(?:start|open|begin)\s+(?:every|each)\s+[^.]{0,80}\bwith\s+the\s+assignment"
+    r"|\bthe\s+`cd`\s+in\s+(?:its|a\s+call\s+of\s+its)\s+own\b",
     re.IGNORECASE,
 )
 
@@ -3026,6 +3028,7 @@ def test_no_page_asks_for_a_call_that_the_shell_guard_refuses() -> None:
     "text",
     [
         "start\nevery later call that reads it with the assignment and the check",
+        "a command that needs the folder gets the `cd` in its own call",
     ],
 )
 def test_a_sentence_that_asks_for_a_refused_call_is_found(text: str) -> None:
