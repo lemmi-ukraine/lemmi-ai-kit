@@ -1,8 +1,12 @@
 # Reading a gate's output — how a correct check produced a wrong verdict
 
-The rule: *a gate's verdict is its own whole log, never an exit code alone and never what a filter let
-through.* This file is the next layer down — cases where the log **was** read, in full, and the
-verdict was still wrong, because the instrument or its framing was faulty.
+The rule: *a gate's verdict is its exit code, read from the command alone, together with the closing
+summary of its own whole log, never what a filter let through.* When they disagree, or a summary that
+this tool always prints is missing, the gate did not pass: a test once ended its runner's process, and
+exit 0 stood over a log with no summary. The last line need not be the summary: some tools end with
+the time they took. A tool that is silent when clean (`git diff --check`) is read by its exit code,
+once a planted fault has shown that it speaks. This file is the next layer down — cases where the log
+**was** read, in full, and the verdict was still wrong, because the instrument or its framing was faulty.
 
 All are measured. Some cost real work: two nearly voided clean runs, one nearly licensed a deletion.
 
@@ -215,7 +219,7 @@ skill (Orchestration pack).
 | `git log --since=@<T> --stat <branch>`, or `git log -1 --before=@<T> <branch>` (`<T>` in epoch seconds) | what the branch gained since T; the commit it held at T | the first prints no files for a merge and drops side commits older than T: it listed 0 files where the diff of the two tips listed 113. The second walks every ancestor by date, and named a side branch's commit that was not on the branch then. Take the commit at T with `git log -1 --first-parent --before=@<T> <branch>`, and what the branch gained with `git diff --stat=200 <that commit> <later commit>` (without a width `--stat` shortens long paths). Test both with a side branch committed before T and merged after it. Commit dates are not landing dates: after a fast-forward or a rebase the form names a commit the branch did not hold at T, so read the branch's reflog (`git reflog show <branch>`) or the host's merge record |
 | `gh pr list --json number --jq length` | the number of open pull requests | it stops at **30** and says nothing: it read 30 while 41 were open. Pass a bound above any likely count (`--limit 1000`) wherever you count or list them, and print the lowest and highest number beside the count |
 | `git rev-parse --verify "<short>^{commit}"` as the check before `git tag --contains <short>` or `git branch --contains <short>` | the second command reads the same commit | `^{commit}` picks the commit among the objects that share a short id, and the second command refuses the bare id: it exits 129 with nothing on stdout, which reads as "no tag holds it". Give every git command that takes a cited commit `<id>^{commit}`, or the full id the first one printed, and read each command's own exit code. Test such a path with a built collision: hash blob bodies until the first 4 digits match, then write that one with `git hash-object -w --stdin` |
-| `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?`; in a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
+| `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?; echo "exit $rc"` in one call: without the `echo` the call itself ends with 0 and prints nothing. In a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |
 | `ls <path> 2>&1 \| grep <pat>` in a DoD | proves presence | the *error text* contains the path, so absence reports as success |

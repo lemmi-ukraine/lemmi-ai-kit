@@ -170,7 +170,7 @@ directions. Both were measured on the linter this kit's `lint` subcommand replac
 
 1. It printed `LINT FAILED (102 finding(s))` and **exited 0**. That is the inverse of the usual
    shape (`All checks passed!` alongside exit 1), so a reader primed for that direction is not
-   protected. **The text is the verdict; the exit code is not.**
+   protected. **Read both, and call it no pass when they disagree or the summary is missing.**
 2. Its hand-off check returned an empty list before any rule ran, for any file lacking the literal
    `handoff-contract:` marker. A newly-written hand-off scored **zero findings because it was never
    opened.**

@@ -803,7 +803,7 @@ least once, most often a zero that read as a clean result.
   with `print -r --`, because zsh's `echo` turns `\b` into a backspace. Read a file of paths that may
   hold blanks with `while IFS= read -r`, not `xargs`.
 - An exit code read through a pipe in zsh printed blank or the last command's code. Read it from the
-  command alone (`cmd > out.txt 2>&1; rc=$?`), never through a pipe or `PIPESTATUS`, or run the
+  command alone (`cmd > out.txt 2>&1; rc=$?; echo "exit $rc"`), never through a pipe or `PIPESTATUS`, or run the
   sequence in `bash -c`, and fire the read at a script that exits non-zero first. A blank where an
   exit code belongs is a failed measurement, not a pass.
 - Never read `$?` after another `$(...)` in the same line: in zsh, bash and sh the substitution runs
@@ -811,7 +811,7 @@ least once, most often a zero that read as a clean result.
 - `shift 2` with one argument left keeps that argument and the script goes on, in zsh with an error
   line and in bash 3.2 with none: check `$#` first. One wrapper handed pytest its own log path this
   way, and pytest's exit 4, a usage error before any test ran, passed for the planned red. Read a
-  red run's log for its planned reason, never its exit code alone.
+  red run's log for its planned reason, not only its exit code.
 - Quote a glob passed as an argument (`--include='*.md'`): zsh expands an unmatched glob itself and
   stops with "no matches found" before the command runs, and `rm -rf dir/*` on an empty folder
   stopped a `&&` chain the same way.

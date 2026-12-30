@@ -51,9 +51,11 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   when written goes stale if editing continues after it.
 - **Print the denominator beside every zero.** `0 findings across 344 files scanned` cannot be
   confused with a scan that never ran.
-- **A gate's verdict is its log — never its exit code, and never a filtered tail.** Piping a gate
-  through `head`/`grep`/`tail` substitutes the *filter's* exit code for the gate's. Redirect to a
-  file and read the file.
+- **A gate's verdict is its exit code and its log's closing summary; if they disagree, or its summary
+  is missing, it did not pass.** A tool that is silent when clean is read by its code, once a planted
+  fault has shown that it speaks. A pipe through `head`/`grep`/`tail` gives the *filter's* code and a
+  part of the log: redirect to a file, print the code of the command alone
+  (`cmd > log 2>&1; rc=$?; echo "exit $rc"`), then read the file.
 - **A verdict from an unfinished run is not a verdict.** A partially-written output file always
   yields a plausible count, and nothing signals incompleteness. Check that the run finished, and
   that it finished *after* the artifact it certifies existed.
