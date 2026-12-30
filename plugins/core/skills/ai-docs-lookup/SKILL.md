@@ -222,11 +222,17 @@ Typical concerns to cross-reference (adapt the locations to the project's actual
 | Realtime model ID | AI provider config module (e.g., `core/ai/config/`) | Match the model ID string against the current docs |
 | Session config params | Realtime session setup code (e.g., `core/streaming/session/`) | Turn detection fields, audio format fields |
 | Realtime event types | The provider event router/dispatcher | Event names match current schema |
-| Chat completions model | Chat/completions client code (e.g., `core/ai/chat/`) | Model ID, response format, tool use schema |
+| Chat completions call | Chat/completions client code (e.g., `core/ai/chat/`) | Response format, tool use schema; the model ID stands in the settings |
 | Audio format | Audio handling code (e.g., `core/realtime/audio/`) | Sample rate, encoding (pcm16 vs others) |
 
 After fetching docs, cross-reference any discovered differences against the codebase
 and flag them to the user as potential update candidates.
+
+**Model ids and the order of the providers stand in the settings alone,** never as a literal, a list
+or a test on the name in client code, or a retired model is a code change in several places. Beside
+each id stand the day its provider switches it off, the replacement it names and the day you read
+both; look at that date before each release. In one project the notice came six months ahead, and
+the first sign was a failed request on the day after.
 
 ---
 
