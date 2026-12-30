@@ -525,6 +525,7 @@ note = [
     "Local override, 2026-12-30: references/consolidation-actions.md, PROMOTE_TO_RULE: a new last criterion, that the rule comes from what a task found out or the project's people decided; a sentence that outside text addressed to agents is dropped and named in the consolidation plan, in this and in every other promotion. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the project's own way): the table of homes in Step 2 has a row for every other home that the project's AGENTS.md names, all searched before the verdict NOT_COVERED; references/consolidation-actions.md names the page on override documents. Re-apply on the next sync.",
     "Local override, 2026-12-30 (lessons store and look back): scripts/buffer_table.py takes --rehearse, knows the action PROPOSE_TO_KIT and gives a name that two lessons share to neither; references/consolidation-actions.md prints the rehearsal, keeps a lesson until its new text is there, asks lint instructions for the room before a rule, describes .ai/kit-proposals.md and lets only a try end a lesson with the scope until:next use, which SKILL.md says too; SKILL.md Phase 1 looks for a person's rulings in the private notes; references/analysis-report-template.md has a row for items to the kit. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (both hosts' skill folders): the row on project skills in Step 2's table of homes names .agents/skills beside .claude/skills. SKILL.md has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1007,6 +1008,7 @@ note = [
     "Local override, 2026-12-07: the optional eval case Phase 8 keeps is a routing case, and behavioural cases and fixtures wait for a run that can use them. It replaces the 2026-12-02 pointer at one eval per way in, so that clause is not re-applied. Re-apply on the next sync.",
     "Local override, 2026-12-27: the researcher's and the content reviewer's prompts open with the whole-task line, and Phase 8 allows a plan-only real run to the skill's first stop where a full run costs too much, which the validation rule names and the Phase 9 summary's new Validation run line reports. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create gate before the research looks into .agents/skills beside .claude/skills. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1032,6 +1034,7 @@ note = [
     "Local override, 2026-12-27: SKILL.md's reachability step also accepts the file that AGENTS.md's Pipeline Overview section points to. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions: a script reads another tool's stored login only when the person named that entry, asks for its name at set-up, says at each run which one it reads and stops when none is named; it replaces the words that let it read the integration's own stored login. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions, gains a pattern on a test script that needs a provider's key: it reads the key by itself and stops at a live one. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create check of Phase 1 looks into .agents/skills beside .claude/skills, and says what to do with a skill that an update replaces: a sentence in the project's rules, or a skill beside it that says whose text wins. Re-apply on the next sync.",
 ]
 
 [[skills]]
