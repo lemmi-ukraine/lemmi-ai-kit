@@ -50,7 +50,7 @@ ticket-entry `checklist.md`: Dimension 6 covers it at its level.
 | Does every NFR have a verification method (`automated`/`observability`/`manual`/`accepted-unverified`)? | Unverifiable non-functional requirement | Major |
 | Is any test category the project's conventions ban assigned `automated`? | Plan produces work that must be deleted on sight | Major |
 | Is every `TC-` owned by an implementing task or a named out-of-scope party? | Planned verification nobody will perform | Major |
-| Does every task's `Test requirements` field cite `TC-` ids rather than prose? | Reconciliation incomplete — the two parallel documents never met | Major |
+| Does every task's `Test requirements` field name `TC-` ids, each with the assertion that fails today and the value it gets? | Reconciliation incomplete — the two parallel documents never met, or a test may be red for another reason than its own | Major |
 | Is deliberate non-coverage stated with risk bands and rationale? | Silent gaps indistinguishable from oversights | Major |
 | Are risk bands taken from `design.md`'s existing Likelihood/Impact scores? | Two competing risk models in one spec | Major |
 | Is any Given/When/Then text copied from `requirements.md` rather than cited? | Second source of truth; drifts on first edit | Major |

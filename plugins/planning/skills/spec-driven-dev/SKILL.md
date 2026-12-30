@@ -161,7 +161,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
 5. Create `.specs/{task-name}/test-plan.md` — run the `lemmi-ai-kit-qa:test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
-   task, and every task's `Test requirements` field cites `TC-` ids instead of prose. Skip this step
+   task, and every task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Skip this step
    only when the change touches no executable code, and say so explicitly. No QA plugin: write no test plan, say in each task's `Test requirements`
    in words what its test must show, and put the `Not run` line into `overview.md`.
 6. Self-review using the Spec Quality Checklist at the bottom of this file.
@@ -235,7 +235,7 @@ Create four documents, with a user approval gate after each. Requirements and de
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
      completion gate: every `TC-` has an implementing task or a named out-of-scope owner, and every
-     task's `Test requirements` field cites `TC-` ids instead of prose. Parallel authoring means
+     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Parallel authoring means
      the two documents are written blind to each other — without this pass they never meet
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 

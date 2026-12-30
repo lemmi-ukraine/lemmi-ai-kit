@@ -164,7 +164,7 @@ with no cases and no method is unverified — say which, and why, in Non-Coverag
 | Direction | Check | Result |
 |-----------|-------|--------|
 | Cases → tasks | Every `TC-` has an implementing task, or a named party outside this spec's scope | {N of N} |
-| Tasks → cases | Every task's `Test requirements` field cites `TC-` ids rather than prose | {N of N} |
+| Tasks → cases | Every task's `Test requirements` field names `TC-` ids, each with the assertion that fails today | {N of N} |
 
 **Unowned cases**: {list any `TC-` with no implementing task, or "None"}
 

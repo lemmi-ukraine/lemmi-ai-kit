@@ -275,7 +275,10 @@ real runs show how often it fires on sound plans)*
 
 **Reconciliation**
 - Does every `TC-` have an implementing task or a named out-of-scope owner?
-- Does every task's `Test requirements` field cite `TC-` ids rather than prose?
+- Does every task's `Test requirements` field name `TC-` ids, each with the assertion that fails today
+  and the value it gets (for a case that guards today's behaviour, the wrong version that turns it
+  red)? A missing name or import is no such assertion: every test is red for it. Does the field name
+  each old test that the change breaks, with its new expectation?
 - If `tasks.md` does not exist yet, is the reconciliation explicitly marked pending rather than
   silently omitted?
 

@@ -413,9 +413,9 @@ it runs in **both** directions once `tasks.md` exists:
    bullet) and prints how many ids it found defined and how many cited: a script that matched literal
    ids in table rows alone called 81 of 173 cases uncited and 12 cited ids undefined, both false. A
    fresh reader recounts both, as a script blind on one side fails silently.
-2. **Every task's `Test requirements` field cites `TC-` ids.** That field already exists in the
-   task template and holds free prose by default. Back-fill it with the ids that task must
-   satisfy. Prose that names no case is not a test requirement.
+2. **Every task's `Test requirements` field names `TC-` ids, each with the assertion that fails today**
+   and the value it gets, read from the code or a run (the expected one never is). A function not there yet: the value that a
+   body answering as today would give, never "not a function". A guard: the wrong version that turns it red. Add each old test the change breaks.
 3. **Re-run after any amendment.** Adding a condition, case, or task after reconciliation
    silently re-opens it — the pass was valid only for the state it ran against.
 4. **Tick each acceptance criterion against the cases it cites, by name, never a task against a case
