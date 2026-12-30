@@ -547,7 +547,9 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   recorded commands with no false denial said nothing about whether the tests would notice a rule
   change: 293 mutants of the same hook and its launcher left 48 survivors, 9 of them on plausible
   shapes. Give each plausible survivor a row that fails without its branch, and keep a planted kill
-  and a planted no-op as controls; the next round's 20 mutants all died.
+  and a planted no-op as controls; the next round's 20 mutants all died. Tests that pass on the right
+  code say little here: of 40 wrong versions of four finished changes, proposed by fresh readers who had
+  not seen the assertions, every test let 25 through.
 - **Give each part of a condition a mutant of its own, beside the revert of the whole change.** Drop
   each half of an `and`, widen each value test, move each boundary by one: a revert failed all 6 new
   tests while 2 of 4 part mutants survived them. Drop each normalising call too, with a plant that
