@@ -631,7 +631,8 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   The variable `COMPOSE_PROJECT_NAME`, set to the old project name in that clone's own `.env`, keeps it
   (`docker compose ls -a` shows that name: small letters, no dot, no blank), while a `name:` in the shared
   Compose file would do the same harm to everybody else. A clone with worktrees needs `git worktree repair`
-  in it after the rename.
+  after the rename, with the new path of each one that lies inside it. All the steps, with what the host
+  keeps by the old path: [moving a repository](moving-a-repository.md).
 - **E3, a row has no clone URL** (`no clone URL`). Report it and tell the member to ask the lead.
 - **E4, cloning the team project fails.** When the folder is there already and holds a clone of it, A4
   applies. Else paste the tool's own error line word for word, in a code block. After `Clone succeeded, but

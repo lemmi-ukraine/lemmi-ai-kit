@@ -562,6 +562,10 @@ runs on your yes; [Working as a team](working-as-a-team.md) walks through them f
 layouts, with what to protect before a second person can push, and how the team keeps its tasks, its
 progress page and its shared docs.
 
+When a repository has to move into that folder, or to get another name there, read
+[moving a repository](../plugins/core/skills/kit-setup/references/moving-a-repository.md) first: a database
+and your past sessions can hang on the old path.
+
 The skill asks before it writes, in this order:
 
 1. **Where the team map and the specs live.** Unless a team map already says, you choose one

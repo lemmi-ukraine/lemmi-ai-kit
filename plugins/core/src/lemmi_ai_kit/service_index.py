@@ -6036,7 +6036,8 @@ SHELL_READS_RE = re.compile(r'["$`\\!%]')
 SHELL_READS = (
     "its name holds a character that a shell reads inside double quotes, so no flag to paste is "
     "printed; rename the folder, but look first for a Compose file in it that sets no project "
-    "name: its data volume hangs on the old folder name"
+    "name: its data volume hangs on the old folder name (the steps: moving-a-repository.md of "
+    "kit-setup)"
 )
 
 
@@ -6074,7 +6075,8 @@ def _not_in_map(strays: Sequence[str]) -> list[str]:
             what = (
                 "its folder name cannot be written into a table cell, so it can get no row; "
                 "rename the folder, but look first for a Compose file in it that sets no project "
-                "name: its data volume hangs on the old folder name"
+                "name: its data volume hangs on the old folder name (the steps: "
+                "moving-a-repository.md of kit-setup)"
             )
         elif SHELL_READS_RE.search(name):
             what = SHELL_READS

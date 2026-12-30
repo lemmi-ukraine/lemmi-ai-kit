@@ -231,7 +231,7 @@ LOCAL_ONLY_FOLDERS = (
 # project, so under the new name a service starts with a new, empty volume.
 COMPOSE_FIRST = (
     "first look there for a Compose file that sets no project name, because its data volume "
-    "hangs on the old folder name"
+    "hangs on the old folder name (the steps: moving-a-repository.md of kit-setup)"
 )
 
 # Where the kit is published, and the marketplace name its packs install from.
