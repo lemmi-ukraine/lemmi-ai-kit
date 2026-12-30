@@ -3015,6 +3015,33 @@ def test_a_read_without_the_folder_in_front_is_found() -> None:
         assert _wrong_remote_reads(f"Read `{right}` first.") == []
 
 
+# A pattern that opens with a slash, given to git as an argument: Git Bash turns it into a folder of its
+# own, and the search finds nothing. The page on Windows traps shows the form as the failing one.
+_SLASH_PATTERN = re.compile(r"""\bgit\b[^`\n|]*?\sgrep\b[^`\n|]*?\s["']?/[\w<{:]""")
+_SHOWS_THE_TRAP = "agent-delegate/references/windows-host-traps.md"
+
+
+def test_no_page_hands_git_a_pattern_that_git_bash_rewrites() -> None:
+    wrong = [
+        f"{relative}, line {element.line}: {element.text}"
+        for relative in _markdown_surface()
+        if not relative.endswith(_SHOWS_THE_TRAP)
+        for element in _printed_elements(_read(relative))
+        if _SLASH_PATTERN.search(element.text)
+    ]
+    assert wrong == []
+
+
+def test_a_pattern_that_opens_with_a_slash_is_found() -> None:
+    assert _SLASH_PATTERN.search(
+        'git grep -n -F --untracked -e "/orders/:id" -- "docs/"'
+    )
+    assert _SLASH_PATTERN.search("git -C <repo> grep /orders")
+    piped = """printf '%s\\n' "/orders" | git grep -n -F -f - -- "docs/" """
+    assert not _SLASH_PATTERN.search(piped)
+    assert not _SLASH_PATTERN.search('git grep -n -F -e "orders/x" -- "<folder>/"')
+
+
 def test_no_page_asks_for_a_call_that_the_shell_guard_refuses() -> None:
     asked = [
         f"{relative}: {found.group()}"

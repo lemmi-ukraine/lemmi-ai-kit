@@ -128,9 +128,13 @@ tracked location.
      and has not staged:
 
    ```bash
-   git grep -n -F --untracked -e "/orders/:id" -- "<folder>/"
-   git grep -c -F --untracked -e "{{baseUrl}}" -- "<folder>/"
+   printf '%s\n' "/orders/:id" | git grep -n -F --untracked -f - -- "<folder>/"
+   printf '%s\n' "{{baseUrl}}" | git grep -c -F --untracked -f - -- "<folder>/"
    ```
+
+   The pipe hands git the path as it is written. As an argument, Git Bash on Windows turns a path
+   that opens with a slash into a folder of its own, and the search finds nothing while the control
+   passes.
 
    - **Trust an empty answer only after the control.** The second command names the request files
      the search can see; for another tool, use its base-URL variable in place of `{{baseUrl}}`. An
