@@ -295,8 +295,8 @@ Invoke the `task-learnings` skill to:
    another writer for the learnings entry, the changelog entry, the hypothesis or a rule change, draft each in your
    return, name that writer, list each as not done, and append or edit none, whether or not infrastructure files changed.
 5. Update project rules if any convention gaps were found (unless item 4's other-writer rule applies)
-6. **If any AI infrastructure files were modified** during steps 1–7 (convention updates,
-   skill modifications, rule additions), read the `ai-changelog` skill and append the
+6. **If the task or steps 1–7 changed a rule, a skill, a convention file or another AI infrastructure file**, the task's own
+   deliverable included, read the `ai-changelog` skill and append the
    appropriate changelog entry to `.ai/ai-changelog.md` (unless item 4's other-writer rule applies).
 7. **After writing a changelog entry**, read the `ai-improvement-tracker` skill
    and evaluate whether the change warrants a testable improvement hypothesis
