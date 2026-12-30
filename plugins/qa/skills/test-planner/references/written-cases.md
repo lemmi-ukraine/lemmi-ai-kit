@@ -174,6 +174,10 @@ itself both rules give the same answer, and the case could not tell them apart
   harness has seen a change: put a copy with one string changed into a temporary folder inside the
   task's declared paths, delete it in the same command, and quote the key that differed (1 of 14 in
   one case) beside the equal hashes.
+- **A case about something a user sees runs on the real page or command, and has been seen failing
+  once.** Keep the captured file out of git, since a picture can hold somebody's data, and write the
+  commit it shows beside the case. Where an old page is held against its new version, trust the
+  comparison only after it has found differences that you planted.
 - **A check whose evidence is a script's saved output covers only the tree it ran on:** mark it with
   the files it reads, re-run it at the final-tree gate when a later commit touches one, and save the
   output beside the plan.

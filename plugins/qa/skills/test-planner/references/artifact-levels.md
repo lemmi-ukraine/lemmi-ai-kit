@@ -184,8 +184,26 @@ the register: a register many hands edit stops being anyone's.
 
 ## 7. The fix verification recipe (level 1)
 
-- **Reproduce** the ticket's steps, on a build without the fix where one exists, so the check is
-  shown able to fail.
+- **Reproduce** the ticket's steps on a build without the fix, so the check is shown able to fail. A
+  check that passes there too says nothing about the fix: replace it.
+- **For a fault that a user sees, capture the wrong state in the running app before anything is
+  changed,** and the same view after the fix, with made-up data and never a real user's. Look at what
+  the person can do next in that state: a repair of the visible fault alone can leave them stuck there.
+- **An older build may stand in for the unfixed one** when these commands say so, run from the
+  repository's top folder. `<build commit>` is the one that the build itself reports, `<fix commit>` the first
+  commit of the fix; a tag or a version proves neither.
+
+  ```bash
+  git merge-base --is-ancestor <fix commit> <build commit>
+  git ls-files -- <paths>
+  git diff --name-only <build commit> <fix commit>~1 -- <paths>
+  ```
+
+  The first has to end with exit code 1: the fix is not in that build (0: it is; 128: a commit is not
+  known here). `<paths>` are the page, data and settings that the check reads and the files that the fix
+  changed: the second has to list each of them, because a mistyped path is silent in the third. The third
+  has to print nothing: the build holds them as they were just before the fix. No such build: take the
+  change back in a scratch copy and run that.
 - **Confirm** the outcome the problem describes, the downstream effect the fix exists for, not only
   the screen or step that was edited (the seventh shape in Step 4).
 - **Regression next to the fix**: a few checks (three to five is a starting value, not calibrated),
