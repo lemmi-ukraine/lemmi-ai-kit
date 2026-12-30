@@ -4,12 +4,12 @@
 
 Four questions decide it, before the first edit: area, blast radius, uncertainty and risk. They stand
 once, on the first page of `post-task-review`, with their outcomes, the plan lines of a Small task,
-the go-ahead and the branch; follow them there. Three times yes makes it no small task, and the score
-table below then tells Medium from Large.
+the go-ahead and the branch; follow them there. Three times yes, or a plan that five lines cannot hold,
+makes it no small task, and the score table below then tells Medium from Large.
 
 ## Classification Criteria
 
-The score table of `SKILL.md` is read only after three times yes, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
+The score table of `SKILL.md` is read only after three times yes, or when five lines cannot hold the plan, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
 
 | Total Score | Size | Workflow |
 |-------------|------|----------|
