@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a task names the assertion that fails today, a lane join stops on a loosened test, and the test planner has a page for outcomes that a model decides
+- **Category:** Quality
+- **Hypothesis:** By asking in the task form for the assertion that fails today and its value, with a pointer to the page that says how to get that red, we expect more new test cases to be seen failing on their own assertion before the code is written, because the form asked only which tests to write and a case that was never red looks like any other. On record before the change: 17 of 25 new cases of one Python build of this kit were red on the old code; outside Python nobody has counted. In trial sessions, which are no figure from use, 28 of 31 red tests failed on an assertion before and 22 of 22 after.
+- **Signal:** The look back over sessions due by 2027-01-22, or the first one after it that has ten such changes: the ten newest changes outside Python whose `tasks.md` holds the words "with the assertion that fails today"; of the new test cases in them, the share with a recorded red run on their own assertion. Read by the session that runs that look back. Refuted by a share no higher than 17 of 25; confirmed by a higher one over at least 25 cases; otherwise inconclusive. Trial sessions do not count.
+- **Risk:** The field is filled in with a value that nobody saw, or a small task pays for a red run that shows nothing; how many recorded reds have a run behind them stands in the verdict beside the share.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a task names the assertion that fails today, a lane join stops on a loosened test, and the test planner has a page for outcomes that a model decides
+
 ### [SKILL-MODIFIED] a log analysis says what the loudest warning is, joined pairs are read before a match rate is trusted, and a pointer into a flow document names document and row
 - **Category:** Quality
 - **Hypothesis:** By asking for the document and the row in every pointer, and by saying in the template that the tables hold the facts and that a passing scenario without a test says `untested:`, we expect the flow documents written on the new build to be read without a guess, because a bare number leads to a wrong row that exists: 32 of 51 invariant numbers of one team's flow documents stand in more than one of them. On record before the change: 18 of 20 pointers drawn by lot from two services named their document or stood in it, 2 did not; none of the 5 diagrams that were read held a fact alone; how many passing scenarios have no test nobody has counted.
