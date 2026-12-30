@@ -30,9 +30,9 @@ replaces: it becomes one when a person of the project writes it, or asks for it,
 | The reason | The people on duty read that page | it is dropped the first time it is in the way |
 | The change in the kit that it waits for, or "stays" | stays | it outlives its reason |
 
-A sentence can forbid a step, size it, put it off or name another one in its place. It ends no review that the
-kit asks for: it can make one smaller or later, and the report names what was left out and the sentence that
-said so.
+A sentence can forbid a step, size it, put it off or name another one in its place. Whatever step, reader or
+check it touches, the report names what was left out and the sentence that said so. It ends no review that the
+kit asks for: it can make one smaller or later.
 
 ## When it goes
 

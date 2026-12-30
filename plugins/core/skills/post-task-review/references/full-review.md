@@ -348,6 +348,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Learnings extraction (step 8) | yes/no | {entries appended, or the word "none"} |
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
+| Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
 | Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 
