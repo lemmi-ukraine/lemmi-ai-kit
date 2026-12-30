@@ -183,7 +183,9 @@ result. Four corollaries:
   ids with the verdict lines before you trust its summary.
 - **Exclude yourself from your own measurement, and say so.** An instrument whose output lands
   inside the corpus it measures will find itself. One recorded sweep recursed into its own growing
-  output file, reached **34 GB**, and exhausted the disk.
+  output file, reached **34 GB**, and exhausted the disk. A record that says a word stands nowhere
+  ends that absence itself: the same search printed 0 files before it was written and 1 after, so
+  leave the record out of the search.
 - **A GitHub API reply that lacks the expected key is cannot-measure, never an empty list.** A
   rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
   print the reply's status and message, check one known-present object first, and use an
@@ -240,7 +242,7 @@ skill (Orchestration pack).
 | an italic-span regex over markdown | italics | swallows every **bold** span too, so a citation audit can report a whole document as uncited |
 | `awk -F'\|'`, or a `grep` for lines that open with an id, over a Markdown table | the fields and the rows of that table | an escaped pipe in a cell moves every later field by one: a printed command that read the fourth field told a writer to delete a valid row. Drop the escapes first (`gsub(/\\[\|]/, "")`) and fire the command at a row that holds one. It also takes the rows of every other table of the file that open with an id: 98 ids for 90 catalogue rows, 8 of them from a merge-record table. Set a flag at the table's own header row, clear it at the first line that is no table row, and plant a second table whose rows open with an id. Where the project's checker prints the count, take it from there: a `grep` gave 17 suggestions where the checker's line gave 8 |
 | a single-quoted heredoc holding `\\` | literal backslashes | the Bash tool still mangles them, so a Python script silently stops matching. Write the script to a **file** |
-| `grep -c $'\r'` in Git Bash | the carriage returns in a file | it reported 714, 491 and 597 carriage returns in three ledgers where Python counted 0 in each, and the files were LF throughout (`git ls-files --eol` read w/lf): a number from one instrument nearly sent a correct file through a line-ending rewrite. Count bytes with Python, and write such text with the file-writing tool, because shell-quoted text, a `python -c` string for one, loses its escapes silently |
+| `grep -c $'\r'` in Git Bash | the carriage returns in a file | it reported 714, 491 and 597 carriage returns in three ledgers where Python counted 0 in each, and the files were LF throughout (`git ls-files --eol` read w/lf): a number from one instrument nearly sent a correct file through a line-ending rewrite. `grep -c '\r$'` errs the other way: it printed 0 for a file with 3. Count bytes with Python, and write such text with the file-writing tool, because shell-quoted text, a `python -c` string for one, loses its escapes silently |
 | `grep` on a wide table row | the whole line | the harness may print `[Omitted long matching line]`; read the span with one file read rather than one read per line |
 
 The general rule underneath all of them: **run the command against a case whose answer you already
