@@ -88,6 +88,19 @@ and six rounds of overhead. Three phases of four tasks would be far more effecti
 
 Rule of thumb: 2–4 phases. If you need more, the task should be separate specs.
 
+## Phase Decomposition (During Design)
+
+When phasing is beneficial, organize tasks into phases in the `tasks.md` document:
+
+1. Identify natural phase boundaries. Good boundaries align with:
+   - **Architectural layers**: storage complete → service complete → API complete
+   - **Feature slices**: feature A vertical slice → feature B vertical slice
+   - **Data flow stages**: data model + repo → business logic → API + integration tests
+2. Group tasks into phases (2–4 phases; more than 4 indicates the task should be split into separate specs)
+3. Define for each phase: objective, entry criteria, exit criteria, quality gate level
+4. Verify each phase leaves the system in a consistent, testable state
+5. Present the phased plan to the user for approval
+
 ## Phase Template (for tasks.md)
 
 When phasing is used, replace the "Parallel Groups" section in tasks.md with:
@@ -122,6 +135,22 @@ The final phase always uses a **Full** quality gate.
 A phase that already ships a part of the system to users gets a line `- **Bar for this part**: {which
 sections of cases must be green, and at what bar}` under its exit criteria: what its users can reach is
 held to it now, and what comes later is named as not there yet.
+
+## Phase Execution
+
+Each phase is executed as a semi-independent unit:
+
+1. **Load context**: Re-read overview.md, requirements.md, design.md, and tasks.md. Do NOT rely on conversation memory from previous phases.
+2. **Check entry criteria**: Verify the previous phase's exit criteria are met.
+3. **Implement**: Work through the phase's tasks in dependency order.
+4. **Update tasks.md**: Mark completed tasks. Log any change in the overview's Changes after approval (a phase worker reports it in its hand-back; only the session that holds the spec writes the overview).
+5. **Run quality gate**: Execute the gate level assigned to this phase.
+6. **Handoff**: The updated tasks.md serves as the persistent anchor for the next phase.
+
+## Context Handoff Rules
+
+- The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases, never the conversation: after each phase, tasks.md gets the completion status and discoveries, and the overview's Changes after approval any change
+- If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`, never an agreement)
 
 ## Context Handoff Checklist
 
