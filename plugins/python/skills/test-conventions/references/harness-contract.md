@@ -23,6 +23,15 @@ A test that starts a container, opens its own database engine to the app's datab
 the app by hand is re-implementing one of these rows — and will leak the resource the harness
 would have recorded and cleaned up.
 
+**A fake fails the test that leaves a scripted reply unused.** At the end of each test, before its
+reset, it compares what was scripted with what was called and names what is left. Otherwise a reply
+tied to a wrong name or a wrong order never fires, nothing says so, and a test that asserts an absence
+passes on the old code. So tie each reply and each wait to the exact thing meant: this call by its
+recorded name, this message and not the first of its kind.
+
+**No run opens a window or a browser tab on the person's screen:** the runner refuses the option that
+does. In one project five runs each put a test page there, and the person reviewed it as the product.
+
 ## Lifecycle
 
 ```text
@@ -88,7 +97,9 @@ handling are fixed for the life of the process. For those, the harness boots a *
 process** from the production entrypoint with the test's environment, against the same execution's
 containers, with the provider-leaf fakes installed inside it and the network guard active. It is
 stopped (signal, drain, bounded wait, kill) and recorded like any other owned resource. Boots cost
-seconds, so tests share a child per configuration.
+seconds, so tests share a child per configuration. An image that keeps Python's compiled files boots
+one sooner: a first `import fastapi` took 1.2 to 1.5 s with them and 2.9 to 4.7 s without (three
+rounds, Python 3.11.18, Docker 27.5.1 on Windows 11, 2026-12-30).
 
 *Reference adopter:* `child_apps.get(name, db, env)` (module pool) and
 `async with child_app(name, **env)`; scripted with `child.script({...})`, read with
@@ -106,6 +117,10 @@ seconds, so tests share a child per configuration.
   and prints the execution id, safe connection details and the clean-up command. It is refused
   in CI. Ordinary runs are always ephemeral.
 - Clean-up of a retained run removes only resources recorded as owned by that execution.
+- After an aborted run, look for what it left by the harness's own label
+  (`docker ps -a --filter label=<the harness's label>`), then remove it by that run's id. The names are
+  random, so a search by name that finds nothing proves nothing: in one project three containers were
+  still up an hour after a crash.
 
 *Reference adopter:* `test-artifacts/<execution-id>/<test>/failure.json`,
 `--harness-keep-failed -x`, then the harness's own `clean <execution-id>` command.
