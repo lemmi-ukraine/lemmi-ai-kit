@@ -156,7 +156,8 @@ While a merge is stopped at a conflict no stash is possible (`needs merge`): tel
 ### Step 3 — Switch Branch
 
 When the target is a local branch behind its remote, run
-`git fetch {remote} {target-branch}:{target-branch}` before the checkout, so the tree changes once
+`git -c credential.interactive=false fetch {remote} {target-branch}:{target-branch}` before the
+checkout (the option makes git fail where a sign-in would wait unseen), so the tree changes once
 and never passes through the old branch's tree: checking out a stale local `main` would have made
 the shared tree 51 files short of the one the other sessions were using, and the pull after it
 would have added them back. First confirm that nothing on the branch being left would be stranded:
@@ -179,10 +180,11 @@ If the branch doesn't exist locally:
 2. If remote exists: `git checkout --no-overwrite-ignore -b {target-branch} origin/{target-branch} --`
 3. If not found anywhere: ask user if they want to create a new branch. Cut it with
    `git switch --no-overwrite-ignore -c {target-branch} --no-track origin/{base}` and push it by name
-   (`git push -u origin {target-branch}`). Without `--no-track` the new branch tracks the base, and
-   a bare `git push` is then refused when `push.default` is unset (git's `simple`) or goes to the
-   base when it is `upstream`. Run `git config --show-origin push.default` before you write what a
-   bare push would do: one such claim, made without it, was wrong and stood in three records
+   (`git -c credential.interactive=false push -u origin {target-branch}`). Without `--no-track` the
+   new branch tracks the base, and a bare `git push` is then refused when `push.default` is unset
+   (git's `simple`) or goes to the base when it is `upstream`. Run `git config --show-origin
+   push.default` before you write what a bare push would do: one such claim, made without it, was
+   wrong and stood in three records
 
 If git refuses because of unsaved files, nothing has changed yet: go back to Step 2 with the files it
 names, then run the same command again. Never force it.

@@ -98,7 +98,7 @@ named lived under `tests/`. **Not one came from the application package.** The o
 run:
 
 ```bash
-python -c "import <the app's entry module>"    # exit 0, and it did
+python -c "import <the entry module of the app>"    # exit 0, and it did
 ```
 
 The restart was never blocked, and the hand-off would have told the next session *"do not restart,

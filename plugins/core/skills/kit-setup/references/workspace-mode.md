@@ -588,7 +588,7 @@ and then prints two commands for the service's folder: `git fetch origin`, then
 they use the network and write in the team project and in the service's `.git` folder. Then run the
 lookup again. When it now says that the shared branch matches the map, the row holds: the map or the
 branch had moved on. When the line stays, read the named files on that branch, not on the disk: in
-the service's folder, `git show 'origin/main:<file>'`, with the branch the line names and the file
+the service's folder, `git show 'origin/main:./<file>'`, with the branch the line names and the file
 without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
 update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to

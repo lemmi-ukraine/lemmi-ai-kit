@@ -93,7 +93,7 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
    `<team>/.ai/tmp/changes/` (its status counts then), or only in the checkout, as a file to track often is
 
 Look for an open change of the file (the same step 2) **before** you read its status. When there is one, the status
-that counts is the one there, else that of `git -C "<team>" show "origin/<default>:<file>"`.
+that counts is the one there, else that of `git -C "<team>" show "origin/<default>:./<file>"`.
 
 | Request | From | To | Also changes |
 |---|---|---|---|

@@ -40,12 +40,12 @@ before the next one.
 ## 1. Where the change goes
 
 ```bash
-git -C "<team>" fetch origin && git -C "<team>" remote set-head origin --auto
+git -C "<team>" -c credential.interactive=false fetch origin && git -C "<team>" remote set-head origin --auto
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project where --from "<absolute team project>"
 ```
 
 Go on only when the first line ended with 0, so both of its commands did: on 1 a branch may be old, on 128 the host did
-not answer. `set-head` asks the host which branch is the default one; after `Not a valid ref`, `where` would still name the
+not answer. `credential.interactive=false` makes git fail where it would open a sign-in that nobody sees. `set-head` asks the host which branch is the default one; after `Not a valid ref`, `where` would still name the
 old one. Then the clone follows one branch only: the member runs `git -C "<team>" remote set-branches origin "*"`, and you begin again.
 When `where` still gives no name for the default branch, give the member its line and stop.
 
@@ -102,14 +102,16 @@ of this file. Then the first row that fits what is left counts:
 a command; name any other and stop. Fetch it, and read the file there, because its status there is the one that counts:
 
 ```bash
-git -C "<team>" fetch origin "+refs/heads/<branch>:refs/remotes/origin/<branch>"
-git -C "<team>" show "origin/<branch>:<file>"
+git -C "<team>" -c credential.interactive=false fetch origin "+refs/heads/<branch>:refs/remotes/origin/<branch>"
+git -C "<team>" show "origin/<branch>:./<file>"
 ```
+
+Keep the `./`: Git Bash garbles the argument of a file such as `.github/x.yml` without it.
 
 **For a new change** `<branch>` is `task/<slug>`, `doc/<name>` or `progress-page`. Ask the host whether the name was used before:
 
 ```bash
-git -C "<team>" ls-remote --exit-code origin "refs/heads/<branch>"
+git -C "<team>" -c credential.interactive=false ls-remote --exit-code origin "refs/heads/<branch>"
 gh pr list -R "github.com/<owner>/<repository>" --state all --head "<branch>" --json url,state,headRefOid
 ```
 
@@ -241,7 +243,7 @@ Show the title, the text and this table, with every value and every command in f
 
 | Step | Target | Exactly |
 |---|---|---|
-| Push commit `1a2b3c4`, 1 file: `tasks/BUG-late-refund.md` | `github.com/example/team`, new branch `task/late-refund` | `git -C "/work/team/.ai/tmp/changes/late-refund" push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/task/late-refund"` |
+| Push commit `1a2b3c4`, 1 file: `tasks/BUG-late-refund.md` | `github.com/example/team`, new branch `task/late-refund` | `git -C "/work/team/.ai/tmp/changes/late-refund" -c credential.interactive=false push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/task/late-refund"` |
 | Open one pull request into `main` | the same, as `octocat` | the `gh pr create` line of step 7, filled in |
 | Ask `hubot` for a review: **this person gets a message** | the same | the line of step 8, filled in |
 
@@ -262,8 +264,8 @@ Only after a yes to the table of step 6. First, is it still true?
 
 ```bash
 git -C "<tree>" rev-parse HEAD
-git -C "<team>" fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
-git -C "<team>" ls-remote --symref origin HEAD
+git -C "<team>" -c credential.interactive=false fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
+git -C "<team>" -c credential.interactive=false ls-remote --symref origin HEAD
 git -C "<tree>" merge-base --is-ancestor "origin/<start>" HEAD
 ```
 
@@ -281,8 +283,8 @@ declined: ask first. Then `<start>` is `<default>` and `<branch>` the next free 
 change is a new one, and you go to the same place.
 
 ```bash
-git -C "<tree>" push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/<branch>"
-git -C "<tree>" ls-remote --exit-code origin "refs/heads/<branch>"
+git -C "<tree>" -c credential.interactive=false push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/<branch>"
+git -C "<tree>" -c credential.interactive=false ls-remote --exit-code origin "refs/heads/<branch>"
 ```
 
 Keep both `--no-` options: a setting of the member's can send tags, or the commits of a submodule to its own host, and nobody
@@ -406,7 +408,7 @@ a new pull request the table of step 2 counts again; when the member wants the c
 Then put this change's own commits on top of what is there:
 
 ```bash
-git -C "<team>" fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
+git -C "<team>" -c credential.interactive=false fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
 git -C "<tree>" log --oneline HEAD --not --remotes=origin
 git -C "<tree>" rebase --no-autostash --onto "origin/<start>" "HEAD~<n>"
 ```
@@ -457,6 +459,7 @@ first row that fits counts. The errors in both tables are unverified: not run on
 
 | `git` says | It means | You |
 |---|---|---|
+| `unable to get password`, `could not read Username`, `Authentication failed` | git has no sign-in for this host, and was told not to ask | on GitHub, when `gh auth status` shows the member's login, run the same command once more with `-c credential.helper= -c "credential.helper=!gh auth git-credential"` before its `push`, `fetch` or `ls-remote`: `gh` then signs in for this one command, and no setting changes. Else the member signs in, in a terminal of their own |
 | `(fetch first)`, `(non-fast-forward)` | somebody added a commit | [When something changed in between](#when-something-changed-in-between) |
 | `(refname conflict)` | another branch is in the way of the name | ask for a name |
 | `[remote rejected]` or `GH006`, with `remote:` lines | a rule or a check of the host | show the lines. A secret it found: step 5. Never offer the host's link to skip the check |

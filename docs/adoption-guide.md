@@ -668,7 +668,7 @@ named, pull the team project first, because a colleague may have updated the row
 two git commands the line prints in the service, or let your agent run them on your yes, and look
 again. The second one matters after your team has moved its default branch on the host: until it has
 run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
-branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
+branch (`git show 'origin/main:./<file>'` in the service, without the service's name in front of the
 file), not on your disk, and update the map from a clone that stands on that branch:
 `git status --ignored` there shows the branch, up to date, with no edits and no untracked or
 ignored file that the kit would read, such as a generated `openapi.yaml`.

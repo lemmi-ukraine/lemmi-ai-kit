@@ -50,11 +50,14 @@ The collection mechanics are requirements-review's. Link them, never restate the
   so is each `other` row holding part of it: the tip of the branch releases land on (the profile's
   Repositories line) when the assessment starts, never the candidate's copy. Fetch first with
   `git fetch "<remote>"`, then read the remote-tracking branch, never the local one, since a fetch
-  moves only `<remote>/<branch>`: the file with `git show "<remote>/<branch>:<path>"`, the tip
+  moves only `<remote>/<branch>`: the file with
+  `git -C "<the repository's top folder>" show "<remote>/<branch>:./<path>"`, the tip
   commit with `git rev-parse "<remote>/<branch>"`. In a git command `<path>` is the file, without
-  `#<heading>`. When the candidate is already on that branch (trunk-based:
+  `#<heading>`; `./` counts from the folder that `-C` names, and without it Git Bash garbles one
+  whose first letter is a dot. When the candidate is already on that branch (trunk-based:
   `git merge-base --is-ancestor "<head>" "<remote>/<branch>"` exits 0), read the standard at the
-  range's base instead, `git show "<base>:<path>"`, since the tip then holds the candidate's own
+  range's base instead, `git -C "<the repository's top folder>" show "<base>:./<path>"`, since the
+  tip then holds the candidate's own
   edits; an edit that lands after the candidate's head is not read either, and applies from the
   next release like the candidate's own. The standard row's Notes, and those of each `other` row
   holding part of it, name the branch and the commit read, so a resumed Recheck knows where to

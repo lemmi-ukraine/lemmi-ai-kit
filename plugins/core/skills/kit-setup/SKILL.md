@@ -58,11 +58,9 @@ something that is a hard error rather than a preference.
 **A `KIT_PLUGIN_ROOT` that is not the plugin's folder stops here.** Empty, or a folder where
 `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/` does not exist, it would make every later path wrong. Take
 the folder two levels above this skill's own folder, `${CLAUDE_SKILL_DIR}/../..`, when the host
-has filled that path in (it is the folder that holds `src/`), else ask the user for the plugin's
-folder; set `KIT_PLUGIN_ROOT` to it and run the check again. A shell that keeps no variables
-between calls, as Claude Code's Bash tool does, has lost `KIT_PLUGIN_ROOT` by the next call: start
-every later call that reads it with the assignment and the check again, joined to the command
-with `&&`, so a failed check stops the command.
+has filled that path in (it is the folder that holds `src/`), else ask the user for it, and check
+that one. Print the folder: a shell such as Claude Code's Bash tool keeps no variable for the next
+call, so write its full path for `${KIT_PLUGIN_ROOT}` in every later one.
 
 ### Scaffold
 
