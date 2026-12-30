@@ -461,28 +461,11 @@ the host's session history, transcripts, caches, credential stores or installed 
   Core plugin's folder, found as practice-fit's `target-index.md` finds the installed packs; when it
   is unset or the template is missing, the command below stops with an error, the file is read
   whole, and `scope.md` says so. The command rewrites the copy only, never a file outside `<tmp>`,
-  and prints the count per file; like the program's lines it passes Python only the search path
-  and the home folder, with `-I -S`, inside a subshell:
+  and prints the count per file; it is run as the program's lines are, so every path in it is whole:
 
 ```sh
 # template lines
-(env -i PATH="$PATH" HOME="$HOME" python3 -I -S -B -c '
-import os, sys
-tmp, copy, template = sys.argv[1:4]
-if not os.path.realpath(copy).startswith(os.path.realpath(tmp) + os.sep):
-    sys.exit("refused: " + copy + " is not under " + tmp)
-known = set(open(template, encoding="utf-8").read().splitlines())
-kept, dropped, inside = [], 0, False
-for line in open(copy, encoding="utf-8").read().splitlines():
-    inside = inside or "lemmi-ai-kit:begin" in line
-    if not inside and line in known:
-        dropped += 1
-    else:
-        kept.append(line)
-    inside = inside and "lemmi-ai-kit:end" not in line
-open(copy, "w", encoding="utf-8").write("".join(line + "\n" for line in kept))
-print(copy + ":", dropped, "template lines left out,", len(kept), "kept")
-' "<tmp>" "<tmp>/src/project/AGENTS.md" "${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/drop_template_lines.py" "<tmp>" "<tmp>/src/project/AGENTS.md" "${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/templates/AGENTS.md")
 ```
 
 - **No history:** the copy has none, so onboarding rows cite paths, never `commit:`.
