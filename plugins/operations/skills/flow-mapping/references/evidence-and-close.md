@@ -12,10 +12,6 @@
   provider facts and distinguish inference from execution. What an outside service does,
   sends or allows is UNKNOWN until its own document or a captured event shows it: our code
   shows what we ask for, a comment what somebody believed, a fake in a test what we made up.
-- `event-capture:` shows the event as it came, not retold: its name, the fields that the claim
-  rests on, their order and times, the version of the service or the API, the day, and what was
-  done to call it forth. One capture proves that it can happen, never that it always does, and
-  what the capture lacks may have been filtered out: say which kinds of events it was set to keep.
 - `log:` states the measurement window, population and available fields. Missing
   logging cannot prove an event never happened. If a claim is retracted, sweep its
   numbers and reworded variants through every destination, including corrections.
@@ -38,11 +34,6 @@ row, the described call is reachable at runtime, or a sibling's verdict is true.
 The code index does not resolve every dynamic reference. A register symbol
 note is informational; inspect the actual code before deciding it is wrong.
 Schema conformance is a prerequisite to review, not its substitute.
-
-Nor does it see a gap in the tests. A PASS that rests on reading alone looks like one that a
-test holds, so its evidence says `untested:` and what blocks a test (a clock, a service without a
-fake, a state that nothing can set). Count these rows at the close and give the number beside
-the verdict distribution.
 
 ## Completeness and retirement
 
