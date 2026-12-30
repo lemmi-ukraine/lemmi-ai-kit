@@ -81,6 +81,10 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   entries and the requirements that promise unchanged output. A clash this document does not name is
   Major: a yes to it changes the other plan too. A paper with ten repairs named one such plan; a
   fresh reader found a second.
+- Does a number that only stands for a place in a list (an enum that the language or a framework numbers, an index)
+  leave the process, in a message, an interface or a stored row? One new entry in the middle changes what it means to
+  everyone who reads it. The plan sends the name, or a map from name to number that a test pins. Asked of a plan that
+  adds or changes such a field. Minor, report-only (trial from 2026-12-30).
 - Does the plan answer the affected-area questions on the screens and roles that show or
   use the changed data and on backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
   questions 4, 5 and 7)? Minor, report-only.
