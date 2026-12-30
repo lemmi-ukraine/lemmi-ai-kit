@@ -15,7 +15,9 @@ import pytest
 
 from lemmi_ai_kit.cli import main
 
-_SUMMARY = re.compile(r"^--- handoffs: (\d+) finding\(s\), (\d+) file\(s\) ---$")
+_SUMMARY = re.compile(
+    r"^--- handoffs: (\d+) finding\(s\), (\d+) file\(s\), \d+ under v\d+ ---$"
+)
 
 
 def _summary(lines: list[str]) -> tuple[str, ...]:

@@ -719,6 +719,27 @@ def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
     return tables
 
 
+@dataclass(frozen=True)
+class ShownRow:
+    line: int
+    cells: tuple[str, ...]  # stripped, an escaped `\|` read as `|`
+
+
+def shown_tables(lines: Sequence[SourceLine]) -> list[list[ShownRow]]:
+    """Each table among `lines` as its header row and then its body rows, cells and all.
+
+    For a caller that looks for a column in every table of a document; `read_table` reads the one
+    table of a section and refuses a row it cannot use."""
+    texts = {line.number: line.text for line in lines}
+    return [
+        [
+            ShownRow(number, tuple(_cells(texts[number])))
+            for number in (rows[0].line - 1, *(row.line for row in rows[1:]))
+        ]
+        for rows in counted_rows(lines)
+    ]
+
+
 def loose_rows(
     lines: Sequence[SourceLine], tables: Sequence[Sequence[CountedRow]]
 ) -> list[tuple[int, int]]:

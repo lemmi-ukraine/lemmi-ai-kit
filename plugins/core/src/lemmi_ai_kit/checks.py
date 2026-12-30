@@ -2748,6 +2748,32 @@ def _handoff_version(text: str, where: str) -> tuple[int, list[LintFinding]]:
     return version, findings
 
 
+NEWEST_HANDOFF_VERSION = max(HANDOFF_SECTIONS_BY_VERSION)
+
+
+def handoff_version(text: str) -> int:
+    """The contract version that `text` is judged by."""
+    return _handoff_version(text, "")[0]
+
+
+def missing_label_remark(text: str, where: str) -> str | None:
+    """The remark for a note whose line 1 names no version at all, else None.
+
+    Such a note is held to the five sections, so the same text can pass here and fail under the
+    newest label: whoever names one note is told which form it was judged by. A marker of the
+    older kind, or a label that already drew a finding, is a label all the same. It is no finding:
+    the run over the folder, which reports the same findings for each file, does not make it."""
+    lines = text.splitlines()
+    first = lines[0].lstrip("\ufeff") if lines else ""
+    if HANDOFF_LABEL_LIKE_RE.match(first) or _handoff_version(text, where)[1]:
+        return None
+    return (
+        f"NOTE: {where} has no hand-off contract label on line 1, so only the five sections of "
+        f"v{_UNLABELLED_HANDOFF_VERSION} were checked; the newest form is "
+        f"'<!-- handoff-contract: v{NEWEST_HANDOFF_VERSION} -->'"
+    )
+
+
 # --- the ledger lines (`HANDOFF_LINES_BY_VERSION`) ---------------------------------------------
 #
 # The header block is every line above the first `## ` heading, read as `_handoff_sections` reads
@@ -3324,6 +3350,73 @@ def _clock_time_notes(text: str, where: str) -> list[LintFinding]:
     return notes
 
 
+# --- a masked digit, and a way into a temporary folder ----------------------------------------
+#
+# Two more NOTEs on a line, for the count note's reason never an error. A time with an `x` for a
+# digit (`14:3x`) was never read from `date` or a file, so a backtick span elsewhere on the line
+# does not quiet it; only a span that holds the time itself does, since that quotes it. And a line
+# that leads into the system's temporary folder or a session's `scratchpad` sends the receiver to a
+# place that another session cannot rely on: it is emptied on a schedule, at a restart or with the
+# session. The project's own `.ai/tmp/` is none of these. A place that a command of the note writes
+# itself, behind `--basetemp` or a redirect, sends nobody anywhere, and the ledger line `Safe to
+# close:` is copied as a tool prints it. Comments and fences are left alone, as above.
+_MASKED_TIME_RE = re.compile(
+    r"(?<![\w.:/#+-])(?:[01]?\d|2[0-3]):(?:[0-5]x|xx)(?![\w:])",
+    re.ASCII | re.IGNORECASE,
+)
+_WRITTEN_BY_THE_COMMAND_RE = re.compile(
+    r"(?:--basetemp[ =]|(?<![A-Za-z>-])>{1,2}) ?[^\s`>]+"
+)
+_TEMPORARY_PLACE_RE = re.compile(
+    r"(?<![\w./~>-])(?:/private)?/tmp/|/var/folders/|[\\/]AppData[\\/]Local[\\/]Temp[\\/]"
+    r"|\$\{?TMPDIR\b|%TE?MP%|\$env:TE?MP\b|[\\/]scratchpad[\\/]",
+    re.IGNORECASE,
+)
+
+
+def _unreliable_line_notes(
+    text: str, where: str, project: Path | None
+) -> list[LintFinding]:
+    """A note for each line with a masked clock time, and one for each that leads into a
+    temporary folder. A path below `project` is the project's own, wherever that lies."""
+    own = {str(project), project.as_posix()} if project is not None else set[str]()
+    lines = blank_html_comments(text).splitlines()
+    fenced = _fence_mask(lines)
+    copied = {lineno for lineno, _ in _ledger_lines(text)["Safe to close"]}
+    notes: list[LintFinding] = []
+    for index, line in enumerate(lines):
+        if fenced[index]:
+            continue
+        masked = _MASKED_TIME_RE.search(BACKTICK_RE.sub(" ", line))
+        if masked is not None:
+            notes.append(
+                LintFinding(
+                    where,
+                    index + 1,
+                    f"clock time with a masked digit: {masked.group(0)!r} (read it from "
+                    "`date` or the file whose mtime it is, or leave it out)",
+                    note=True,
+                )
+            )
+        if index + 1 in copied:
+            continue
+        for path in own:
+            line = line.replace(path, "")
+        place = _TEMPORARY_PLACE_RE.search(_WRITTEN_BY_THE_COMMAND_RE.sub(" ", line))
+        if place is not None:
+            notes.append(
+                LintFinding(
+                    where,
+                    index + 1,
+                    f"the line leads into a temporary folder ({place.group(0)!r}), which "
+                    "may be empty when this is read: copy what the receiver needs into "
+                    "the task's folder and name it there",
+                    note=True,
+                )
+            )
+    return notes
+
+
 # The status word is read from the first non-blank line of `## Status`, after an optional
 # `**Status:**` label and the spaces after it. Read from anywhere in the section, `**Status:**
 # done - shipped` passed beside a later line saying the build is not blocked. The word ends at
@@ -3373,6 +3466,7 @@ def lint_handoff(
     *,
     ledgers: LessonsLedgers | None = None,
     resolver: AnchorResolver | None = None,
+    project: Path | None = None,
 ) -> list[LintFinding]:
     """Lint ONE hand-off file. Pass `root` to resolve its anchors against git.
 
@@ -3388,7 +3482,9 @@ def lint_handoff(
 
     A line that states a count and holds no backtick span draws a note, whatever the version
     and with no `root` needed (see "a count with no derivation" above), and so does a line that
-    holds a clock time (see "a clock time with no derivation").
+    holds a clock time (see "a clock time with no derivation"), one whose time has a masked digit
+    and one that leads into a temporary folder (see "a masked digit"), unless the path is one below
+    `project`.
 
     A run over several hand-offs passes one `resolver`, so git is asked once what the run asks
     once, and reads `resolver.not_checked` afterwards: a call that makes its own resolver has
@@ -3496,6 +3592,7 @@ def lint_handoff(
             findings.append(status)
     findings.extend(_count_notes(text, where))
     findings.extend(_clock_time_notes(text, where))
+    findings.extend(_unreliable_line_notes(text, where, project))
     return findings
 
 
@@ -3899,9 +3996,8 @@ def _budget_line(budget: InstructionsBudget) -> str:
 
 # --- targets ------------------------------------------------------------------------------
 
-# The public target names. `plans` is deliberately absent: the execution-plan lint belongs
-# to an initiative-planning convention the kit does not ship yet, and adding a target later
-# is additive where removing one is a breaking change. `instructions` lints no `.ai/` file: it
+# The public target names that `lint all` runs. `plans` is a target of the command and not here
+# (`plans_lint`): it reads `.specs/`, and it is report-only. `instructions` lints no `.ai/` file: it
 # measures the instruction file Codex loads at the root against its byte budget.
 LINT_TARGETS: tuple[str, ...] = (
     "learnings",
@@ -4121,6 +4217,7 @@ def lint_handoff_file(
         root if resolve_anchors else None,
         ledgers=read_lessons_ledgers(root),
         resolver=resolver,
+        project=root,
     )
     return findings + _handoff_name_findings(text, path.name, where)
 

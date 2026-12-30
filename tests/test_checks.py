@@ -2845,7 +2845,7 @@ def test_lint_all_that_finds_no_file_to_check_is_not_a_pass(
 
     # What was asked for by name, or as a list, is told by its own lines and stays as it was.
     assert main(["lint", "handoffs", "--project", str(root)]) == 0
-    assert "--- handoffs: 0 finding(s), 0 file(s) ---" in capsys.readouterr().out
+    assert "--- handoffs: 0 finding(s), 0 file(s), " in capsys.readouterr().out
     assert main(["lint", "all", "--list-entries", "--project", str(root)]) == 0
 
 
@@ -2977,7 +2977,7 @@ def test_one_file_mode_reports_what_the_directory_run_reports_for_that_file(
     assert one_lines == dir_lines
     assert len(one_lines) == len(expected)
     assert "2026-08-22-good.md" not in one_run
-    assert "--- handoffs: 1 finding(s), 1 file(s) ---" in one_run
+    assert "--- handoffs: 1 finding(s), 1 file(s), " in one_run
     assert "LINT FAILED (1 finding(s))" in one_run
 
 
@@ -2996,7 +2996,7 @@ def test_a_relative_file_resolves_against_the_project_root_not_the_working_direc
     assert not (elsewhere / relative).exists()
 
     assert main(["lint", "handoffs", relative, "--project", str(root)]) == 0
-    assert "--- handoffs: 0 finding(s), 1 file(s) ---" in capsys.readouterr().out
+    assert "--- handoffs: 0 finding(s), 1 file(s), " in capsys.readouterr().out
 
     absolute = str(root / relative)
     assert main(["lint", "handoffs", absolute, "--project", str(root)]) == 0

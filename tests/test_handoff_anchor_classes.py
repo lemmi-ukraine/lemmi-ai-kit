@@ -609,7 +609,7 @@ def test_a_folder_that_is_not_a_checkout_is_not_checked_even_with_no_anchor_to_r
 
     assert code == 2, out
     assert len(_lines(out, "NOT CHECKED")) == 1
-    assert "--- handoffs: 0 finding(s), 0 file(s) ---" in out
+    assert "--- handoffs: 0 finding(s), 0 file(s), " in out
 
 
 def test_a_blocking_finding_still_exits_one_and_the_not_checked_line_is_still_printed(
