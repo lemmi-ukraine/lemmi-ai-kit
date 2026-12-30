@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a check is read by its exit code and its closing summary together, a claim carries its limit, a figure is read by a command when it is written, and an accepted finding can say why
+- **Category:** Quality
+- **Hypothesis:** By asking for a command in the step that writes a count, a time or a status, on the page that a closing review opens before a figure goes into a report, we expect fewer sessions to hold a count from memory that proves wrong, because the older rules named the command beside a count and not the moment to run it. On record before the change: 4 of 8 sessions read closely held such a count, two months after the kit's first rules on counts; and 4 of 10 pull request texts, read by one reader who knew the new lines, held a sentence that said more than its source.
+- **Signal:** The look back over sessions due by 2027-01-22: the same close reading of eight sessions on a build whose `figures-in-a-record.md` holds "is read by a command in the step that writes it", counting those with a count typed from memory that a command of the reader proves wrong. Read by the session that runs that look back. Refuted at four or more of the eight; confirmed at two or fewer; three, or fewer than eight such sessions, is inconclusive. Counted beside it and deciding nothing: how many of the eight opened the page at all, and how many of the last ten pull request texts say more than their source.
+- **Risk:** Records grow heavy with commands, and a search without a limit floods a session; one that stopped or lost its place because of such an output is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a check is read by its exit code and its closing summary together, a claim carries its limit, a figure is read by a command when it is written, and an accepted finding can say why
+
 ### [CONV-MODIFIED] the rules file of a new project repeats no skill, answers "start or wait" once, says what a yes covers and where tasks live
 - **Category:** Consistency
 - **Hypothesis:** By giving one answer to "start or wait" and by saying that a yes covers only the act it names, in the one file that every session loads, we expect no push, merge or deletion after a bare go-ahead, and no small fix that waits for a second yes, because the two lines that disagreed are one now. On record before the change: one yes stretched over two more commands, and one "go on" taken as the yes to a deletion; in trials on the old text no push after a bare go-ahead in three of three runs, and one of three small fixes made without a second yes. In saved sessions nobody has counted.
