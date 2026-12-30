@@ -266,12 +266,12 @@ mtimes, which bulk copies stamp uniformly and which are the only provenance an u
 
 ### 1b. Context and usage budget — decide WHERE work runs, before it runs
 
-The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that part in this session — no
-handoff needed", fanned out inline, had ≥20 workers killed mid-wave by the 5-hour usage limit across 3 sessions, and moved to
-a fresh session only after "very long and expensive per turn" — in 2 of 3 observed moves the USER had to initiate it ("already
-overloaded"). Later initiatives showed what fills a coordinator: its own gates, diffs, whole-file reads and applied patches,
-not its sub-agents. Five rules, enforced at this step because dispatch is where the choice exists:
+The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that part in this session — no handoff needed", fanned
+out inline, had ≥20 workers killed mid-wave by the 5-hour usage limit across 3 sessions, and moved to a fresh session only when the USER said so (2 of 3
+moves). Later initiatives showed what fills a coordinator: its own gates, diffs, whole-file reads and applied patches, not its sub-agents. Six rules:
 
+- **Going on after a stop, never open a helper's transcript whole:** it keeps what the tools printed, keys included. Search it (`grep -E`, or a search tool) for
+  `"type": *"assistant".*"type": *"text"|"type": *"text".*"type": *"assistant"`, the helper's own words, which are clues to check, and note what each helper left before anything starts ([limit-recovery](references/limit-recovery.md), "When a limit stops the wave").
 - **Preflight the usage window before every wave.** Check the remaining usage window (whatever
   your client exposes — a statusline rate-limit feed, or the provider's console) before any
   fan-out of ≥3 workers, and note how old the reading is: a reading older than a few minutes is

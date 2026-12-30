@@ -237,9 +237,7 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   grep '"type": *"assistant"' TRANSCRIPT | grep -oE '"type": *"text", *"text": *"([^"\\]|\\.)*"'
   ```
 
-  Without a pipe, search the file (`grep -E`, or a search tool) for
-  `"type": *"assistant".*"type": *"text"|"type": *"text".*"type": *"assistant"`
-  and show the lines that match.
+  Without a pipe, use the search in [`SKILL.md` § 1b](../SKILL.md), which shows whole records.
   Count key-shaped strings in the words first, as the
   [worker preamble](../../agent-delegate/assets/worker-preamble.md) says in section 1.
 - **Read each failure's own message, not only the first.** A Workflow gives it in its completion
