@@ -53,18 +53,16 @@ flaws, and an older detector that misclassified over 70 % of the smells in gener
 missing real ones and flagging clean tests (Panichella et al., *Empirical Software Engineering*
 27:170, 2022). "One assertion per test" is not a rule.
 
+Six areas hold for any test, and whoever writes one reads them too: the case, assertions, would it fail, test doubles, waiting
+and order, locators. They stand in "One good test" of `references/tests-that-can-fail.md` in the `post-task-review` skill; read
+that page before you judge a test: what its column "Weak when" describes is a finding. For a reviewer two more:
+
 | Area | A finding when | Not a finding |
 |---|---|---|
-| The spec as a case | its name does not say the behaviour; it holds loops, branches or computed expectations; a reader cannot tell what one check is for | a long but straight-line test |
-| Assertions | a failure would not show which expectation broke and why (wanted, got, the inputs that matter); an assertion is looser than the behaviour it names | several assertions about one behaviour |
-| Would it fail? | the new or changed test still passes with the behaviour it names broken: no assertion on the outcome, or an expected value computed by the code under test | a coverage number that did not rise |
-| Test doubles | a test mocks what it could run (fast, deterministic, simple dependencies); it checks calls where it could check state; it pins arguments more tightly than the behaviour needs; it stubs a type that has an owned fake | a fake installed at the project's sanctioned seam |
-| Waiting, isolation, order | a fixed delay synchronizes with the system; state is shared between tests; a test needs another to run first; it depends on wall-clock time, randomness or an external service it does not control | a wait on a visible condition, with a timeout |
-| Locators | an element is found by page structure, or by text matched across the whole page | a locator by what the user perceives, or an explicit test id, narrowed by a stable container |
 | Names, comments, values | a name or a comment says something other than what the code does; a magic value with no named constant in the layers; a parameter, option or runner project no test needs | a literal that is the case's own data, in the spec |
 | Edits to shared test code | a changed helper, fixture or base class alters behaviour for callers the change does not show; a modified line that neither the description nor the code explains | an edit whose callers the change updated |
 
-The evidence behind the rows:
+The evidence behind these rows and the six:
 
 - The largest group of defects reviewers raise in test code is wrong initialisation, wrong file paths
   and incorrect use of mocks, then missing test configuration, then wrong assertions; an assertion
