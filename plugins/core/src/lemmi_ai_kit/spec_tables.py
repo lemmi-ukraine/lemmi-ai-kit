@@ -35,6 +35,7 @@ import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 # A value holding one of these is never printed: the line says only where it is.
 UNPRINTABLE_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -562,6 +563,28 @@ def code_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+PAGE_SUFFIXES = (".md", ".markdown")
+_LINE_FRAGMENT_RE = re.compile(r"L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?")
+_PERCENT_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+MARKDOWN_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+
+def _percent_decoded(text: str) -> str:
+    """`text` with each `%20` as the letter it stands for. The standard library's own function lies in
+    a package that also opens addresses, and no module of the payload imports one of those."""
+    return _PERCENT_RE.sub(
+        lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8", "replace"),
+        text,
+    )
+
+
+def link_parts(place: str) -> tuple[str, str]:
+    """The file and the heading that the place of a link names, as a host reads them: Markdown's
+    escapes undone (`a\\_b`), `%20` as its letter, and no query (`?plain=1`) in the file."""
+    path, _, fragment = MARKDOWN_ESCAPE_RE.sub(r"\1", place).partition("#")
+    return _percent_decoded(path.partition("?")[0]), _percent_decoded(fragment)
+
+
 # What a heading may hold that a host turns into something else than its own letters: an image, a
 # link whose place stands elsewhere on the page (`[text][label]`), raw HTML (a tag, a comment,
 # `<name>`), a character reference, an emoji's short name, and an underscore that may be emphasis.
@@ -584,6 +607,20 @@ class HeadingAddresses:
 
     known: frozenset[str]
     unsure: tuple[int, ...]
+
+    def answer(
+        self, fragment: str
+    ) -> Literal["there", "line", "other-case", "unsure", "missing"]:
+        """What the page says to a link that names `fragment`, percent-decoded, after its `#`.
+        `missing` is the one fault: a line of the page (`L3`) is not looked up, a host may accept
+        an address in other letter case, and a heading of `unsure` may be the one that is named."""
+        if fragment in self.known or fragment.lower() == "top":
+            return "there"
+        if _LINE_FRAGMENT_RE.fullmatch(fragment):
+            return "line"
+        if fragment.lower() in {each.lower() for each in self.known}:
+            return "other-case"
+        return "unsure" if self.unsure else "missing"
 
 
 def heading_address(text: str) -> str | None:

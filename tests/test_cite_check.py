@@ -5092,14 +5092,18 @@ def test_the_dead_relative_links_of_a_folder_are_named_and_the_good_ones_are_not
 def test_a_folder_whose_links_all_lead_somewhere_passes_with_its_count(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _write(tmp_path / "docs" / "a.md", "# A\n\n[b](b.md) [here](#a) [top](#top)\n")
+    _write(
+        tmp_path / "docs" / "a.md",
+        "# A\n\n[b](b.md) [here](#a) [top](#top) [run](run.py#top)\n",
+    )
     _write(tmp_path / "docs" / "b.md", "[a](a.md#a)\n")
+    _write(tmp_path / "docs" / "run.py", "")
 
     code, lines = _links(capsys, tmp_path, "docs")
 
     assert code == 0
     assert lines[-1] == (
-        "CITE-CHECK PASSED (4 relative link(s) lead somewhere; 0 not judged)"
+        "CITE-CHECK PASSED (5 relative link(s) lead somewhere; 0 not judged)"
     )
 
 

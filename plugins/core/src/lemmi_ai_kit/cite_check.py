@@ -77,6 +77,8 @@ from lemmi_ai_kit.spec_tables import (
     DELIMITER_ROW_RE,
     FENCE_LINE_RE,
     HEADING_RE,
+    MARKDOWN_ESCAPE_RE,
+    PAGE_SUFFIXES,
     UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
     CouldNotMeasure,
@@ -86,6 +88,7 @@ from lemmi_ai_kit.spec_tables import (
     code_spans,
     fences,
     heading_addresses,
+    link_parts,
     parse_document,
     read_document,
     shown,
@@ -2009,7 +2012,7 @@ def _plain(lines: Iterable[str]) -> str:
     mark of a quote, a heading or a comment at the start of a line."""
     text = " ".join(_LINE_LEAD_RE.sub("", line, count=1) for line in lines)
     text = unicodedata.normalize("NFC", text).replace("…", "...")
-    text = _LINK_TEXT_RE.sub(r"\1", _MARKDOWN_ESCAPE_RE.sub(r"\1", text))
+    text = _LINK_TEXT_RE.sub(r"\1", MARKDOWN_ESCAPE_RE.sub(r"\1", text))
     text = _DASH_RE.sub("-", re.sub("[‘’‚]", "'", _DROPPED_RE.sub("", text)))
     return _squash(_LOOSE_MARK_RE.sub("", text.replace("|", " ")))
 
@@ -2369,7 +2372,6 @@ def _read_quotes(path: Path, run: _Run, texts: Path | None) -> Quotes:
 # could not be looked at is not checked, and a run with one of those never passes. Not seen: that a
 # file is only on this disk, and a link that a tool writes when it builds the page.
 
-_PAGE_SUFFIXES = (".md", ".markdown")
 # The place a link leads to: in angle brackets, or up to a blank or the closing parenthesis, with one
 # pair of parentheses and any pair of braces in it. A run is taken whole, so a link that does not
 # close costs its own length once.
@@ -2387,19 +2389,6 @@ _HTML_LINK_RE = re.compile(
 )
 _OTHER_SITE_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:|//")
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}|<[^<>]*>")
-_MARKDOWN_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
-_LINE_FRAGMENT_RE = re.compile(r"L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?")
-_PERCENT_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
-
-
-def _percent_decoded(text: str) -> str:
-    """`text` with each `%20` as the letter it stands for. The standard library's own function lies in
-    a package that also opens addresses, and no module of the payload imports one of those."""
-    return _PERCENT_RE.sub(
-        lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8", "replace"),
-        text,
-    )
-
 
 _ANOTHER_SITE = "another site"
 _PLACEHOLDER = "a placeholder"
@@ -2408,6 +2397,11 @@ _NO_PAGE = "a place in a file that is no Markdown page"
 _LINE_OF_A_PAGE = "a line of a Markdown page"
 _OTHER_CASE = "a heading's address in other letter case"
 _HOST_ROOT = "a path from the host's own root"
+_LEFT_BY_ANSWER = {
+    "line": _LINE_OF_A_PAGE,
+    "other-case": _OTHER_CASE,
+    "unsure": _HOST_BUILT,
+}
 
 
 @dataclass(frozen=True)
@@ -2529,8 +2523,7 @@ class _LinkRun:
             return replace(result, left=_ANOTHER_SITE)
         if _PLACEHOLDER_RE.search(target):
             return replace(result, left=_PLACEHOLDER)
-        path, _, fragment = _MARKDOWN_ESCAPE_RE.sub(r"\1", target).partition("#")
-        path = _percent_decoded(path.partition("?")[0])
+        path, fragment = link_parts(target)
         if path.startswith("/"):
             return replace(result, left=_HOST_ROOT)
         if not target:
@@ -2546,7 +2539,7 @@ class _LinkRun:
             return replace(
                 result, problem=faulty.problem, not_checked=faulty.not_checked
             )
-        return self._place(result, at, _percent_decoded(fragment))
+        return self._place(result, at, fragment)
 
     def _file(self, at: str) -> LinkResult | None:
         """Why the file a link leads to is not good, or `None`."""
@@ -2571,19 +2564,16 @@ class _LinkRun:
         """The heading a link names, on the page at `at`, which is there."""
         if not fragment or fragment.lower() == "top":
             return result
-        if not at.lower().endswith(_PAGE_SUFFIXES):
+        if not at.lower().endswith(PAGE_SUFFIXES):
             return replace(result, left=_NO_PAGE)
         addresses = self.addresses(at)
         if isinstance(addresses, str):
             return replace(result, not_checked=f"{at} could not be read: {addresses}")
-        if fragment in addresses.known:
+        answer = addresses.answer(fragment)
+        if answer == "there":
             return result
-        if _LINE_FRAGMENT_RE.fullmatch(fragment):
-            return replace(result, left=_LINE_OF_A_PAGE)
-        if fragment.lower() in {each.lower() for each in addresses.known}:
-            return replace(result, left=_OTHER_CASE)
-        if addresses.unsure:
-            return replace(result, left=_HOST_BUILT)
+        if answer != "missing":
+            return replace(result, left=_LEFT_BY_ANSWER[answer])
         why = f"{at} has no heading with that address"
         return replace(result, problem=Problem("dead-heading", why))
 
@@ -2641,7 +2631,7 @@ def _pages_of(folder: Path, root: Path) -> tuple[list[str], str]:
     pages = {
         posixpath.normpath(posixpath.join(prefix, name))
         for name in names
-        if name.lower().endswith(_PAGE_SUFFIXES)
+        if name.lower().endswith(PAGE_SUFFIXES)
         and os.path.lexists(folder / name)
         and not (folder / name).is_symlink()
     }

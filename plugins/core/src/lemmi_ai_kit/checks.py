@@ -45,10 +45,16 @@ from typing import Literal
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
+    PAGE_SUFFIXES,
+    CouldNotMeasure,
     Document,
+    HeadingAddresses,
     SourceLine,
     fences,
+    heading_addresses,
+    link_parts,
     parse_document,
+    read_document,
     readable_lines,
 )
 
@@ -4887,13 +4893,39 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
     return findings
 
 
-def _links_nowhere(page: Path, target: str) -> bool:
-    """Does this relative link of `page` lead to no file? The one place that judges a link of a
-    page below SKILL.md; a check of the heading after `#` belongs here."""
-    path = target.split("#")[0].split(' "')[0].strip()
-    if not path or re.match(r"[a-z][a-z0-9+.-]*:|/", path) or set(path) & set("<>{}$*"):
-        return False  # another section, an address, or a place to fill in
-    return not (page.parent / path).exists()
+_LinkFault = Literal["no-file", "no-heading", "not-judged"]
+_LINK_TITLE_RE = re.compile(r"""\s["'(].*""")
+
+
+def _links_nowhere(
+    page: Path, target: str, read: dict[Path, HeadingAddresses | None]
+) -> _LinkFault | None:
+    """What is wrong with this relative link of `page`: it leads to no file, or to a Markdown page
+    without the heading after its `#`. The one place that judges a link of a page below SKILL.md.
+    `not-judged` when that page could not be read, or lacks the heading and has one whose address
+    each host builds in its own way; a link to a heading of `page` itself (`#x`) gets no answer.
+    `read` keeps the addresses of each page that a link led to, `None` for one that gave none."""
+    place = _LINK_TITLE_RE.sub("", target.strip()).strip()
+    if re.match(r"[a-z][a-z0-9+.-]*:|/", place) or set(place) & set("<>{}$*"):
+        return None  # an address, or a place to fill in
+    path, fragment = link_parts(place)
+    if not path:
+        return None  # another section
+    there = page.parent / path
+    if not there.exists():
+        return "no-file"
+    if not fragment or not path.lower().endswith(PAGE_SUFFIXES):
+        return None
+    if there not in read:
+        try:
+            read[there] = heading_addresses(read_document(there))
+        except CouldNotMeasure:
+            read[there] = None
+    addresses = read[there]
+    answer = addresses.answer(fragment) if addresses else "unsure"
+    if answer == "missing":
+        return "no-heading"
+    return "not-judged" if answer == "unsure" else None
 
 
 def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
@@ -4904,7 +4936,12 @@ def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
     one word counts only in backticks, behind a slash or beside the word "skill", because `test` or
     `review` is an ordinary word too. Nor is a path in a quoted block judged, which shows an example.
     Notes, because a page may show a link or a path as an example elsewhere too."""
-    links: list[str] = []
+    links: dict[_LinkFault, list[str]] = {
+        "no-file": [],
+        "no-heading": [],
+        "not-judged": [],
+    }
+    read: dict[Path, HeadingAddresses | None] = {}
     paths: list[str] = []
     # A path in backticks may start at the page, the skill, the pack or the project.
     roots = (skill_dir, skill_dir.parent.parent, skill_dir.parent.parent.parent)
@@ -4929,11 +4966,9 @@ def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
             if fenced[number - 1]:
                 continue
             if relative != "SKILL.md":
-                links += [
-                    f"{relative}:{number} -> {target}"
-                    for target in LINK_RE.findall(_CODE_SPAN_RE.sub("", line))
-                    if _links_nowhere(page, target)
-                ]
+                for target in LINK_RE.findall(_CODE_SPAN_RE.sub("", line)):
+                    if fault := _links_nowhere(page, target, read):
+                        links[fault].append(f"{relative}:{number} -> {target}")
             found = [
                 p for p in _CODE_SPAN_RE.findall(line) if _OWN_FILE_RE.fullmatch(p)
             ]
@@ -4954,7 +4989,15 @@ def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
     return [
         AuditFinding("NOTE", name, f"{len(found)} {what}: {', '.join(found)}")
         for found, what in (
-            (links, "link(s) below SKILL.md lead to a missing file"),
+            (links["no-file"], "link(s) below SKILL.md lead to a missing file"),
+            (
+                links["no-heading"],
+                "link(s) below SKILL.md name a heading that is not on the page",
+            ),
+            (
+                links["not-judged"],
+                "link(s) below SKILL.md name a heading that could not be judged",
+            ),
             (paths, "path(s) in backticks name no file"),
         )
         if found

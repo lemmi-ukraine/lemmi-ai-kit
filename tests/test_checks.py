@@ -3741,6 +3741,100 @@ def test_the_audit_names_what_is_broken_and_calls_nothing_sound_broken(
     assert "NOT listed in AGENTS.md" in found["MAJOR"][0]
 
 
+_NO_HEADING = "name a heading that is not on the page"
+_NOT_JUDGED = "name a heading that could not be judged"
+
+
+@pytest.mark.parametrize(
+    ("target", "note"),
+    [
+        ("other.md#gone", _NO_HEADING),
+        ('other.md#gone "A title"', _NO_HEADING),
+        ("other.md#gone 'A title'", _NO_HEADING),
+        ("other.md?plain=1#gone", _NO_HEADING),
+        ("a%20b.md#gone", _NO_HEADING),
+        ("UPPER.MD#gone", _NO_HEADING),
+        ("other.md#twice-2", _NO_HEADING),
+        ("../SKILL.md#gone", _NO_HEADING),
+        ("other.md#in-a-block", _NO_HEADING),
+        ("other.md#first-part", ""),
+        ('other.md#first-part "A title"', ""),
+        ("other.md#first-part 'A title'", ""),
+        ("other.md#first-part (A title)", ""),
+        ('other.md#first-part\t"A title"', ""),
+        ("other.md 'A title'", ""),
+        ("other.md?plain=1", ""),
+        ("a%20b.md#plain", ""),
+        (r"other.md#a\_b-c", ""),
+        ("other.md#<section>", ""),
+        ("other.md#{section}", ""),
+        ("other.md#$SECTION", ""),
+        ("other.md#twice", ""),
+        ("other.md#twice-1", ""),
+        ("other.md#by-hand", ""),
+        ("other.md#caf%C3%A9", ""),
+        ("other.md#First-Part", ""),
+        ("other.md#L3", ""),
+        ("other.md#top", ""),
+        ("other.md#TOP", ""),
+        ("other.md", ""),
+        ("#gone", ""),
+        ("run.py#gone", ""),
+        ("unsure.md#plain", ""),
+        ("unsure.md#gone", _NOT_JUDGED),
+        ("open.md#gone", _NOT_JUDGED),
+        ("gone.md#gone", "lead to a missing file"),
+    ],
+)
+def test_the_audit_follows_a_link_to_the_heading_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, note: str
+) -> None:
+    """One link on a page below SKILL.md, and the one note it gets, or none. A page that has a
+    heading whose address each host builds in its own way, or that cannot be read as Markdown, is
+    said to be not judged, never to lack the heading."""
+    alpha = _skill(tmp_path / ".claude" / "skills", "alpha")
+    pages = alpha / "references"
+    _write(pages / "page.md", f"See [it]({target}).\n")
+    _write(
+        pages / "other.md",
+        "# Other\n\n## First part\n\n## Twice\n\n## Twice\n\n## Caf\u00e9\n\n"
+        "## A_b c\n\n"
+        '<a id="by-hand"></a>\n\n```\n## In a block\n```\n',
+    )
+    _write(pages / "a b.md", "# Plain\n")
+    _write(pages / "UPPER.MD", "# Plain\n")
+    _write(pages / "unsure.md", "# Plain\n\n## Go :rocket:\n")
+    _write(pages / "open.md", "# Open\n\n```\nnever closed\n")
+    _write(pages / "run.py", "")
+
+    _, found = _audit_lines(tmp_path, capsys)
+
+    notes = [line for line in found.get("NOTE", []) if "link(s)" in line]
+    want = f"alpha: 1 link(s) below SKILL.md {note}: references/page.md:1 -> {target}"
+    assert notes == ([want] if note else [])
+
+
+def test_the_audit_asks_each_page_for_its_own_headings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Links to two pages, a live and a dead heading on each; the dead one stands on the other."""
+    pages = _skill(tmp_path / ".claude" / "skills", "alpha") / "references"
+    _write(pages / "one.md", "# One\n\n## Red\n")
+    _write(pages / "two.md", "# Two\n\n## Blue\n")
+    _write(
+        pages / "page.md",
+        "[a](one.md#red)\n[b](two.md#blue)\n[c](one.md#blue)\n[d](two.md#red)\n",
+    )
+
+    _, found = _audit_lines(tmp_path, capsys)
+
+    notes = [line for line in found.get("NOTE", []) if "link(s)" in line]
+    assert notes == [
+        f"alpha: 2 link(s) below SKILL.md {_NO_HEADING}: "
+        "references/page.md:3 -> one.md#blue, references/page.md:4 -> two.md#red"
+    ]
+
+
 @pytest.mark.parametrize(
     ("claude", "named"),
     [
