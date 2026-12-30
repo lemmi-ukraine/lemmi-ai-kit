@@ -71,6 +71,12 @@ collects again on resume.
   listed by the name the text gives, in the tier a link would have given it, and `not-opened`
   until someone supplies it. A code-host item, such as a pull request or a commit, takes the kind
   `ticket`.
+- Of a slide deck or another office file, read what a text extract drops: which slides are hidden, and
+  the speaker notes to their end. Say so in each sentence that cites a hidden slide. Three readers once
+  cited hidden slides as their authors' position.
+- Before a meeting or a message overrules a document, compare its day with the document's last change.
+  In one project 8 of 11 documents had been changed after the meeting, and three conclusions were taken
+  back.
 
 **Version read** is the strongest marker the source exposes, taken when you read it:
 
