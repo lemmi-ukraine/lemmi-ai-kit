@@ -556,7 +556,7 @@ skills do the work:
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
 
 **Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
-the set-up offers, says how, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the set-up offers, says how, also from a terminal on a new computer, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
 the pattern, with your own values.
 
 ## Commit, close and push, per repository

@@ -3,7 +3,7 @@
 
 This repository holds what the team shares: tasks, docs, decisions and rules. Every change to them is one pull request, also a
 small one, and another member reads and approves it before it is merged: the owner for somebody else's doc, the team lead for a rule,
-the team map or the kit's release, otherwise any other member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
+the team map, the `.gitignore` or the kit's release, otherwise any other member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
 
 On the web page:
 
@@ -14,13 +14,33 @@ On the web page:
 3. Save it as a commit on a new branch, `task/<short-name>` or `doc/<name>`, never on the default branch, and open the pull request that
    the host offers next. In a pull request that is open already, save on its branch.
 
+From a terminal, on a computer that has nothing yet but `git`:
+
+1. Sign git in to the git host, once for each computer: a browser that is signed in does not do it. GitHub's own guide says: install
+   its program `gh`, run `gh auth login`, choose HTTPS, and answer its question about git with yes. Git for Windows includes a
+   sign-in of its own, so there you can try step 2 first. An address that begins with `git@` needs an ssh key instead.
+   And tell git your name and mail address once: `git config --global user.name "<name>"` and
+   `git config --global user.email "<address>"`.
+2. Clone this repository. The setting lets git on Windows write long file names, and other systems ignore it:
+
+   ```text
+   git clone -c core.longpaths=true -- "<address of this repository>" "<folder>"
+   ```
+
+3. Clone each service that the change is about in the same way, each time with its own two values from `.ai/team-map.md`: the
+   address from the column `Clone URL`, and as the folder the name from the column `Service`. Run it inside the folder of step 2
+   when the `.gitignore` there begins with `/*/`, else in the folder that holds it. A service with `-` for its address is part of
+   this repository already.
+4. Make the change on a new branch, `task/<short-name>` or `doc/<name>`, commit it and push the branch. Then open this repository
+   in the browser: it offers the pull request for the branch that you pushed.
+
 With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
 
 ## A task
 
-One file for each task, `tasks/<PREFIX>-<short-name>.md`. `PREFIX` is `FEATURE`, `BUG` or another word in capital letters; the short
-name has small letters, digits and hyphens. The lines at the top of the file say where the task stands. Its very first line is `---`: below a title or an empty
-line they are not read.
+One file for each task, `tasks/<PREFIX>-<short-name>.md`. `PREFIX` is one of those that `AGENTS.md` lists, `FEATURE` when none
+fits; the short name has small letters, digits and hyphens. Before you change somebody else's task, ask its owner. The lines at
+the top of the file say where the task stands. Its very first line is `---`: below a title or an empty line they are not read.
 
 ```text
 ---
@@ -101,5 +121,5 @@ repository and not in it, your agent then also renews the `CLAUDE.md` of the fol
 
 ## What never goes in here
 
-Passwords, keys, customer data. What was pushed once stays readable, also after a later commit deletes it: tell the lead at once, and
-have the password or key replaced.
+Passwords, keys, customer data; and logs, screenshots or recordings of real use, which can show any of them. What was pushed once
+stays readable, also after a later commit deletes it: tell the lead at once, and have the password or key replaced.
