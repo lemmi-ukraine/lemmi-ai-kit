@@ -235,16 +235,50 @@ into benchmark deltas (pass-rate gain vs token/time cost). An official `skill-cr
 (claude-plugins-official) automates that loop.
 
 **This pack's position:** this pipeline is self-contained — do NOT install the official plugin
-or add `skills-ref` as a dependency. Use only the evals.json FILE FORMAT (plain JSON, zero
-tooling) to persist trigger tests (skill-creator Phase 5) and behavioural cases (below). If the
+or add `skills-ref` as a dependency. New tests are saved in the form that Claude Code's own command,
+`claude plugin eval`, reads (below), because it runs them with no converter. An `evals/evals.json` that a skill
+holds from before is only read: that command does not know the file, and the kit's converter for it
+(`tests/eval_suite.py`) is not installed with the pack. If the
 official plugin is ever installed, add a disambiguation note to our skill-creator description (plugin skills are
 namespaced `skill-creator:...`, but description-level routing can still confuse).
 
-**Start with routing cases.** Every skill keeps the 2-3 trigger cases of skill-creator Phase 5:
-`id`, `prompt`, and an `expected_output` that starts with "Trigger" or "Do not trigger". This kit's
-converter (`tests/eval_suite.py`) turns that clause into a check that the Skill tool did or did not
-load the skill, and judges `expected_output` from the final answer only, so write it as what the skill's first
-stop can show, and know that a "must not" about an action the answer cannot show passes in both arms. With
+**Start with routing cases.** Every skill keeps the trigger cases of skill-creator Phase 5. A case is a
+folder with two files (checked 2026-12-30 with Claude Code 2.1.358 against
+<https://code.claude.com/docs/en/plugin-evals>), here for a skill `release-notes`. The request,
+`evals/what-is-new/prompt.md`:
+
+```markdown
+---
+max_turns: 10
+allowed_tools: [Read, Glob, Grep, Skill]
+---
+
+What is new for our users since the last version?
+```
+
+And its check, `evals/what-is-new/graders/skill-fired.md`:
+
+```markdown
+---
+type: tool_used
+tool: Skill
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?release-notes"'
+---
+```
+
+A near miss has the same grader, named `skill-not-fired.md`, with `min: 0`, `max: 0` and `arm: both`.
+The cases stand in `evals/` at the root of the plugin, never below its `skills/`, where the command refuses
+them. It tests plugins only. Without a `plugin.json` it says "none resolved" and runs the cases with no skill at
+all, so every near miss passes. For a project's own skills keep the cases in `.claude/evals/`, and before a run copy
+`.claude/skills/` and `.claude/evals/` into an empty folder beside a `.claude-plugin/plugin.json` that
+holds `{"name": "own-skills"}`. The line that runs them, two short sessions for two cases:
+
+```bash
+claude plugin eval "<plugin folder>" --ablation none --runs 1 --no-publish
+```
+
+It asks once whether you trust the folder. A session has no terminal to be asked in: the person runs it once,
+or you add `--trust-plugin` for a plugin of your own. `--no-publish` keeps the report on your machine. With
 `--ablation none` the runner scores the routing check; a run with and without the plugin reports it beside the
 score. A run measured on 2026-12-07
 (`docs/research/2026-12-07-test-case-review-routing-eval-run.md` in the kit's repository) loaded
@@ -253,13 +287,12 @@ checks, for under a dollar.
 
 **A behavioural case, an assertion or a fixture waits for a run that can use it.** A workflow skill
 regresses on its resume, gate and diagnostic paths, which a trigger case never reaches, but a
-converted run is one prompt in an empty folder: it stops at the skill's first stop for a person's
-decision, is given nothing listed under `files`, and fails in both arms on a prompt about a project
+run is one prompt in an empty folder: it stops at the skill's first stop for a person's
+decision, and fails in both arms on a prompt about a project
 it does not hold, while a prompt the base model already answers scores the same in both. So add a
-behavioural case, an `assertions` entry or a fixture only after one run has shown it can separate the
+behavioural case, a judge's rubric or a fixture only after one run has shown it can separate the
 skill from the model alone, and seed files only through what the runner delivers: a script that a case's
-`case.yaml` names in `context.scaffold_script`, run only with `--scaffold`
-(<https://code.claude.com/docs/en/plugin-evals>), which the converter does not write yet. Before trusting any score, plant a case
+`case.yaml` names in `context.scaffold_script`, run only with `--scaffold`. Before trusting any score, plant a case
 the skill must fail and check that it fails. Then count the runs that were not fully graded: every run of
 `aggregate-result.json` that lists no grader, and every run where one of the case's `llm` graders (the case gives the
 type, a run only the name) holds no `judgeVotes`. A judge call that failed at a usage limit scored its run 0 with a

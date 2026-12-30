@@ -233,6 +233,19 @@ case, a state its steps did not cover). A plan that matches the spec unprompted 
 skill guides to it. Triage the items as below, and say in the Phase 9 summary that nothing after the
 stop was run.
 
+**Give the run a twin without the skill,** or say in the Phase 9 summary why there is none. The twin gets
+the same frozen input, the same request and the same model in a fresh session on a copy of the project
+without the skill's folder, and it may end where the skill's run ends, at the first stop for the person. Before either run,
+write down as yes-or-no questions what the skill is meant to add. A fresh reader gets both outputs as A and B,
+is not told which run had the skill, and answers each question for each output with the words that show it;
+a doubt counts as no. Where the twin does as well, the skill has not shown what it adds: tell the person
+so, and take out what changed nothing. The kit's one recorded test of a skill with and without it showed
+no difference in any case. A twin doubles the price of the run, so with a costly skill compare two plan-only runs.
+
+**Start the skill once by its bare name, with nothing given,** in a fresh session, and hold what it does
+against what its page says of a missing input. End at its first question. A skill that acts outside the
+project is started where it is signed in to nothing.
+
 Freeze what the run reads. Copy the real input into the project's
 `.specs/skill-{skill-name}/run/input/` as soon as it is chosen, at the session's start rather than
 when this phase is reached: once, the untracked `.specs/` of
@@ -256,9 +269,9 @@ Triage what the run surfaces with **n=1 discipline**:
   most that it did not regress, so to credit a finding to the change, run the old copy blind on the
   same frozen input too. Otherwise, and when the old copy finds the same, write "no regression, no
   gain" (in one comparison both versions found the same contradiction in the spec).
-- Optionally persist the run's request as a routing case in `{skill}/evals/evals.json`
-  (format documented in `skill-creator`'s `references/skill-patterns.md`, under Eval Methodology,
-  where behavioural cases and fixtures wait for a run that can use them)
+- Optionally save the run's request as one more trigger case (`skill-creator`, Phase 5, step 7).
+  Behavioural cases and fixtures wait for a run that can use them (Eval Methodology in
+  `skill-creator`'s `references/skill-patterns.md`)
 
 Skip only for trivial pure-reference skills with no executable steps — and say so explicitly
 in the Phase 9 summary.
@@ -293,6 +306,8 @@ Then present the completed skill:
 - **Structural review:** {PASS | PASS with fixes} — {count} findings fixed
 - **Content review rating:** {INACCURATE | SUPERFICIAL | ADEQUATE | THOROUGH | EXPERT}
 - **Validation run (Phase 8):** {full | plan-only, nothing after the first stop was run | skipped, and why} — {count} friction items, deferred: {list | none}
+- **Twin without the skill:** {what the skill added, by question | no difference | not run, and why}
+- **Started with nothing given:** {what it did, and whether its page says so | not started, and why}
 - **Issues fixed:** {CRITICAL: N, MAJOR: N, MINOR: N}
 
 ### Files Created
@@ -304,9 +319,9 @@ Should trigger:
 - "{test query 1}"
 - "{test query 2}"
 
-Should NOT trigger:
-- "{negative test 1}"
-- "{negative test 2}"
+Should NOT trigger (near misses: they share the skill's words and need something else):
+- "{near miss 1}"
+- "{near miss 2}"
 ```
 
 ## Important Notes

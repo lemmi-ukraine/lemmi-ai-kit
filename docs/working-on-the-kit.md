@@ -1079,6 +1079,9 @@ does not wait for the new gate.
 
 ## Running a skill's eval prompts
 
+A skill written from now on saves its test prompts as the runner below reads them, by "Eval Methodology" in
+`skill-creator`'s `references/skill-patterns.md`. This section is for the older ones.
+
 Some skills ship test prompts in `evals/evals.json`: each eval has an `id`, a `prompt` and an
 `expected_output`, may have `assertions` and `files`, and nothing in CI runs them. Claude Code's
 plugin eval runner, `claude plugin eval` (2.1.327 or newer), runs prompts with and without a plugin

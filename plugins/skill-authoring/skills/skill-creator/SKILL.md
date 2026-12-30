@@ -330,7 +330,9 @@ Open [references/checks.md](references/checks.md) and answer each row with the l
 
 ### Phase 4: Validation
 
-Run this checklist before presenting the skill to the user:
+Run this checklist before presenting the skill to the user. A skill made with this guide alone, outside
+`skill-creation-workflow`, also passes the audit command (Phase 5, step 8) and the Review Mode of
+`skill-reviewer` before anybody is shown it:
 
 **Structure (Agent Skills spec):**
 - [ ] Folder name: lowercase letters, numbers, hyphens only
@@ -405,13 +407,14 @@ After creating the skill files:
    frontmatter YAML loads the body with EMPTY metadata — `/skill-name` still works but
    description matching dies; run `claude --debug` to see the parse error)
 5. Test triggering: in a FRESH session (leftover authoring context masks description gaps),
-   phrase a realistic request matching the description and verify the skill fires
-6. Test non-triggering: verify it doesn't activate on unrelated queries
-7. **Persist the trigger tests** — save the should/shouldn't-trigger phrases from the Output
-   Format as 2-3 cases in `{skill}/evals/evals.json` (plain JSON, zero tooling:
-   `{"skill_name": "...", "evals": [{"id": 1, "prompt": "...", "expected_output": "..."}]}`)
-   so later description tuning has a re-runnable fixture; behavioural cases and fixtures wait for a
-   run that can use them (Eval Methodology in [references/skill-patterns.md](references/skill-patterns.md))
+   phrase a realistic request matching the description and verify the skill fires. Then start it once
+   by its bare name with nothing given, and hold what it does against what its page says of a missing input
+6. Test non-triggering with near misses: requests that share the skill's words and need something else
+   (for a skill that writes release notes, "when is the next release?"). An unrelated request shows little
+7. **Save the trigger tests** as Claude Code's own test command reads them, one folder a case: two or
+   three requests that start the skill, and the near misses. Write them by "Eval Methodology" in
+   [references/skill-patterns.md](references/skill-patterns.md), which has both files of a case and the line
+   that runs them, so a later change of the description can be tried again
 8. **Modification rule (standing):** any later non-trivial SKILL.md edit (steps, invocation
    flags, description) re-runs the mechanical audit
    (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`;
@@ -439,9 +442,9 @@ Should trigger:
 - "{test query 1}"
 - "{test query 2}"
 
-Should NOT trigger:
-- "{negative test 1}"
-- "{negative test 2}"
+Should NOT trigger (near misses: they share the skill's words and need something else):
+- "{near miss 1}"
+- "{near miss 2}"
 ```
 
 ## Common Patterns Reference
