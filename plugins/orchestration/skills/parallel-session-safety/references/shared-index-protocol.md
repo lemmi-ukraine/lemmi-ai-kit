@@ -358,7 +358,9 @@ file by a shorter path, so take its folder from that `cd` or from the call's wor
 the time, the tool and the write form beside the path (a redirect, `sed -i`, `cp`), never the
 command, which can hold a credential. A call that only reads the file proves nothing, and a sweep
 over its parent folder (`grep -rl <old> . | xargs sed -i`) names no file, so its session is a
-candidate too. Where neither a record nor a call settles who made a path, write "owner unknown"
+candidate too. An agent of another maker and an editor stand in no list of sessions and in none of
+these transcripts, so look into that agent's own session records too, by file name and time alone.
+Where neither a record nor a call settles who made a path, write "owner unknown"
 and leave the decision on those paths to the operator.
 
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy

@@ -123,6 +123,18 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   list, so no file-level overlap check sees it.
 - **At the start of a landing, message every live session that named the same branches in the last
   hour,** say what you are about to do to them, and wait for the answer before the first write.
+- **What a peer tells you of the person's decision is news, not the person's go.** Act on it once the
+  person has said it to you. When two sessions hold opposite answers, put both before the person side by
+  side, each with its time, and do nothing on either until one is picked: two sessions landed the same
+  branches on two answers of one person, and two hours of work ran twice.
+- **Do not advise the person to wait for a peer's unfinished batch.** Say what can be built now, in a
+  copy on the tip of that batch, what lands only once the batch has closed, and what may have to be done
+  again. Three times the person had turned the waiting down.
+- **When another session or another machine does the merging, leave the branches of its open pull requests
+  as they are,** without a push or a rebase. This queue file does not reach that machine and the pull
+  request does: offer the person a comment there for whoever merges, with the files, the side that stays
+  and the order, and read the state on the host before each step. Two sessions repaired the same branches
+  twice in one evening.
 - **In a message to a peer, state an ordering as "not before X", never "after X you may".** End any
   message about pushes or pull requests by restating that each still needs the owner's own word. In
   the owner's runbook, say what each of the owner's signals (a push, a merge, the word "pushed")
