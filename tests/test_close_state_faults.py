@@ -133,10 +133,83 @@ def test_a_list_that_does_not_say_what_was_searched_is_no_list(
     assert "Searched: " in faults
 
 
-def test_a_row_in_a_code_block_is_an_example_and_no_fault(tmp_path: Path) -> None:
+def test_a_numbered_row_is_a_fault_like_any_other(tmp_path: Path) -> None:
     root = _project(tmp_path)
-    _plant(root, _SEARCHED, "```", _OPEN, "```", _ENDED[0])
-    assert _close(root)[0] == "Faults: none open, 1 ended"
+    numbered = [f"{n}. {row[2:]}" for n, row in enumerate([_OPEN, *_ENDED], 1)]
+    _plant(root, _SEARCHED, "Posted: the tracker, item 12", *numbered)
+    assert _close(root)[0] == "Faults: 1 open: a cancelled trip pays back too much"
+    _plant(root, _SEARCHED, *numbered[1:])
+    assert _close(root)[0] == "Faults: none open, 3 ended"
+
+
+def test_a_list_kept_as_a_table_is_not_read_as_none_open(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    table = ("| State | Fault |", "|---|---|", "| open | a cancelled trip pays back |")
+    _plant(root, _SEARCHED, *table)
+    assert _close(root)[0].startswith(f"Faults: no list at {_LIST}: ")
+    _plant(root, _SEARCHED, _ENDED[0], *table)
+    assert _close(root)[0].startswith(f"Faults: no list at {_LIST}: ")
+
+
+@pytest.mark.parametrize("before", ["  ", " ", "\t", "    "])
+def test_a_row_below_another_or_away_from_the_margin_is_a_fault_too(
+    tmp_path: Path, before: str
+) -> None:
+    root = _project(tmp_path)
+    _plant(root, _SEARCHED, "Posted: the tracker, item 12", _ENDED[0], before + _OPEN)
+    assert _close(root)[0] == "Faults: 1 open: a cancelled trip pays back too much"
+
+
+_UNREADABLE = {
+    "a table away from the margin": ("  | State | Fault |", "  | open | too much |"),
+    "a table without outer marks": ("State | Fault", "---|---", "open | too much"),
+    "no mark": ("open | too much",),
+    "bold and no mark": ("**open** | too much",),
+    "no blank after the mark": ("-open | too much",),
+    "a round bullet": ("\u2022 open | too much",),
+    "a long dash": ("\u2013 open | too much",),
+    "a quotation": ("> - open | too much",),
+    "a heading": ("### open: too much",),
+    "a second line of a row": ("  open | too much",),
+    "a code block": ("```", _OPEN, "```"),
+    "a code block that never closes": ("```", _OPEN),
+    "a comment": ("<!--", _OPEN, "-->"),
+    "a comment that never closes": ("<!-- the rest", _OPEN),
+    "a row behind a comment": (f"<!-- seen --> {_OPEN}",),
+}
+
+
+@pytest.mark.parametrize("rows", _UNREADABLE.values(), ids=_UNREADABLE.keys())
+def test_a_line_that_is_no_row_makes_the_file_no_list(
+    tmp_path: Path, rows: tuple[str, ...]
+) -> None:
+    root = _project(tmp_path)
+    _plant(root, _SEARCHED, "Posted: the tracker, item 12", _ENDED[0], *rows)
+    assert _close(root)[0].startswith(f"Faults: no list at {_LIST}: ")
+
+
+def test_a_row_with_a_number_of_any_length_is_a_fault(tmp_path: Path) -> None:
+    root = _project(tmp_path)
+    _plant(root, _SEARCHED, f"1000. {_OPEN[2:]}")
+    assert _close(root)[0].startswith("Faults: 1 open: ")
+
+
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        ((_ENDED[0], f"  {_OPEN}"), "1 open fault"),
+        (_UNREADABLE["a table away from the margin"], "no list of open faults"),
+        (_UNREADABLE["no mark"], "no list of open faults"),
+    ],
+)
+def test_a_fault_in_another_form_holds_where_an_open_fault_does(
+    tmp_path: Path, rows: tuple[str, ...], reason: str
+) -> None:
+    root = _project(tmp_path)
+    write(root / "AGENTS.md", "Open faults: hold\n")
+    commit(root)
+    _plant(root, _SEARCHED, *rows)
+    assert _close(root)[1].startswith(f"Safe to close: no - {reason}; ")
 
 
 def test_a_task_with_a_spec_gets_the_line_too(tmp_path: Path) -> None:

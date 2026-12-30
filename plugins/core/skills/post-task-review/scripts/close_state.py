@@ -308,8 +308,10 @@ THE LIST OF OPEN FAULTS AT A FINISHED TASK
 `--finished`, with a spec or without, also reads the change's list of open faults,
 `.ai/tmp/faults/<slug>.md`, which lies where the reader's report would (above); the page
 `references/open-faults.md` says what goes on it. Its first line is `Searched: <the texts read>`;
-each `- ` at the margin, outside a fenced block and an HTML comment, is one fault, and an optional
-line `Posted: <link>` says where others can read the list. One line stands below the reader's:
+each line that begins with `- ` or `1. `, however far in, is one fault, and an optional line
+`Posted: <link>` says where others can read the list. A file with any other line in it, such as a
+table, a heading, a code block or the second line of a row, is no list: what the script cannot read
+is never "none open". One line stands below the reader's:
 
     Faults: no list at <list>: <what to write, and by which page>
     Faults: <n> open: <the first> (no `Posted:` line: only this computer has the list)
@@ -3597,7 +3599,8 @@ def reader_state(
 FAULTS = (".ai", "tmp", "faults")
 SEARCHED = re.compile(r"Searched:(.*\S.*)")
 POSTED = re.compile(r"Posted:(.*\S.*)")
-FAULT_ROW = re.compile(r"[-*+]\s+(.*\S)\s*")
+LIST_HEADS = ("Searched:", "Read by:", "Posted:")
+FAULT_ROW = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*\S)")
 FIXED = re.compile(r"fixed `?[0-9a-f]{7,40}\b.*")
 NO_FAULT = re.compile(r"no fault:([^|]*).*")
 LEFT = re.compile(r'left: "([^"]*)" \((\d{4}-\d{2}-\d{2})\).*')
@@ -3648,12 +3651,17 @@ def faults_state(
         text = "" if is_no_file(listed_at) else listed_at.read_text("utf-8-sig", "replace")
     except OSError:
         text = ""
-    lines = [line for _, line in unfenced(text) if line]
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
     searched = SEARCHED.fullmatch(lines[0]) if lines else None
-    if searched is None or UNFILLED.fullmatch(searched[1]):
+    # what this reader does not know, such as a table, can hold a fault: it is never "none open"
+    known = all(
+        line.startswith(LIST_HEADS) or FAULT_ROW.fullmatch(line) for line in lines
+    )
+    if searched is None or UNFILLED.fullmatch(searched[1]) or not known:
         line = (
             f"Faults: no list at {shown}: its first line is `Searched: <the texts read for faults>`, "
-            "then a row for each fault (references/open-faults.md)"
+            "then one line `- ...` for each fault, with no table, heading or other line "
+            "(references/open-faults.md)"
         )
         return [line], "no list of open faults" if faults_hold(folders) else None
     rows = [row[1] for line in lines if (row := FAULT_ROW.fullmatch(line))]

@@ -26,6 +26,8 @@ Posted: <link to where others can read this list>
   that only lies there is unknown to everybody else (seen: seven walks had been made and written up on one computer, while the merges were
   decided on another from texts that said "not yet walked"). Posting it is the person's to allow. One yes covers this list and its later
   edits. Until then, give its rows in the report, and leave the `Posted:` line out.
+- **One line for each fault, no sub-points,** however long the line gets. The script reads these lines and no others: with a table, a
+  heading, a comment or a wrapped line in it the file counts as no list, and a sub-point counts as a fault of its own.
 - **A fault that lets strangers in is not described in public.** Its row says that there is one and who was told.
 - **Draw it again right before the merge.** An older one misses what was written since.
 
