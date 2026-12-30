@@ -134,15 +134,15 @@ owned = {
 }
 for relative, content in owned.items():
     (target / relative).write_bytes(content)
-managed = target / '.ai/templates/requirements.md'
+managed = target / '.ai/tmp/.gitignore'
 managed.parent.mkdir(parents=True)
-managed.write_bytes(b'old template\\n')
+managed.write_bytes(b'old line\\n')
 
 report = scaffold.scaffold(target, manifest, force=True)
 assert all((target / relative).read_bytes() == content for relative, content in owned.items())
-assert managed.read_bytes() != b'old template\\n'
+assert managed.read_bytes() != b'old line\\n'
 assert set(report.by_action('skipped-seed')) == set(owned)
-assert report.by_action('overwritten') == ['.ai/templates/requirements.md']
+assert report.by_action('overwritten') == ['.ai/tmp/.gitignore']
 assert not (target / '.claude').exists()
 print(json.dumps({'module': str(assets_root()), 'skills': len(manifest.skills)}))
 """

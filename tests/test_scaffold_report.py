@@ -2,7 +2,7 @@
 shows what `--force` or `--reseed` replaces (scaffold-report-names-files).
 
 After the counts line the report prints up to four action blocks, each only when it lists a
-file: new kit-managed files, new project-owned files, kit-managed files overwritten with the
+file: new kit files, new project-owned files, kit-managed files overwritten with the
 kit's copy, and project-owned files overwritten with it. A seed that `--reseed` replaces is
 `overwritten`, no longer `seeded`. A run with nothing to write prints the report it printed
 before, byte for byte. `--diff` goes with `--force` or `--reseed` only; it prints, after
@@ -34,7 +34,7 @@ from lemmi_ai_kit.manifest import load_manifest
 
 AGENTS = "AGENTS.md"
 CLAUDE = "CLAUDE.md"
-DESIGN = ".ai/templates/design.md"
+MANAGED = ".ai/tmp/.gitignore"
 HANDOFF = ".ai/templates/handoff.md"
 DRY_RUN = "--dry-run"
 DRY_PREFIX = "[dry-run] "
@@ -225,12 +225,12 @@ def test_force_names_the_kit_managed_file_it_replaces(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """scaffold-report-names-files#TC-04 (AC-04)."""
-    _plant(project, DESIGN, b"ours\n")
+    _plant(project, MANAGED, b"ours\n")
 
     code, out = _run(project, capsys, "--force")
 
     assert code == 0, out
-    assert _action_blocks(out) == [(OVERWRITTEN_MANAGED, [DESIGN])], out
+    assert _action_blocks(out) == [(OVERWRITTEN_MANAGED, [MANAGED])], out
 
 
 def test_the_hand_off_template_is_project_owned_when_reseed_replaces_it(
@@ -262,11 +262,9 @@ def test_all_four_blocks_in_order_counted_and_ascii(
     absent = next(
         relative
         for relative, item in _planned().items()
-        if item.kind == "managed"
-        and relative.startswith(".ai/templates/")
-        and relative != DESIGN
+        if item.kind == "managed" and relative != MANAGED
     )
-    _plant(project, DESIGN, b"ours\n")
+    _plant(project, MANAGED, b"ours\n")
     (project / absent).unlink()
     _plant(project, AGENTS, "# Ours \u2014 our own\n".encode())
     (project / CLAUDE).unlink()
@@ -278,7 +276,7 @@ def test_all_four_blocks_in_order_counted_and_ascii(
     assert blocks == [
         (WRITTEN, [absent]),
         (SEEDED, [CLAUDE]),
-        (OVERWRITTEN_MANAGED, [DESIGN]),
+        (OVERWRITTEN_MANAGED, [MANAGED]),
         (OVERWRITTEN_OWNED, [AGENTS]),
     ], out
     sizes = {which: len(files) for which, files in blocks}
@@ -293,7 +291,7 @@ def test_all_four_blocks_in_order_counted_and_ascii(
 def test_each_heading_names_its_action_and_its_owner() -> None:
     """scaffold-report-names-files#TC-17, the headings: two swapped would pass every other case."""
     words = {
-        WRITTEN: ("written", "kit-managed"),
+        WRITTEN: ("written", "kit file"),
         SEEDED: ("seeded", "project-owned"),
         OVERWRITTEN_MANAGED: ("overwritten", "kit-managed"),
         OVERWRITTEN_OWNED: ("overwritten", "project-owned"),
@@ -361,13 +359,13 @@ def test_a_real_run_diff_shows_the_text_it_replaced(
     project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """scaffold-report-names-files#TC-07 (AC-07)."""
-    _plant(project, DESIGN, b"our own design\n")
+    _plant(project, MANAGED, b"our own design\n")
 
     code, out = _run(project, capsys, "--force", "--diff")
 
     assert code == 0, out
-    assert "-our own design" in _diffs(out)[DESIGN], out
-    assert (project / DESIGN).read_bytes() == _planned()[DESIGN].content
+    assert "-our own design" in _diffs(out)[MANAGED], out
+    assert (project / MANAGED).read_bytes() == _planned()[MANAGED].content
 
 
 def test_a_linked_file_is_in_the_skipped_link_block_only(
@@ -406,7 +404,7 @@ def test_diff_without_force_or_reseed_is_refused(
     project: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
 ) -> None:
     """scaffold-report-names-files#TC-08 (AC-08). The base said "unrecognized arguments"."""
-    _plant(project, DESIGN, b"ours\n")
+    _plant(project, MANAGED, b"ours\n")
     before = _snapshot(project)
 
     code, out = _run(project, capsys, *flags)
@@ -447,21 +445,21 @@ def test_a_file_whose_text_is_equal_gets_one_line_and_no_hunk(
     project: Path, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
     """scaffold-report-names-files#TC-11 (AC-11)."""
-    kit = _planned()[DESIGN].content
+    kit = _planned()[MANAGED].content
     changed = {
         "crlf": kit.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"),
         "byte-order-mark": b"\xef\xbb\xbf" + kit,
         "no-last-newline": kit.removesuffix(b"\n"),
     }[change]
     assert changed != kit
-    _plant(project, DESIGN, changed)
+    _plant(project, MANAGED, changed)
 
     code, out = _run(project, capsys, DRY_RUN, "--force", "--diff")
 
     assert code == 0, out
-    assert _action_blocks(out, DRY_PREFIX) == [(OVERWRITTEN_MANAGED, [DESIGN])], out
+    assert _action_blocks(out, DRY_PREFIX) == [(OVERWRITTEN_MANAGED, [MANAGED])], out
     diff = _diff_lines(out, DRY_PREFIX)
-    assert len([line for line in diff if DESIGN in line]) == 1, out
+    assert len([line for line in diff if MANAGED in line]) == 1, out
     assert not any(line.startswith("@@ ") for line in diff), out
 
 
@@ -470,12 +468,12 @@ def test_control_characters_are_shown_as_their_escapes(
 ) -> None:
     """scaffold-report-names-files#TC-12 (AC-12): an escape character and a no-break space
     escaped, a tab as it is."""
-    _plant(project, DESIGN, "a\x1b[2Jb\tc\u00a0d\n".encode())
+    _plant(project, MANAGED, "a\x1b[2Jb\tc\u00a0d\n".encode())
 
     code, out = _run(project, capsys, DRY_RUN, "--force", "--diff")
 
     assert code == 0, out
-    assert "-a\\x1b[2Jb\tc\\xa0d" in _diffs(out, DRY_PREFIX)[DESIGN], out
+    assert "-a\\x1b[2Jb\tc\\xa0d" in _diffs(out, DRY_PREFIX)[MANAGED], out
     assert "\x1b" not in out and "\u00a0" not in out
 
 
@@ -492,7 +490,7 @@ def test_two_diffs_each_whole_in_plan_order_and_in_time(
     kit = _planned()[AGENTS].content
     planted = kit * 80
     _plant(project, AGENTS, planted)
-    _plant(project, DESIGN, b"our own design\n")
+    _plant(project, MANAGED, b"our own design\n")
 
     start = time.perf_counter()
     code, out = _run(project, capsys, DRY_RUN, "--force", "--reseed", "--diff")
@@ -501,7 +499,7 @@ def test_two_diffs_each_whole_in_plan_order_and_in_time(
     assert code == 0, out[:2000]
     assert elapsed < 5.0, f"{elapsed:.2f} s"
     diffs = _diffs(out, DRY_PREFIX)
-    assert list(diffs) == [DESIGN, AGENTS]
+    assert list(diffs) == [MANAGED, AGENTS]
     body = diffs[AGENTS][1:]
     removed = Counter(line[1:] for line in body if line.startswith("-"))
     added = Counter(line[1:] for line in body if line.startswith("+"))

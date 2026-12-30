@@ -143,8 +143,8 @@ git ignores, and `.ai/ruff.toml`, which keeps the Python formatter ruff out of t
 and people's data out of both folders:
 [what a search finds there](adoption-guide.md#what-an-agents-search-finds-in-the-local-folders)
 says why. An older project gets both files when you run setup again, or by hand. The kit
-manages the spec templates, the hand-off template, the stacked-PR workflow note
-and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
+supplies the spec templates, the hand-off template and the stacked-PR workflow note, which
+are yours once you edit them, and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
 `.ai/retrospectives/`, `.ai/usage/` and `.ai/consolidation-gates/`, so git ignores the scratch files,
 hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there.
 Installing a plugin does not touch your source code.
@@ -310,15 +310,13 @@ instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-o
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your `.ai/` intake
 and logs, your `.ai/critical-journeys.md`, `.ai/host-rules.md` and `.ai/review-rules.md`, and your
 `.ai/.ignore` and `.ai/ruff.toml` are yours and
-are never updated behind you. The rest of what the helper
-places under `.ai/` is kit-managed: a plain run skips a file that differs from the
-kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first, naming each file under what would
+are never updated behind you. The templates in `.ai/templates/` and the page on stacked pull
+requests are yours once your copy differs from the kit's (edited, or an older kit version):
+`--force` keeps it and writes the kit's text beside it as `<name>.kit-new`, for you to merge.
+The `.gitignore` files in the local-only folders are the kit's, and `--force` overwrites one
+that differs. `--dry-run` shows the plan first, naming each file under what would
 happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, for each
-file it would overwrite, the lines your copy would lose. One exception is the
-hand-off template: once your copy differs from the kit's (edited, or an older kit
-version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
-beside it as `handoff.md.kit-new`. The other is a file that is a link: where
+file it would overwrite, the lines your copy would lose. A file may also be a link: where
 `--force` or `--reseed` would write to one, it leaves the file as it is and names it in its
 report, for you to resolve by hand. The marketplaces serve `main` by default; each
 release is a tag on `main` whose number the packs carry.

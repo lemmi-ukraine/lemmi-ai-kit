@@ -1,7 +1,9 @@
 # Stacked PR Workflow
 
-This file is kit-managed: refreshing it (a scaffold run with `--force`) overwrites an edited copy,
-so keep project-only lines in a separate file.
+You may adapt this page: a refresh (a scaffold run with `--force`) keeps an edited copy and lays the
+kit's new text beside it, as `git-stacked-pr-workflow.md.kit-new`, for you to merge. Kit skills cite
+sections of this page by name: a pointer that you leave here in its place leads to a page with the
+same section names.
 
 Hard-won mechanics for maintaining a stacked-PR chain in the project (the deepest seen was 11 PRs).
 Each rule below cost real work to learn and has a trap that silently drops a commit or closes a PR.

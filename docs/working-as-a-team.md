@@ -581,12 +581,23 @@ move:
 
 1. **The lead moves first:** their own install, then the `release` line.
 2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
-   team block, and commits and pushes the team project, by a pull request once it is on its host.
+   team block. In the same change the lead brings the team's copies of kit texts along:
+   - run the scaffold with `--force`, first with `--dry-run --diff` added, and merge each `.kit-new` text
+     into the team's copy, then delete it. Never `--reseed`: it writes over the team's rules;
+   - copy by hand into `AGENTS.md` what the changelog's `Adopter action` lines name for it;
+   - read again each team rule whose reason is how the kit behaves: the release may have changed that.
+
+   Then the lead commits and pushes the team project, by a pull request once it is on its host.
 3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
    move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
    and that the move applies to all their projects. A release it cannot read is reported as unknown,
    never as a match. In the specs layout their agent also rewrites the team folder's `CLAUDE.md`,
    on their yes, when the check says its team block is not current.
+
+**The lead's part is done** when `service-index --workspace <folder>`, the team map's command without `--write`,
+says `no change` for each file and prints no part `this release adds`, and no `.kit-new` text lies unmerged:
+`git ls-files --cached --others "*.kit-new"`, run in the team folder, prints nothing.
+The scaffold's list of kept files comes back in every run and is no work left.
 
 A member whose kit is on an earlier release than the team's moves before they join or write the team
 map. A later one can join: the check reports the difference, and moving is that member's choice.

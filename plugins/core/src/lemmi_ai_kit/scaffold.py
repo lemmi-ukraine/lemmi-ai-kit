@@ -6,18 +6,14 @@ the plugin cache. This module places only the files a project owns and edits:
 - **managed** — owned by the kit and safe to update on upgrade. Overwritten only
   with `force`. Defined by rule rather than by a path list: everything placed under
   `.ai/` that is neither one of the seeds below (the stateful logs, the store's
-  README, the registers and the two files a search and the formatter read) nor the
-  one adaptable file named after them. Today
-  that is the spec templates in `.ai/templates/`,
-  `.ai/git-stacked-pr-workflow.md` **and** the self-ignoring `.gitignore` in each
-  local-only folder (`_LOCAL_ONLY_FOLDERS`) — which is why naming the templates
-  directory alone was wrong, and why a downstream document repeated it as
-  "`--force` refreshes the templates only".
-- **adaptable** — the hand-off template, `.ai/templates/handoff.md`
-  (`_ADAPTABLE_FILES`). The kit supplies a copy and a project writes its hand-offs
-  from its own, and which hand-off contract version that copy pins is the project's
-  choice, so a copy that differs from the kit's may differ on purpose, even by being
-  an older kit version. Written when absent. With `force` an edited copy is kept byte
+  README, the registers and the two files a search and the formatter read) nor an
+  adaptable file. Today that is the self-ignoring `.gitignore` in each local-only
+  folder (`_LOCAL_ONLY_FOLDERS`).
+- **adaptable** — every template in `.ai/templates/` and
+  `.ai/git-stacked-pr-workflow.md` (`_ADAPTABLE_PATHS`). The kit supplies a copy and a
+  project makes it its own, so a copy that differs from the kit's may differ on purpose,
+  even by being an older kit version (which hand-off contract version a project pins is
+  its choice). Written when absent. With `force` an edited copy is kept byte
   for byte and the kit's current copy is written beside it as `<name>.kit-new`
   (replacing an earlier one); `reseed`, the destructive flag, overwrites it; with
   neither it is skipped. A copy that equals the kit's once CRLF is read as LF is
@@ -240,8 +236,8 @@ _SEED_REGISTER_FILES: tuple[str, ...] = (
 
 # Relative to `assets/ai/`, like `_SEED_STATE_FILES`. The kind is described in the
 # module docstring: a file a project may keep edited, or pinned to an older kit
-# version on purpose.
-_ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
+# version on purpose. A name that ends in a slash is a folder with all it holds.
+_ADAPTABLE_PATHS: tuple[str, ...] = ("templates/", "git-stacked-pr-workflow.md")
 
 # The kit's current copy of an edited adaptable file is written beside it under this
 # suffix, so the project can compare the two and merge or replace.
@@ -365,10 +361,13 @@ class FileResult:
     # for every other file, and for a kept one that has it.
     diagnosis: SeedDiagnosis | None = None
     # Set only on a `skipped-link` result, whose `relative` is then the path the write would
-    # have gone to: the `.kit-new` name for a kept hand-off template.
+    # have gone to: the `.kit-new` name for a kept adaptable file.
     link_reason: LinkReason | None = None
     # Set only on an `overwritten` result, on a dry run too: what `overwrite_diff` shows.
     replaced: Replaced | None = None
+    # Only on a `kept-kit-new` result: the `.kit-new` file there holds other text than the kit's,
+    # an older kit copy or somebody's half-made merge, which the write replaces.
+    replaces_other_text: bool = False
 
 
 @dataclass
@@ -527,7 +526,7 @@ def kit_new_relative(relative: str) -> str:
 def _kind_inside_ai(rel_inside: str) -> Kind:
     if rel_inside in (*_SEED_STATE_FILES, *_SEED_STORE_FILES, *_SEED_REGISTER_FILES):
         return "seed"
-    if rel_inside in _ADAPTABLE_FILES:
+    if rel_inside.startswith(_ADAPTABLE_PATHS):
         return "adaptable"
     return "managed"
 
@@ -1160,10 +1159,24 @@ def scaffold(
         replaced: Replaced | None = None
         if action == "overwritten":
             replaced = Replaced((target / item.relative).read_bytes(), item.content)
+        other_text = False
+        if action == "kept-kit-new":
+            beside = target / kit_new_relative(item.relative)
+            other_text = beside.is_file() and not _same_once_lf(
+                beside.read_bytes(), item.content
+            )
         if not dry_run:
             _write(target, item, action)
         report.results.append(
-            FileResult(relative, action, item.kind, diagnosis, link_reason, replaced)
+            FileResult(
+                relative,
+                action,
+                item.kind,
+                diagnosis,
+                link_reason,
+                replaced,
+                other_text,
+            )
         )
     if home is not None:
         report.not_recorded = _not_recorded(target, home, report.results)

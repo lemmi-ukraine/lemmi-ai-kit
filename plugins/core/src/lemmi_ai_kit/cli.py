@@ -189,6 +189,7 @@ import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -324,12 +325,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs, the registers, .ai/.ignore and .ai/ruff.toml. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs, the registers, .ai/.ignore and .ai/ruff.toml. Two exceptions: a template in .ai/templates/ or .ai/git-stacked-pr-workflow.md that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as <name>.kit-new; a file that is a link or resolves outside the project is left alone and listed",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs and registers, .ai/.ignore, .ai/ruff.toml) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs and registers, .ai/.ignore, .ai/ruff.toml) and each template and stacked-PR page that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -2961,9 +2962,9 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
 # The report's four action blocks, printed right after the counts line, each only when it
 # lists a file: what the run wrote, by action and by whose file it is
 # (scaffold-report-names-files, Technical Approach 2). A seed `--reseed` replaces is
-# `overwritten`, and the hand-off template is the project's own once its copy differs, so it
+# `overwritten`, and an adaptable file is the project's own once its copy differs, so it
 # is new under the first heading and replaced under the last. `unchanged` stays a count.
-WRITTEN_HEADING = "written {count} new kit-managed file(s):"
+WRITTEN_HEADING = "written {count} new kit file(s):"
 SEEDED_HEADING = "seeded {count} new project-owned file(s):"
 OVERWRITTEN_MANAGED_HEADING = (
     "overwritten {count} kit-managed file(s) with the kit's copy:"
@@ -2975,10 +2976,14 @@ OVERWRITTEN_OWNED_HEADING = (
 SKIPPED_MANAGED_HEADING = (
     "skipped {count} locally modified managed file(s) (use --force to overwrite):"
 )
-SKIPPED_HAND_OFF_HEADING = (
-    "skipped {count} hand-off template(s) that differ from the kit's copy "
+SKIPPED_ADAPTABLE_HEADING = (
+    "skipped {count} file(s) you may adapt that differ from the kit's copy "
     "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
     "or --reseed to overwrite yours):"
+)
+REPLACED_KIT_NEW_HEADING = (
+    "replacing {count} .kit-new file(s) that differ from the kit's text "
+    "(an older kit copy, or one that somebody changed):"
 )
 KEPT_SEEDS_HEADING = (
     "kept {count} project-owned seed file(s) (use --reseed to overwrite):"
@@ -3039,26 +3044,25 @@ def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
     )
 
 
-def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
-    """The hand-off template, the one managed file `--force` keeps because it differs; a file
+def _print_adaptable_report(report: scaffold.Report, prefix: str) -> None:
+    """The templates and the stacked-PR page, which `--force` keeps where they differ; a file
     it leaves because of a link is in the last block (`_print_skipped_links_report`).
 
     Its own blocks rather than the managed-file list, because that list promises
-    `--force` overwrites what it names, and for this file it does not. The wording
-    names the hand-off template because it is the only adaptable file; a second one
-    would need these lines made general. Paths are the plan's own, relative to the
-    project root, and every character is ASCII. The kept block has two lines per file,
-    so it does not go through `_print_block`.
+    `--force` overwrites what it names, and for these it does not. Paths are the plan's
+    own, relative to the project root, and every character is ASCII. The kept block has two lines
+    per file, so it does not go through `_print_block`. A `.kit-new` file that the run replaces
+    although somebody may have worked in it is named earlier, before the write (`_cmd_scaffold`).
     """
     _print_block(
         prefix,
-        SKIPPED_HAND_OFF_HEADING,
+        SKIPPED_ADAPTABLE_HEADING,
         report.by_action("skipped-exists", kind="adaptable"),
     )
     kept = report.by_action("kept-kit-new")
     if kept:
         print(
-            f"\n{prefix}kept {len(kept)} hand-off template(s) that differ from the kit's copy, "
+            f"\n{prefix}kept {len(kept)} file(s) of yours that differ from the kit's copy, "
             "as they are, with the kit's current copy beside each:"
         )
         for rel in kept:
@@ -3066,7 +3070,8 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
             print(f"    kit's copy:   {scaffold.kit_new_relative(rel)}")
         print(
             "  Compare yours with the kit's copy, then merge what you want into yours "
-            "or replace yours with it, and delete the .kit-new file."
+            "or replace yours with it, and delete the .kit-new file. Merge into your own file, "
+            "not into the .kit-new file: the next --force writes that one again."
         )
 
 
@@ -3213,24 +3218,32 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "folder in it; use one of them"
         )
     dry_run: bool = args.dry_run
-    manifest = load_manifest()
+    prefix = "[dry-run] " if dry_run else ""
+    run = partial(
+        scaffold.scaffold,
+        target,
+        load_manifest(),
+        force=args.force,
+        reseed=args.reseed,
+        team_packs=team_packs,
+        ai_folder=ai_folder,
+        docs_home=docs_home,
+    )
     try:
-        report = scaffold.scaffold(
-            target,
-            manifest,
-            force=args.force,
-            reseed=args.reseed,
-            dry_run=dry_run,
-            team_packs=team_packs,
-            ai_folder=ai_folder,
-            docs_home=docs_home,
-        )
+        report = run(dry_run=True)
+        replaced = [
+            scaffold.kit_new_relative(result.relative)
+            for result in report.results
+            if result.replaces_other_text
+        ]
+        _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
+        if not dry_run:
+            report = run(dry_run=False)
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
         return 2
 
-    prefix = "[dry-run] " if dry_run else ""
     _print_as_typed(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
     print(
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
@@ -3242,7 +3255,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         SKIPPED_MANAGED_HEADING,
         report.by_action("skipped-exists", kind="managed"),
     )
-    _print_hand_off_template_report(report, prefix)
+    _print_adaptable_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
     if report.not_recorded:
