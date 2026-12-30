@@ -7,9 +7,9 @@ description: >
   (via research-source-claim), then synthesizes a cited report. Use when the user wants a thorough
   multi-source report with the sources divided across agents — "parallel deep research", "research X
   with multiple agents", "orchestrated research" — and yourself, outside another workflow skill, before you fan out any research or
-  analysis wave over outside sources. For a single-agent quick lookup, use the built-in deep-research.
+  analysis wave over outside sources. Not for a question that one agent can carry: answer that in the session.
 argument-hint: "<research question>"
-allowed-tools: Read, Grep, Glob, Edit, Write, Agent, TodoWrite
+allowed-tools: Read, Grep, Glob, WebSearch, WebFetch, Edit, Write, Agent, TodoWrite
 metadata:
   type: workflow
 ---
@@ -37,7 +37,7 @@ ownership). Detailed agent-prompt templates + the findings/report schemas live i
   "orchestrated research", "fan out research on X".
 
 ## When NOT to use
-- **Single-agent lookup / simple fact-finding** → use the built-in `deep-research`, or just search.
+- **Single-agent lookup / simple fact-finding** → search, read and answer in the session itself.
 - **Trivial question** (1 owner suffices) → fanning out costs ~15× the tokens for no benefit; bail in
   Phase 1.
 - Do **not** invoke another *workflow* skill from inside this one (max 1 level of skill nesting). The
@@ -67,10 +67,13 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
    with no decision to inform has no point at which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
    owners in one message, so read the usage window before Phase 3 where the host shows one (with no reading,
    say so in Phase 5's caveats) and lower the owner count if it cannot hold them.
-   **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow
-   adds nothing for a single owner.
+   **If 1 owner suffices, STOP the workflow** and answer the question in this session: search, read the
+   pages and cite them yourself. Do not pass it to a research skill that the host brings along: such a
+   skill can start any number of agents, with no cap and no estimate.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
-   string in the planner prompt (Phase 2) and every owner prompt (Phase 3).
+   string in the planner prompt (Phase 2) and every owner prompt (Phase 3). Where a manifest with
+   `status: done` already stands at that path, take another name: it is the record of the earlier run.
+   Give the planner that run's report only when this run extends it, not when it is a second, independent look.
 5. Before Phase 2, except on an account with no usage window (an API key, a cloud provider), look for
    another deep research run or large agent wave in this project: a `.specs/**/source-manifest.md`
    other than step 4's whose `status` is `draft`, `ready` or `in-progress` is a sign to ask about, not
@@ -113,6 +116,12 @@ writes nothing to the manifest. Each owner agent:
 
 Owners never touch each other's rows, so there is no duplicated analysis — by construction, not by luck.
 
+**An owner that stopped or came back empty has not "found nothing".** Resume it; where that is not
+possible, start it once more, within the run's cap of 6 agents. While the usage limit that stopped it
+still holds, wait for the reset, or stop there and say so. The rows of an owner that still brought
+nothing back go into the report as **not read**, by `id`. On 2026-11-30 one limit stopped seven of
+seven owners within nine seconds.
+
 ### Phase 3b — Reconcile handoffs (keep ownership disjoint)
 Collect every owner's `handoffs` (sources they noticed but correctly did not analyze). For each:
 canonicalize the URL (planner dedup L1) and check it against the manifest's existing `canonical_url`s —
@@ -154,12 +163,12 @@ with a Phase 5 caveat that no second check ran.
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite
 sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, findings Phase 4 could not verify within the run's cap, unresolved `needs-more`/`blocked` sources, weak
-`quality_tier`s). When owners disagree, apply the conflict rule **verified evidence outranks prior
+`quality_tier`s), and the sources **not read** because their owner brought nothing back. When owners disagree, apply the conflict rule **verified evidence outranks prior
 assertion**. Finally set the manifest `status: done` (this orchestrator is the manifest's single writer
 once fan-out completes).
 
 ## Output
-- The synthesized, cited report.
+- The synthesized, cited report, saved beside the manifest as `report.md`.
 - The manifest path — the audit trail of which sources existed, who owned each, and what was
   dropped / deduped / blocked.
 
@@ -168,6 +177,6 @@ once fan-out completes).
   you lose dedup, relevance-challenge, and disjoint ownership.
 - **Don't hand an owner agent sources outside its `owner` rows.** The manifest guarantees
   disjointness; bypassing it reintroduces duplicate analysis.
-- **Don't fan out a trivial question** (Phase 1 bail to built-in deep-research).
+- **Don't fan out a trivial question** (Phase 1: answer it in the session).
 - **Don't invoke another workflow skill from here** (1-level nesting limit).
 - **Don't let owner agents edit each other's output files or `_sources/`.**

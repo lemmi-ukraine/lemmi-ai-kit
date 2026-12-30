@@ -92,9 +92,14 @@ at this kit's starting value of 4), not to the source count:
 
 ### Step 2 — Gather candidate sources
 
-Build the candidate list from either or both inputs (`$ARGUMENTS` may be the question or a
+Build the candidate list from these inputs (`$ARGUMENTS` may be the question or a
 path to an existing list):
 
+- **The project's own papers, first** — its reports, decision records and lessons on this question.
+  List each as a source with its date, so that nobody pays twice for an answer the team has. Its date
+  says how far it still holds; leave these out when the run is meant to be independent of them.
+  Such a row carries the path from the repository's root as its `canonical_url`, and `notes` says
+  "a file of the project: read it, do not fetch".
 - **Search sweep** — run **at least** one search per angle from Step 1 (reuse the `deep-research`
   angle-decomposition pattern); one search rarely resolves exact `owner/repo` slugs or surfaces the
   well-known anchors, so add follow-up searches as needed. Capture each hit's URL, title, and a
@@ -104,6 +109,10 @@ path to an existing list):
 
 Record raw candidates first; do not challenge or dedup yet. Capture the *exact* identifier
 (for repos, the `owner/repo` slug — a bare name is not an identifier).
+
+**A whole site can be closed to the web tools.** reddit.com was on 2026-12-30: the fetch tool refused
+its addresses, and a search limited to it returned an error. Plan another source for what stands
+there, or ask the person to paste the page; an owner cannot open such a row.
 
 ### Step 3 — Challenge each candidate (relevance + quality)
 

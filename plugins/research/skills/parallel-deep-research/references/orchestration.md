@@ -111,6 +111,7 @@ disjoint.
   "findings": [
     { "claim": "...", "confidence": "high|medium|low", "source_ids": ["S-001","S-004"], "evidence": "..." }
   ],
+  "not_read": ["S-007"],
   "caveats": "unresolved needs-more / blocked sources, weak tiers, time-sensitivity",
   "open_questions": ["..."]
 }
@@ -120,8 +121,12 @@ Synthesis rules:
 - Merge semantic duplicates across owners' findings; combine their `source_ids`.
 - Confidence: `high` = multiple primary sources / corroborated across owners; `medium` = secondary or
   single-owner; `low` = single weak source.
+- `not_read` holds each source whose owner stopped or came back empty and brought nothing after its
+  second start. Print it in the report, an empty list as "every source was read".
 - On conflict between owners, apply **verified evidence outranks prior assertion**; show the losing
-  side in caveats, don't silently drop it.
+  side in caveats, don't silently drop it. When both sides bring evidence, that rule does not decide:
+  open the disputed source yourself, at its plainest signal (a status code, an API value, the licence
+  file), before you write either down. One such look showed that a page summary had invented a licence.
 - Cite by `id` → resolve to `canonical_url` from the manifest in the final report.
 - **Resolved `needs-more` rows (workflow mode):** owners are zero-write and report each resolution via
   `analysis_outcome` in their findings JSON — so the **orchestrator** (the producer here) does the
