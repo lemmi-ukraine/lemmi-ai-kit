@@ -183,6 +183,10 @@ since under a document's Use its zero would count with no control.
 - **This release's defect areas are hot spots:** their retests, and a rerun of the journey steps
   they affect, must have run on the candidate's build. A hot spot raises Likelihood as the
   critical-journeys register says.
+- **A merged change without a list of its open faults** (Core's `post-task-review` skill,
+  `references/open-faults.md`) is a source nobody read: its row says so, unless the change is older than
+  the team's first list or no user can meet it. A list that is there is read like any source, and each row
+  still open is a known fault of this release.
 - **No defect-density threshold ships, and no defect count is compared across releases as a
   verdict:** whether pre-release faults predict post-release ones is mixed across studies, and
   counts are easily misread. A production-defect query is context only.

@@ -183,6 +183,8 @@ nearest such line, naming the affected `path:line`, for an untouched line whose 
 alters (a caller of a changed signature, code that relied on a removed guard). A pre-existing problem
 the change neither causes nor worsens is never posted; the one comment that may name code the change
 does not affect is a reuse pointer ([references/reading-the-change.md](references/reading-the-change.md)).
+Where the project lets open comments hold a merge, they are the change's list of open faults: a fault of
+the change that a user can meet gets one there, however minor.
 
 **Volume is not evidence of a good review.** Usefulness density *falls* as a change grows (Microsoft
 Research, MSR 2015, peer-reviewed: "as number of files in the change increases, the proportion of

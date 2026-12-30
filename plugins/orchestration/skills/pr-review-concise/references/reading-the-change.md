@@ -102,7 +102,7 @@ Critical-to-Note scale the same way:
 | Major | `issue (blocking)` | high; a medium maps up to Major, as `branch-diff-review`'s report format maps it |
 | Minor | `issue (non-blocking)`, only when step 3 admits it | low |
 | Minor with the `nit` flag | never posted: operator report only | not reported |
-| Question | `question`, with the decoration of the severity it would have if confirmed | none: uncertain is refuted |
+| Question | `question`, with the decoration of the severity it would have if confirmed | `unsettled` |
 
 A Question is sorted by the severity it would have if confirmed, not listed last. A `todo` is a
 Blocker or Major whose fix is one trivial change (step 2), posted as `todo (blocking)`.
@@ -144,8 +144,11 @@ was collected; where the reviewed layer sits mid-stack, quote these from the top
   alters, such as a caller of a changed signature or code that relied on a removed guard. Anchor such
   a finding from the start on the nearest touched line and name the affected `path:line` in its text,
   or put it in the summary body with that `path:line`.
-- Never posted: a pre-existing problem the change neither causes nor worsens. It may go to the
-  operator report.
+- A change that shows an old fault in a new place or copies it has worsened it: in scope.
+- Never posted: a pre-existing problem the change neither causes nor worsens. It goes to the operator
+  report by name, not under "seen, not counted": faults set aside in such a paragraph stood open at five
+  of ten merges of one project. One about money, a person's data, access or lost work stands at the
+  report's top, and counts as pre-existing only once a second reader agrees.
 - The one comment that may name code the change does not affect is the reuse pointer below, anchored
   on the added line.
 

@@ -16,6 +16,18 @@ A Small task closed by the first page of SKILL.md owes none of this: its fresh r
 verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes no
 review and so no round.
 
+## Before the first fix: the author's part
+
+Whoever repairs a finding answers these before the reader of section 2 reads:
+
+1. The fault said back in one line, as what a user meets, and beside it the behaviour that the fix must keep.
+2. The check that fails on it, seen red before the fix ([tests-that-can-fail.md](tests-that-can-fail.md)).
+3. The place where the cause lies. A finding names where the fault was noticed, which can be another.
+4. The sibling places, as three numbers: looked at, faulty, fixed (note 2a says how the list is built).
+5. Each choice that you made because the finding left it open, and each part you left unchecked.
+
+Then set the finding's row on the change's list ([open-faults.md](open-faults.md)).
+
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
 Review first, and whole, any row or section where one pass applied several findings, and check each

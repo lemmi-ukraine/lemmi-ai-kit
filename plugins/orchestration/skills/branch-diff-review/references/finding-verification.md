@@ -115,6 +115,8 @@ change. Or read the base revision with **`git show <base>:<path>`** — never
 `git stash`/`git checkout`/`git restore`, which mutate a working tree other sessions may be using.
 
 - **Consequence:** pre-existing → keep the finding, relabel it, name the revision that introduced it.
+  An old fault that the change newly shows, copies or makes worse is the change's own. One about money, a
+  person's data, access or lost work is relabelled only once a second reader agrees.
 
 ## A7. Flip the assertion and run the test
 
