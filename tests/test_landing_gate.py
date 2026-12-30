@@ -309,6 +309,12 @@ def _snapshot(repo: Path) -> tuple[str, ...]:
     )
 
 
+def _message_file(out: str) -> Path:
+    """The path that the printed commit command reads its message from."""
+    words = shlex.split(_printed_commands(out)[2])
+    return Path(words[words.index("-F") + 1])
+
+
 # --- the all-green run ----------------------------------------------------------------------
 
 
@@ -332,7 +338,11 @@ def test_all_green_prints_the_landing_commands_and_runs_none(shared: _Shared) ->
     for command in (add, commit):
         words = shlex.split(command)
         assert words[-len(_CHANGED) - 1 :] == ["--", *_CHANGED], command
-    assert " add -- " in add and " commit -F <message-file> -- " in commit
+    assert " add -- " in add and " commit -F " in commit
+    assert "<" not in commit, "a printed command holds nothing to fill in"
+    told = _message_file(run.out)
+    assert told.is_absolute() and told.parent == shared.template.patch.parent
+    assert f"write its message into {shlex.quote(told.as_posix())}" in run.out
 
 
 def test_the_printed_commands_land_exactly_the_tree(shared: _Shared) -> None:
@@ -342,11 +352,9 @@ def test_the_printed_commands_land_exactly_the_tree(shared: _Shared) -> None:
     _git(shared.folder, "clone", "-q", str(shared.template.origin), str(land))
     run = _gate(shared, repo=land, paths=_paths_file(shared.folder, _CHANGED))
     _green(run)
-    message = shared.folder / "message.txt"
-    _write(message, "land the change\n")
+    _write(_message_file(run.out), "land the change\n")
     for command in _printed_commands(run.out)[:3]:
         words = shlex.split(command, comments=True)
-        words = [str(message) if word == "<message-file>" else word for word in words]
         done = subprocess.run(
             words, capture_output=True, text=True, timeout=120, check=False
         )
@@ -508,11 +516,9 @@ def _peer_edits(shared: _Shared, name: str, old: str, new: str) -> None:
 
 def _land(run: _Run, folder: Path) -> None:
     """Run the three printed landing commands, each as printed, in the tree they name."""
-    message = folder / "message.txt"
-    _write(message, "land the change\n")
+    _write(_message_file(run.out), "land the change\n")
     for command in _printed_commands(run.out)[:3]:
         words = shlex.split(command, comments=True)
-        words = [str(message) if word == "<message-file>" else word for word in words]
         done = subprocess.run(
             words, capture_output=True, text=True, timeout=120, check=False
         )
