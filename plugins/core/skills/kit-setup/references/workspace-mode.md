@@ -109,6 +109,11 @@ be read is hidden so: a folder that can be listed is refused, also when one insi
 machine that can list it, it is read as any other. To have it reported again, the lead deletes its `left-out`
 line in the map file.
 
+**A service that lies elsewhere.** The run finds only what is in this folder, and says nothing of the rest.
+On the first run ask the lead once which services of the team are not here. Each one is cloned into the
+folder before step 5; or, when the lead leaves it where it is, its name, what it does and the address it is
+cloned from stand as a line of text in `.ai/team-map.md`, below the kit's blocks, where every later write keeps it.
+
 **What the team has already written.** The indexer reads no prose, so it lists Owner, Consumes and
 the event interfaces as left for the team even when the team has described its services. Before you
 ask for them, read the workspace folder's and the tracked location's `AGENTS.md` and `CLAUDE.md`, and
@@ -177,6 +182,11 @@ prints a line for each. Then ask the team lead one yes for step 4.
 On that yes, run kit-setup's own Steps 0 to 6 inline, with the tracked location as the root of every
 step: its detection reads that folder, the scaffold runs on it in place of the working directory,
 and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill is never nested.
+
+**A root with nothing to build** has no command for its `## Commands` section. Write there in one sentence
+that this folder has nothing to build, test or run, and that each service's commands stand in that
+service's own `AGENTS.md`. Never leave the example commands, and copy no service's commands up: the copy
+grows old.
 
 **The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that

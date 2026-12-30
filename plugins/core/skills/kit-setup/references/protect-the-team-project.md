@@ -85,6 +85,7 @@ private one (unverified).
 |---|---|
 | `.ai/team-rules.md`, `.ai/team-kit.toml`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `.mcp.json` | the team lead: every member's agent follows these |
 | the team map, `.ai/team-map.md` | the team lead: it holds commands that agents run, and the addresses they clone from |
+| `.gitignore` | the team lead: it decides what can be committed here at all, a service's folder or a private file too |
 | a doc | its owner, the login in its `Owner` line; for a decision that replaces another, the owner of the old one |
 | a task, `PROGRESS.md`, a spec | any other member |
 | who has access, and these protections | the team lead; they are settings of the git host, in no pull request |
@@ -95,7 +96,7 @@ lead's changes too.
 The agent asks a doc's owner for the review, after the yes of the member who changed the doc. Everybody else is asked only when that
 member names them. The table is an agreement: **one approval by anybody with write access is enough for GitHub.**
 
-**Optional: let GitHub hold the first two rows.** Three steps:
+**Optional: let GitHub hold the first three rows.** Three steps:
 
 1. Add a file `CODEOWNERS` with the lines below at the top of the repository, with logins, or a visible team, that can push here. Not in
    `.github/`, which the parent layout keeps out of the repository. When there is a `CODEOWNERS` file already, add the lines at its end,
@@ -108,6 +109,7 @@ member names them. The table is an agreement: **one approval by anybody with wri
 /.ai/team-rules.md   @your-organisation/leads
 /.ai/team-kit.toml   @your-organisation/leads
 /.ai/team-map.md     @your-organisation/leads
+/.gitignore          @your-organisation/leads
 /.claude/            @your-organisation/leads
 /.mcp.json           @your-organisation/leads
 /CODEOWNERS          @your-organisation/leads

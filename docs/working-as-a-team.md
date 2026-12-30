@@ -212,6 +212,9 @@ that reads private. It never pushes with force, tags or a mirror.
     request is yours to open. **Merge it before members join:** until then their clone holds no team map.
     A repository you created with a README shares no history with a folder that already has commits, so
     the agent stops there: create it empty instead.
+- **When the folder was your private work until now,** you can begin with a fresh history: a new, empty
+  folder becomes the team project, and you bring the old files in one at a time, each read and cleaned
+  first. The old folder stays with you.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
 
@@ -256,6 +259,11 @@ install command too: the kit does not add it.
 know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
+
+**Sign git in to the git host,** once for each computer, in a terminal of your own and with the host's own
+tool: on GitHub install its program `gh`, then run `gh auth login`, choose HTTPS and answer its question about git
+with yes (unverified: not run for this page). A browser that is signed in does not sign git in, and an address
+that begins with `git@` needs an ssh key instead.
 
 **Install the same plugins as your lead:** the kit's packs the team uses and any plugin of the
 company's or the team's own, with the commands the lead sent. The join checks your kit's release and prints
@@ -586,7 +594,8 @@ move:
    team block. In the same change the lead brings the team's copies of kit texts along:
    - run the scaffold with `--force`, first with `--dry-run --diff` added, and merge each `.kit-new` text
      into the team's copy, then delete it. Never `--reseed`: it writes over the team's rules;
-   - copy by hand into `AGENTS.md` what the changelog's `Adopter action` lines name for it;
+   - copy by hand into `AGENTS.md`, `CONTRIBUTING.md`, `.ai/team-rules.md` and `CODEOWNERS` what the
+     changelog's `Adopter action` lines name for them: no command shows what is new there;
    - read again each team rule whose reason is how the kit behaves: the release may have changed that.
 
    Then the lead commits and pushes the team project, by a pull request once it is on its host.
@@ -599,7 +608,8 @@ move:
 **The lead's part is done** when `service-index --workspace <folder>`, the team map's command without `--write`,
 says `no change` for each file and prints no part `this release adds`, and no `.kit-new` text lies unmerged:
 `git ls-files --cached --others "*.kit-new"`, run in the team folder, prints nothing.
-The scaffold's list of kept files comes back in every run and is no work left.
+The scaffold's list of kept files comes back in every run and is no work left. None of this looks at what
+step 2 copies by hand.
 
 A member whose kit is on an earlier release than the team's moves before they join or write the team
 map. A later one can join: the check reports the difference, and moving is that member's choice.

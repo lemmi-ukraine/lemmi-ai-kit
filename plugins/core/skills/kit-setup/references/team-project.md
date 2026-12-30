@@ -165,6 +165,9 @@ git -c credential.interactive=false ls-remote origin             # run on GitHub
   such as where a new branch starts, is the lead's choice. Then show the table again. On a first
   publish `preflight` allows one local branch only, so the commits left out can stay under a tag,
   which no step pushes, but not on a second branch.
+- When the folder was one person's private work until now, offer a fresh history before the table: the
+  team project begins in a new, empty folder, and the lead brings the old files in one at a time, each
+  read and cleaned first. The old folder keeps its files and its history, and is never pushed.
 - The commit is made with exactly the message in the table. A trailer the agent's tool adds, such as
   `Co-Authored-By`, is part of that message: show it in the table first.
 - **`preflight` finds only the secrets it names:** its `looked for:` and `refused by name:` lines give
@@ -462,8 +465,12 @@ a role above the one in the approval table.
 
 Before you start: the member has access to the team project's repository; the kit is installed at
 the team release or later (a member on an earlier release moves first, with the commands in
-[packs-and-hosts.md](packs-and-hosts.md#stay-on-the-team-release)); the member's git can reach the
-git host.
+[packs-and-hosts.md](packs-and-hosts.md#stay-on-the-team-release)); and git itself is signed in to the
+git host, which `gh` or a browser being signed in does not say. That is done once for each computer, by the
+member, in a terminal of their own and with the host's own tool: on GitHub its program `gh`, installed
+first, then `gh auth login` with HTTPS, whose question about git they answer with yes (unverified: not run on
+GitHub). Only Git for Windows can do without it: it opens a sign-in by itself at a first clone made there
+(unverified). For an address in the team map that begins with `git@` they need an ssh key instead.
 
 | Step | What the agent does | Codex |
 |---|---|---|
