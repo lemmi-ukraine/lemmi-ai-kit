@@ -237,7 +237,7 @@ a snapshot's copies, the owner's note or saved copy, or the list alone.
 `git merge-tree --write-tree HEAD <target>` (git 2.38+) merges in the object database and touches
 neither the index nor the working tree. Redirect its output to a file and read the command's own
 exit code, never through a pipe: 0 is clean, 1 is conflicts, anything else is unmeasured. An
-unresolvable `<target>` also exits 1, so resolve it first (`git rev-parse --verify --quiet <target>^{commit}`).
+unresolvable `<target>` also exits 1, so resolve it first (`git rev-parse --verify --quiet "<target>^{commit}"`).
 The first line of a clean result is the merged tree, and the write set is
 `git diff --name-only --no-renames HEAD <tree>`.
 
@@ -405,7 +405,7 @@ index would commit: export that tree, run on the export, and write the id beside
 the commit run it again and `git diff --name-only --no-renames <tested-tree> <tree-now>`: a path of yours means
 the result is about older content, so re-stage and re-run; another session's path means it staged
 meanwhile, which a path list tells apart from your change and a count cannot. After a commit made
-from the index with no pathspec (12a) `git rev-parse HEAD^{tree}` equals the tested id; a commit
+from the index with no pathspec (12a) `git rev-parse 'HEAD^{tree}'` equals the tested id; a commit
 with a pathspec holds only those paths, so compare them: `git diff <tested-tree> HEAD -- <paths>`
 prints nothing. `git write-tree` takes `index.lock` and, after a `git add`, rewrites `.git/index`
 (measured with git 2.55: the file's hash changed, with or without `--no-optional-locks`, and with a

@@ -67,6 +67,7 @@ invisible to anyone working from it.
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
   - Every other one: run, a test suite as far as the change reaches
 - [ ] Of the tests the affected area ran, taken from the real diff and through every file between; the whole suite only where [tests-by-area.md](tests-by-area.md) asks for it. The report says what ran here and which check runs the rest, and nowhere "all tests pass" for a part
+- [ ] "No new warnings" in a compiled project: counted from a full build of the change and one of the base, because a build that compiles nothing says 0 as well ([reading-gate-output.md](reading-gate-output.md), section 9)
 - [ ] All remaining issues resolved; a gate that stays red is reported as red, with what fails, never left out
 
 ## Step 7: Documentation Impact

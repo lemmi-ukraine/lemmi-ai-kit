@@ -233,7 +233,7 @@ Only apply stash if the user requested it (explicit `--apply-stash` or the user 
 
 6. **If clean apply**: report success and ask if user wants to drop the stash:
    ```bash
-   git stash drop stash@{0}
+   git stash drop "stash@{0}"
    ```
 
 ### Step 5 — Confirm Final State

@@ -85,7 +85,7 @@ _PRINTED: dict[str, str] = {
     "archive": "git archive -o <file> <id>",
     "stamp": "git write-tree",
     "names": "git diff --name-only --no-renames <tested-tree> <tree-now>",
-    "tree": "git rev-parse HEAD^{tree}",
+    "tree": "git rev-parse 'HEAD^{tree}'",
     "paths": "git diff <tested-tree> HEAD -- <paths>",
     "read": "git read-tree HEAD",
     "add": "git add -- <your paths>",
@@ -268,9 +268,9 @@ def test_a_command_that_goes_from_the_subsection_is_reported_by_name() -> None:
         span = f"`{command}`"
         assert span in section, f"{command!r} is not printed as its own span"
         assert _unprinted(section.replace(span, "")) == [command], command
-    only_the_start = "Compare `git rev-parse HEAD^{tree}` here."
+    only_the_start = "Compare `git rev-parse 'HEAD^{tree}'` here."
     assert "git rev-parse HEAD" not in _printed_spans(only_the_start)
-    assert "git rev-parse HEAD^{tree}" in _printed_spans(only_the_start)
+    assert "git rev-parse 'HEAD^{tree}'" in _printed_spans(only_the_start)
     assert _unprinted("") == list(_PRINTED.values())
 
 
