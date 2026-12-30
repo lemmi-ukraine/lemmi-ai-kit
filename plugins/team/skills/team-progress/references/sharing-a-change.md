@@ -466,3 +466,4 @@ first row that fits counts. The errors in both tables are unverified: not run on
 | `failed to push some refs`, and no line with `!` | a hook on this machine | show what it printed. Never `--no-verify` |
 | `failed to sign`, `Author identity unknown` | git cannot sign here, or has no name | nothing is committed. The member runs the commit command of step 4 in their own terminal. Never `--no-gpg-sign` |
 | `index.lock` | another git is at work, or one died | ask. Never delete that file |
+| `Filename too long`, from `worktree add` | on Windows, `<tree>` and a path of the project have more than 259 characters together. The branch is left behind | the same command with `-c core.longpaths=true` right after `git`, and `-B` in place of `-b`. Give it to every later `git -C "<tree>"` and to the removal in step 10 too: without it `git status` there calls such files deleted. Never `git config core.longpaths`: that changes the settings that all worktrees share |

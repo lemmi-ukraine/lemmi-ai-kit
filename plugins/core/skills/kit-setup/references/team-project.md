@@ -533,6 +533,11 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   nothing more, and ask the member for the specs repository's folder name. Then start again at step 2 in
   another folder the member names, new or empty. Never clone into the folder the wrong clone made: moving
   or deleting that clone is the member's to do.
+- **The room, on Windows,** above the clone plan: `room: the path of this folder may have <n> characters ...,
+  and has <m>`. With `too many` behind it, stop before step 5: the clones come whole, but an editor or a build
+  tool can stop at such a path. Ask the member whether to begin again at step 2 in a shorter folder; the
+  clone already made is theirs to delete. `not known` means that the map holds no length for that service
+  yet: go on, and name it at step 9 for the lead, whose next write of the map records it.
 - **Parent and monorepo layouts, on the team project's own `CLAUDE.md`,** which is committed, so a
   member never writes it:
   - `team block: current`.

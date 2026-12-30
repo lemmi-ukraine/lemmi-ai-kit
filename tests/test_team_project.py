@@ -5261,9 +5261,14 @@ def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_on
     ]
     block = f"team block: current in {shop / 'CLAUDE.md'}"
     run = cli(capsys, "status", shop)
+    room = (
+        "room: not known for legacy: the team map holds no length of a longest path; the team "
+        "lead's next write of the map records it"
+    )
     assert run.lines == [
         *release,
         "legacy: missing",
+        *([room] if os.name == "nt" else []),
         f"clone plan, to run in {shop}:",
         shlex.join([*CLONE, url("legacy"), "legacy"]),
         block,

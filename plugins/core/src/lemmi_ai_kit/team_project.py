@@ -12,7 +12,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone <setting> -- <url> <folder>`, whose
   setting (`LONG_PATHS`) lets git on Windows write a long path, built only after
-  `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
+  `check_clone_value` passed both values, and on Windows it says above them how long the services
+  folder's path may be (`clone_facts.room`). It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
   repository, by whatever scheme or user (`_one_repository`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
@@ -146,6 +147,7 @@ from lemmi_ai_kit import (
     UNKNOWN_VERSION,
     __version__,
     checks,
+    clone_facts,
     leak_check,
     spec_tables,
     workspace,
@@ -1799,6 +1801,7 @@ def _status_lines(
     services_listed: bool = True,
     maps_line: str | None = None,
     own_line: str | None = None,
+    room: Sequence[str] = (),
 ) -> Outcome:
     lines = [*release.lines]
     if own_line is not None:
@@ -1808,6 +1811,7 @@ def _status_lines(
     lines += [_service_line(service) for service in services]
     commands = [service.command for service in services if service.command]
     if commands:
+        lines += room
         lines.append(f"clone plan, to run in {folder}:")
         lines += commands
     if maps_line is not None:
@@ -1847,6 +1851,21 @@ def _maps_line(folder: Path, services: Sequence[Service]) -> str | None:
             f"one team project, in one copy, in {folder}, or repair the file named"
         )
     return None
+
+
+def _room_lines(
+    folder: Path, block: workspace.MarkedBlock, services: Sequence[Service]
+) -> list[str]:
+    """`clone_facts.room` for the services still to clone, on Windows, the one system with that limit;
+    a clones block that does not read leaves every length unknown."""
+    missing = [service.name for service in services if service.command]
+    if os.name != "nt" or not missing:
+        return []
+    try:
+        clones = clone_facts.read(block.tracked_location, block.path)
+    except CouldNotMeasure:
+        clones = {}
+    return clone_facts.room(folder, missing, clones)
 
 
 def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
@@ -1906,7 +1925,13 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         team_block = _team_block_check(folder, checkout, compose, release.state)
     maps_line = _maps_line(folder, services)
     outcome = _status_lines(
-        release, folder, services, team_block, maps_line=maps_line, own_line=own_line
+        release,
+        folder,
+        services,
+        team_block,
+        maps_line=maps_line,
+        own_line=own_line,
+        room=_room_lines(folder, block, services),
     )
     if unread is None:
         return outcome

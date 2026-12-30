@@ -270,7 +270,9 @@ release, and lists each service as present, present in a folder of another name,
 remote, present without its files, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
 `git clone -c core.longpaths=true -- <url> <folder>`, whose setting lets git on Windows write long file
-names. A clone URL or a folder name that fails the kit's checks is refused, never cloned. A folder already there is left as it is.
+names. On Windows the agent also says, before it clones a service, how long your folder's path may be, and asks
+for a shorter folder when it is too long for an editor or a build tool.
+A clone URL or a folder name that fails the kit's checks is refused, never cloned. A folder already there is left as it is.
 
 - **Parent layout.** The team project is cloned into your team folder, then the services inside it.
 - **Specs layout.** The specs repository is cloned into its subfolder of the team folder, then the

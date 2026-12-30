@@ -206,6 +206,7 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    clone_facts,
     commit_keys,
     hook_check,
     leak_check,
@@ -899,6 +900,26 @@ def _build_parser() -> argparse.ArgumentParser:
             "give SERVICE, a git folder directly inside the team project that the team map "
             "has no row for, a row (repeatable); a name that is no such folder is refused"
         ),
+    )
+    service_index_p.add_argument(
+        "--leave-out",
+        action="append",
+        default=[],
+        metavar="SERVICE/FOLDER",
+        help=(
+            "no longer report FOLDER of SERVICE, a folder that this machine cannot list, such as old "
+            "test output (repeatable); needs --because and --accepted-by, which the map keeps with "
+            "the day and each run prints. A folder that can be listed is refused here and read "
+            "wherever it can be"
+        ),
+    )
+    service_index_p.add_argument(
+        "--because", metavar="TEXT", help="why the --leave-out folders are left out"
+    )
+    service_index_p.add_argument(
+        "--accepted-by",
+        metavar="NAME",
+        help="the person who accepted that the --leave-out folders are left out",
     )
     service_index_p.add_argument(
         "--rules-draft",
@@ -3856,6 +3877,30 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
             "--rules-draft only measures, so it cannot be combined with --write or "
             "--in-agents-md; add its lines to .ai/team-rules.md, then run --write without it"
         )
+    leave_out = service_index.LeaveOut(
+        tuple(cast("list[str]", args.leave_out)),
+        cast("str | None", args.because) or "",
+        cast("str | None", args.accepted_by) or "",
+    )
+    if leave_out.names or leave_out.why or leave_out.who:
+        if args.in_agents_md:
+            raise _UsageError(
+                "--leave-out needs the map file, which --in-agents-md removes"
+            )
+        if not (leave_out.names and leave_out.why and leave_out.who):
+            raise _UsageError(
+                "--leave-out, --because and --accepted-by go together: name the folder, why it is "
+                "left out and who accepted that"
+            )
+        for option, text in (
+            ("--because", leave_out.why),
+            ("--accepted-by", leave_out.who),
+        ):
+            refusal = clone_facts.words_refusal(text)
+            if refusal is not None:
+                raise _UsageError(f"{option}: {refusal}")
+        if ":" in leave_out.who:
+            raise _UsageError("--accepted-by: a name without a colon")
     report = service_index.run(
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
@@ -3864,6 +3909,7 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         accept=tuple(cast("list[str]", args.accept)),
         add=tuple(cast("list[str]", args.add)),
         rules_draft=None if draft is None else Path(draft),
+        leave_out=leave_out,
     )
     for line in report.lines:
         print(line)

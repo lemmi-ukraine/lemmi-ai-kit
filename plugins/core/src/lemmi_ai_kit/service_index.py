@@ -247,6 +247,17 @@ git repositories one folder too deep to be services and counts worktrees. With a
 team block as a write would compose it with the whole draft at the end of `.ai/team-rules.md`; over
 the limit, exit 2. Every run that finds a usable tracked location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
+**What a clone needs, and a folder left out.** A fourth block of the map file, the clones block
+(`clone_facts`), holds the length of the longest path on each service's shared branch, as this machine
+last fetched it, which `team-project status` subtracts for a joining member. It grows, and shrinks only with
+`--accept`, which a line of the run says with both figures; a held service, one with no folder here and one
+whose branch is not known keep the one they had. It also holds each folder that
+`--leave-out "<service>/<folder>"` named, with the reason and the person of `--because` and
+`--accepted-by` and the day. Such a folder is still tried: only while it cannot be listed is it no
+longer reported as could not read, by the run and by the freshness verdicts alike, so a folder that can
+be read is read, and its sources count. A name is refused unless it is itself a folder that this run
+could not list. Every run lists each folder left out, with its reason and what this computer found there.
+
 **A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
 in it, `.ai/service-folders.txt`, or no repository sits directly inside it and it names its
 service folders (`workspace.declares_service_folders`), the services are folders of the one
@@ -300,12 +311,14 @@ import tomllib
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import cast
 from xml.parsers import expat
 
 from lemmi_ai_kit import (
     checks,
+    clone_facts,
     link_text,
     provenance,
     scaffold,
@@ -648,6 +661,9 @@ class RepositoryIndex:
     # kind, and what could not be read; files by path, then unread marks by path. `()` when no
     # stamp was asked for.
     stamp: tuple[StampRecord, ...] = ()
+    # The folders that could not be listed and that the team left out by name, as `_stamp_path`
+    # records them: no part of `unread`, nor of the stamp.
+    left_out: tuple[str, ...] = ()
 
     def values(self, column: str) -> list[Found]:
         return [value for value in self.found if value.column == column]
@@ -663,12 +679,16 @@ class _Walk:
     files: list[Path] = field(default_factory=list[Path])
     folders: int = 0
     unread: list[CouldNotMeasure] = field(default_factory=list[CouldNotMeasure])
+    left_out: list[str] = field(default_factory=list[str])
 
 
-def _walk(root: Path, inner: Collection[Path] = ()) -> _Walk:
+def _walk(
+    root: Path, inner: Collection[Path] = (), left_out: Collection[str] = ()
+) -> _Walk:
     """Every file under `root` the walk reaches, in sorted order, and the folders it entered.
     It never enters a folder of `inner`, the service folders of a monorepo inside this one, so
-    no file counts for two services."""
+    no file counts for two services. A folder of `left_out` itself, and none above or below it, is
+    kept apart from the unread ones when it could not be listed."""
     walked = _Walk()
     skipped = frozenset(inner)
 
@@ -687,6 +707,14 @@ def _walk(root: Path, inner: Collection[Path] = ()) -> _Walk:
             name for name in names if _entered(here / name, walked, skipped)
         )
         walked.files.extend(here / name for name in sorted(files))
+    if left_out:
+        unread, walked.unread = walked.unread, []
+        for problem in unread:
+            path = _stamp_path(root, problem.path)
+            if path in left_out:
+                walked.left_out.append(path)
+            else:
+                walked.unread.append(problem)
     return walked
 
 
@@ -950,6 +978,7 @@ class _Reader:
         self.named = {(str(path.parent), path.name) for path in walked.files}
         self.folders = walked.folders
         self.unread: list[CouldNotMeasure] = list(walked.unread)
+        self.left_out = tuple(walked.left_out)
         # The read files the digest could not read: each has its one unread entry already.
         self.refused: set[Path] = set()
         self.found: list[Found] = []
@@ -988,6 +1017,7 @@ class _Reader:
             tuple(self.declared),
             tuple(self.dependencies),
             () if digests is None else self._stamp(stamped, digests),
+            self.left_out,
         )
 
     # --- the stamp -------------------------------------------------------------------------
@@ -1450,12 +1480,15 @@ class _Reader:
 
 
 def index_repository(
-    workspace_folder: Path, repository: workspace.Repository, stamp: bool = False
+    workspace_folder: Path,
+    repository: workspace.Repository,
+    stamp: bool = False,
+    left_out: Collection[str] = (),
 ) -> RepositoryIndex:
     """What `repository`'s declared sources give, what is listed for the team, and what could
-    not be read, from one walk of its folder; with `stamp`, also the stamp, each read file
-    digested before any value is read."""
-    walked = _walk(repository.path, repository.inner)
+    not be read, from one walk of its folder, less the folders of `left_out` that cannot be listed;
+    with `stamp`, also the stamp, each read file digested before any value is read."""
+    walked = _walk(repository.path, repository.inner, left_out)
     return _Reader(workspace_folder, repository, walked).index(stamp)
 
 
@@ -2153,6 +2186,7 @@ def verdicts(
     exception leaves this function, a refusal of the map file with no line and a workspace that
     cannot be scanned included, so no defect of the kit reads as a verdict."""
     whole_map, entries = _whole_map(map_folder or workspace_folder, block)
+    clones = {} if whole_map else _clones_or_none(map_folder or workspace_folder, block)
     folders: dict[str, workspace.Repository] = {}
     if whole_map is None and services:
         if scan is None:
@@ -2168,7 +2202,9 @@ def verdicts(
         elif entry is None:
             facts = provenance.Facts(folder_found=True)
         else:
-            facts = _facts(workspace_folder, repository, entry)
+            left_out = _left_out_of(clones, service)
+            entry = clone_facts.without_unread(entry, left_out)
+            facts = _facts(workspace_folder, repository, entry, left_out)
         verdict = provenance.compare(service, facts)
         shared = None
         if (
@@ -2180,6 +2216,24 @@ def verdicts(
             shared = _shared(repository, entry)
         judged[service] = provenance.Judged(verdict, shared)
     return judged
+
+
+def _clones_or_none(
+    map_folder: Path, block: workspace.MarkedBlock
+) -> dict[str, clone_facts.Clone]:
+    """The clones block beside the team map `block`, or nothing for one that does not read: then no
+    folder is left out, and a write names the line."""
+    try:
+        return clone_facts.read(map_folder, block.path)
+    except CouldNotMeasure:
+        return {}
+
+
+def _left_out_of(
+    clones: Mapping[str, clone_facts.Clone], service: str
+) -> tuple[str, ...]:
+    clone = clones.get(service)
+    return () if clone is None else tuple(item.path for item in clone.left_out)
 
 
 def _shared(
@@ -2327,7 +2381,10 @@ def _disagreement(
 
 
 def _facts(
-    workspace_folder: Path, repository: workspace.Repository, entry: provenance.Entry
+    workspace_folder: Path,
+    repository: workspace.Repository,
+    entry: provenance.Entry,
+    left_out: Collection[str] = (),
 ) -> provenance.Facts:
     """What the verdict of the service `repository`, whose block entry is `entry`, is computed
     from: the walk's source files, a write's walk (the service folders inside it skipped, as in
@@ -2337,9 +2394,9 @@ def _facts(
     that the walk lists, taken by its kind as a write takes it (`digest_file`), None for one
     that cannot be read now. A content fault in a file digested by its parts gives the marker's
     digest, not None. A file under a path an `unread` record names waits for a write and is not
-    opened."""
+    opened. A folder of `left_out` that cannot be listed is no such folder."""
     root = repository.path
-    walked = _walk(root, repository.inner)
+    walked = _walk(root, repository.inner, left_out)
     names = {(str(path.parent), path.name) for path in walked.files}
     listed = {
         _stamp_path(root, path): path
@@ -5232,6 +5289,10 @@ class _Prepared:
     recorded: Mapping[str, provenance.Entry] = field(
         default_factory=dict[str, provenance.Entry]
     )
+    # The clones block's records, by service, read and written as `recorded` is.
+    clones: Mapping[str, clone_facts.Clone] = field(
+        default_factory=dict[str, clone_facts.Clone]
+    )
     # Whether the map file the way back removes holds a provenance block whose markers are
     # whole, found by its markers alone and never read; False in every other run.
     held_block: bool = False
@@ -5340,6 +5401,7 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
                 path, overviews[1].begin_line, f"two {workspace.OVERVIEW} blocks"
             )
     recorded = {} if in_agents_md else _recorded(folder, map_file)
+    clones = {} if in_agents_md else clone_facts.read(folder, map_file)
     scan = service_scan(folder, tracked)
     rows: tuple[TeamMapRow, ...] = ()
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS
@@ -5390,6 +5452,7 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
         columns,
         found,
         recorded,
+        clones,
         held_block,
     )
 
@@ -5526,8 +5589,9 @@ def _text_in_pointer(
 
 def _team_text(folder: Path, map_file: Path) -> int | None:
     """The number of the first line of the map file that the way back would remove with the
-    file and that the kit never wrote: a line outside its `team-map`, `workspace-overview` and
-    `workspace-provenance` blocks that is neither blank nor a line of `MAP_HEADER`. None when it
+    file and that the kit never wrote: a line outside its `team-map`, `workspace-overview`,
+    `workspace-clones` and `workspace-provenance` blocks that is neither blank nor a line of
+    `MAP_HEADER`. None when it
     holds nothing else. Every provenance block whose markers are whole is the file's own, and
     what it holds is never read as records; the file must still be UTF-8 text whose code fences
     close, which `read_document` requires of every line before any block is found. A provenance
@@ -5543,7 +5607,7 @@ def _team_text(folder: Path, map_file: Path) -> int | None:
         raise CouldNotMeasure(map_file, None, workspace.NOT_OPENED)
     document = read_document(map_file, opened)
     inside: set[int] = set()
-    for block in (workspace.TEAM_MAP, workspace.OVERVIEW):
+    for block in (workspace.TEAM_MAP, workspace.OVERVIEW, workspace.CLONES):
         for found in workspace.blocks_in(document, block):
             inside.update(range(found.begin_line, found.end_line + 1))
     # Only this call's refusal is caught, so a broken marker of the other two still raises. A
@@ -5607,9 +5671,11 @@ def _composed(
     overview: Sequence[str],
     pointer: Sequence[str] | None,
     provenance_block: Sequence[str] = (),
+    clones_block: Sequence[str] = (),
 ) -> _Composed:
-    """With a `pointer`, the map file under `MAP_HEADER` with its three blocks in this order,
-    the team map, the overview and `provenance_block` below it, and `AGENTS.md` with the pointer
+    """With a `pointer`, the map file under `MAP_HEADER` with its blocks in this order, the team
+    map, the overview, `provenance_block` and `clones_block`, the last one taken out when it has no
+    line, and `AGENTS.md` with the pointer
     in the team map's place and the overview's block taken out. With none, the old layout: the
     team map and the overview in `AGENTS.md`, the table where the pointer stood when it holds
     one, and no provenance block. Every other byte is kept."""
@@ -5620,6 +5686,9 @@ def _composed(
             workspace.placed_blocks(root, prepared.agents, blocks, HEADER), None
         )
     in_map_file = (*blocks, (workspace.PROVENANCE, provenance_block))
+    if clones_block:
+        in_map_file = (*in_map_file, (workspace.CLONES, clones_block))
+    gone = () if clones_block else (workspace.CLONES,)
     return _Composed(
         workspace.placed_blocks(
             root,
@@ -5628,7 +5697,7 @@ def _composed(
             HEADER,
             remove=(workspace.OVERVIEW,),
         ),
-        workspace.placed_blocks(root, prepared.map_file, in_map_file, MAP_HEADER),
+        workspace.placed_blocks(root, prepared.map_file, in_map_file, MAP_HEADER, gone),
     )
 
 
@@ -5891,6 +5960,178 @@ def _kept_entries(
     }
 
 
+# --- what a clone needs, and the folders left out ----------------------------------------------
+
+LEFT_OUT = "left out by name"
+
+
+@dataclass(frozen=True)
+class LeaveOut:
+    """What `--leave-out` names, each as `<service>/<folder>`, with the reason and the person."""
+
+    names: tuple[str, ...] = ()
+    why: str = ""
+    who: str = ""
+
+
+def _named_folders(
+    prepared: _Prepared, names: Iterable[str]
+) -> dict[str, tuple[str, str]]:
+    """Each of `names` as its service, the longest name that fits, and its escaped path in it. Stops
+    at a name that is no path of a folder below a service."""
+    services = sorted(
+        (repository.name for repository in prepared.scan.repositories),
+        key=len,
+        reverse=True,
+    )
+    found: dict[str, tuple[str, str]] = {}
+    for name in names:
+        service = next((x for x in services if name.startswith(f"{x}/")), None)
+        path = "" if service is None else name[len(service) + 1 :].rstrip("/")
+        if service is None or any(x in ("", ".", "..") for x in path.split("/")):
+            raise _Stop(
+                f"{_flag('--leave-out', name)}: it names no folder of a service: write the "
+                "service's folder, a slash and the path of the folder in it, with slashes"
+            )
+        found[name] = service, provenance.escape(path)
+    return found
+
+
+def _with_left_out(
+    prepared: _Prepared, named: Mapping[str, tuple[str, str]], leave_out: LeaveOut
+) -> _Prepared:
+    """`prepared` with a record of today for each folder `named`, in place of an older one of it, and
+    with what the recorded entries say of a folder left out taken away."""
+    clones = dict(prepared.clones)
+    today = date.today().isoformat()
+    for service, path in named.values():
+        clone = clones.get(service, clone_facts.Clone())
+        others = [item for item in clone.left_out if item.path != path]
+        item = clone_facts.LeftOut(path, today, leave_out.who, leave_out.why)
+        clones[service] = replace(clone, left_out=(*others, item))
+    recorded = {
+        name: clone_facts.without_unread(entry, _left_out_of(clones, name))
+        for name, entry in prepared.recorded.items()
+    }
+    return replace(prepared, clones=clones, recorded=recorded)
+
+
+def _nothing_to_leave_out(
+    named: Mapping[str, tuple[str, str]], indexes: Sequence[RepositoryIndex]
+) -> str | None:
+    """The stop for a name that is not itself a folder this run could not list, so that nobody leaves
+    out what can be read, nor a folder that closes later below the one that was named."""
+    met = {index.repository.name: index.left_out for index in indexes}
+    for name, (service, path) in named.items():
+        if path not in met.get(service, ()):
+            return (
+                f"{_flag('--leave-out', name)}: this run met no such folder that it could not list, "
+                "so there is nothing to leave out; name each folder under `could not read` by its "
+                "own path"
+            )
+    return None
+
+
+def _longest_path(repository: workspace.Repository) -> int | None:
+    """The length of the longest path on the shared branch of `repository`, as Windows counts it; None
+    for a monorepo's service folder, which nobody clones alone, and for a branch not known here."""
+    if repository.top is not None:
+        return None
+    branch = shared_branch.read(repository.path, Path(repository.name))
+    if not isinstance(branch, shared_branch.Branch):
+        return None
+    return max(map(clone_facts.characters, branch.files), default=None)
+
+
+def _clones(
+    prepared: _Prepared,
+    services: Iterable[str],
+    indexes: Sequence[RepositoryIndex],
+    holds: Collection[str],
+    accept: Collection[str],
+) -> dict[str, clone_facts.Clone]:
+    """The clones block's records after this run, for the services of the map: the length measured
+    now where it is greater than the recorded one, or where the run accepts the service. Else a member
+    who fetched last week would write a smaller number than the team's. A held service, and one where
+    nothing was measured, keep what is recorded."""
+    measured = {
+        index.repository.name: _longest_path(index.repository)
+        for index in indexes
+        if index.repository.name not in holds
+    }
+    clones: dict[str, clone_facts.Clone] = {}
+    for name in services:
+        clone = prepared.clones.get(name, clone_facts.Clone())
+        longest = measured.get(name)
+        if longest is not None and (name in accept or longest > (clone.longest or 0)):
+            clone = replace(clone, longest=longest)
+        clones[name] = clone
+    return clones
+
+
+def _smaller(
+    before: Mapping[str, clone_facts.Clone], after: Mapping[str, clone_facts.Clone]
+) -> dict[str, str]:
+    """A line with both figures for each service whose recorded length this run makes smaller."""
+    return {
+        name: f"{name}: longest path {old} to {new}"
+        for name, clone in after.items()
+        if (new := clone.longest) is not None
+        and (old := before.get(name, clone_facts.Clone()).longest) is not None
+        and new < old
+    }
+
+
+def _here(index: RepositoryIndex, path: str) -> str:
+    """What this computer found at the escaped `path`, a folder left out. Another one can find
+    something else, and what the map holds of the folder comes from whichever could read it."""
+    here = index.repository.path / provenance.unescape(path).decode("utf-8", "replace")
+    closed = any(here.is_relative_to(problem.path) for problem in index.unread)
+    if closed or _waits(path, index.left_out):
+        return "could not be listed here"
+    if not os.path.isdir(here):
+        return "not in this clone"
+    return "read here as any other folder"
+
+
+def _left_out_lines(
+    clones: Mapping[str, clone_facts.Clone], indexes: Sequence[RepositoryIndex]
+) -> list[str]:
+    met = {index.repository.name: index for index in indexes}
+    lines: list[str] = []
+    for name, clone in clones.items():
+        for item in clone.left_out:
+            state = "the service is not cloned here"
+            if name in met:
+                state = _here(met[name], item.path)
+            path = provenance.unescape(item.path).decode("utf-8", "replace")
+            lines.append(
+                f"{name}/{path}: {state}; {item.who} accepted it on {item.day}: {item.why}"
+            )
+    return lines
+
+
+def _way_to_leave_out(indexes: Sequence[RepositoryIndex]) -> list[str]:
+    """The way out for a folder that the walk could not list, shown for the first one."""
+    for index in indexes:
+        root = index.repository.path
+        for problem in index.unread:
+            if problem.path == root or not workspace.is_folder(problem.path):
+                continue
+            path = provenance.unescape(_stamp_path(root, problem.path)).decode(
+                "utf-8", "replace"
+            )
+            name = f"{index.repository.name}/{path}"
+            if SHELL_READS_RE.search(name) or not name.isascii():
+                continue
+            return [
+                "a folder that holds nothing for the map, such as old test output, can be left out "
+                f'on the team lead\'s yes: {_flag("--leave-out", name)} --because "<why>" '
+                '--accepted-by "<name>"'
+            ]
+    return []
+
+
 def _changed_file(service: str, path: str, change: str) -> str:
     name = provenance.unescape(path).decode("utf-8", "replace")
     return f"{service}/{name} ({change})"
@@ -6150,6 +6391,7 @@ def run(
     accept: Collection[str] = (),
     add: Collection[str] = (),
     rules_draft: Path | None = None,
+    leave_out: LeaveOut | None = None,
 ) -> Report:
     """Index the workspace, merge into the team map, and with `write` put the table, the
     overview and the provenance block into the tracked location's map file and the pointer into
@@ -6183,8 +6425,11 @@ def run(
     # The team's release against the installed kit's, as team-project status prints it:
     # report-only, so it never changes the exit code, and printed by a run that stops too.
     release = team_project.release_check(located.tracked).lines
+    leave_out = leave_out or LeaveOut()
     try:
         prepared = _prepare(located, in_agents_md)
+        named = _named_folders(prepared, leave_out.names)
+        prepared = _with_left_out(prepared, named, leave_out)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(located.workspace), release=release)
     except _Stop as stop:
@@ -6199,6 +6444,9 @@ def run(
     if unknown is not None:
         return _stopped(f"could not measure: {_no_service(unknown)}", release=release)
     indexes, unread, strays = _indexed(prepared, add, in_agents_md)
+    nothing = _nothing_to_leave_out(named, indexes)
+    if nothing is not None:
+        return _stopped(f"could not measure: {nothing}", release=release)
     columns = with_kit_columns(prepared.columns)
     if in_agents_md:
         merged = merge(prepared.rows, indexes, columns)
@@ -6234,7 +6482,9 @@ def run(
     overview = overview_block(merged.rows)
     pointer = None
     block: list[str] = []
+    clones: dict[str, clone_facts.Clone] = {}
     if not in_agents_md:
+        clones = _clones(prepared, services, indexes, holds, accept)
         pointer = pointer_block(
             location, map_location(root, prepared.tracked), services, kit_line
         )
@@ -6242,7 +6492,8 @@ def run(
             merged, indexes, _kept_entries(prepared, merged, holds)
         )
     try:
-        composed = _composed(prepared, team, overview, pointer, block)
+        clones_block = clone_facts.compose(clones)
+        composed = _composed(prepared, team, overview, pointer, block, clones_block)
         composed = _with_claude(prepared, composed, services, kit)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(root), release=release)
@@ -6251,6 +6502,8 @@ def run(
     if block and not write:
         # The dry run's would-be block, the one output that holds digests.
         lines += [*block, ""]
+        if clones_block:
+            lines += [*clones_block, ""]
     if pointer is not None:
         lines += [*pointer, ""]
     if not write and not in_agents_md:
@@ -6260,6 +6513,11 @@ def run(
         lines += _section(KIT_VALUES_CHANGED, _kit_changes(merged, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
+    if not in_agents_md:
+        lines += _way_to_leave_out(indexes)
+        left_out = _left_out_lines(clones, indexes)
+        if left_out:
+            lines += _section(LEFT_OUT, left_out)
     # The sections of several writers stand after these, so `listed for the team` keeps its
     # place right after `kit values changed`, where every reader of the run looks for it.
     if holds:
@@ -6271,7 +6529,9 @@ def run(
             if found.name in holds and _names_no_remote(found.path)
         } - _shared_by_address(prepared.rows)
         lines += _section(HELD, _held_lines(holds, root, folders, alone))
-    lines += _nothing_held(nothing_held)
+    smaller = _smaller(prepared.clones, clones)
+    lines += smaller.values()
+    lines += _nothing_held([name for name in nothing_held if name not in smaller])
     kept = _kept_lines(prepared, merged)
     if kept:
         lines += _section(KEPT_WITHOUT_FOLDER, kept)
@@ -6362,7 +6622,8 @@ def _indexed(
         if not (every_child or name in in_map or name in add):
             strays.append(name)
         elif _cell_safe(name):
-            index = index_repository(root, repository, stamp=not in_agents_md)
+            left_out = _left_out_of(prepared.clones, name)
+            index = index_repository(root, repository, not in_agents_md, left_out)
             # A monorepo's service folder is cloned with the repository: its cell stays `-`.
             monorepo = repository.top is not None
             indexes.append(index if monorepo else with_clone_url(index, taken))
