@@ -26,13 +26,16 @@ holds only `tmp`, `handoffs`, `retrospectives` or `tasks`), pass the team folder
 given the service alone the table names that project and finds no ledger data, and the sweep records its
 sessions without their task. Run each as its own command, so that a failure of one never hides the other.
 
-**Run the sweep ONCE per window, then the table.** The sweep runs the session extractor on each folder's own
+**Run the sweep ONCE per window, then the table, and never two sweeps at once,** because they share each
+folder's output. The sweep runs the session extractor on each folder's own
 session store for the window (its output goes under `.ai/tmp/usage-sweep/` of that folder's kit project) and
 appends a record for each session the ledger holds no measured record of: under the `Task:` slug of each
 hand-off whose `Sessions:` line names it, else under `unattributed`. A session recorded under no task gets a
 record under its task once a hand-off names it. A folder with no session store is named
 and skipped, and a failed extractor run is named with its reason and appends nothing. A second run of the
-sweep repeats the extractor runs and has nothing new to record for the sessions already measured. The table
+sweep repeats the extractor runs and has nothing new to record for the sessions already measured. The text
+that a sweep takes out of the sessions is deleted at its end, and only the dates that the table reads stay; a
+sweep that is killed leaves the text until the next whole one. The table
 reads the last sweep's output to name the days with no transcript left, so it runs after the sweep and with
 the same two dates. A sweep covers the days up to its own run, so run it with `--until` no later than today:
 the table trusts a status the sweep wrote for later days.

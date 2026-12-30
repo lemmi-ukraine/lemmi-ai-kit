@@ -972,6 +972,12 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   as `&#64;` or `\u0040`, a name in quotes (`"dana voss"@…`), a host without a dot (`dana@localhost`).
 - **Names, phone numbers, street addresses and all else a text says about a person stay.** The script
   knows shapes, no meaning. Whoever quotes a digest in a file that others get reads the quote for them first.
+- **What was extracted is deleted once its last reader is done.** The script clears only what an earlier run
+  left in the same output folder; the rest is up to its callers. A retrospective deletes the folder it
+  wrote into after its gate ([report-gate.md](report-gate.md)), `task-learnings` its session's folder at
+  the end of its Step 0, and the usage sweep each `sessions/` folder at the end of its run. The sweep also
+  cuts `aggregate.json`, whose titles, commands, questions and error texts are people's words too, to the
+  dates that the usage table reads.
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and

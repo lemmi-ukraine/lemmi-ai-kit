@@ -12,6 +12,8 @@ Generated: {current_date}
 Sessions analyzed: {count}  (deep-dived: {n}, JSON-only: {m})
 Sub-agents: {totalAgents} ({agentsWithErrors} with errors, {subDeepDived} deep-dived)
 Period: {from_date} to {to_date}
+Read: {the host whose sessions these are, and the machine: Claude Code on this laptop}. Not read: {each other
+host and machine the team worked with in the period: Codex, a colleague's laptop; or "none"}
 
 ## Executive Summary
 
@@ -232,4 +234,6 @@ between v15 and v16 for a run from a service of a specs layout or from a linked 
 Errors classified by origin tool (no content false positives). Deep-dive quotes existence-verified
 against per-session transcripts. "Recurred despite rule" claims date-checked. Raw transcripts and
 absolute paths are NOT included — only redacted synthesized findings.
+Read for names: {date, places changed; or "not read for names"}. Extracts deleted: {date and time; or who
+deletes them, and when} (both in references/report-gate.md).
 ```

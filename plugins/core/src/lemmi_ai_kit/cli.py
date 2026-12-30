@@ -1376,7 +1376,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "For the project and each repository directly inside it, runs the session "
             "extractor over the window on that folder's own session store (output under "
-            ".ai/tmp/usage-sweep/) and appends a sweep record per session its ledger holds no "
+            ".ai/tmp/usage-sweep/, of which only the dates that 'usage table' reads stay at the "
+            "end) and appends a sweep record per session its ledger holds no "
             "measured record of: under the Task: slug of each hand-off naming it, else under "
             "'unattributed'. A folder with no session store is named and skipped; a failed "
             "extractor run is named with its reason and appends nothing."

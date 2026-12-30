@@ -14,6 +14,7 @@ registry rows are synthetic.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import functools
 import hashlib
@@ -21,6 +22,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -28,7 +30,7 @@ import sys
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import FrameType, ModuleType
 from typing import NoReturn, cast
@@ -40,6 +42,7 @@ from test_kit_project import (
     specs_team_layout,
     team_layout,
 )
+from test_spec_check import _link_to  # pyright: ignore[reportPrivateUsage]
 
 from lemmi_ai_kit import (
     __version__,
@@ -4708,6 +4711,16 @@ def _sweep_argv(folder: Path, since: str = "", until: str = "") -> list[str]:
     ]
 
 
+def _extracted(folder: Path, since: str, until: str) -> Path:
+    """The aggregate the extractor writes of `folder` over a window, as a close reads its own. The
+    one a sweep leaves behind holds dates only."""
+    place = usage_sweep.sweep_place(folder, ".")
+    place = dataclasses.replace(place, output=place.kit / ".ai" / "tmp" / "close")
+    run = usage_sweep.run_extractor(folder, place, ("--since", since, "--until", until))
+    assert run.state is usage_sweep.RunState.SWEPT, run
+    return place.output / "aggregate.json"
+
+
 def _rows_of(folder: Path) -> set[tuple[str, str, str]]:
     """(session, slug, event) of every record of `folder`'s ledger."""
     return {
@@ -5217,6 +5230,229 @@ def _stored_across(store: Path, session: str, first_day: str, last_day: str) -> 
         handle.write((json.dumps(late) + "\n").encode("utf-8"))
 
 
+def test_a_sweep_deletes_the_extracted_text_also_after_a_failed_extractor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody reads the text a sweep extracts, so none of it is left in either folder, whether the
+    extractor finished (R) or failed after it had written some, half an aggregate too (W). R's dates
+    and both status files stay. Guard: each run had written text."""
+    space = _tc_59(tmp_path, monkeypatch)
+    # Replaced to prove the guard bites: a stand-in that writes a digest and half an aggregate and
+    # fails, in W only.
+    partly = (
+        "out = Path('.ai/tmp/usage-sweep'); (out / 'sessions').mkdir(parents=True); "
+        "(out / 'sessions/s.md').write_text('USER: x'); "
+        '(out / \'aggregate.json\').write_text(\'{"sessions": [{"title": "x\'); sys.exit(3)'
+    )
+    monkeypatch.setattr(usage_sweep, "EXTRACTOR", _stand_in(tmp_path, space.w, partly))
+    real, written = usage_sweep.run_extractor, dict[str, int]()
+
+    def counted(
+        folder: Path, place: usage_sweep.SweepPlace, scope: Sequence[str]
+    ) -> usage_sweep.ExtractorRun:
+        run = real(folder, place, scope)
+        written[folder.name] = len(list(place.output.rglob("*.md")))
+        return run
+
+    monkeypatch.setattr(usage_sweep, "run_extractor", counted)
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0 and written == {"ws": 1, "repo-r": 2}
+    assert not any("extracted text" in line for line in out)
+    left = {
+        folder.name: sorted(p.name for p in (folder / ".ai/tmp/usage-sweep").iterdir())
+        for folder in (space.w, space.r)
+    }
+    assert left == {"ws": ["status.json"], "repo-r": ["aggregate.json", "status.json"]}
+
+
+# What a session's people said, by the place of the aggregate that quotes it.
+_WORDS = {
+    "title": "zz-title the guest of room 7",
+    "a branch": "zz-branch",
+    "typed behind a command": "zz-typed the guest of room 7 complains",
+    "a question": "zz-question refund the guest of room 7?",
+    "a repeated command": "grep zz-command mail.log",
+    "an error": "zz-error no mail of the guest of room 7",
+}
+
+
+def _stored_with_words(store: Path, session: str, day: str) -> None:
+    """A synthetic transcript that holds each of `_WORDS` where the extractor quotes it."""
+    _stored(store, session, day)
+    typed = (
+        "<command-name>/desk</command-name>"
+        f"<command-args>{_WORDS['typed behind a command']}</command-args>"
+    )
+    asked = {"questions": [{"question": _WORDS["a question"]}]}
+    calls: list[tuple[str, Mapping[str, object], bool]] = [
+        *[("Bash", {"command": _WORDS["a repeated command"]}, True)] * 4,
+        ("AskUserQuestion", asked, False),
+    ]
+    rows: list[dict[str, object]] = [
+        {"type": "ai-title", "aiTitle": _WORDS["title"]},
+        {
+            "type": "user",
+            "message": {"role": "user", "content": typed},
+            "gitBranch": _WORDS["a branch"],
+            "timestamp": f"{day}T10:03:00Z",
+        },
+    ]
+    for number, (name, given, failed) in enumerate(calls):
+        use: dict[str, object] = {
+            "type": "tool_use",
+            "id": f"w{number}",
+            "name": name,
+            "input": given,
+        }
+        result: dict[str, object] = {
+            "type": "tool_result",
+            "tool_use_id": f"w{number}",
+            "is_error": failed,
+            "content": f"Exit code 1\n{_WORDS['an error']}" if failed else "yes",
+        }
+        for kind, block, minute in (("assistant", use, 4), ("user", result, 5)):
+            rows.append(
+                {
+                    "type": kind,
+                    "message": {"role": kind, "content": [block]},
+                    "timestamp": f"{day}T10:0{minute}:{number:02d}Z",
+                }
+            )
+    with (store / f"{session}.jsonl").open("ab") as handle:
+        handle.write("".join(json.dumps(row) + "\n" for row in rows).encode("utf-8"))
+
+
+def _words_in(text: str) -> list[str]:
+    return [place for place, word in _WORDS.items() if word in text]
+
+
+def _words_below(folder: Path) -> dict[str, list[str]]:
+    """Every file below `folder` that holds one of `_WORDS`, with the places they are from."""
+    texts = {
+        path.relative_to(folder).as_posix(): path.read_bytes().decode(
+            "utf-8", "replace"
+        )
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+    return {name: words for name, text in texts.items() if (words := _words_in(text))}
+
+
+def test_no_word_of_a_session_outlives_its_sweep_and_the_table_reads_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """W's and R's sessions of 2027-01-08 each hold a title, words typed behind a command, a
+    question, a repeated command, an error text and a branch. After the sweep no file of the two
+    folders holds one, the aggregate included, and the table prints what it prints over the whole
+    aggregates, the days before the first transcript too. Guard: each whole one held all six."""
+    space = _workspace(tmp_path, monkeypatch)
+    (space.r / ".ai").mkdir()  # a kit project of its own, as W is
+    for folder, session in ((space.w, _S1), (space.r, _S2)):
+        _stored_with_words(_store(space.home, folder), session, "2027-01-08")
+    real, whole = usage_sweep.run_extractor, dict[Path, str]()
+
+    def kept(
+        folder: Path, place: usage_sweep.SweepPlace, scope: Sequence[str]
+    ) -> usage_sweep.ExtractorRun:
+        run = real(folder, place, scope)
+        aggregate = place.output / "aggregate.json"
+        whole[aggregate] = aggregate.read_text(encoding="utf-8")
+        return run
+
+    monkeypatch.setattr(usage_sweep, "run_extractor", kept)
+    _, out = _run(capsys, _sweep_argv(space.w))
+    _, lines = _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))
+
+    assert [_words_in(text) for text in whole.values()] == [list(_WORDS)] * 2
+    assert "folders swept 2" in out[-1] and "appended 2 record(s)" in out[-1], out
+    assert _words_below(space.w) == {}
+    assert (
+        "- days with no transcript left (counted from ledger records only): 2027-01-04 to "
+        "2027-01-07" in lines
+    )
+    for aggregate, text in whole.items():
+        assert aggregate.is_file()
+        _write(aggregate, text)
+    assert _run(capsys, _table_argv(space.w, *_SWEEP_TABLE))[1] == lines
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, RuntimeError])
+def test_a_sweep_that_is_interrupted_leaves_no_word_of_a_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stop: type[BaseException]
+) -> None:
+    """Ctrl-C, or an error nobody foresaw, once the extractor of W has written its output."""
+    space = _workspace(tmp_path, monkeypatch)
+    _stored_with_words(_store(space.home, space.w), _S1, "2027-01-08")
+    real, written = usage_sweep.run_extractor, list[list[str]]()
+
+    def interrupted(
+        folder: Path, place: usage_sweep.SweepPlace, scope: Sequence[str]
+    ) -> usage_sweep.ExtractorRun:
+        real(folder, place, scope)
+        written.append(sorted(_words_below(space.w)))
+        raise stop
+
+    monkeypatch.setattr(usage_sweep, "run_extractor", interrupted)
+    since, until = (date.fromisoformat(day) for day in _SWEEP_WINDOW)
+    with pytest.raises(stop):
+        usage_sweep.sweep_usage(project=str(space.w), since=since, until=until)
+
+    assert len(written) == 1 and len(written[0]) == 2, (
+        written
+    )  # the text, the aggregate
+    assert _words_below(space.w) == {}
+
+
+def test_extracted_text_that_cannot_be_deleted_is_named_without_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In W the text and the aggregate are held open by another program, in R the text alone."""
+    space = _tc_59(tmp_path, monkeypatch)
+    rename = os.replace
+
+    def refused(*args: object, **kwargs: object) -> None:
+        """What `shutil.rmtree` with ignored errors does with a file another program holds open."""
+
+    def held(source: Path, target: Path) -> None:
+        if target == space.w / ".ai/tmp/usage-sweep/aggregate.json":
+            raise PermissionError(errno.EACCES, "Permission denied", str(target))
+        rename(source, target)
+
+    monkeypatch.setattr(shutil, "rmtree", refused)
+    monkeypatch.setattr(os, "replace", held)
+    code, out = _run(capsys, _sweep_argv(space.w))
+
+    assert code == 0
+    assert [line for line in out if "extracted text" in line] == [
+        f"usage sweep: {label}: the extracted text of its sessions could not be deleted: "
+        f"delete {names} in the folder's sweep output by hand"
+        for label, names in (
+            (".", "sessions/ and aggregate.json"),
+            ("repo-r", "sessions/"),
+        )
+    ]
+    left = sorted(p.name for p in (space.w / ".ai/tmp/usage-sweep").iterdir())
+    assert left == ["aggregate.json", "sessions", "status.json"]
+
+
+def test_a_link_in_place_of_the_extracted_text_is_named_and_leads_to_no_loss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The extractor writes through a link in place of W's `sessions/`: the text lies where the
+    link leads, so the sweep never calls it deleted, and a person's own file there stays."""
+    space = _tc_59(tmp_path, monkeypatch)
+    own = _write(tmp_path / "elsewhere" / "own.txt", "a person's own file\n")
+    (space.w / ".ai/tmp/usage-sweep").mkdir(parents=True)
+    _link_to(space.w / ".ai/tmp/usage-sweep/sessions", own.parent)
+
+    _, out = _run(capsys, _sweep_argv(space.w))
+
+    told = [line for line in out if "extracted text" in line]
+    assert [line.split(": ")[1] for line in told] == ["."], out
+    assert own.read_text(encoding="utf-8") == "a person's own file\n"
+
+
 def test_a_failed_sweep_reads_not_measured_in_the_table_with_its_reason_never_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -5466,7 +5702,7 @@ def test_a_sweep_records_date_is_kept_within_the_window(
         "usage sweep: .: sessions that last past --until, left to the next window: 1"
         in out
     )
-    aggregate = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
+    aggregate = _extracted(space.w, *_SWEEP_WINDOW)
     sessions = cast(list[dict[str, str]], json.loads(aggregate.read_text())["sessions"])
     assert {s["sessionId"]: s["endTime"][:10] for s in sessions}[_S1] == "2027-01-18"
 
@@ -5529,7 +5765,7 @@ def test_a_close_between_two_sweeps_dates_a_session_past_until_once_in_its_last_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """S1 runs on 2027-01-08 and 2027-01-09. After the sweep of 2027-01-04 to 2027-01-08, which
-    leaves it for the next window, a close appends it from that sweep's aggregate, dated
+    leaves it for the next window, a close appends it from an aggregate of that week, dated
     2027-01-09; the sweep of 2027-01-09 to 2027-01-15 finds it covered. The table of the first
     week counts no Bash use, that of the second week counts S1 once, and so does the table of
     both weeks: one session, in one window."""
@@ -5537,9 +5773,7 @@ def test_a_close_between_two_sweeps_dates_a_session_past_until_once_in_its_last_
     _stored_across(_store(space.home, space.w), _S1, "2027-01-08", "2027-01-09")
 
     _run(capsys, _sweep_argv(space.w, *_FIRST_WEEK))
-    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
-    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
-    _run(capsys, _append_argv(aggregate, space.w))
+    _run(capsys, _append_argv(_extracted(space.w, *_FIRST_WEEK), space.w))
     _, second = _run(capsys, _sweep_argv(space.w, *_SECOND_WEEK))
     week = ("--since", _FIRST_WEEK[0], "--until", _FIRST_WEEK[1])
     _, first_week = _run(capsys, _table_argv(space.w, *week))
@@ -5906,7 +6140,7 @@ def test_a_sweep_then_a_close_count_a_session_once_and_in_the_window_of_its_day(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """S1 ran two days ago, on D. The sweep of D-3 to D records it under `unattributed`; then a
-    close today appends it under `sample-task` from the sweep's aggregate. Both records are dated
+    close today appends it under `sample-task` from an aggregate of its own. Both records are dated
     D: the table of D-3 to D counts S1 once, and after a sweep of D+1 to today, which finds no
     session, the table of that window is measured and counts it 0 times. Dated by the run, the
     close's record would count S1 in that second window too."""
@@ -5914,10 +6148,8 @@ def test_a_sweep_then_a_close_count_a_session_once_and_in_the_window_of_its_day(
     day, first, after, today = _days_ago(2), _days_ago(5), _days_ago(1), _days_ago(0)
     _stored(_store(space.home, space.w), _S1, day)
     _run(capsys, _sweep_argv(space.w, first, day))
-    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
-    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
 
-    _, closed = _run(capsys, _append_argv(aggregate, space.w))
+    _, closed = _run(capsys, _append_argv(_extracted(space.w, first, day), space.w))
     _, of_day = _run(capsys, _table_argv(space.w, "--since", first, "--until", day))
     _run(capsys, _sweep_argv(space.w, after, today))
     _, next_window = _run(
@@ -5964,7 +6196,7 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     """W's store holds S1, clean; S2, whose operator turn holds a lone surrogate, so that its
     processing raises; and S3, with one line nested a million deep. The sweep records S1 and S3
     measured (S3 with one unreadable line not counted) and S2 `measured: false` under
-    `unattributed`; `usage append` of the aggregate the sweep left records S2 not measured too.
+    `unattributed`; `usage append` of the extractor's aggregate records S2 not measured too.
     Both date S2 by its own day, 2027-01-08, which its `unmeasured` item gives as its times,
     never by the day of the run (it would be --since for the sweep and the clock's day for the
     append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`;
@@ -5984,9 +6216,8 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
         json.loads(deep)
 
     _run(capsys, _sweep_argv(space.w))
-    swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"
-    listed = cast(list[dict[str, str]], json.loads(swept.read_text())["unmeasured"])
-    aggregate = _write(tmp_path / "close.json", swept.read_text(encoding="utf-8"))
+    aggregate = _extracted(space.w, *_SWEEP_WINDOW)
+    listed = cast(list[dict[str, str]], json.loads(aggregate.read_text())["unmeasured"])
     _, appended = _run(capsys, _append_argv(aggregate, space.w))
 
     assert [item["sessionId"] for item in listed] == [_S2]
