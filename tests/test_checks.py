@@ -5632,3 +5632,128 @@ def test_a_link_to_the_null_device_is_an_empty_file(
 
     assert main(["lint", "instructions", "--project", str(root)]) == 0
     assert "AGENTS.md: 0 bytes" in capsys.readouterr().out
+
+
+# --- a changed rules file that no log entry names -------------------------------------------------
+
+
+_CHANGELOG_LINE = ".ai/ai-changelog.md:1: "
+
+
+def _rules_history(root: Path, *days: str, file: str = "AGENTS.md") -> None:
+    """A commit that adds `file`, then one that changes it at each of `days` (date, time, zone)."""
+    if not (root / ".git").exists():
+        _git_repo(root)
+    for number, when in enumerate(("2026-07-01T09:00:00+00:00", *days)):
+        _write(root / file, "rule\n" * (number + 1))
+        _git(root, "add", "--", file)
+        _git(root, "commit", "-q", "-m", f"rules {number}", "--date", when)
+
+
+def _changelog_of(*days: str) -> str:
+    """A log with one good entry under each of `days`, the newest first."""
+    head, entry = _GOOD_CHANGELOG.split("## 2026-08-22\n")
+    return head + "\n".join(f"## {day}\n{entry}" for day in days)
+
+
+def _changelog_notes(root: Path, capsys: pytest.CaptureFixture[str], *more: str) -> str:
+    """What `lint changelog` notes on the history: its lines but the one on what it reads."""
+    assert main(["lint", "changelog", "--project", str(root), *more]) == 0
+    out = capsys.readouterr().out
+    assert "LINT PASSED (0 finding(s))" in out
+    lines = [line for line in out.split("\n") if line.startswith(_CHANGELOG_LINE)]
+    return "\n".join(line for line in lines if "this lint reads" not in line)
+
+
+def test_a_day_that_changed_a_rules_file_and_has_no_heading_gets_a_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    _rules_history(root, "2026-08-20T12:00:00+00:00", "2026-08-22T12:00:00+00:00")
+    _rules_history(root, "2026-08-20T13:00:00+00:00", file="CLAUDE.md")
+
+    notes = _changelog_notes(root, capsys)
+
+    assert notes.count(_CHANGELOG_LINE) == 1
+    assert "2026-08-20" in notes and "AGENTS.md and CLAUDE.md" in notes
+    assert "fixture" not in notes, "the note names a day and a file, never the author"
+
+
+def test_the_day_of_a_commit_is_the_day_at_its_author(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """00:30 on the 22nd, two hours east, is still the 21st in UTC: the author's day counts."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    _rules_history(root, "2026-08-22T00:30:00+02:00")
+    assert _changelog_notes(root, capsys) == ""
+
+    _rules_history(root, "2026-08-20T23:30:00-05:00")
+    notes = _changelog_notes(root, capsys)
+    assert "2026-08-20" in notes and "2026-08-21" not in notes
+
+
+def test_the_day_a_commit_was_made_anew_does_as_well(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebase keeps the author's day and dates the commit anew: the entry of that day covers it."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-08-22T12:00:00+00:00")
+    _rules_history(root, "2026-08-20T12:00:00+00:00")
+    assert _changelog_notes(root, capsys) == ""
+
+
+def test_only_the_last_weeks_of_the_log_are_compared_unless_since_says_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody writes last spring's entry any more, and a note that comes back at each run is
+    read by nobody. What lies before the log's first heading owes it nothing."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-07-10"))
+    _rules_history(root, "2026-07-05T12:00:00+00:00", "2026-07-12T12:00:00+00:00")
+    assert _changelog_notes(root, capsys) == ""
+
+    notes = _changelog_notes(root, capsys, "--since", "2026-07-01")
+    assert "2026-07-12" in notes and "2026-07-05" not in notes
+
+
+def test_a_log_without_a_repository_or_without_a_heading_is_not_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bare = _project(tmp_path / "bare", changelog=_GOOD_CHANGELOG)
+    assert _changelog_notes(bare, capsys) == ""
+    unborn = _project(tmp_path / "unborn", changelog=_GOOD_CHANGELOG)
+    _git_repo(unborn)
+    assert _changelog_notes(unborn, capsys) == ""
+    new = _project(tmp_path / "new", changelog="# AI Changelog\n")
+    _rules_history(new, "2026-08-20T12:00:00+00:00")
+    assert _changelog_notes(new, capsys) == ""
+
+
+def test_a_shallow_clone_says_that_older_days_were_not_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its oldest commit looks as if it had added every file: that is no change of the rules."""
+    source = _project(tmp_path / "source", changelog=_changelog_of("2026-08-22"))
+    _rules_history(source, "2026-08-23T12:00:00+00:00", "2026-08-24T12:00:00+00:00")
+    _git(source, "add", "-A")
+    _git(source, "commit", "-q", "--amend", "--no-edit")
+    clone = tmp_path / "clone"
+    _git(source, "clone", "-q", "--depth", "1", source.as_uri(), str(clone))
+
+    notes = _changelog_notes(clone, capsys)
+
+    assert notes.count(_CHANGELOG_LINE) == 1 and "shallow" in notes
+    assert "2026-08-24" not in notes
+
+
+def test_a_git_that_does_not_answer_is_said_and_fails_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22"))
+    _rules_history(root, "2026-08-24T12:00:00+00:00")
+
+    def slow(*_args: object, **_kwargs: object) -> NoReturn:
+        raise subprocess.TimeoutExpired("git", 10)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    notes = _changelog_notes(root, capsys)
+    assert notes.count(_CHANGELOG_LINE) == 1 and "not compared" in notes

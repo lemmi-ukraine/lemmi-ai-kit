@@ -37,7 +37,7 @@ import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import Enum, auto
 from pathlib import Path
 from typing import Literal
@@ -780,6 +780,89 @@ def lint_changelog(
             if drained is not None:
                 findings.append(drained)
     return findings
+
+
+_RULES_FILES = ("AGENTS.md", "CLAUDE.md")
+# How far before the log's newest heading a day still gets a note. Nobody writes an entry for a
+# change of last spring, and a note that comes back at every run is soon read by nobody.
+_RULES_NOTE_DAYS = 28
+
+
+def _history(root: Path, *args: str) -> tuple[int, str, str]:
+    """Exit code, stdout and stderr of one git call in `root`, git's messages in English."""
+    done = subprocess.run(
+        [find_program("git"), *args],
+        cwd=root,
+        env={**git_environment(), "LC_ALL": "C"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=_GIT_TIMEOUT_SECONDS,
+    )
+    return done.returncode, done.stdout, done.stderr
+
+
+def rules_change_notes(
+    root: Path, text: str, where: str, since: date | None = None
+) -> list[LintFinding]:
+    """A note for each day on which a commit changed a rules file and the log has no heading.
+
+    It names the day and the file, never the author, and it stays a note: a mended typing error
+    owes no entry. The day is the author's own, as the commit records it with its time zone; a
+    heading of the day the commit was made anew, by a rebase, does as well. A commit that adds the
+    file is no change of the rules, and neither is the oldest commit of a shallow clone, which looks
+    like one. Compared are the days from the log's first heading on, and of those the last
+    `_RULES_NOTE_DAYS` before its newest one, or those from `since`."""
+    days = {day for block in parse_blocks(text) if (day := block.heading_date())}
+    if not days:
+        return []
+
+    def note(message: str) -> LintFinding:
+        return LintFinding(where, 1, message, note=True)
+
+    start = max(min(days), since or max(days) - timedelta(days=_RULES_NOTE_DAYS))
+    try:
+        code, shallow, error = _history(root, "rev-parse", "--is-shallow-repository")
+        if code != 0 and "not a git repository" in error:
+            return []
+        if code == 0 and _history(root, "rev-parse", "-q", "--verify", "HEAD")[0] != 0:
+            return []  # no commit yet
+        code, log, _ = _history(
+            root,
+            "log",
+            "--no-merges",
+            "--diff-filter=M",
+            "--name-only",
+            "--format=%x00%as %cs",
+            "--",
+            *_RULES_FILES,
+        )
+    except (OSError, subprocess.SubprocessError) as problem:
+        return [note(f"not compared with git's history ({type(problem).__name__})")]
+    if code != 0:
+        return [note(f"not compared with git's history (git log ended with {code})")]
+    missing: dict[date, set[str]] = {}
+    for commit in log.split("\0")[1:]:
+        dates, *paths = commit.split("\n")
+        authored, committed = map(date.fromisoformat, dates.split())
+        if authored >= start and not {authored, committed} & days:
+            names = {path.rsplit("/", 1)[-1] for path in paths if path}
+            missing.setdefault(authored, set()).update(names)
+    notes = [
+        note(
+            f"a commit of {day} changed {' and '.join(sorted(missing[day]))}, and this log has "
+            "no heading for that day"
+        )
+        for day in sorted(missing, reverse=True)
+    ]
+    if shallow.strip() == "true":
+        notes.append(
+            note(
+                "a shallow clone: changes of the rules files older than it not compared"
+            )
+        )
+    return notes
 
 
 @dataclass(frozen=True)

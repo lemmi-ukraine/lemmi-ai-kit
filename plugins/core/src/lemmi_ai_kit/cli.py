@@ -457,7 +457,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "the per-entry format checks. The 'learnings' target reads the store of the kit "
             "project, as learnings-file picks it: for a service the team map lists that holds "
             "no .ai/ of its own, its team project's, named on stderr; every other target "
-            "reads --project. The 'body' target, never part of 'all', reads "
+            "reads --project. The 'changelog' target also asks git when AGENTS.md or "
+            "CLAUDE.md changed and notes each such day without a heading in the log, over the "
+            "log's last four weeks or from --since; such a note never fails. "
+            "The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'overview' target, never part of 'all', names the table rows of a "
@@ -2298,7 +2301,10 @@ def _lint_data_file(
         for line in checks.heading_inventory(text, where):
             print(checks.ascii_safe(line))
         return _LintRun(0)
-    return _LintRun(_report_lint(name, checks.lint_file(name, text, where, since)))
+    findings = checks.lint_file(name, text, where, since)
+    if name == "changelog":
+        findings += checks.rules_change_notes(root, text, where, since)
+    return _LintRun(_report_lint(name, findings))
 
 
 def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool) -> int:
