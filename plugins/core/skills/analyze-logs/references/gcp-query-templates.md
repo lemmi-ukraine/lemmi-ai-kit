@@ -40,8 +40,8 @@ resource.labels.project_id="{PROJECT_ID}"
 
 A request URL or a service's settings can hold a token, and what a query prints stays in the
 session's transcript. When the question is a count or a list of routes, never print the raw field:
-let the query's own output format keep only the safe part, try that format on a row with a harmless
-query string (`?status=all`) before the real rows, and put a second redaction behind it:
+let the query's own output format keep only the safe part, test the format on a harmless row (one with
+`?status=all`) before any real row, and redact its output a second time:
 
 ```bash
 gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpRequest.requestUrl=~"[?&]token="' \
@@ -202,8 +202,8 @@ timestamp>="{START_TIME}"
 timestamp<="{END_TIME}"
 ```
 
-It holds one `Starting new instance. Reason: ...` entry and one startup-probe result per instance,
-and no stop entry. Read the start reasons (`AUTOSCALING` is a scale-out,
+Per instance it shows a `Starting new instance. Reason: ...` line and a startup-probe
+result, and never a stop. Read the start reasons (`AUTOSCALING` is a scale-out,
 `MANUAL_OR_CUSTOMER_MIN_INSTANCE` a refill of the configured minimum or somebody's manual scaling),
 the probe failures and the memory or crash messages. When every start is such a refill and there is no
 failure or message, the platform replaced the instances: file nothing against the application, write

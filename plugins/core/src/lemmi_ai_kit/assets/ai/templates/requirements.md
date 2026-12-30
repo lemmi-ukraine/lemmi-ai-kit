@@ -18,10 +18,10 @@
 > `UC-{nn}`, every NFR an `NFR-{nn}`. Downstream documents — the test plan above all — cite these
 > ids, and a citation to a scenario *title* dies silently the moment the title is reworded. Number
 > sequentially within the document and **never renumber**: retire an id rather than reusing it.
-> Cite another spec's id only as `<slug>#<id>`. If you still renumber a draft that nobody cites yet,
-> make the script skip every id preceded by `#`, then read each changed line in a diff against the copy
-> from before the pass: one pass over every `AC-{nn}` turned another spec's AC-28 into AC-30, and no
-> reference check saw it, because this spec had an AC-30 too.
+> Write another spec's id only as `<slug>#<id>`. To renumber a draft nobody cites yet, have the script
+> skip ids with `#` in front, then compare each line it changed with a copy saved beforehand. In one case a
+> blanket run over every `AC-{nn}` made AC-30 of another spec's AC-28, and no reference check noticed, as this
+> spec had its own AC-30.
 >
 > **The id is `AC-{nn}`. The leading `@` is Gherkin tag syntax, not part of the id** — it is how a
 > Scenario carries its id inside a `.feature` block, and nothing else. Every citation, matrix row and
@@ -227,7 +227,7 @@ Feature: {Feature title — one capability area}
 
 ### In Scope
 
-- {Specific deliverable 1 — concrete and testable; for a report or another document, its file format}
+- {Specific deliverable 1 — concrete and testable; a document such as a report states its file type}
 - {Specific deliverable 2}
 
 ### Out of Scope
@@ -237,20 +237,20 @@ Feature: {Feature title — one capability area}
 
 ## Dependencies and Constraints
 
-<!-- Prior art: give this list to every sub-agent that researches for this document, so that each
-     return says which definition it reuses or replaces. One draft left out earlier reports that its
-     own research had named, and it defined a term in another way than they did; only the plan
-     review's question about what has already shipped showed it. -->
+<!-- Prior art: pass this list to each sub-agent that does research for the document, and have each
+     return name the definitions it takes over or changes. In one case a draft omitted reports that
+     its own research had turned up, and gave a term a meaning unlike theirs: it came out only when
+     the plan review asked what had been delivered before. -->
 
 - {Existing feature or module this depends on}
-- Prior art: {each earlier spec, report or tool on the same question, the definitions it uses, whether its effect was measured, and which definition this work reuses or replaces | "none found: searched {where}"}
+- Prior art: {past specs, reports and tools that took on this question, each with its definitions, whether anyone measured its effect, and the definition this work takes over or drops | "none found: searched {where}"}
 - {External service dependency and version/contract assumptions}
 - {Known technical constraint that limits implementation choices}
-- Rollback of a data change: {"none, fix forward" (the default for a change the user is sure of) | "prepared, the user agreed to its price" | "N/A"}
+- Data change rollback: {"none, fix forward" (the default when the user trusts the change) | "prepared, at a price the user accepted" | "N/A"}
 
-<!-- Before a requirement asks for a prepared rollback of a data change, ask whether the user would ever
-     use it, and state its price: a migration, a rehearsal at production size, a runbook section, a list
-     of limits, and the review of each. One was built with all of that and dropped by one sentence once
-     its price was seen. Reverting the code is another matter and stays possible: the revert commit keeps
-     the migration and the entity's mapping, so that every database the migration reached still
-     migrates. -->
+<!-- A prepared data rollback costs a migration, a runbook section, a rehearsal at production size, its
+     limits in writing and a review of all that. Before a requirement demands one, name this price and ask
+     if the user would use it at all: one was built in full, then struck out by one sentence once they
+     saw the price. Reverting code is separate and stays open: keep the migration and the mapping of the
+     entity in the commit that reverts, so that no database that got the migration is left unable to
+     migrate. -->

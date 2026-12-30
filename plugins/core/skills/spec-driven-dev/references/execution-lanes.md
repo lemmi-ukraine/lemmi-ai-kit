@@ -1,8 +1,8 @@
 # Execution Lanes (optional)
 
-> Optional, and run on two real features so far: end to end over three tasks (all 40 new tests red on
-> their own assertion at the first run, and nothing to settle at the join), and over a stack of four
-> layers (99 of 99 new tests red on the parent and green on the tip). Treat the steps as a starting
+> Optional, and run on two real features so far: end to end over three tasks (first run: all 40 new tests
+> failed on their own asserts; nothing to settle at the join), and over a stack of four
+> layers (99 of 99 new tests failed on the parent and passed on the tip). Treat the steps as a starting
 > point. Nothing else in the skill depends on it.
 
 When the approved requirements, design and test plan are enough to write tests without seeing the
@@ -48,10 +48,10 @@ git archive --format=tar --prefix=pre-feature/ --output=<scratch>/pre-feature.ta
    wrong reason. A test that passes there proves nothing about the feature: send it back to the
    T lane, unless the red plan names it as a guard of today's behaviour. A guard is proven when its
    mutant fails it on a throw-away copy, which needs no feature code.
-2. Run the same tests on the D lane's tree. Every one must pass. Before you run a mutant there,
-   trace its literal wording against the order of commits in the real code, and run the effective
-   variant beside the literal one: "the lock is taken at the start of the step" changed nothing,
-   because the step's first write commits and releases that lock.
+2. Run the same tests on the D lane's tree. Every one must pass. Before running a mutant there,
+   follow what it says literally through the order of the real code's commits, and next to it run a
+   variant that does take effect: "take the lock as the step begins" changed nothing, because the step
+   commits at its first write, which releases that lock.
 3. A failure at step 2 is settled against the requirements, never by editing the test to fit the
    code. Record it: the lane reports the change in its hand-back, and the session that holds the
    spec logs it as a CH row in the overview's Changes after approval, because only that session
@@ -66,12 +66,12 @@ When the feature lands as stacked pull requests, the join runs once per layer, f
   commit (the paths the D lane changed for that layer's tasks), then a tests commit (the T lane's
   files for it).
 - **Declare each layer's files as patterns and check the layer against them:** no undeclared path,
-  no protected file, no existing test changed.
+  no touched protected file, no altered old test.
 - **Prove the layer's new tests** red on its parent's tip, with the tests copied in, and green on
   its own tip, and run the project's static checks on each tip.
-- **Plan the cases for it in the test plan.** A case that needs the routes of several layers is
-  split into one test per route, so that each rides the layer of its route, and a shared test file
-  that gains tests per layer is built in one version per layer, with no line of it deleted.
+- **Plan the cases for it in the test plan.** Where one case calls for routes of several layers,
+  write a test for each route and let it travel with that route's layer; a test file the layers share
+  and add to exists in one version per layer, and no version deletes a line of it.
 - **A change to the layer table** that the join forces is logged as a CH row, never made silently.
 
 ## What the split does not do

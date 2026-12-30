@@ -72,6 +72,6 @@ The first three generalize to any platform; the last three are GCP-specific stri
 - **Trace correlation**: strip the `projects/{project}/traces/` prefix to get the raw trace ID for grouping.
 - **Latency parsing**: `httpRequest.latency` is a string like `"0.234s"` — parse the float for comparison.
 - **Instance identity**: group by the last 6 characters of `labels.instanceId` or by the whole id,
-  never by its start, and print the number of distinct full ids beside any per-instance claim. In one
+  never by its start; put the count of distinct full ids beside every claim about instances. In one
   7-day export 11 of the 12 ids shared their first 10 characters: a census by that start counted 2
   instances instead of 12, and a restart pattern read as one process restarting in place.

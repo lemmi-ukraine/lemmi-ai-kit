@@ -55,7 +55,7 @@ shows `gh-stack`. Missing → use the manual workflow below and say which path y
 | Inspect state (agent-friendly) | `gh stack view --json` |
 | Restructure layers | `gh stack modify` (clean tree required) |
 | Adopt branches made by other tooling | `gh stack link --base <trunk> <bottom> ... <top>`. It pushes each branch given by name and opens a draft PR for one that has none; PR numbers push nothing |
-| Open PRs for layers that are already pushed | per layer `gh pr create --draft --base <layer below> --head <layer> --title <title> --body-file <file>`, then `gh stack link --base <trunk> <PR numbers, bottom first>` (seen 2026-12-08): numbers push nothing, a branch given by name is pushed. `gh stack submit` pushes every branch with a lease before it opens the PRs: keep it for a step the operator approved as a push |
+| Open PRs for layers that are already pushed | per layer `gh pr create --draft --base <layer below> --head <layer> --title <title> --body-file <file>`, then `gh stack link --base <trunk> <PR numbers, bottom first>` (seen 2026-12-08): given numbers it pushes nothing, given a branch's name it pushes it. `gh stack submit` first pushes all branches with a lease, then opens PRs: use it only where the operator approved a push |
 | Merge a layer and all below it | `gh stack merge <PR number> --merge`: all or none; without a method flag a non-interactive run takes the last one used. Read *Merging a stack* first |
 
 **Give `init` and `link` their `--base <trunk>` every time.** Without it both take the branch that the
@@ -381,18 +381,17 @@ distinct warnings of the base and composed builds with their positions stripped.
 merged clean also built with no added warning and passed every test; the pairwise results had said
 nothing about either. Compose the exact combination the operator will release.
 
-**When a fix conflicts with a feature, search the feature's tests for the old value or behaviour
-before you choose a side.** They can assert exactly what the fix removes (they did for both
-conflicting fixes of one run), and then taking the feature's side keeps them green and drops the
-fix. Flip those rows in the same merge. Build it on the top of the feature's stack and base the
-fix's PR on that top, so no reviewed head moves. The merge commit is then the only code of the pair
-that nobody has reviewed, and a clean `merge-tree` run says nothing about it: tell the reviewer,
-read it with `git show --remerge-diff --format= <merge>`, and run lint, the type check and the tests
-on it.
+**When a fix and a feature conflict, look in the feature's tests for the value or behaviour the fix
+removes, and only then pick a side.** They may assert just that (in one run that held for both
+conflicting fixes); if the feature's side wins, those tests stay green and the fix is gone. Invert those
+rows within that merge. Build it at the top of the feature stack and point the fix's PR at it,
+so that no head a reviewer has seen moves. Only the pair's merge commit then stays unreviewed, and a
+`merge-tree` run that reports no conflict says nothing about it: tell the reviewer, inspect it with
+`git show --remerge-diff --format= <merge>`, and run lint, the type check and the tests on it.
 
 ## Merging a stack
 
-A stack merges bottom first, and a merge into `<trunk>` can only be reverted, not undone. Settle
+Stacks merge from the bottom up, and a merge into `<trunk>` can only be reverted, not undone. Settle
 four things with the operator before the first one:
 
 - **Merge commits below the top layer, not squashes.** A squash leaves the next layer with its own
@@ -407,9 +406,9 @@ four things with the operator before the first one:
   is accepted for the bottom-most unmerged PR alone, and `gh stack merge` has none, so N layers
   without approvals are N merges in a row: 6 to 12 minutes each in one run, where each waited for
   the trunk's build. Say so before they choose between that and one approval per layer.
-- **A class of push, not a list of branches:** "merge commits that resolve conflicts the stack merge
-  itself causes, on any layer's branch, fast-forward only, each proven by an identical tree; about
-  N, more may follow". A permission for seven named branches did not cover the eighth, which broke
+- **A class of push, not a list of branches:** "fast-forward merge commits, on whatever layer needs them,
+  that settle conflicts born of the merging, each shown by an identical tree; N or so, maybe
+  more". A permission for seven named branches did not cover the eighth, which broke
   hours later: the permission check refused the same kind of push, the operator was away, and the
   rest of the stack waited. Dry-run each push and print its tree first; the `dirty` bullet below
   says which tree is right.
@@ -420,11 +419,11 @@ four things with the operator before the first one:
 
 Then merge in a loop that can stop: one layer, the trunk's build, the next layer.
 
-- **Ask a reviewer who works beside the merge** for "PR number, layer, one line" as soon as a
-  finding is verified. Check it in the code yourself (it took two commands), then stop before the
+- **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
+  names PR and layer. Check it in the code yourself (it took two commands), then stop before the
   first layer it touches.
 - **Read the newest run of each check name**, the one with the highest `id` in the commit's
-  `check_runs` (`started_at` is empty while a run is queued), as GitHub's required checks do, and
+  `check_runs` (a queued run has no `started_at` yet), as GitHub's required checks do, and
   say which run you read. The list keeps the runs that a newer one cancelled or replaced: read
   whole, it showed 20 green layers as red.
 - **Record every layer's head before the first merge.** After each merge GitHub force-pushes a
@@ -448,7 +447,7 @@ Then merge in a loop that can stop: one layer, the trunk's build, the next layer
   but the lower layers since (git merged such a head clean, and GitHub still read it as dirty).
 - **Through the API** a PR of a native stack merges, with every open PR below it, by
   `PUT /repos/{owner}/{repo}/pulls/{n}/merge-async` (`merge_action: direct_merge` worked). The 202
-  it answers is not the merge: poll `GET .../merge-async/{uuid}` or read the PR back. `sha` pins the
+  reply is no proof of a merge: poll `GET .../merge-async/{uuid}`, or load the PR again. `sha` pins the
   head of the named PR only, and the plain `/merge` answers 403 (seen 2026-12-12).
 
 ### Trying a merge before making it
@@ -460,7 +459,7 @@ the row that runs the suite says that the result works.
 | Question | Way | What it does not show |
 |---|---|---|
 | Does each layer merge, by merge commit and by squash? | the first two commands of *Prove the composition, not only the merge*, bottom to top; without `-p <branch>` they model a squash | what a later push to a layer or a move of `<trunk>` changes: run it again then |
-| How far does a rebase onto a moved base conflict? | `--merge-base=<old base>`, see *Cascading a stack after fixes land at the bottom* | a stop on a change that the branch later undid: the rebase replays commit by commit |
+| How far does a rebase onto a moved base conflict? | `--merge-base=<old base>`, see *Cascading a stack after fixes land at the bottom* | stops on a change that the branch later undid (a rebase replays one commit at a time) |
 | Is the conflict that GitHub shows real? | the layer's own change set, above | the case of a layer that has merged `<trunk>` |
 | What does the plan do to the other open PRs? | in a scratch bare clone, `merge-tree` each open head with `<trunk>` plus the whole plan, and leave out the files it already conflicts in with `<trunk>` alone | PRs opened or pushed later, and heads the clone does not hold |
 | Does the combination build and pass? | *Prove the composition, not only the merge*; or merge every branch on a detached HEAD in a clone of your own, and run the suite once | what no test covers |

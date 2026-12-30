@@ -61,12 +61,12 @@ patch costs a full run each time and finds what the first integrated run finds.
 
 - One reviewer agent per patch, given one planted false claim about the patch
   ([fix-rounds.md](fix-rounds.md) section 2). Hand it the build's records beside the diff, as claims to
-  check (the spec's change rows and Status lines, the hand-off, the commit messages), without the
+  check (commit messages, the hand-off, and the spec's Status lines and change rows), without the
   author's own list of findings, which that section keeps from a reader (its cap of four real claims is
-  for a fix round's reader, not for this one). Have it follow each changed
-  symbol to its callers, beyond the design's own list. Observed once: with every gate green, two such
-  reviewers, one per repository, found 2 Major and 25 smaller defects, most of them in the records,
-  and one in a caller that the design's list of four had missed. Every reader's brief asks, beside each
+  for a fix round's reader, not for this one). Ask it to trace every changed
+  symbol to its callers, also to those the design never names. Observed once: with all gates green, a pair of
+  such reviewers (one for each repository) turned up 2 Major and 25 smaller defects, mostly in records,
+  one at a caller absent from the design's four. Every reader's brief asks, beside each
   severity, how likely the input is, and for the defect's one-line fix (note 2a of that file).
 - A code patch of 300 or more changed lines gets two independent blind readers instead, neither shown
   the other's findings and each given its own planted claim and its own lens, an emphasis and never a
@@ -211,11 +211,11 @@ of its 23 mutants, which showed one weak test and none of the three findings, so
 the second reader. The follow-up ran one reader, so two readers on fix rounds were not themselves tested:
 that part, with the schedule of the two reads and the one reviewer for a later fix, is chosen, as the 300 is.
 
-Do not adopt a change to a review prompt or checklist on a replay over the faults it was written from.
-Test it blind, on faults its author never saw, with judges who are not told which version wrote what.
-Check first that today's review misses enough of the test's faults for the bar to be reachable, and
-otherwise take larger changes, or faults it missed before. Observed once, in a project that uses the
+A replay over the faults that a reworked review prompt or checklist came from is no ground to adopt it.
+Try it blind on faults new to its author, with judges kept from knowing which version wrote what.
+First check that the present review lets enough of them slip for the bar to be in reach; else try bigger
+changes, or faults that got past it before. Observed once, in a project that uses the
 kit (2026-12): a replay credited a new checklist with 8 or 9 more of the 44 faults it was written
 from. On 10 faults its author had not seen, the review found 9 without it and the same 9 with it, with
-50 findings instead of 38, a third more tokens and half more time, and from 9 the bar of 3 more faults
-could not be reached.
+50 findings against 38, tokens up by a third and time by half; from 9, the bar of 3 extra faults was
+out of reach.

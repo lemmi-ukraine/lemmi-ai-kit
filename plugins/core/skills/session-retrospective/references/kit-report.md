@@ -9,8 +9,8 @@ once a person sends it, so it holds those findings and nothing else.
   a length: the first such report, from a consumer project, rebuilt all 20 of its statements
   because its split had cut them at 300 to 900 characters.
 - **Ids are stable:** `KR-01`, `KR-02` and on, in the order written; a revision keeps every id and
-  never renumbers, because the kit's learnings cite them. Every kit report starts at `KR-01`, so
-  outside its own file cite an item with its report's date (`<date> KR-07`).
+  never renumbers, because the kit's learnings cite them. Each report restarts at `KR-01`, so
+  from outside its file, cite the item by report date too (`<date> KR-07`).
 - **The build is the one the sessions ran,** named by the transcripts' plugin cache path (Phase 5,
   item 2), not the one installed today.
 - **Name no project, person, machine or session id;** write "the consuming project". Gate the file

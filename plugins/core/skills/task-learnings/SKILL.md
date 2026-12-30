@@ -32,7 +32,7 @@ Follow these steps in order at the close of every task and at each event above:
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
 is not yet a finding and may wait if the report names it; a finding already settled is appended
-now, and Step 5's rule that the append itself is never deferred stands. After a compaction during this run, read this file again before you go on.
+now, and Step 5's rule that the append itself is never deferred stands. Once a compaction hits this run, reread this page before continuing.
 
 ### Step 0: Measure the Task's Sessions (counts always, interaction entries gated)
 
@@ -410,14 +410,14 @@ Fifteen days later the identical defect blocked the pipeline again.
    than a fat store) — up to 100 entries the surfaced line is the enforcement. This is the capture-side twin of the
    consolidator's cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time
    said so.
-   **Above 100 entries (a starting value) ask as well, once:** while one store grew from 38 to 360 entries, the line was
-   printed in 13 sessions over 14 days and started no drain, because a drain waits for the operator's yes: the one plan
+   **Above 100 entries (a starting value) ask as well, once:** one store went from 38 entries to 360 as 13 sessions in
+   14 days printed the line, none starting a drain, since a drain waits for the operator's yes: the one plan
    written was never approved, and no session had asked in a question dialog. The session that talks to the operator puts
-   the drain to them as a decision, with its price in hours of session time and in minutes of their own (from the last
-   drain, else marked as a guess), and records the answer under its date in the same `.ai/ai-changelog.md`: a
-   `CONSOLIDATION` entry with `- **Drained:** 0 entries`, which no reader takes for a drain. While an answer younger than
-   7 days stands there, print the line and do not ask; a sub-agent or a headless run only prints it. A plan that waited
-   for approval is stale once the intake has grown, so the next drain starts from a fresh one.
+   the drain to them as a decision, naming its cost in the sessions' hours and in minutes of the operator's own (from the last
+   drain, else called a guess), and records the answer under its date in the same `.ai/ai-changelog.md`: a
+   `CONSOLIDATION` entry with `- **Drained:** 0 entries`, which no reader takes for a drain. While the answer there is under
+   7 days old, show the line but skip the question; a sub-agent or a headless run only prints it. A plan that waited
+   for approval is stale once the intake has grown: draw up a new one for the next drain.
    At the close say too, whether or not that line is due, how many of the store's lessons no commit holds
    ([§ The Store](references/learnings-format.md#the-store), Committing).
 5. **At a hand-off, the note's `Lessons:` line (hand-off contract v3) says what this session did

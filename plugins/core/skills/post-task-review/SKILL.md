@@ -5,7 +5,7 @@ metadata:
 description: >
   Comprehensive post-task review including code review, convention compliance, documentation
   impact analysis, and learnings extraction. Use at every completion event: a finished task of
-  any size, a session's own work after its last review (fixes, lessons, pushes, merges), a precondition stop, a gate report, a hand-off, at the weight review_weight.py prints.
+  any size, work a session added after its final review (fixes, lessons, pushes or merges), a precondition stop, a gate report, a hand-off, at the weight review_weight.py prints.
 ---
 
 # Post-Task Review — Comprehensive Completion Process
@@ -15,8 +15,8 @@ description: >
 Run this review at every completion event, whatever the task's size or kind, at the weight `scripts/review_weight.py` prints ([references/effort-weights.md](references/effort-weights.md) § 3):
 
 - A task of any size or kind is finished (code, a plan, an audit, a report, a migration)
-- A session has worked on after its last review (fixes, lessons, pushes, merges), which that review
-  does not cover (seen twice: one late review found 26 gaps in such work, 4 of them blocking)
+- A session worked on past its latest review (fixes, lessons, pushes or merges), and that part has
+  had no review (seen twice: one late review found 26 gaps in such work, 4 of them blocking)
 - A task stops at a precondition it could not meet
 - A gate report or a hand-off is about to be written; inside a workflow skill, the review runs as
   its own top-level step after that workflow ends, since a workflow skill is never invoked from
@@ -27,7 +27,7 @@ A close with no changed files still runs every step at the task's close, reading
 diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
-that counts for any step a gate left out. After a compaction during this review, read this file again before you go on.
+that counts for any step a gate left out. Once a compaction hits this review, reread this page before continuing.
 
 ## Review Pipeline
 
@@ -54,13 +54,13 @@ git grep -n --untracked "<symbol>" -- <source-roots>        # every reader, per 
 
 Then, for each dependent, record one of: *checked and unaffected* · *checked and updated* ·
 **UNKNOWN**. An entry you did not open is `UNKNOWN`, never "assumed fine". When the change alters
-what a signal means or when it is set, read each reader from the comment above its function down and
+what a signal means or when it is set, read each reader of it starting at its function's comment, and
 check that comment too: it can describe the old condition without naming the signal, and then a
 search for the signal does not list it (seen once: it stayed wrong while the README beside it was
 updated). Search the old wording as well; that finds only a comment that repeats it.
 
-**Logic that moved and should behave as before is run, not read.** List every public function on the
-changed path and give each the same inputs in its old source (`git show <base>:<path>`, run under its real
+**Logic that moved and should behave as before is run, not read.** Name all public functions on the
+changed path and feed each the same inputs in its old source (`git show <base>:<path>`, run under its real
 module name in a process of its own) and in the new one; compare answers, counters and log records, and
 prove the comparator on an equal pair and a planted difference. 49 route tests passed while a public
 function had stopped counting one kind of input. Report it even when no route reaches it: a later caller will.
@@ -191,8 +191,8 @@ the three commands above are the minimum.
    scoping finding is what exposes it** — when the correct fix requires a file the task excluded, say
    so and escalate; do not ship the best edit available inside the boundary and report it as the fix.
    (m) **A commit message, or a commit id in a record, is a prediction until the git state is final** — after any
-   rebase, amend, or restack re-read the message (a later rebase falsified two claims in one), and run
-   `git merge-base --is-ancestor <id> <pushed head>` for each id a record cites, in the repository it belongs to:
+   rebase, amend, or restack re-read the message (a later rebase falsified two claims in one), and check
+   each id that a record cites with `git merge-base --is-ancestor <id> <pushed head>`, in that id's repository:
    `git cat-file -e` still finds a reworded commit's old id, and one stood in two records. (n) **In a reply you
    requested, the aside can be the finding** — a cross-repo answer's parenthetical "do not confuse this with X"
    WAS the result, and was nearly missed because the reply was read against the question list instead of read
@@ -400,10 +400,10 @@ Present the review results using this structure. Fill in section 0 last and keep
 - Do NOT skip any step, even if the implementation seems perfect; only a light stop (effort-weights.md § 3) leaves Steps 0 to 8 to the task's close
 - **Section 0 exists, and comes first, because prose did not work.** Four surfaces were told on one
   day that this review is mandatory, and the operator's rate of *demanding* it did not move — 27
-  sessions before, 27 after. In a later window, with the inventory ninth and the close line last, the
-  review, the lessons or the close were still asked for by hand 29 times, in 23 of 92 sessions. Where a
-  workflow skill governs the task, report progress and the close against that skill's own step list,
-  each step checked against its record before you call the task finished. Three rules keep it honest:
+  sessions before, 27 after. In a later window, with the inventory ninth and the close line last, people
+  still typed requests for the review, the lessons or the close 29 times, across 23 of 92 sessions. Where a
+  workflow skill governs the task, take that skill's own list of steps for both progress and close, and
+  hold each step to its record before you call the task finished. Three rules keep it honest:
   **a "no" row with a reason is a valid result** and far better than a missing table; **"attempted,
   could not run" is its own state** — an environmental failure is neither a pass nor an open
   finding, so record it as blocked with the error, never silently omit the row; and **an informal
@@ -477,12 +477,12 @@ Present the review results using this structure. Fill in section 0 last and keep
   `tasks/` are trackable but routinely left untracked. `git ls-files --error-unmatch` is the durability
   test: run it on every referenced path before reporting completion; a green audit over a dirty tree is
   scope-limited and the report must say so. The real question is "would this reference resolve in a clone
-  of HEAD?" **Look the other way too, right before you present a gate:** search `.specs/` and `tasks/`
-  for the task's own slug and run-folder path (`git grep -n --untracked -F "<slug>"`, or
+  of HEAD?" **Look the other way too, right before you present a gate:** grep `.specs/` and `tasks/`
+  for this task's slug and its run folder's path (`git grep -n --untracked -F "<slug>"`, or
   `--symbol <slug>` for `review_core.py`; ignored folders by hand). Seen once, minutes after the gate's
   first search: a peer session's spec, which the session list did not show, called a figure unknown that
   this task then produced, and cited a file in an ignored folder. Tell its owner, do not edit it; cite a
-  figure by value, with its window and date, never by an ignored path.
+  figure's value with its window and date, not a path that git ignores.
 - **Doc-retirement gate** (step 7): before deleting any doc, enumerate its EXECUTABLE artifacts
   separately from its knowledge — grep it for fenced code blocks and "Reproduce" / "How to find" /
   query sections, and relocate each VERBATIM next to the step that needs it, not into a summary. A

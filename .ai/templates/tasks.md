@@ -60,10 +60,10 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 
 ## Task List
 
-<!-- "Files NOT to modify" names what has to stay as it is, and a whole file only when nothing in it may
-     change: a change that touches an entry is never a `detail`, it waits for the reviewer's agreement.
-     One whole-file entry, meant to keep a button's text and tracking, turned a one-line guard on that
-     button into a design change. -->
+<!-- List under "Files NOT to modify" what must stay unchanged, a whole file only if none of it may be
+     edited: touching a listed part is never a `detail`, so it waits for the reviewer to agree. One whole-file
+     entry, there to protect a button's wording and tracking, made a one-line guard on that button a
+     design change. -->
 
 ### Task 1: {Title}
 
@@ -71,7 +71,7 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 - **Depends on**: None
 - **Lane** (optional, only when the plan uses execution lanes): D (development) / T (tests)
 - **Files to modify**: `backend/app/...`
-- **Files NOT to modify**: `backend/app/...` ({what in it has to stay as it is})
+- **Files NOT to modify**: `backend/app/...` ({the part that must not change})
 - **Acceptance criteria**:
   - [ ] {Verifiable criterion 1}
   - [ ] {Verifiable criterion 2}
@@ -85,7 +85,7 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
 - **Depends on**: None / Task {N}
 - **Lane** (optional, only when the plan uses execution lanes): D (development) / T (tests)
 - **Files to modify**: `backend/app/...`
-- **Files NOT to modify**: `backend/app/...` ({what in it has to stay as it is})
+- **Files NOT to modify**: `backend/app/...` ({the part that must not change})
 - **Acceptance criteria**:
   - [ ] {Verifiable criterion 1}
   - [ ] {Verifiable criterion 2}

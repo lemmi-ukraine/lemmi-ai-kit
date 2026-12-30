@@ -88,9 +88,9 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   declares? One design named `rename(card, name)` for a dialog whose data held an id and a name but
   no card: the builder found it, and the repair was a change to the approved design.
 - Who reads this sentence? When a decision removes or rewords a claim that users see, does the plan
-  state the claim and every place that shows it, found by grepping its words in every repository of
-  the feature (templates, stubs, browser scripts, test fixtures), and list each hit as one to fix, or
-  as left with the reason? One decision named a single backend file: the claim stayed in the page's
+  name the claim and each place that shows it, grepped for its wording across all the repositories of
+  the feature (templates, stubs, browser scripts, test fixtures), and mark each hit to be fixed, or
+  kept with its reason? One decision named a single backend file: the claim stayed in the page's
   own template and in three test copies, and every check passed, because each read only the files the
   decision named.
 
@@ -328,8 +328,8 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   prove a contract on every new file, and three author passes and a fresh reader let it stand, though
   one compared with a fixed list of ten statements and the other ran one fixed set of statements over
   four tables it seeds itself, so neither could take the new shape. Before a plan relies on one, grep
-  those constants and run it once on a file of the new shape, or list the shapes it cannot take; an
-  exact count against a list that grows by wave needs one list per wave. Read a query that an
+  those constants and try it on a file in the new shape; list any shape it cannot handle. An exact count
+  on a list that each wave extends needs a list for each wave. Read a query that an
   exploring agent proposed against the approved definitions and limits before a design names it: of 28
   named unrun, one paired records by a rule of its own, one held another threshold and two broke the
   approved query limits. State the rule once in the design, list what the query lacks as additions,
@@ -360,8 +360,8 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   because it cost about 74 readers for one clean-up, so the plan changed the size of the read. Tell
   the approver any figure that speaks against the cheaper form.
 - **Reading cite-check.** It reads `path:line` citations from the repository root. The bare name of a
-  file below the root draws `ambiguous` (`missing-file` when git does not track it), and a second line
-  of the same file written without its path (`:220`) draws `bare-line`, so write the full path each
+  file below the root draws `ambiguous` (`missing-file` when git does not track it), and a follow-up
+  line number that carries no path (`:220`) draws `bare-line`, so write the full path each
   time: one task file drew 14 findings on its first run, 13 of them for these two. A line cited in
   prose is invisible to it (`CITE-CHECK NOT MEASURED` for a document with none it reads); an
   abbreviated path reads as resolved to a person and as missing to the checker. A plain citation

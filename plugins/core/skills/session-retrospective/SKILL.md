@@ -236,8 +236,8 @@ rule/skill/README bullet, date the promotion (changelog/`git log -S`) and report
 "covered since {date} — {N} occurrences AFTER {date}". Post-promotion occurrence count is the
 ONLY honest measure of whether the promotion worked — promotions are counted as relocations at
 drain time, never as improvements. Where a rule asks for certain words, count whether what follows
-them is true, not only whether they stand there: 154 of 176 reports opened as their rule asks, and
-14 of the 99 that said nothing was needed held a question, a warning or a step further down. A trap
+them is true, not only whether they stand there: 154 of 176 reports had the opening their rule asks
+for, yet 14 of the 99 announcing that nothing was needed went on to ask, warn or list a step. A trap
 recurring post-promotion at similar volume = the prose failed → the recommendation is an
 `Enforce-via:` escalation (lint/test/template/script at the failure seam), not a re-worded rule.
 This is what turns "93 promoted" into "which of the 93 changed anything".
@@ -293,7 +293,7 @@ preferences. Significantly more → re-check for false positives.
   you MUST report a *cause*, not an inventory line. First, for every skill you would call unused or
   retire, see that the zero is real: count the reads of its `SKILL.md` (`skillFiles` in
   `knowledgeUse.homeReads`: `Read` calls, shell reads and `git show` alike, and a read can also be a
-  review or an edit), and see whether the skill can list in that folder at all. In one window a skill
+  review or an edit), and find out whether sessions of that folder can list it. In one window a skill
   with no load had been read by path in 3 sessions, and 15 skills named in 21 sessions could not load,
   because the step that links them had never run. Then check, in order: (a) does its **name** carry a
   qualifier that reads as "not for you" — a model name, a tool name, a role — and does `stats.models`
@@ -365,7 +365,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
    corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
    `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
    `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote. A digest proves that the user was told something, never that they were not: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
+   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote. A digest can prove that something was said to the user, never its absence: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names
@@ -448,7 +448,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    (hook/lint/script). Meta-work self-exempts, because applying P1/P2 feels like *finishing the
    retrospective*: the 2026-08-02 session's highest-impact changes (a hook + two always-loaded rules)
    shipped with none of the three until an explicit end-of-session audit caught it.
-   **After a correction or an apply step, search every paper for what it overtook** (the report, the
+   **After you correct or apply, comb all papers for what that made stale** (the report, the
    rule text, any page, the records): each old figure, each "not done" sentence. A figure a rule cites
    comes from the final report, not from a draft. One report held 13 wrong or outdated places, several
    made by its own apply step, and one new rule a session count that the verification had corrected.
@@ -468,7 +468,7 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    "intake has {N} entries, last drain {D} days ago → run `/lemmi-ai-kit-core:learning-consolidator`".
 4. **If 4g settled a window-elapsed signal,** offer to run `hypothesis-validator` now — under the
    seam, offer `learning-consolidator` instead, whose Phase 2 runs it.
-5. Only then offer discussion of findings and the P3/P5 items; when a kit report was written, ask first, once: "May the kit report go to the kit's maintainers, and by which way?" Nothing is sent without a yes, so the default is the summary's "not sent yet".
+5. Only then offer discussion of findings and the P3/P5 items; when a kit report was written, ask first, once: "Should the report on the kit be sent to its maintainers, and how?" Nothing is sent without a yes, so the default is the summary's "not sent yet".
 
 On autonomous (model-initiated) runs, steps 1–4 under the seam ARE the behavior — no ask-menu.
 

@@ -44,15 +44,15 @@ command and writes that beside the commit ([effort-weights.md](effort-weights.md
 
 The agent that applied the fixes reads its own new wording as correct, and a second pass in the same
 context inherits that reading. A new agent has the source and the claims to check, not the author's
-memory of what each clause was meant to say. Its brief opens with a line that the brief is the whole
-task and that a relayed copy of the user's request is not addressed to the reader (observed once: a
+memory of what each clause was meant to say. Its brief starts by saying it is the whole job, and
+that the user's request, which may reach the reader relayed, is meant for another (observed once: a
 Workflow probe told only to reply "ok" followed that request instead).
 It carries at most four real claims, plus the
 planted one, so that the extra run stays short. The planted claim (a real claim with one fact
 changed, left unmarked) is the control: trust the reader's confirmations only if it rejected the
-planted claim, and treat a return that says nothing about it as unverified. Read each verdict against
-its own evidence line, not by its word (observed once: a reader wrote TRUE to the planted claim, and
-its evidence gave the true value). When the control came back confirmed, re-derive the reader's other
+planted claim, and treat a return that says nothing about it as unverified. Weigh a verdict by its
+evidence line, whatever its word (observed once: a reader wrote TRUE to the planted claim, and its
+evidence gave the true value). When the control came back confirmed, re-derive the reader's other
 confirmations yourself, and check its findings one by one instead of dropping them (all ten of that
 reader's findings held). Make the control false
 in every part, one fact changed, no consequence drawn from it and nothing else claimed, so that a
@@ -80,9 +80,9 @@ Print the number of files searched beside the hits, list each hit in unedited te
 line, and fix any other hit first. The search cannot see a key worded some other way, so it checks
 the rule above and does not replace it: keep the launching script outside those paths.
 
-Search the reviewed document for the plant's subject too (its symbol or phrase), and every input (the
-brief, its list of old claims to sweep for, the diff, the real claims of the same batch) for the
-plant's value, terms and wording. A hit outside the plant's own line means that a text speaks to the
+Search the reviewed document for the plant's subject too (its symbol or phrase), and each input (the
+brief with its sweep list of old claims, the diff, that batch's real claims) for the plant's value,
+words and phrasing. A hit outside the plant's own line means that a text speaks to the
 plant, and a plant that a text answers is refuted by comparing two texts, which does not show the
 reader opened the source: reword it or move it to another batch (observed once: a real claim beside
 the plant said the opposite). Choose a plant whose deciding line is in the source, whose subject the
@@ -104,9 +104,9 @@ claims stands.
   README and rule file that cites the changed place. A fix round's contradictions sit in text the
   diff does not show, so a reader given only the diff cannot find them (observed once: a review found
   blocking contradictions in skills that the change had not edited). State each rule in one place and
-  point to it from the others. Where a copy must stay (a second repository needs its own words), grep
-  every copy for the changed clause's subject before the round closes, and give the reader the list
-  of all copies: a fix changes only the copies its finding names, and one it does not name keeps the
+  point to it from the others. Where a copy has to remain (another repository wants its own wording),
+  grep all copies for the changed clause's topic before the round ends, and list them all for the
+  reader: a fix changes only the copies its finding names, and one it does not name keeps the
   old order (observed once: a rule written out in five places differed again for each of three readers
   in a row).
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
@@ -134,9 +134,9 @@ claims stands.
   `id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind`, `expect_tests` and `expect_message`.
   With another test runner, put each file back from a saved copy. A script that swaps the text back
   cannot undo a deletion, because an empty text matches everywhere, nor two mutants applied together
-  that share text (observed once each): give each mutant unchanged text on both sides of its change,
-  let no two that are applied together share any of it, and first apply and remove each one once, the
-  tree clean before and after.
+  that share text (observed once each): so anchor each mutant in untouched text before and after its
+  change, let mutants applied together share none of it, and first apply and undo each once, the tree
+  clean before and after.
 - **The saved mutants and plants run again at each new tip: first thing in a later round, and on the
   final tree after the fix pass's last edit to the code.** A later fix can move a symptom or put a
   filter in front of an older guard. Update the anchors, and cross any new dimension (a hook in the
@@ -212,7 +212,7 @@ matched, which a second message also fitted.
 When no test can run (the test environment will not start), run the gates that start no test (lint,
 types, test collection) and leave the proof of the tests ready: commit each test apart from its fix,
 the test first, mark both unverified, and write each owed run as a command with its expected result
-(which test fails, then the green run), for a later session to run unchanged. Where the finding was a
+(the red test, then the green run) that a later session runs as is. Where the finding was a
 missing test, the new test is the whole fix, and its red run is a mutant that puts the defect back.
 
 ### 2e. When every round finds one more input shape
@@ -241,12 +241,12 @@ odd shape before each run lets the run's numbers be used.
 ### 2f. A text that sessions will obey gets a reader who obeys it
 
 An order that nobody can carry out, a word that closes a matter the operator never heard of and a case
-that no rule covers are not false claims, so a claim reader does not see them. Beside that reader, a
-text that sessions will obey (a rules page, a skill, a brief) gets another, with a planted claim of its
-own, who acts as such a session. It walks the text on paper through commit, push, a stack, merge,
+that no rule covers are not false claims, so a claim reader does not see them. A text that sessions
+follow (rules, a skill, a brief) gets a second reader, with a planted claim of its own, who plays such
+a session. It walks the text on paper through commit, push, a stack, merge,
 release and the time after the merge, runs the quoted read-only commands on real history, and returns
-each place where it would slip as a scenario with a replacement text (observed once: 23 holes it rated
-Major, in a rules page that two plan reviews and three claim readers had passed; one was a command to
+each place where it would slip as a scenario with a replacement text (observed once: it rated 23 holes
+Major in a rules page that had passed three claim readers and two plan reviews; one was a command to
 list a merge's files that named none on five real merges).
 
 This adds a question, not a round. A document gets at most two rounds, with two different questions:
@@ -255,9 +255,9 @@ copies. Later rounds mostly find the copies the last fix left behind (observed i
 rounds beyond the second, in 3 sessions and about 2 h 10 min). When the second round finds only
 Minors, fix them, re-derive each by command, and say in the report that nobody else read those fixes;
 when it still finds a Major or worse, stop and hand the operator the open findings, and start a third
-round only on their word ([effort-weights.md](effort-weights.md), section 1, step 7). The limit has a
-price (there it would have let at least three Majors through), so give the second reader a new
-question, not the first one again. Plan-critic's two runs, section 4's limit for outward texts and the
+round only on their word ([effort-weights.md](effort-weights.md), section 1, step 7). The limit costs:
+there, at least three Majors would have passed it, so give the second reader a new question, not the
+first again. Plan-critic's two runs, section 4's limit for outward texts and the
 consolidation critic's fidelity read (a promoted paragraph passes only when its read lists no changed
 claim) stay as they are.
 
@@ -268,7 +268,7 @@ dearest, and fix what each one finds before you start the next:
 
 1. lint and format;
 2. each claim in the change's documents and in its commit message, against the code, by command; a
-   claim that a test or a manual case covers the change, against that test's assertions or that case's
+   claim of coverage, by a test or by a manual case, against that test's assertions or that case's
    steps, with a gap named as a gap and a run that has given no verdict called planned, never a check
    (observed once: the messages of 4 of 23 fix commits claimed more coverage than there was, and a
    fresh reader who got the messages as claims found them; the next reader found a fifth such claim, in
@@ -308,13 +308,13 @@ references).
 3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
    claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
    command produced them. The reader of a pull-request body is also asked what the text leaves out, such
-   as a commit that no review has read. The reader of a runbook also gets its evidence files and the
-   approved cases, and is asked for each step that destroys data (and whether the parts agree on when it runs), each
+   as a commit that no review has read. A runbook's reader also gets the cases as approved and its
+   proof files, and is asked for each step that destroys data (and whether the parts agree on when it runs), each
    approved precondition the runbook restates, each command that, as it expands where the runbook runs
    it (the folder, the `.env` read there, a pipe escaped for a table), differs from the line that was
    proved, each check that would also pass on the wrong settings, and each alternative branch, walked
-   against what the tool expects (observed once: 19 gaps in a runbook of about 120 claims and 37
-   command lines, written from proved lines; none was in the blocks copied byte for byte, and one was a
+   against what the tool expects (observed once: 19 gaps in a runbook of 37 command lines and some
+   120 claims, written from proved lines; none was in the blocks copied byte for byte, and one was a
    re-seed that also deletes real rows).
 4. A second round runs only when the first found a Major or worse. For an outward text this replaces
    section 2's re-review: after a first round that found only Minors, the author re-derives by command
@@ -330,5 +330,5 @@ references).
    (observed once, over 17 drafts: none claimed a check that had not run, and the lists caught two
    errors in the coordinator's own notes). After the last push to the branch, read each draft again
    against that push and the checks the host really runs, because either can make a sentence false.
-   Before anything is created, search the drafts for local paths, session names, key shapes, an
-   attribution line the project bars and unresolved cross-reference markers.
+   Before anything is created, scan the drafts for machine paths, names of sessions, key-like
+   strings, a barred attribution line and cross-reference markers left unresolved.

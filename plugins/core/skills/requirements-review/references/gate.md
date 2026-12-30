@@ -16,7 +16,7 @@ Once structure mode exits 0, stop and send one message:
    Each line gives the id and severity, then the anchor (the quote and its source, or where the
    statement belongs), then the question.
 4. How to decide, with three ways out for each finding: settle it now (with your `Proposal`, when
-   it has one, or an answer of their own), send it to its owner as a question, or drop it. The first
+   it has one, or an answer of their own), send its owner a question about it, or drop it. The first
    two are `approve`, the last `decline`, written after `Decision:` or told to you by id in a
    message; `Rewrite` replaces the wording, `Note` adds a line, `Private note` stays in the
    report. To change a severity, a destination or an addressee, they edit the field and add a line
@@ -39,8 +39,8 @@ written now, from what they said: the one case in which `Answer` does not wait f
 ([report-format.md](report-format.md), The person's fields and the open state). `Rewrite` tells the
 owner what was decided and asks them to object if it is wrong: the export never carries `Answer`, so
 without the `Rewrite` it asks a question that is already settled. `Answer` says who decided and when,
-and keeps what the person stated apart from a suggestion of yours that they only did not object to,
-so that a default is not read later as their decision. The verdict still counts a settled blocker:
+and separates the person's own statements from a suggestion of yours that they merely let stand,
+so that no one later takes a default for their decision. The verdict still counts a settled blocker:
 say so beside the quoted `verdict` line. A question for the `developer` that the code already
 answers is `decline`, with the answer in `Private note`. In one review of 20 findings the person
 settled 15 at the stop, sent one on as an open question and dropped four.

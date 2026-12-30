@@ -149,8 +149,8 @@ Sort every change into one kind before the work goes on:
 **Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
 "Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
 logged too low goes on without the agreement it needed, while one logged too high costs only a
-question. Give each change that touches such an id a row of its own; a row that bundles several
-changes takes the kind of its highest item. One `detail` row of six loose ends, judged by its gist,
+question. Give each change that touches such an id a row of its own; a row holding several
+changes takes its most serious one's kind. One `detail` row of six loose ends, judged by its gist,
 hid two that needed the reviewer: how an AC is checked, and a stop rule an NFR bounds. A row whose
 Updated cell names a spec document (spec, design, tasks, test plan) is
 `design` or `scope`, never `detail`, and each document it names carries a
@@ -181,16 +181,16 @@ Agreed cell records the reviewer's answer as an event:
 | `delegated (<ruling, date>)` | a `design` change in a class of decisions the reviewer delegated: it goes ahead as "stated, work continues", and it is not the reviewer's agreement |
 | empty | the reviewer has not answered yet and no delegation covers the change: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
 
-**Refute a row's facts before a person reads it,** because the person agrees to the sentence, not to
-a check behind it. Before a change row, the answer to a question or a request to approve a change goes
-to them, have a fresh reader try to refute its facts, not its taste, and name what it leaves out, such
+**Refute a row's facts before a person reads it,** because a person approves the words, not any
+check behind them. Before a change row, the answer to a question or a request to approve a change goes
+to them, let a new reader attack its facts (taste aside) and list what it omits, such
 as a commit no review has read; cite the file or command beside each precedent, lifetime and
 mechanism it rests on; and read the repository that holds an "unknown" before you write the word. In
 one round of six rows and a question, such readers corrected a fact in five of the seven: a
 precedent, a lifetime, an "unknown" that a checkout in the workspace answered, a cause and a
 premise. A commit message slips the same way (one subject put behind a flag what the spec's scope
-sentence leaves outside it): write the subject last and check each of its noun phrases against those
-sentences before the first push, because after it only an amend and a forced push correct it.
+sentence leaves outside it): compose the subject last of all; test its noun phrases against those
+sentences, one by one, ahead of the first push, since later a fix needs an amend and a forced push.
 
 **A delegation is never an agreement.** When the reviewer delegates a class of decisions, record
 it in the decision or question row it answers: their words quoted, the date, the decision and its
@@ -216,9 +216,9 @@ Each of these left an approved spec saying something false while every checker p
   applying, change the condition table that owns a changed case in the same edit, and rebuild each
   CH row's Updated cell from a grep of `Changed after approval: CH-nn` across the documents, not from
   the apply's list.
-- **When a row changes a default, a rule or a defined term,** sweep the whole spec folder before you
+- **When a row alters a rule, a default or a term's meaning,** sweep the whole spec folder before you
   write the markers, not only the documents the decision names: for the symbol and the term itself,
-  for every old wording (tasks and test cases restate design text in their own words), and for each
+  for every old wording (tasks and test cases put design text in words of their own), and for each
   requirement that speaks of all, both or any of the term (In Scope lines, ACs, NFRs). The row's Updated cell
   lists each marked document, and each such requirement as revisited or as unchanged with the reason:
   a document named for one passage hides its others. Walk a new trigger to its end state on success,
@@ -232,8 +232,8 @@ Each of these left an approved spec saying something false while every checker p
   compare your brief's wording with the design before dispatch, because each editor copies its
   paraphrase, and give them the facts as they stand after the last code commit, or check those facts
   again at the end. Three editors accounted for each of 264 grep hits, and two such readers still
-  returned 30 overlapping findings, 7 of them major, over six documents, because the accounting
-  asked only whether each hit was handled.
+  returned 30 overlapping findings, 7 of them major, over six documents, as accounting only
+  checked that hits were dealt with.
 - **Before editing a passage under a marker,** search the overview and the Deviations Log for every
   id that names that passage and reconcile them all in the one edit: an edit for one change can
   re-assert an earlier ruling's superseded wording.
@@ -320,7 +320,7 @@ the two drafters listed 24 and 19 defects with `path:line` evidence in a design 
 plan-critic self-review runs, and five became `design` changes for the operator. Give each drafting
 brief, the reconciling one included, a return field for the defects it finds in the spec
 (`specDefects`), and bar it from editing the design: in another task three such returns held 22
-distinct defects that four review runs had missed, an open redirect among them. So expect `design`
+distinct defects, missed by four review runs, an open redirect among them. So expect `design`
 changes at the tasks gate, plan one decision round with the operator after the two drafts, and set
 the build's estimate after that round, not before it.
 

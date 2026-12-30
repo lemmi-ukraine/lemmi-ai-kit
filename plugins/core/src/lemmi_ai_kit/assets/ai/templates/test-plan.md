@@ -115,8 +115,8 @@ the project's testing conventions. Requirements that fall into a banned category
 
 **Exit** — verification is complete when:
 - [ ] Every case at every level passes
-- [ ] The Traceability Matrix says so: at each pull request's gate, the rows whose cases ran got their
-      Status from that gate's records, and no status line elsewhere still lists such a case as waiting
+- [ ] The Traceability Matrix shows it: each pull request's gate has set the Status of the rows it ran,
+      from its own records, and no other status line still shows one of those cases as pending
 - [ ] Every `NFR-` has its method satisfied (test green, metric emitting, or checklist signed)
 - [ ] Non-coverage rows are unchanged, or changes are approved
 - [ ] {any project-specific gate — lint, type check, coverage floor}
@@ -124,9 +124,9 @@ the project's testing conventions. Requirements that fall into a banned category
 ## Traceability Matrix
 
 <!-- Generated from the case list, not maintained by hand alongside it. A requirement mapped to a
-     case that never ran is the appearance of coverage without the substance. The Status column is set
-     at each pull request's gate, not at the end: one matrix still said `Planned` in all 64 rows after
-     six gates and 127 passed cases, which reads as "nothing tested". -->
+     case that never ran is the appearance of coverage without the substance. Set Status at every
+     pull request's gate rather than at the end: one matrix showed all 64 rows `Planned` after six gates
+     with 127 cases passed, which looks like "nothing tested". -->
 
 | Requirement | Cases | Level | Method | Status |
 |-------------|-------|-------|--------|--------|

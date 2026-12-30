@@ -105,7 +105,7 @@ Skip this step for Small tasks, all but the last row of the table.
 
 Read each sentence of a product request as a claim and check it, in the code or on data, before an
 acceptance scenario rests on it. Put a false one in the Problem Statement with how it was found (read
-in the code, or measured), and ask the requester only what the code cannot answer. One request held
+in the code, or measured), and put to the requester only what the code leaves open. One request held
 three false premises; two waves of read-only scouts, whose return had a required `premise_problems`
 field (what in their brief did not hold), brought back 36 and 32.
 
@@ -118,7 +118,7 @@ Ask at most **2 clarifying questions** to the user when **any** of these trigger
 | An existing interface is touched and backward compatibility is unclear | "update endpoint X" — must existing consumers keep working? |
 | A scope or ownership assumption is being made | placing work in feature Y without confirmation |
 | The request names a sample, population or case set, and the work would go beyond it | the request names 11 cases to validate on; the plan adds 5 more |
-| A fix would switch off, delete or reset something the person uses | what do they want to keep? Ask it in one line before any plan of that fix, and plan the fixes it does not touch at once, each as the smallest change for new cases: of seven fixes planned in full before that question, two were dropped, four cut down and one built as planned |
+| A fix would switch off, delete or reset something the person uses | what do they want to keep? Ask it in one line before any plan of that fix, and meanwhile plan the fixes it has no bearing on, each the least change that serves new cases: of seven fixes fully planned ahead of the question, two were dropped, four shrunk and one built as planned |
 
 Cap: ask the 2 most architecture-impacting questions if more triggers apply, the last row's always among them.
 
@@ -171,7 +171,7 @@ Create four documents, with a user approval gate after each. Requirements and de
 sequential. **Tasks and the verification plan are authored in parallel** — both derive from the
 same approved design, and neither is an input to the other until they are reconciled at the end.
 
-**Before a stage of several review rounds, or a build the person waits for, say its plan:** the rounds you expect, the finish time of the next gate and of the whole spec or build, not of the next wave (from a measured run like it, else called a guess), the point where it can stop (the mandated reviews are done, the mechanical checks pass and a round finds only Minors) with what stopping there gives up, and the heaviest optional parts with the time each would save. Repeat the finish time with each status, and offer the stop when you reach it. In two specs the person had to ask how long it would take, and in a third they asked twice for more speed, the second time after two parts had been cut.
+**Before a stage of several review rounds, or a build the person waits for, say its plan:** the rounds you expect, the finish time of the next gate and of the whole spec or build, not of the next wave (from a measured run like it, else called a guess), the point where it can stop (required reviews done, scripted checks green, a round turning up Minors alone), what stopping there forgoes, and the costliest optional parts with the time each would free. Repeat the finish time with each status, and offer the stop when you reach it. In two specs the person had to ask how long it would take, and in a third they asked for more speed twice, the second ask following the cut of two parts.
 
 1. **Requirements**: Create `.specs/{task-name}/requirements.md`
    - Use `.ai/templates/requirements.md` as the starting template
@@ -202,14 +202,14 @@ same approved design, and neither is an input to the other until they are reconc
    - **Name in each task who reads what it changes: the route, the answer, the folder of tools.**
      Stubbing a route breaks the tests that drive it, and a new member of an answer breaks every
      test that pins the exact member list, so the task lists each such test with what it keeps (moved
-     and marked as waiting for the real route, updated in the same change, or retired). Search the
-     contract tests for "exactly" and for the member list.
-   - **A task that copies a tool tree into a tracked place is tried out before the gate:** grep the
-     copied code for what it reads and writes (`open`, `read_text`, path constants), run the copy once
-     in a temporary folder and `git check-ignore` on its output folders, then add the missing files,
-     the ignore file and each path fix to the task's Files lines. Five review rounds of one plan missed
-     a README the copied selftest reads, an absolute path, unignored output folders and a script that
-     three other tasks had to extend; only opening the files showed them.
+     and marked as waiting for the real route, updated in the same change, or retired). The contract
+     tests show them: grep them for "exactly" and for the member names.
+   - **Before the gate, try out every task that copies a tool folder to a tracked place:** search the
+     code to copy for each path it reads or writes (`open`, `read_text`, path constants), run one copy in
+     a temporary directory and `git check-ignore` its output folders, and list on the task's Files lines
+     what was missing: files, ignore rules, path fixes. Five review rounds of one plan overlooked a README
+     read by the copied selftest, a hard-coded path, output folders left unignored and a script that three
+     more tasks had to extend; only opening the files showed them.
    - **Any post-review amendment re-opens the completeness dimension:** plan-critic's "every adopted
      item → a task" check passed *when it ran*, and nobody re-runs it for what prose adopts later.
      Seen together: a rider with **no implementing task**, and a measurement contract promising a
@@ -244,7 +244,7 @@ changes). Say so explicitly rather than silently omitting it.
 
 ## Stage Approval Protocol
 
-**Ask in the person's words, not the process's.** Name each document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes starts, and keep spec words and ids in the report below the question. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
+**Ask in the person's words, not the process's.** Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
 
 Every STOP gate in the pipeline above expects one of four responses from the user:
 
@@ -253,9 +253,9 @@ Every STOP gate in the pipeline above expects one of four responses from the use
 | Explicit approval of the documents shown ("approved", "looks good", "proceed") | Record it in `overview.md` as a dated event naming who approved, give the decisions of this gate the same event, then advance to the next stage; a "proceed" is never the pick of an open `Q-` question, so ask each one in the dialog and record only the explicit pick |
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
 | Silence or ambiguous response | Ask again, in the words above, whether they approve or want changes |
-| The gate handed over ("decide it without me") | With the Orchestration pack, a panel that is given the code, not only the documents. First gate: plan-critic's run 2 reader with its planted false claim (a fresh reader for a Medium spec too), then three judges (product, engineering, adversary) and an arbiter; each later gate: that reader as the challenger, and one judge. With Core alone, that one reader gets the code and you decide on its findings. In one spec the two panels cost 1.7M and 0.9M sub-agent tokens, and the smaller still found four Majors the author and both drafters had missed. Record an answer as `decided <date>` and an approval as `approved <date>`, both `by the panel on <who>'s delegation` (with Core alone `by the session on <who>'s delegation`), never as the user's own |
+| The gate handed over ("decide it without me") | With the Orchestration pack, a panel that is given the code, not only the documents. First gate: plan-critic's run 2 reader with its planted false claim (a fresh reader for a Medium spec too), then 3 judges (product, engineering, adversary) plus an arbiter; each later gate: that reader as the challenger, and one judge. With Core alone, that one reader gets the code and you decide on its findings. In one spec the two panels cost 1.7M and 0.9M sub-agent tokens, and even the smaller one caught four Majors missed by the author and both of the drafters. Record an answer as `decided <date>` and an approval as `approved <date>`, both `by the panel on <who>'s delegation` (with Core alone `by the session on <who>'s delegation`), never as the user's own |
 
-**Read the free text of every dialog answer before going on.** Four such answers in two specs changed the scope or a rule: log each as a revision of the document shown, or, when it changes an approved one, as a `design` or `scope` row ([the three kinds](references/overview-and-changes.md#the-three-kinds)), agreed by that answer. An option left unticked is an open question: ask once more with concrete alternatives, and neither drop nor apply it. Ask in the dialog from the first stop, at most three questions at a time (a long message of numbered questions was not read as questions), and offer the simplest path as an option, with its measured cost, so that a counter-question is not the only way to ask for it.
+**Read the free text of every dialog answer before going on.** Four such answers in two specs changed the scope or a rule: log each as a revision of the document shown, or, when it changes an approved one, as a `design` or `scope` row ([the three kinds](references/overview-and-changes.md#the-three-kinds)), agreed by that answer. An option left unticked is an open question: ask once more with concrete alternatives, and neither drop nor apply it. Use the dialog from the first stop, no more than three questions per go (a long message of numbered questions was not read as questions), and list the simplest path, with its measured cost, among the options, so nobody must counter with a question to get it.
 
 ### Review Cycle
 

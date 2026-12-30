@@ -133,8 +133,8 @@ Watch for these specifically:
 - **Remedies**, not just diagnoses. A correct problem statement with an incomplete fix is worse
   than none: it stops the next reader from looking further.
 - **A new "do not"** — read it literally against each command that the skills the project mandates
-  run (`task-learnings`, `post-task-review`, `branch-switch`), and name the forms that stay allowed in
-  the rule itself. One rule worded from a guard's refusals ("no write of a learnings file from a shell
+  run (`task-learnings`, `post-task-review`, `branch-switch`), and have the rule itself say which forms
+  stay allowed. One rule worded from a guard's refusals ("no write of a learnings file from a shell
   call") forbade the `learnings-file` command that `task-learnings` Step 5 requires, and `git stash` or
   `git checkout` over the store; the recommendation, the coordinator and the lints had all passed it.
 
@@ -233,9 +233,9 @@ its siblings. Grep the *old* claim, not the new one — the stale copy is what y
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from. A section the batch moves or renames is
-an old claim too: search the installed plugins' skills for its heading and its file first, because a
-skill may read or edit it there, leave a pointer that covers both, and record the plugin's wording as
-a change for the plugin (a moved pipeline diagram left two skills naming the old file).
+an old claim as well. First search each installed plugin's skills for the section's heading or file,
+since one may read or edit it in place; leave a pointer that serves both, and log the plugin's outdated wording
+as a change the plugin needs (a moved pipeline diagram left two skills naming the old file).
 
 Turn each rule the batch promotes on the batch's own output, because promoting a rule primes its
 author to see the pattern in the corpus under review and not in the text just written. A rule that

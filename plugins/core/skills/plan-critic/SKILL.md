@@ -97,9 +97,9 @@ author's own fix round:
   dropped test step among them, and several more were times and labels the fixes had made stale.
 - **A decision record:** a reader argues against the recommendation, checks every cell of the
   comparison against the option files and names each premise nobody tested, because confirmed facts do
-  not test the reasoning that joins them. In one record the facts held (14 of 15 claims), and this
-  reader still found about twenty false or unsupported statements and an option at least as strong
-  as the recommended one on the record's own criteria.
+  not test the reasoning that joins them. One record's facts held (14 of 15 claims), yet this
+  reader turned up some twenty statements, false or unsupported, and an option as good as the
+  recommended one or better on the record's own criteria.
 
 ---
 
@@ -242,9 +242,9 @@ citation resolves, never that it supports the claim.
 
 A `- Flag:` on a task says that the sentence or table row names, in backticks, something its cited lines do not hold,
 so that task is read first. It is no finding, and a name the plan proposes or a tool's name draws one as a matter of
-course. Give a citation its own sentence that names only what its lines show, describe proposed code in a sentence
-without a citation, and never drop a citation or trade a precise name for a vaguer one to clear a flag (one plan lost
-a rule's citation and a tool's name that way).
+course. Put each citation in a sentence of its own that claims nothing beyond those lines, keep proposed code in a
+sentence that cites nothing, and never clear a flag by dropping a citation or blurring a precise name (one plan lost a
+rule's citation and a tool's name that way).
 
 A path in a table cell with "(line N)" in the prose is a form the check does not read. A document with only that
 form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
@@ -314,12 +314,12 @@ Each question must produce either a confident answer or a finding:
      claim is not wrong; it is untested, and it is doing structural work either way.
    - Ask separately: **what has already shipped against this problem, and was its effect measured?**
      Answered from `git log`/`git grep`, never from a status column — a board row was measured still
-     reading `TODO` a month after its work shipped. An empty `git log -S"<string>"` for a string that
-     stands at HEAD means "not found by this form", not "never added": it skips merge commits, and a
-     line written while a merge conflict was resolved is in no other commit. Rerun it with
-     `--first-parent <integration branch>`, which finds the merge that brought it in, and with
-     `--all -m`, which adds the author's commits and the merges of every other branch (`--all` alone
-     still skips merges), and name the forms you ran beside a "no prior work" claim. Unmeasured prior
+     reading `TODO` a month after its work shipped. When `git log -S"<string>"` prints nothing for a
+     string that HEAD holds, only this form has missed it, no proof that nobody added it: it skips merge
+     commits, and a line typed while a conflict was resolved exists in no other commit. Run it again as
+     `--first-parent <integration branch>` to reach the merge it arrived through, and as `--all -m` to
+     take in the author's commits and other branches' merges (plain `--all` still skips merges); beside a
+     "no prior work" claim, name the forms you ran. Unmeasured prior
      work is its own deliverable, usually the cheapest one, and sometimes it makes the rest unnecessary.
    - **Grep `tasks/` and `.specs/` for prior work on the same defect, by the defect's own symbols.**
      A hypothesis the *operator* supplied survived an entire analysis unchallenged because nobody

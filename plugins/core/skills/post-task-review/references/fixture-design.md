@@ -47,12 +47,12 @@ control and no resembling negative one.**
 > instruments. This one had been corrupting the retrospective's evidence base for an unknown number
 > of runs while reporting success.
 
-A text checker's clean fixture carries the shapes real text has: a link, a code span, a table. A check
+Whatever real text holds (links, code spans, tables) belongs in a text checker's clean fixture. A check
 for drive-letter paths, `[A-Za-z]:[\\/]`, passed a probe whose clean fixtures held no link, then refused
 the first real text that cited a URL, because the pattern also matches inside `https://` (seen once, in
-a project that uses the kit). With no letter allowed before it and no second slash after it,
-`(?<![A-Za-z])[A-Za-z]:(?:\\|/)(?!/)`, it lets the link pass and still finds a drive path with either
-slash. Run a new checker once on real input before its answer counts (section 16, the bullet on a new
+a project that uses the kit). Once a letter before it and a second slash after it are ruled out,
+`(?<![A-Za-z])[A-Za-z]:(?:\\|/)(?!/)`, the link passes and a drive path with either slash is still
+found. Run a new checker once on real input before its answer counts (section 16, the bullet on a new
 refusal), and keep what it got wrong as a fixture.
 
 **A positive must resemble the target too:** plant the defect on a line shaped like its real lines,
@@ -328,8 +328,8 @@ assert out.count(b"\r") - crlf_out == raw.count(b"\r") - crlf_in, "half of a CRL
 ```
 
 The last line sees what the one above it cannot. Seen once: a script that cut two CRLF files at the
-index of the anchor `\r\n## Heading` plus 1 kept the CR and dropped the LF, with every anchor matched
-once and a clean dry run.
+index of the anchor `\r\n## Heading` plus 1 left the CR and lost the LF, each anchor having hit once and
+the dry run passing.
 
 **The obvious repair is itself a trap.** `.replace("\r\n", "\n").replace("\n", "\r\n")` normalises
 the *whole file*, so a script written to change two strings rewrites every line — the whole-file

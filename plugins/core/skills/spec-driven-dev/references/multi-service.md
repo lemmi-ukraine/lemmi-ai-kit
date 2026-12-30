@@ -452,9 +452,9 @@ nodes (C2 here):
   `none: <reason>` when no test is possible. A changed contract with no test, no mock and no reason
   is `no-contract-test`.
 - **A draft another team builds against.** When your approved spec changes a contract draft that has
-  left the team, send it to the same readers before they build, naming the routes it supersedes. The
-  consumer's merge gate is a contract test against the real producer, never against a fake of the
-  draft. In one case the note was never sent: all 8 calls of the consumer's adapter mismatched the
+  left the team, send it to those readers ahead of their build, listing the routes it replaces. The
+  consumer's merge is gated by a contract test against the actual producer, not against a fake of
+  the draft. In one case the note was never sent: all 8 calls of the consumer's adapter mismatched the
   built routes, and its 100 backend tests had run only against a fake of the old draft.
 
 ### Cross-service flows
@@ -566,9 +566,9 @@ requests are open. `## Streams`, one row per stream:
   value (`<repository>#<n>`), or `none`. Before a pull request exists, write a planned id
   `<repository>#<token>`, unique in the table, and correct it in a new spec commit when the real
   number exists. S3 starts once S1 is done; its pull request merges only after `orders#41`. A pull
-  request that is no row of this table makes the run "could not measure", so a wait on another
-  spec's pull request is written as a note under the table and in the entry criteria of the phase
-  that merges.
+  request this table lacks makes the run "could not measure", so a wait on a different
+  spec's pull request goes in a note below the table and among the merging phase's entry
+  criteria.
 - **Step** is a positive integer and the table's key: no two rows share one (`duplicate-id`).
   **Contract action** is `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or
   `none`. A `move` waits, directly or through other steps, for the `add` of that version, and a

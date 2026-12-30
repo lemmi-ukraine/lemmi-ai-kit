@@ -904,9 +904,9 @@ One drain shipped a symbol name into a README that the target branch had already
 only a post-promotion symbol sweep caught it.
 
 **A refusal by the client is a claim about tool behavior too, and it goes with the client's version.**
-Never promote "the harness refuses X" into a rule, and before any text says so, run the call on the
-current build: one window's 41 long sleeps all ran after 15 had been refused earlier in the same month,
-and a file name that one build refused 3 of 3 times was accepted by a later one.
+Never promote "the harness refuses X" into a rule, and before any text says so, try the call on the
+build in use: 15 long sleeps had been refused, yet later that month all 41 of one window ran, and a later
+build took a file name that an earlier one had refused 3 times out of 3.
 
 **An empty search proves an absence only for the files it read.** The Grep tool (ripgrep) leaves out
 what `.gitignore` and `.ignore` files list, and an explicit `glob` overrides them only for the paths it

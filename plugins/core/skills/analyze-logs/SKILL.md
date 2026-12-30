@@ -47,8 +47,8 @@ ultrathink
    join on a single field silently drops or double-counts records. Enumerate the candidate identity
    fields across the whole corpus first, then pick the resolution order and say what it is.
 9. **Keep secrets out of what you print.** A request URL, a header or a setting can hold a token, and
-   what a command prints stays in the session's transcript: print a URL without its query string, and
-   try the redaction on a harmless row first
+   what a command prints stays in the session's transcript: print a URL cut off at its `?`, and first
+   try the redaction on a harmless row
    ([gcp-query-templates.md](references/gcp-query-templates.md#rows-that-can-hold-a-secret)).
 
 ## Analysis Pipeline

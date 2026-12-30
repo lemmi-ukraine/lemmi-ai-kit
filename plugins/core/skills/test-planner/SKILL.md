@@ -274,10 +274,10 @@ derived, what an empty flag means, a column's type. Before you ask anyone, searc
 rule at a named revision, write the reading with its file, function and revision into the
 requirements or the design (a change after approval, with its `CH-` row in `overview.md`), add a claim
 that has a reviewer check it against the code, and cite that document in the case, never the code.
-Put to the owner, as one list, only what no code can settle: an edge instant, a unit, a denominator,
-a window. In one plan with 22 ungrounded cases, five readings came from the code this way, and two
+Put to the owner, as one list, only what code cannot decide: a unit, a cut-off moment, a window, a
+denominator. In one plan with 22 ungrounded cases, five readings came from the code this way, and two
 readers recomputed one case's six seeds from the cited function. Give each seed one reason for its
-result: one of the six hid which half of the rule it tested, so a mutant that drops a half can pass.
+result: one of the six blurred which half it tested, so a mutant dropping a half can pass.
 
 ### Can this case pass without proving anything?
 
@@ -296,8 +296,8 @@ Seven shapes to check for:
   run. A skip is not a pass; plan to count them.
 - **An absence check with no positive precondition.** "Nothing is sent" and "no error is raised"
   hold whenever nothing happens at all. Give the check a positive precondition: the handler's own
-  evidence that it ran. Where a precondition, or a task's criterion, states what a file says at a
-  commit, read the file at that commit and quote the line instead of carrying the design's wording:
+  evidence that it ran. If a precondition or a task's criterion claims what a file holds at some
+  commit, open that commit's copy and quote its line, not the design's phrasing of it:
   one fact, retold from research to design to task and case, named a component the file did not name,
   so the guard could never hold and the criterion was met before any change. Each retelling read as
   accurate, and a check that ids resolve cannot see it.
@@ -412,7 +412,7 @@ it runs in **both** directions once `tasks.md` exists:
    expands each range ("TC-01 to TC-14"), reads every form that defines an id (table row, heading,
    bullet) and prints how many ids it found defined and how many cited: a script that matched literal
    ids in table rows alone called 81 of 173 cases uncited and 12 cited ids undefined, both false. A
-   fresh reader recounts both, since a script that is blind in one direction fails quietly.
+   fresh reader recounts both, as a script blind on one side fails silently.
 2. **Every task's `Test requirements` field cites `TC-` ids.** That field already exists in the
    task template and holds free prose by default. Back-fill it with the ids that task must
    satisfy. Prose that names no case is not a test requirement.

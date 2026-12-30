@@ -25,10 +25,10 @@ after about 10.2M tokens.
   Start a few agents after the pilot and add one as each returns, never the whole wave at once,
   and keep the total under the starting value in `orchestrate`'s `references/limit-recovery.md`,
   which is a starting value and not a safe cap (a 6-agent wave of about 1.27 M tokens also died
-  that window; one window is shared with every live session on the account). With the first wave, by day
-  too, set a one-shot wake-up for five hours and a few minutes after this session's first call since the
-  last reset, write it into the checkpoint and delete it at the close: a stopped session can set nothing
-  any more, and the run then waits until someone types. Each one covers one stop, and a printed reset
+  that window; one window is shared with every live session on the account). With wave one, day or
+  night, schedule one wake-up some minutes past five hours from the session's first call after the latest
+  reset; put it in the checkpoint, remove it at the close: once stopped, a session sets nothing, and the
+  run sits until a person types. Each one covers one stop, and a printed reset
   goes first (the same file, "Set a wake-up with the first wave"). In a project whose rules say the
   usage window is not a gate, the width comes from the project's own wave rule. Either way the
   report states which rule sized each wave, with the usage reading and its age, or that there was
@@ -81,9 +81,9 @@ after about 10.2M tokens.
   `|` and `(` without quotes counted quoted text as commands.
 - **Read the digest's repetition list against the transcript before calling it friction:** ranged
   reads of a long file and mandated clock readings are compliance, not re-reads.
-- **A digest shows that the user was told something, never that they were not.** It prints a
+- **A digest proves the user was told a thing, never that they weren't.** It prints a
   `thinking` block, which can hold a short note the user saw, as its length alone, and a sub-agent's
-  block without even that: in one window 1,048 such notes of 90 to 482 characters stood so in 13 of 21
+  block without even that: in one window 1,048 such notes (90 to 482 characters) appeared that way in 13 of 21
   session digests, beside 1,450 printed messages, and the user probably saw such notes (not proven). Before a
   finding says "never told" or "nothing said so", search the session's own record with a script that
   prints a count, or the one note redacted, since nobody reads the raw file (`SKILL.md`,

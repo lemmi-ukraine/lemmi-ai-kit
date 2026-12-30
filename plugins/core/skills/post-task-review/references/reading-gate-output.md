@@ -89,9 +89,9 @@ three reviews followed before anyone read them.
 
 **A check in a second clone can judge the wrong commit.** Measured: the commits to check sat on the
 working clone's detached HEAD, so `git fetch <remote>` in the checking clone brought nothing (it
-fetches branches), and `git switch --detach <commit>` failed with its output sent to `/dev/null`.
-Two scripts then built, linted and tested the old head and exited 0. Only the log told: 143 tests
-where 151 were due, a format step that was given no file, and the script's own line that the commit
+fetches branches), and `git switch --detach <commit>` failed unseen, its output lost to `/dev/null`.
+Two later scripts built, linted and tested the previous head and exited 0. Only the log showed it: 143
+tests where 151 were due, a format step with no file, and the script's line saying the commit
 to check "is an ancestor: NO".
 
 > A check in another clone stops unless `git rev-parse HEAD` prints the commit it was asked for.
@@ -235,17 +235,18 @@ by a single known-positive/known-negative pair.
 
 ## 8. A red gate says nothing about your change until you know what the base shows
 
-**Measured.** A suite read `5 failed, 298 passed` on two layers of a change. Run alone on the
-unmodified base, the same five failed the same way: each starts the app as a child process, which
-did not answer its health check within 90 seconds on that host. The base also failed the same 7
+**Measured.** A suite read `5 failed, 298 passed` on two layers of a change. Run by
+themselves on the unmodified base, those five failed too, for one reason: each launches the app as a
+subprocess, which on that host did not answer its health check
+inside 90 seconds. The base also failed the same 7
 script tests as every layer, printed the same 5 type warnings, and its documentation gates held
 findings of their own. So "the suite is green" and "the gate is clean" could not be met literally.
 
 > Before you write either, run the named failing tests, or the gate, on the unmodified base (for a
 > layer of a stack, its own tip before the change). Run them alone: the five took 8 minutes, the
-> whole suite about 14, so do not rerun a suite to learn this. Record the failures by id, compare
-> tips by id or by the finding's text with line numbers, ages and commit ids taken out, and report
-> `pre-existing: N, new: M`. The criterion a change can meet is: no finding that its base did not
+> whole suite about 14, so do not rerun a suite to learn this. Note each failure's id. To compare
+> two tips, match those ids, or the finding texts once you strip line numbers, ages and commit ids;
+> report `pre-existing: N, new: M`. The criterion a change can meet is: no finding that its base did not
 > show.
 
 ---

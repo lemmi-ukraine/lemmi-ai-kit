@@ -25,8 +25,8 @@ somebody pulls it.
 The kit's repository is public: no step here needs a GitHub sign-in. The command above asks no
 credential helper, and `credential.interactive=false` keeps git from asking anybody else, an editor's
 `GIT_ASKPASS` program included (tried on Git 2.55; a Git too old for the setting ignores it). It fails
-where git would want a login. If it fails that way, stop and ask the user, because the repository would
-no longer be public.
+where git would want a login. If it fails that way, the repository has stopped being public: stop and
+ask the user.
 
 ## 2. Refresh, then list every install
 

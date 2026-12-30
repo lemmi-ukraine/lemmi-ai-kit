@@ -121,14 +121,14 @@ Classify what needs to be looked up:
   model exists is checked on **that model's own page**, never inferred from the index
 - **API behavior**: events, parameters, session config → fetch the **Guide** page
 - **SDK usage**: class names, method signatures → fetch the **SDK README**
-- **Model migration** (a model is retired or replaced): in the **deprecations** page, first open the
-  migration guide it links for the model (in the model's row, below the tables or in the text of the
-  announcement) and quote its parameter checklist; then the new model's own
-  page for limits and endpoints. A model page can be silent on the request parameters its model
+- **Model migration** (a model is retired or replaced): from the **deprecations** page, open the
+  migration guide it links for this model (in the model's row, under the tables or inside the
+  announcement), quote that guide's parameter list, then read the replacement's own page for its
+  limits and endpoints. A model page can be silent on the request parameters its model
   refuses: for one OpenAI model (2026-12-13), four readers of the model page, the deprecations page,
   other guides and the SDK types all answered "not stated" on `temperature`, and the rule to omit it
-  stood only in the guide that the deprecations page links. Give every reader the links that page
-  names, or have the reviewer follow them
+  stood only in the guide that the deprecations page links. So each reader gets that page's links,
+  or the reviewer follows them.
 - **Multiple aspects**: fetch 1–2 most relevant pages, not all of them
 
 ### Step 2 — Fetch the Source
