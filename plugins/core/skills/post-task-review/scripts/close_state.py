@@ -269,7 +269,8 @@ line `Prompt folders: …` of the repository's `AGENTS.md` names (one git ignore
 lines outside tests, only tests changed, or a size that could not be measured. The last line of the
 report that starts at the margin with `Verdict:`, `Waiting for:` or `Waived:`, outside a fenced
 block and an HTML comment, counts; a line below it that starts with `Verdict:` or `Waiting for:` once
-stripped, in a block or a comment too, makes the report no verdict. `Verdict: pass` counts when the
+stripped of spaces and Markdown signs (`**Verdict**:` too), in any letter case, in a block or a
+comment too, makes the report no verdict. `Verdict: pass` counts when the
 report is newer than every changed path and every file that `--paths` names itself, changed or not
 (for one that is gone, the folder it stood in); `Waived: "<words>" (<YYYY-MM-DD>)` counts and shows
 the words, unless they stand in `<` and `>`, as the page's form does. A report that is there counts
@@ -283,6 +284,9 @@ forms: in a block after a marker with words behind it or indented by four spaces
 for the script and not for Markdown; in a comment that opens in the middle of a line or after another
 on the same line; and in `<pre>`. A folder that git ignores whole and that a task path names whole
 is tried on the reader's list by its own name only, not by the files in it: name such a file itself.
+Where every task path names a file that never counts and nothing differs from the default branch, as
+after a push, the files are tried by the names given, and a folder is not: name the files in it, or
+give `--base`. Where the base is not known, such a folder makes the size "could not measure".
 One line stands below the size's:
 
     Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
@@ -2941,8 +2945,8 @@ def measured_size(
     needs (`reader_needs`): each place in the first row of the table that fits it, then the first
     one that cannot be measured, else the first "no change" that is `said`, else the sum. A place
     whose task paths name only files that never count asks git nothing for its size; the reader's
-    list is still tried on it (`named_size`), and where nothing differs from its base by hand it
-    is said as a counted place is."""
+    list is still tried on it (`named_size`), where nothing differs from its base by hand it is
+    said as a counted place is, and a folder among them whose base is not known cannot be measured."""
     seen: Seen = {}
     teams: Teams = {}
     lines = 0
@@ -3055,24 +3059,34 @@ def named_size(
     review_weight: ModuleType, place: Place, slug: str, looked: list[Path]
 ) -> Any:
     """What the reader's list is tried on in a place whose task paths name only files that never
-    count, where the size asks git nothing: what differs from its base when git can tell, else the
-    task paths as named (a test, a lock file or `.ai/review-rules.md` still shows its kind), tried
-    as `measure` tries them. Nothing for a place with no task path left."""
+    count, where the size asks git nothing: what differs from its base when git can tell. Where it
+    cannot, or where nothing differs and no base was given (the work is on the default branch), the
+    files as named (a test, a lock file or `.ai/review-rules.md` still shows its kind), tried as
+    `measure` tries them. A folder's name says nothing of the files in it: `Unmeasured` where git
+    cannot tell, and not tried where nothing differs. Nothing for a place with no task path left."""
     if not place.pathspecs:
         return review_weight.Size(False, 0, "", 0)
+    files = [path for path in place.paths if not os.path.isdir(place.folder / path)]
+    size = None
     try:
         base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
-        return review_weight.measure(place.folder, base, place.pathspecs)
+        size = review_weight.measure(place.folder, base, place.pathspecs)
+        if size.touched or place.given is not None:
+            return size
     except review_weight.Unmeasured:
-        tests = [path for path in place.paths if review_weight.TEST_FILE.search(path)]
-        tried = [
-            path
-            for path in place.paths
-            if path not in tests or not review_weight.TEST_FOLDER.search(path)
-        ]
-        return review_weight.Size(
-            False, 0, "", 0, True, place.paths, tried, bool(tests)
-        )
+        if files != place.paths:
+            raise
+    tests = [path for path in files if review_weight.TEST_FILE.search(path)]
+    tried = [
+        path
+        for path in files
+        if path not in tests or not review_weight.TEST_FOLDER.search(path)
+    ]
+    # No path that differs: the age of the report reads the task paths as given (`reader_needs`).
+    ignored = size.ignored if size else ()
+    return review_weight.Size(
+        False, 0, "", 0, size is None, (), tried, bool(tests), ignored
+    )
 
 
 def team_changes(
@@ -3252,8 +3266,9 @@ UNFILLED = re.compile(r"\s*<.*>\s*")
 OPEN = re.compile(r"Verdict: open - (.*\S.*)")
 WAITING = re.compile(r"Waiting for: (.*\S.*)")
 MARKS = ("Verdict:", "Waiting for:", "Waived:")
-# A line below the verdict that counts which, once stripped, starts so makes it no verdict.
-LATER_MARKS = ("Verdict:", "Waiting for:")
+# A line below the verdict that counts which starts so, behind spaces and Markdown signs and in any
+# letter case, makes it no verdict; `**Verdict**:`, whose bold ends before the colon, does too.
+LATER_MARKS = re.compile(r"(?:[\s*_#>+`-]|\d+\.)*(?:verdict|waiting for)[*_]*:", re.I)
 AT_THE_END = "write the verdict as the last line, at the start of a line"
 
 
@@ -3375,8 +3390,9 @@ def reader_state(
     """The `Reader:` line (none or one), the reason for `no` it brings, and the note `finished…`
     that stands first among the notes. The last line of the report outside a fenced block that
     starts at the margin with `Verdict:`, `Waiting for:` or `Waived:` counts (`unfenced`), unless a
-    line below it, in a block or a comment too, starts with `Verdict:` or `Waiting for:` once
-    stripped: then there is no verdict. A waiver counts only with words of a person, not the form's
+    line below it, in a block or a comment too, starts with `Verdict:` or `Waiting for:` in any
+    letter case once stripped of spaces and Markdown signs (`LATER_MARKS`): then there is no
+    verdict. A waiver counts only with words of a person, not the form's
     `<…>`, and a real day; a pass counts only when the report is newer than every changed file and
     every file `--paths` names. A report that is there counts where no reader is owed too; one that
     is no regular file is not read."""
@@ -3400,10 +3416,10 @@ def reader_state(
         (number, line) for number, line in unfenced(text) if line.startswith(MARKS)
     ]
     number, last = marks[-1] if marks else (0, "")
-    # A verdict below the one that counts, indented, in a block or in a comment, may be the later
-    # word of the same reader: which one stands is not known, so neither counts.
+    # A verdict below the one that counts, indented, marked up, in a block or in a comment, may be the
+    # later word of the same reader: which one stands is not known, so neither counts.
     below = text.splitlines()[number + 1 :]
-    if marks and any(line.strip().startswith(LATER_MARKS) for line in below):
+    if marks and any(LATER_MARKS.match(line) for line in below):
         return [f"Reader: no verdict in {shown}: {AT_THE_END}"], NO_PASS, "finished"
     waived = WAIVED.fullmatch(last)
     if waived and a_day(waived[2]) and not UNFILLED.fullmatch(waived[1]):
