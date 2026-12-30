@@ -1682,6 +1682,31 @@ def test_risk_paths_of_a_folder_with_its_own_ai_start_at_the_top_of_the_reposito
     ]
 
 
+def test_in_one_repository_each_file_brings_the_close_steps_of_its_own_kit_project(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path)
+    team(root, f"[settings]\n{step('apps', 'Do the root step.')}")
+    team(
+        root / "apps" / "web",
+        f"[settings]\n{step('src', 'Never.')}{step('apps/web/src', 'Do the web step.')}",
+    )
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    lines_into(root, "apps/web/src/a.py", 2)
+    commit(root)
+    web = said("apps/web/src/a.py", "Do the web step.")
+    assert close(root, "--paths", ".") == [UNREAD, web, "yes"]
+    lines_into(root, "apps/api/src/a.py", 2)
+    write(root / ".specs" / SLUG / "spec.md", "# Spec\n")  # the steps come with one too
+    commit(root)
+    assert close(root, "--paths", ".") == [
+        said("apps/api/src/a.py", "Do the root step."),
+        web,
+        "yes",
+    ]
+
+
 def test_a_link_and_another_repository_are_no_kit_project_of_the_place_that_holds_them(
     tmp_path: Path,
 ) -> None:
@@ -1716,13 +1741,14 @@ def test_a_settings_file_nested_too_deep_to_read_keeps_the_closing_line(
     assert found[-1] == "no"
 
 
+@pytest.mark.parametrize("kind", ["harmless", "spec"])
 def test_a_team_map_that_does_not_read_keeps_the_closing_line_of_a_service(
-    tmp_path: Path,
+    tmp_path: Path, kind: str
 ) -> None:
     ws = specs_team_layout(tmp_path)
     specs, orders = ws / "specs", ws / "orders"
     with_origin(orders, tmp_path)
-    changed(orders, "harmless")
+    changed(orders, kind)
     map_file = specs / ".ai" / "team-map.md"
     text = map_file.read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("|--"))

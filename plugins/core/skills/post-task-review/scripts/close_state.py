@@ -335,8 +335,8 @@ cannot tell where), `(small-tasks = reader, <whose>)`. The team's settings are n
 used makes `small-tasks` count as `full` until it is repaired.
 
 With `--finished`, with a spec or without, each `[[settings.close-steps]]` of the team's file whose
-`when` paths a changed file of that place matches prints its sentence right above the last line,
-each different line once (`project_steps` in `review_weight.py`):
+`when` paths a changed file of that kit project matches prints its sentence right above the last
+line, each different line once (`project_steps` in `review_weight.py`):
 
     Project step (<path> and <n> more): <do> Say what came of it.
 
@@ -3314,10 +3314,10 @@ def settings_lines(finish: Finished) -> Finished:
 
 def spec_place(
     place: Place, named: bool, slug: str, looked: Sequence[Path]
-) -> tuple[Path, list[str], str]:
+) -> tuple[Path, list[str], list[str], str]:
     """A place of a task with a spec, whose size is not measured, as `Finished.places` holds it:
-    its changed files from its top, for the project's own close steps; where they cannot be
-    measured, the task paths as given."""
+    its changed files from its top, for the project's own close steps, and its task paths; where
+    the files cannot be measured, the task paths as given stand for them."""
     import review_weight  # the neighbour in this folder, which Python searches first
 
     paths = list(place.paths)
@@ -3327,24 +3327,23 @@ def spec_place(
             paths = review_weight.measure(place.folder, base, place.pathspecs).paths
     except review_weight.Unmeasured:
         pass  # the task paths as given stand for the change
-    return place.folder, list(dict.fromkeys(paths)), f"{place.name}/" if named else ""
+    shown_as = f"{place.name}/" if named else ""
+    return place.folder, list(dict.fromkeys(paths)), place.paths, shown_as
 
 
 def project_step_lines(finish: Finished) -> list[str]:
-    """The project's own close steps (`close-steps` in the team's file of each place's kit
-    project) whose paths a changed file matches, each different line once, with or without a
-    spec. They run nothing and change no other line."""
+    """The project's own close steps (`close-steps` in the team's file) whose paths a changed file
+    of the same kit project matches, by the folder rule of the settings (`by_kit_project`), each
+    different line once, with or without a spec. They run nothing and change no other line."""
     if not finish.checked:
         return []
     import review_weight  # the neighbour in this folder, which Python searches first
 
     lines: list[str] = []
-    for folder, changed, shown_as in finish.places:
-        try:
-            project = kit_project(str(folder)) or str(folder)
-        except KitProjectUnknown:
-            project = str(folder)
-        lines += review_weight.project_steps(project, changed, shown_as)
+    for folder, changed, paths, shown_as in finish.places:
+        for each, files in by_kit_project(folder, changed, paths):
+            project = settings_project(each)
+            lines += review_weight.project_steps(project, files, shown_as)
     return list(map(one_line, dict.fromkeys(lines)))
 
 
