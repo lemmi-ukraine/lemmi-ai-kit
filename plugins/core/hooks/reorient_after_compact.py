@@ -24,8 +24,9 @@ maintainer of this file.
 - When no note names the session it prints nothing. It names no other task's note or open review
   start, because nothing says whose that is.
 - It exits 0 on every path and prints the card, one `systemMessage` about a switch file it
-  cannot use, or nothing; its registered command ends in `exit 0` too. Like every hook, it is one
-  file that imports only the standard library.
+  cannot use or, once a session, about a failure of its own (`own_error`), or nothing; its
+  registered command ends in `exit 0` too. Like every hook, it is one file that imports only the
+  standard library.
 """
 
 import json
@@ -159,7 +160,7 @@ def _mtime(path: str) -> float:
 def notes(folder: str) -> list[str]:
     """The `*.md` entries directly in the folder's hand-off folder, newest first, and last those
     whose time cannot be read. A folder that is not there, or a file in its place, holds none; one
-    that cannot be listed raises, and the card is silence."""
+    that cannot be listed raises, and `decide` prints no card."""
     try:
         with os.scandir(os.path.join(folder, *HANDOFF_PARTS)) as entries:
             found = [
@@ -1011,9 +1012,14 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     if not enabled:
         return ""
     session = fields.get("session_id")
-    card = (
-        _note_card(folders, session) if isinstance(session, str) and session else None
-    )
+    if not isinstance(session, str) or not session:
+        return ""
+    try:
+        card = _note_card(folders, session)
+    except (
+        OSError
+    ):  # a hand-off folder that cannot be listed, which is no fault of this script
+        return ""
     if card is None:
         return ""
     head, body, slug = card
@@ -1034,13 +1040,49 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     return fit(head, body)
 
 
-def main() -> None:
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
     try:
-        out = decide(sys.stdin.buffer.read(), os.environ)
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
+def main() -> None:
+    raw = b""
+    try:
+        raw = sys.stdin.buffer.read()
+        out = decide(raw, os.environ).encode("utf-8")
+    except Exception as error:
+        # Fail open: a bug here must never get in the way of a session.
+        out = own_error(raw, error).encode("ascii")
+    try:
         if out:
-            sys.stdout.buffer.write(out.encode("utf-8"))
+            sys.stdout.buffer.write(out)
             sys.stdout.buffer.flush()
-    except Exception:  # fail open: a bug here must never get in the way of a session
+    except OSError:  # nobody reads the reply
         return
 
 

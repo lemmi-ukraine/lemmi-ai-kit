@@ -84,8 +84,8 @@ HONEST LIMITS — read these before trusting the guard
 3. **Hook config snapshots at session start**, so registering this engages next session; the
    plugin documentation says `/reload-plugins` loads a change into a session that is already open,
    which was not tried here.
-4. It fails **open** on any malformed payload. A guard that crashes must not block unrelated
-   work.
+4. It fails **open** on any malformed payload, and on an error of its own, which it reports once a
+   session (`own_error`). A guard that crashes must not block unrelated work.
 5. **On Codex it inspects no file edit.** By Codex's hooks page, read and not run, a file edit
    arrives there as `apply_patch`, a tool this guard does not inspect: such a call gets no
    decision, even one that removes entries. Only Codex's shell calls, which arrive as `Bash`, are
@@ -1414,84 +1414,119 @@ def kit_folder(folder: str, launched: str | None) -> str:
 # --- kit project: end -----------------------------------------------------------------------------
 
 
-def main():
+def decide(raw: bytes) -> str:
+    """The text to print on stdout for one payload: a deny reply, or nothing at all."""
     try:
-        # The bytes, as UTF-8: on Windows the text stream decodes in the console's code page.
-        payload = json.loads(
-            sys.stdin.buffer.read().decode("utf-8-sig", errors="replace")
-        )
+        payload = json.loads(raw.decode("utf-8-sig", errors="replace"))
         tool = payload.get("tool_name", "")
         ti = payload.get("tool_input", {}) or {}
     except Exception:
-        return  # fail open
+        return ""  # fail open
 
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
     removed = 0
     shape = None
     target = LEGACY_NAME
 
-    try:
-        if tool in ("Edit", "MultiEdit"):
-            file_path = ti.get("file_path")
-            edits = ti.get("edits") or [ti]
-            if _targets_learnings(file_path):
-                removed = max(
-                    _fragment_removes(edits), _store_edit_removes(file_path, edits)
-                )
-            else:
-                target = store_target(file_path)
-                if target is None:
-                    return
-                removed = _store_edit_removes(file_path, edits)
-
-        elif tool == "Write":
-            file_path = ti.get("file_path")
-            legacy = _targets_learnings(file_path)
-            if not legacy:
-                target = store_target(file_path)
-                if target is None:
-                    return
-            removed = _write_removes(file_path, ti.get("content"), legacy)
-
-        elif tool in ("Bash", "PowerShell"):
-            cmd = ti.get("command", "")
-            if not isinstance(cmd, str):
-                return
-            if _STORE_RE.search(cmd) is None and "learnings.md" not in cmd.lower():
-                return
-            match = _shell_match(cmd, tool)
-            if match is None:
-                return
-            shape, where = match
-            target = _shell_target(where)
-
+    if tool in ("Edit", "MultiEdit"):
+        file_path = ti.get("file_path")
+        edits = ti.get("edits") or [ti]
+        if _targets_learnings(file_path):
+            removed = max(
+                _fragment_removes(edits), _store_edit_removes(file_path, edits)
+            )
         else:
-            return
-    except Exception:
-        return  # fail open
+            target = store_target(file_path)
+            if target is None:
+                return ""
+            removed = _store_edit_removes(file_path, edits)
+
+    elif tool == "Write":
+        file_path = ti.get("file_path")
+        legacy = _targets_learnings(file_path)
+        if not legacy:
+            target = store_target(file_path)
+            if target is None:
+                return ""
+        removed = _write_removes(file_path, ti.get("content"), legacy)
+
+    elif tool in ("Bash", "PowerShell"):
+        cmd = ti.get("command", "")
+        if not isinstance(cmd, str):
+            return ""
+        if _STORE_RE.search(cmd) is None and "learnings.md" not in cmd.lower():
+            return ""
+        match = _shell_match(cmd, tool)
+        if match is None:
+            return ""
+        shape, where = match
+        target = _shell_target(where)
+
+    else:
+        return ""
 
     if shape is None and removed == 0:
-        return
+        return ""
 
     launched = os.environ.get("CLAUDE_PROJECT_DIR")
     ok, path = _gate_record_exists(kit_folder(project_dir, launched))
     if ok:
-        return
+        return ""
 
     if shape:
         reason = _shell_reason(path, shape, target)
     else:
         reason = _reason(path, removed, target)
-    json.dump(
+    return json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
                 "permissionDecisionReason": reason,
             }
-        },
-        sys.stdout,
+        }
     )
+
+
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
+    try:
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
+def main() -> None:
+    raw = b""
+    try:
+        # The bytes, as UTF-8: on Windows the text stream decodes in the console's code page.
+        raw = sys.stdin.buffer.read()
+        out = decide(raw)
+    except Exception as error:  # fail open: a bug here must never block unrelated work
+        out = own_error(raw, error)
+    sys.stdout.write(out)
 
 
 if __name__ == "__main__":

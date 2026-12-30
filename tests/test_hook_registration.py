@@ -24,6 +24,9 @@ replaces it, through every shell the harness may use that exists on this machine
 - the script exists: its own stdout, its own exit code (a deny reply with 0, and an exit 2 with a
   message on stderr) and the bytes it read from stdin reach the harness unchanged, in every shell,
   and no marker is made;
+- a script that is there and fails, a fault planted inside each: the call goes on with exit 0, and one
+  `systemMessage` a session names the script, in the launcher's words for a missing one. The session
+  counter is the exception: it runs in the background and hands its child's output to nobody;
 - the launcher text holds no character a shell reads specially, each planted first;
 - PowerShell also gets the form the hooks reference says the harness writes into a PowerShell
   command, `${env:CLAUDE_PLUGIN_ROOT}`, which PowerShell resolves from the exported environment:
@@ -1787,6 +1790,176 @@ def test_a_present_script_that_replies_or_stays_quiet_is_handed_on_unchanged(
     assert (quiet.returncode, quiet.stdout) == (0, b""), quiet.stderr[-300:]
     assert runs.verdict_markers == []
     assert runs.after_verdict == runs.before
+
+
+# For each script that can speak: a function on the way to its answer, made to raise, and a call that
+# reaches it. The plant stands inside the script, so it fails where a defect of its own would.
+_PLANTED = "planted: a text of the call"
+_OWN_FAULTS: dict[str, tuple[str, dict[str, Any]]] = {
+    _DRAIN: (
+        "_shell_match",
+        {"tool_name": "Bash", "tool_input": {"command": "rm .ai/learnings.md"}},
+    ),
+    _PREFIX: (
+        "load_config",
+        {"tool_name": "Bash", "tool_input": {"command": "cd /x"}},
+    ),
+    _NUDGE: ("load_switch", {"source": "startup"}),
+    _REMIND: (
+        "is_memory_note",
+        {"tool_name": "Write", "tool_input": {"file_path": "/x/memory/n.md"}},
+    ),
+    _README_REMINDER: ("load_switch", {"prompt": "Rename it."}),
+    _COMPACT_CARD: ("load_switch", {"source": "compact"}),
+}
+
+
+def _failing_root(base: Path) -> Path:
+    """A plugin folder whose hook scripts are the real ones, each with its fault planted. The second
+    definition stands before the call of `main`, so it is the one that every caller gets."""
+    (base / "hooks").mkdir(parents=True)
+    for script, (function, _payload) in _OWN_FAULTS.items():
+        source = (_HOOKS_DIR / script).read_text(encoding="utf-8")
+        ending = '\n\nif __name__ == "__main__":\n    main()\n'
+        assert source.endswith(ending) and f"\ndef {function}(" in source, script
+        plant = f"\n\ndef {function}(*_: object) -> None:\n    raise KeyError({_PLANTED!r})\n"
+        (base / "hooks" / script).write_text(
+            source.removesuffix(ending) + plant + ending, encoding="utf-8", newline="\n"
+        )
+    return base
+
+
+def _fault_call(script: str, project: Path, session: str | None) -> bytes:
+    _function, payload = _OWN_FAULTS[script]
+    named = {} if session is None else {"session_id": session}
+    return json.dumps({**payload, **named, "cwd": str(project)}).encode("utf-8")
+
+
+def _run_failing(
+    script: Path, stdin: bytes, project: Path, tmpdir: Path
+) -> "subprocess.CompletedProcess[bytes]":
+    """The script started as the launcher starts it, by its path, without the cost of a shell and `uv`."""
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project), "TMPDIR": str(tmpdir)}
+    return subprocess.run(
+        [sys.executable, "-B", str(script)],
+        input=stdin,
+        capture_output=True,
+        env=env,
+        cwd=project,
+        timeout=60,
+        check=False,
+    )
+
+
+def _launchers_words(path: str) -> str:
+    """What the launcher says of a missing script, with the two parts that differ for one that failed."""
+    said = re.search(r"'systemMessage':'(.+?)'\+p", _distinct_commands()[_DRAIN])
+    assert said is not None
+    words = said.group(1)
+    for old, new in (
+        ("does nothing", "did nothing"),
+        ("is missing", "failed (KeyError)"),
+        ("Missing: ", "Failed: "),
+    ):
+        assert words.count(old) == 1, (old, words)
+        words = words.replace(old, new)
+    return words + path
+
+
+@pytest.mark.parametrize("script", _OWN_FAULTS)
+def test_a_script_that_fails_says_so_once_a_session_and_the_call_goes_on(
+    script: str, tmp_path: Path
+) -> None:
+    """The first failure of a session gives exit 0 and one JSON object whose only key is
+    `systemMessage`: the launcher's words for a missing script, with the kind of the error and the
+    script's path, and nothing of the error's own text, which can quote the call. The second one says
+    nothing, another session is told again, and so is this one of another script that fails; nothing is
+    made in the project."""
+    root, project = _failing_root(tmp_path / "root"), tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    tmpdir = tmp_path / "tmp"
+    tmpdir.mkdir()
+    path = root / "hooks" / script
+    before = _listing(project)
+    first, again, other = (
+        _run_failing(path, _fault_call(script, project, session), project, tmpdir)
+        for session in ("s-1", "s-1", "s-2")
+    )
+    for done in (first, other):
+        assert (done.returncode, done.stderr) == (0, b""), done.stderr[-300:]
+        reply = json.loads(done.stdout.decode("ascii"))
+        assert reply == {"systemMessage": _launchers_words(str(path))}
+        assert _PLANTED not in done.stdout.decode("ascii")
+    assert (again.returncode, again.stdout, again.stderr) == (0, b"", b"")
+    second = next(name for name in _OWN_FAULTS if name != script)
+    beside = _run_failing(
+        root / "hooks" / second, _fault_call(second, project, "s-1"), project, tmpdir
+    )
+    said = json.loads(beside.stdout.decode("ascii"))["systemMessage"]
+    assert said.endswith(second), said
+    made = _listing(tmpdir)
+    assert len(made) == 3 and not any((tmpdir / name).is_file() for name in made), made
+    assert _listing(project) == before
+
+
+@pytest.mark.parametrize("script", _OWN_FAULTS)
+def test_a_script_that_fails_and_cannot_keep_that_it_said_so_says_nothing(
+    script: str, tmp_path: Path
+) -> None:
+    """No session id in the call, or no folder to keep the mark in: exit 0 and silence, for a message
+    that nothing keeps to one would come with every call. The control is the test above."""
+    root, project = _failing_root(tmp_path / "root"), tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    path, blocked = root / "hooks" / script, tmp_path / "a file"
+    blocked.write_text("", encoding="utf-8")
+    for session, tmpdir in ((None, tmp_path), ("s-1", blocked)):
+        done = _run_failing(
+            path, _fault_call(script, project, session), project, tmpdir
+        )
+        assert (done.returncode, done.stdout, done.stderr) == (0, b"", b""), session
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_registered_commands_hand_on_the_message_of_a_script_that_fails(
+    shell: str, tmp_path: Path
+) -> None:
+    _need(shell)
+    root, project = _failing_root(tmp_path / "root"), tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    env = {"CLAUDE_PROJECT_DIR": str(project), "TMPDIR": str(tmp_path)}
+
+    def launch(script: str) -> _Launch:
+        stdin = _fault_call(script, project, "s-1")
+        job = _Job(_distinct_commands()[script], root, stdin, env, cwd=project)
+        return _execute(shell, f"a failing {script}", job)
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        launches = dict(zip(_OWN_FAULTS, pool.map(launch, _OWN_FAULTS), strict=True))
+    for script, done in launches.items():
+        assert done.returncode == 0, (script, done.stderr[-300:])
+        message = _notice(done)
+        assert message is not None and message.endswith(f"/hooks/{script}"), (
+            script,
+            done.stdout[:200],
+        )
+
+
+def _own_error_block(source: str) -> str:
+    begin, end = "# --- own error: begin ---", "# --- own error: end ---"
+    assert (source.count(begin), source.count(end)) == (1, 1)
+    return source[source.index(begin) : source.index(end)]
+
+
+def test_each_script_that_can_speak_holds_the_same_lines_for_its_own_failure() -> None:
+    """A hook script imports nothing of the kit, so the lines are copied. The list of the scripts is
+    the registered ones without the session counter."""
+    speaking = {item.script for item in _registered()} - {_RECORDER}
+    assert speaking == set(_OWN_FAULTS)
+    blocks = {
+        script: _own_error_block((_HOOKS_DIR / script).read_text(encoding="utf-8"))
+        for script in speaking
+    }
+    assert len(set(blocks.values())) == 1, sorted(blocks)
 
 
 # Characters a shell reads specially inside the double quotes the `-c` text sits in, or that a

@@ -1617,13 +1617,16 @@ def _main_out(raw: bytes, project: Path) -> str:
     return out.getvalue()
 
 
-def test_a_bug_in_the_scan_is_silence_and_not_a_crash(tmp_path: Path) -> None:
+def test_a_bug_in_the_scan_is_a_message_and_not_a_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     project = _project(tmp_path, ledger=_drained(30))
     raw = _payload(project)
 
     assert _line(_main_out(raw, project)) != ""  # the control: main prints the reply
+    monkeypatch.setenv("TMPDIR", str(tmp_path))  # where it keeps that it said so
     with mock.patch.object(_hook(), "decide", side_effect=RuntimeError("planted")):
-        assert _main_out(raw, project) == ""
+        assert set(json.loads(_main_out(raw, project))) == {"systemMessage"}
 
 
 # ------------------------------------------------------------------- as the harness runs it

@@ -789,13 +789,13 @@ def test_a_payload_that_is_valid_json_but_for_one_byte_that_is_not_utf_8_is_sile
     assert _context(_run_as_script(whole, environ, tmp_path).stdout.decode()) == _line()
 
 
-def test_a_failure_inside_the_hook_is_silence_and_not_a_crash(
+def test_a_failure_inside_the_hook_is_a_message_and_not_a_crash(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     config, project = _config(tmp_path), _project(tmp_path)
-    environ = _env(config, project)
+    environ = {**_env(config, project), "TMPDIR": str(tmp_path)}  # for the mark
     raw = _payload("Write", str(_note(config)), project)
 
     def raises(_raw: bytes, _environ: Mapping[str, str]) -> str:
@@ -806,4 +806,5 @@ def test_a_failure_inside_the_hook_is_silence_and_not_a_crash(
     # The deciding function is replaced to prove the guard bites: the entry point must swallow a
     # failure it did not expect, and nothing else in the hook can be made to raise on demand.
     monkeypatch.setattr(_hook(), "decide", raises)
-    assert _main_out(raw, environ, monkeypatch, capsys) == ""
+    said = json.loads(_main_out(raw, environ, monkeypatch, capsys))
+    assert set(said) == {"systemMessage"}

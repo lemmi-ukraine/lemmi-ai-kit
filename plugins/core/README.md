@@ -50,11 +50,11 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
-| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
-| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or fails or a line of the settings does not count. |
+| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `record_session_usage` | Nothing: in Claude Code, when a session opens, it counts in the background the earlier sessions of the project and of its git worktrees that no record holds yet, in the project's usage ledger. | On in every project that holds `.ai/`; off with `collect = false` in `.ai/kit-usage.toml`. |
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
@@ -141,7 +141,7 @@ optional:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
+| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing or fails (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
 | `deny_relative_cd` | Also refuse a relative target for `cd`, `pushd` and `chdir`. `cd .` stays allowed. | `false` |
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
@@ -677,7 +677,17 @@ named by a hash of the session id and the script's path, in the temporary folder
 project), and the system's own cleanup removes it. When the payload holds no session id, or that
 folder cannot be made, nothing is printed, as before this message existed: printing without the
 folder would repeat it on every call. The launcher reads the payload to its end before it decides,
-as every hook script does. The launcher runs under `python -P`, which keeps the working directory off the import
+as every hook script does.
+
+A script that is there and fails inside itself says so in the same way: exit 0, so the call goes on,
+and once per session and script a `systemMessage` with the script's path and the kind of the error,
+such as `KeyError`. The error's own text stays out, because it can quote the call. Without that
+message a guard that judged nothing looks like a guard that found nothing. Two failures stay outside
+it. A script that does not compile, or that breaks before it reads the payload, ends with exit 1, as
+before. And `record_session_usage` runs in the background and hands its child's output to nobody, so
+no message of its own could be seen.
+
+The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1

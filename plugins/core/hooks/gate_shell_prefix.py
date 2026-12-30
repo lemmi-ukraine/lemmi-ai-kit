@@ -349,7 +349,8 @@ pins them.
 
 Contract: reads the PreToolUse payload on stdin and prints either one JSON object (a deny decision, or
 a warning when the switch file is unusable) or nothing. It exits 0 in every case, and a payload it
-cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work.
+cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work. A
+bug says so once a session (`own_error`).
 """
 
 import json
@@ -2673,12 +2674,43 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     )
 
 
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
+    try:
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
 def main() -> None:
+    raw = b""
     try:
         raw = sys.stdin.buffer.read()
         out = decide(raw, os.environ)
-    except Exception:  # fail open: a bug here must never block unrelated work
-        return
+    except Exception as error:  # fail open: a bug here must never block unrelated work
+        out = own_error(raw, error)
     if out:
         sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
         sys.stdout.flush()

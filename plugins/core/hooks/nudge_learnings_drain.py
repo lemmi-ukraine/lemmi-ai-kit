@@ -150,11 +150,11 @@ SessionStart hooks, so every session start pays one launcher start whether or no
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
 warning about the switch file) or nothing. The nudge holds the session's lines in `additionalContext`
-and the person's lines in `systemMessage`. It exits 0 in every case. A payload it cannot use, or a
-bug in the scan, is silence: a hook that crashes must not get in the way of a session. A store it
-cannot read is the not-counted line, never silence and never a count. A failure in the retrospective
-arm costs that arm alone, and the drain arm's line is still printed; so does a failure in the
-update arm, which leaves both other lines as they are.
+and the person's lines in `systemMessage`. It exits 0 in every case: a hook that crashes must not get
+in the way of a session. A payload it cannot use is silence, and a bug in it is one message a session
+(`own_error`). A store it cannot read is the not-counted line, never silence and never a count. A
+failure in the retrospective arm costs that arm alone, and the drain arm's line is still printed; so
+does a failure in the update arm, which leaves both other lines as they are.
 """
 
 import json
@@ -1462,13 +1462,49 @@ def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) ->
     return json.dumps(reply) if reply else ""
 
 
-def main() -> None:
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
     try:
-        out = decide(sys.stdin.buffer.read(), os.environ)
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
+def main() -> None:
+    raw = b""
+    try:
+        raw = sys.stdin.buffer.read()
+        out = decide(raw, os.environ)
+    except Exception as error:
+        # Fail open: a bug here must never get in the way of a session.
+        out = own_error(raw, error)
+    try:
         if out:
             sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
             sys.stdout.flush()
-    except Exception:  # fail open: a bug here must never get in the way of a session
+    except OSError:  # nobody reads the reply
         return
 
 
