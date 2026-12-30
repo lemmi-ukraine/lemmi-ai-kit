@@ -233,6 +233,7 @@ note = [
     "Local override, 2026-12-16 (residue names): the search-result fabrication example ends on a voice-selection recommendation, where it named one consumer's feature. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain, second look): SKILL.md says that a long page can come back cut, to save and search the file before a figure is quoted or called absent, and that a quote from that file counts as fetched text. Re-apply on the next sync.",
     "Local override, 2026-12-27: the source tables gain OpenAI's and Anthropic's model deprecations pages (the realtime guide's row no longer lists deprecations), Step 1 gains the question type Model migration, which follows the deprecations page's link to the migration guide and quotes its parameter checklist before the new model's page, because a model page can be silent on the request parameters its model refuses, and Step 2 allows 3 pages for a model migration. Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -369,6 +370,7 @@ note = [
     "Local override, 2026-12-28: another_git_dir in scripts/flow_support.py and verify_no_code_change.py also tries a relative GIT_DIR from the top of the repository that answered, when it names no git folder from where the run starts; the case is in tests/test_git_hook_environment.py. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/flow-mapping); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it; scripts/flow_support.py core_script finds Core's post-task-review/scripts/probe_checker.py in the folder that --core-root names, else in core beside this pack, and validate_flow_map.py and validate_register.py --probe-stamps say Not run and exit 2 without it or with an empty one; SKILL.md says what to write when spec-driven-dev's page is not there. Re-apply on the next sync.",
     "Local override, 2026-12-27: references/register-and-validator-pitfalls.md gains three pitfalls: a dead name swapped for a live one can invent a call edge (git log -S on both ends, again with --all -m for an end it does not find), a verdict change leaves false sentences that no table holds, and two branches' edits to one long paragraph or table row are merged word by word with git merge-file on that line alone. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/register-and-validator-pitfalls.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -496,6 +498,7 @@ note = [
     "Local override, 2026-12-28 (kit-project-local-only): references/consolidation-actions.md, \"Which root\", counts a service whose .ai/ holds only tmp, handoffs, retrospectives or tasks as one with no .ai/ of its own, and says that a record of an approved drain counts as one. Re-apply on the next sync.",
     "Local override, 2026-12-28 (learning pack): the skill moved from Core to the pack Learning (plugins/learning/skills/), full name lemmi-ai-kit-learning:learning-consolidator; its lint runs from Core's installed folder, ${KIT_CORE_PLUGIN_ROOT}, which one sentence names, and the store's format page is named as references/learnings-format.md of lemmi-ai-kit-core:task-learnings, not linked. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's CONSOLIDATION entry gives, under What, the run's cost in hours of session time and in the operator's minutes, which task-learnings quotes when it offers the next drain; references/consolidation-actions.md's Verifying Parked Patterns says that a client's refusal goes with its version, so a call is run again on the current build before a text says it is refused, and that an empty search proves an absence only for the files it read, since an explicit glob lifts the ignore files only for the paths it matches. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/consolidation-actions.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -757,6 +760,7 @@ note = [
     "Local override, 2026-12-26 (skill pages): a paragraph under \"When this skill activates\" compares the link's host, owner and repository with the checkout's (gh repo view --json url) before the first read; when they differ, that call fails or GH_REPO is set, gh api calls get --hostname and the link's names and gh pr calls get the link. references/posting-protocol.md says the same before its first section, a comment on the post command names the link's repository, and references/reading-the-change.md gives gh pr the link and fetches from the pull request's own repository. Re-apply on the next sync.",
     "Local override, 2026-12-26: references/posting-protocol.md and references/reading-the-change.md say that `--slurp` needs gh 2.48 or later. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's re-review trigger points to the new section of references/reading-the-change.md on what changed since the reviewed head (git log --first-parent, git show --remerge-diff, range-diff --diff-merges=remerge), warns that, with no gh login and no remote, /code-review on a plain PR number reviews the checked-out branch, counts in Step 5 an author's red or mutant log only if the hashes it lists are the commit's, settles in Step 7's first row a red-on-purpose claim by the job's log, and offers in Step 8's last report line the pr-comment-resolver fix pass when the review commented on the operator's own pull requests; references/reading-the-change.md also proves a local twin of the pushed head by its tree in a clone that takes no fetch and gains A claim about a check is settled by the job's log; references/posting-protocol.md lists what gh refuses on the way, freezes each pull request again right before its create call while a stack is being merged, and says which of its parts consumers reported and this kit did not run. Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md, references/posting-protocol.md and references/reading-the-change.md state the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -941,6 +945,7 @@ note = [
     "Local override, 2026-12-04: Phase 8 sizes a real run at about 2M tokens and gives its agent the answer to each stop in one message, freezes the run's input under `.specs/skill-{skill-name}/run/input/` at the session's start, optionally runs on a frozen copy of the build, puts the run's report through the final checker as a regression check, and runs a role-played tester over a short protocol of turns with the person; its triage says one run of a changed skill shows at most no regression unless the old copy runs blind on the same input. Re-apply on the next sync.",
     "Local override, 2026-12-07: the optional eval case Phase 8 keeps is a routing case, and behavioural cases and fixtures wait for a run that can use them. It replaces the 2026-12-02 pointer at one eval per way in, so that clause is not re-applied. Re-apply on the next sync.",
     "Local override, 2026-12-27: the researcher's and the content reviewer's prompts open with the whole-task line, and Phase 8 allows a plan-only real run to the skill's first stop where a full run costs too much, which the validation rule names and the Phase 9 summary's new Validation run line reports. Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1072,6 +1077,7 @@ note = [
     "Local override, 2026-12-27 (old wording, one home): Step 6's plan sweep and the trigger for a reworded message in references/layer-triggers.md take the method of the search from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keep their own places, names and declared files; SKILL.md line for line. This replaces in part the guidance of the override of 2026-10-30 (Step 6's sweep covers the plan documents too), and the trigger for a reworded message in references/layer-triggers.md, which commit fb9d87ea added on 2026-12-25 under the override of 2026-12-25 (learnings drain) without naming it there. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): SKILL.md says spec-driven-dev's multi-service reference is in the Planning pack. Re-apply on the next sync.",
     "Local override, 2026-12-27: Step 3 also asks backwards whether a layer builds without the ones above it (git grep each member a task removes or renames, keep the tasks that rewrite its readers in that layer, give each layer a compile gate that reaches them) and bases shared work on the stack's merge base with trunk when git merge-tree shows a conflict; Step 4 tries the other open pull requests once the branches exist and keeps files they share with the plan in top layers; the secrets rule no longer logs in with a pasted credential but asks the operator once to revoke it and run gh auth login themselves; a stack merge asks for a class of push. Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1149,6 +1155,7 @@ note = [
     "Local override, 2026-12-28 (tests by area): one bullet says to run the tests the change can reach before the work is done and leave the rest to CI, running once what CI does not, and points to Core's post-task-review references/tests-by-area.md. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): references/vacuous-coverage.md says the checks kept as data belong to the QA and Core packs where they are installed. Re-apply on the next sync.",
     "Local override, 2026-12-27: The loop says that a test which leans on a parser's recursion limit nests far deeper than any platform allows and is seen red on the runner CI uses, never on the host alone. Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
