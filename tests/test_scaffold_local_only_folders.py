@@ -171,7 +171,7 @@ def _plant_key_files(repo: Path, folder: str) -> None:
 
 
 def _format(folder: Path) -> None:
-    """Runs the format command that `AGENTS.md` is seeded with, `ruff format .`, in `folder`."""
+    """Formats `folder` with ruff, as somebody does who lets it rewrite a whole project."""
     ruff = Path(sys.executable).with_name(
         "ruff.exe" if sys.platform == "win32" else "ruff"
     )
