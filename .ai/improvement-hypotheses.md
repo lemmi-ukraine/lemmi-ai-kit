@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a refresh keeps the templates that a project edited, and the skill audit names what is broken and calls less that is sound broken
+- **Category:** Consistency
+- **Hypothesis:** By laying the kit's new text beside a copy that differs, in place of writing over it, with a report that counts these files and says how to take the text, we expect each forced refresh of a real project to end with every new text merged and no `.kit-new` file left, because the reminder comes back in every run and the page for a team's lead names the search. On record before the change: in three projects of one team 18 of 19 templates differ from the kit's present text, and none has a `.kit-new` file.
+- **Signal:** The look back over sessions due by 2027-01-22: each project in which `scaffold --force` ran on a build whose report says "not into the .kit-new file"; in it, what `git ls-files --cached --others "*.kit-new"` prints, and for each file the run named as kept, whether the project's own lines are still in it. Read by the session that runs that look back. Refuted by one lost line, or by a `.kit-new` file left in two of these projects a day after the run; confirmed by neither in at least three projects; otherwise inconclusive. Runs on made-up projects do not count.
+- **Risk:** Old copies that nobody edited stay old, because the new text beside them is deleted unread; a project where the kept copy still equals an older kit text is noted in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a refresh keeps the templates that a project edited, and the skill audit names what is broken and calls less that is sound broken
+
 ### [SKILL-MODIFIED] a saved plan review says what it read and what it left out, and whoever asks whether a plan is right at all gets an answer to that
 - **Category:** Observability
 - **Hypothesis:** By opening each saved plan review with the version that was read and the parts that were left out, we expect a later reader to see from the file alone what a review did not look at, because a list of findings looks the same for a part that found nothing and for one that nobody went through. On record before the change: neither was asked for; of three trial reviews on the old page one saved a file, which named a commit and no part left out.
