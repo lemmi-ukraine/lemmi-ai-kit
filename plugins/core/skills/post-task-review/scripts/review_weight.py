@@ -871,8 +871,8 @@ def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
     )
     body = [
         line
-        for line in text(raw).splitlines()
-        if line[:1] in "+-" and line[:3] not in ("+++", "---")
+        for line in text(raw).split("\n")  # splitlines() also cuts at a lone CR
+        if line[:1] in ("+", "-") and line[:3] not in ("+++", "---")
     ]
     old = [line[1:] for line in body if line[0] == "-"]
     new = [line[1:] for line in body if line[0] == "+"]
