@@ -15,6 +15,7 @@ shell call: evidence discipline, working-tree discipline, how to return a result
 and the size, stop and close rules.
 Read the project's host-rules file too, if it keeps one: `<host-rules file, or "none">`. A brief
 that names none means the project has none.
+- Skills to open before you start: <each by its path, or `none`; one that covers the job is named with its arguments, and its method is not told again>
 - Shell hook: a leading `NAME=value` assignment before a command can be denied. Put the value inline,
   write multi-step logic to a script file, or use the interpreter's UTF-8 mode flag instead of an
   environment variable.
