@@ -77,6 +77,8 @@ After challenges are resolved, produce the task file.
 
 **File location:** `tasks/FEATURE-{slug}.md`, unless the project keeps its tasks in a tracker ("Output" below)
 **Slug:** lowercase, hyphenated, max 5 words.
+**A file of that name is there already?** Open it and never write over it: a brief for the same idea is brought up to
+date where it stands and keeps what others wrote into it; for another idea take another slug.
 
 **Structure:**
 

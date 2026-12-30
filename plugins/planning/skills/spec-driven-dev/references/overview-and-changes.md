@@ -39,7 +39,7 @@ Seven sections follow, with these headings, in this order, and no eighth:
 
 | # | Heading | Holds |
 | --- | --- | --- |
-| 1 | `## What and why` | at most five plain lines |
+| 1 | `## What and why` | at most five plain lines, the last one the task's size: `Size: {Medium or Large}, judged {date} by {who}, because {the answers or the score that decided it}`; a size the person changed names them |
 | 2 | `## Documents` | `\| Document \| What it holds \| Approval \|`, one row per spec document other than the overview itself, in reading order |
 | 3 | `## Key decisions` | `\| Id \| Decision \| Detail \| Gate \| Approval \|` |
 | 4 | `## Main risks` | `\| Id \| Risk \| Detail \|`, up to five R- ids from the risk table |

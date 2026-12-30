@@ -134,8 +134,10 @@ Before writing any scenario, identify all actors involved. List them in the `Act
 2. What other systems respond or are affected? → those are secondary actors
 3. Is there an AI model in the flow? → include AI Model as an actor with its response contract
 4. Is there a real-time channel (WebSocket, SSE)? → include WebSocket Client or SSE Consumer
+5. Who feels the change without starting anything and without having been asked, such as the colleague who
+   answers the calls about it? → list them with what changes for them
 
-Actors who appear in scenarios must appear in the Actors table. Actors in the Actors table who never appear in scenarios should be removed.
+Actors who appear in scenarios must appear in the Actors table. Actors in the Actors table who never appear in scenarios should be removed, except those of question 5: their row stays, with a scenario of their own or without one.
 
 ---
 
