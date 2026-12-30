@@ -78,6 +78,11 @@ column a plan states its own dispatch profile up front and
   dispatch mechanism mid-initiative, write it into that skill **before** the orchestrator handoff
   or it dies there.
 
+**Before a row starts, the person sees its first action** in two or three bullets, with what it takes for
+granted. That is a notice and no gate, unless a rules page and the person's own words differ there: then it
+is a question. A yes to the plan is no yes to each premise: one part rested on a premise that no longer
+held, and only its first action showed it (observed once).
+
 ## 4. Why the schedule is ordered this way
 
 {Only the non-obvious reorderings, with the naive schedule beside the planned one.}
