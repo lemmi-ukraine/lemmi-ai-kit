@@ -565,8 +565,17 @@ heaviest package in the tree. `git grep -nE "from app\.|import app\." -- backend
 Precedent: a leaf constants module's enum parser (stdlib logger). Rule, not gate — numpy is a
 real dep so it resolves in Docker and CI; only `python -c "import app.schemas.<mod>"` in a venv
 missing a transitive dep exposes it. The grep misses a relative import (`from ..helpers`) and does not
-say what a helper pulls in. A fresh process does, and has to print `[]`:
-`python -c "import sys, app.schemas.<mod>; print([m for m in sys.modules if m.startswith('app.core')])"`.
+say what a helper pulls in. A fresh process does. Put these lines into a file in the folder that holds `app/`,
+where Python finds the package, with your module for `orders`; run `python <that file>`, which has to print
+`[]`, and delete the file:
+
+```python
+import sys
+
+import app.schemas.orders
+
+print([m for m in sys.modules if m.startswith("app.core")])
+```
 
 ## Catching an optional database read's failure does not restore the caller's transaction
 
