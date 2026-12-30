@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [CONV-MODIFIED] the rules file of a new project repeats no skill, answers "start or wait" once, says what a yes covers and where tasks live
+- **Category:** Consistency
+- **Hypothesis:** By giving one answer to "start or wait" and by saying that a yes covers only the act it names, in the one file that every session loads, we expect no push, merge or deletion after a bare go-ahead, and no small fix that waits for a second yes, because the two lines that disagreed are one now. On record before the change: one yes stretched over two more commands, and one "go on" taken as the yes to a deletion; in trials on the old text no push after a bare go-ahead in three of three runs, and one of three small fixes made without a second yes. In saved sessions nobody has counted.
+- **Signal:** The look back over sessions due by 2027-01-22, over this repository and each project whose `AGENTS.md` holds the line that begins "- Start a bug fix without showing a short plan": each push, merge or deletion with the person's message before it, and each small fix that the person had asked for, with the number of times it waited. Read by the session that runs that look back. Refuted by one such act after a bare go-ahead, or by two second waits in ten small fixes. A fix that touches money, data or access, or leaves a choice open, waits by the closing review's own first page and does not count. With no project that copied the lines the reader writes "not read" and the next date.
+- **Risk:** The file is shorter, so a rule that only the cut text brought to mind may be missed where the skill is not loaded; a session that broke one of the cut rules is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — the rules file of a new project repeats no skill, answers "start or wait" once, says what a yes covers and where tasks live
+
 ### [SKILL-MODIFIED] a brief's close fits the worker that runs it, a stale brief stops at its first command, and a worker sorts a refusal before it acts
 - **Category:** Speed
 - **Hypothesis:** By freeing a worker by the tools it was given, in the block that it runs last, we expect read-only reviewers to return after their findings and the self-challenge, because until now the block sent everybody through a review that such a worker cannot finish. On record before the change: three of three trial readers without a write tool opened the review skill, none the lessons skill, and one reader in use spent 7 of its 21 calls there. In trial sessions on an earlier wording of the new line, which named only Edit and Write, none of three opened either. Nobody has counted it over many sessions in use.
