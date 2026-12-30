@@ -377,12 +377,17 @@ def test_a_crlf_only_difference_in_another_managed_file_is_still_overwritten(
 
 # --- the project registers: seeds that a forced refresh never touches ---------------------
 #
-# A register holds rows the project fills in: its critical journeys, its review rules. Placed
+# A register holds rows the project fills in: its critical journeys, the traps of its computers,
+# its review rules. Placed
 # as a managed file, a register would be replaced by the kit's empty copy on the next
 # `--force`, and the project's rows would be gone.
 
 # Written out by hand: the expectation must not be read back from the code under test.
-_REGISTERS = (".ai/critical-journeys.md", ".ai/review-rules.md")
+_REGISTERS = (
+    ".ai/critical-journeys.md",
+    ".ai/host-rules.md",
+    ".ai/review-rules.md",
+)
 
 
 @pytest.mark.parametrize("relative", _REGISTERS)
@@ -404,6 +409,14 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     assert reseeded.by_action("overwritten") == [relative]
     assert register.read_bytes() == seeded
+
+
+def test_set_up_names_the_page_of_host_rules_in_the_projects_rules() -> None:
+    """A session without a brief reads the seeded page only when the project's rules name it."""
+    root = Path(__file__).resolve().parents[1]
+    page = root / "plugins/core/skills/kit-setup/SKILL.md"
+    line = "`- Before shell work read .ai/host-rules.md"
+    assert line in page.read_text(encoding="utf-8")
 
 
 # --- a template that shipped after a project was set up -----------------------------------

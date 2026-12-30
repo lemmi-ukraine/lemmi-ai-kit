@@ -118,10 +118,7 @@ namespaced, so the project copy keeps the bare `/name` — it already uses that 
 plugin's is reachable only as `/<the pack that ships it>:<name>`, the full name that
 `audit-skills` prints in a NOTE. The user ends up with two skills per name whose descriptions
 cover the same ground, and the stale project copy is the one the bare name reaches, while
-it also never receives updates. From the Claude Code documentation on resolving skills
-that share a name: *"A plugin skill and a skill at any of the locations above -> Both load,
-because plugin skills are namespaced as `/plugin-name:skill-name`"*
-(<https://code.claude.com/docs/en/skills>).
+it also never receives updates (<https://code.claude.com/docs/en/skills>).
 
 So recommend deleting a project copy only where the pack that ships that skill is enabled for everyone
 who works in the project (`claude plugin list`, run at its root, shows only the set-up of the person who
@@ -275,6 +272,10 @@ write that fills the stubs also takes out the `### Python rules (Python projects
 to the next heading. Keep it when it differs from the installed template's, and at a workspace's
 tracked location, whose services may hold Python. Name it in Step 6's report, with the template
 as the place to copy it back from.
+
+**The host rules.** `.ai/host-rules.md` takes the traps of this project's computers. Name it in the `project-rules` block, so that a session without a brief reads it too:
+`- Before shell work read .ai/host-rules.md: it says what a command does differently on our computers.` Where this computer needs them add, on a yes, `- Start Python with -X utf8: here it writes another encoding into a pipe.`
+(a script file that prints `sys.stdout.encoding`, run through `| cat`, names no `utf-8`) and `- Write a script to a file and run it by its path: the shell here changes quotes on the way.` (Windows). Step 6 counts their bytes.
 
 When Step 1 established only some of its commands, the `commands` block lists those and
 keeps one `TODO(project):` line for each of the others (dependency sync, lint, format,

@@ -234,6 +234,7 @@ _NOT_PLANNED: tuple[str, ...] = ("learnings.md",)
 # filled register with the kit's empty copy and the project's rows would be lost.
 _SEED_REGISTER_FILES: tuple[str, ...] = (
     "critical-journeys.md",
+    "host-rules.md",
     "review-rules.md",
 )
 
