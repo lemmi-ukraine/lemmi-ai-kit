@@ -88,7 +88,8 @@ Before doing arithmetic on a configured value, read its adjacent comment and des
 "Nothing enforces this", "no test covers this", "this is unowned" each require a search.
 
 - **Where:** `parallel-session-safety` § 7 owns this rule and names the surfaces — including that
-  `.ai/handoffs/` is **gitignored**, so no code grep or `git log` reaches it.
+  `.ai/handoffs/` is **gitignored**: `git grep` and `git log` never reach it, an agent's search only
+  through set-up's `.ai/.ignore`.
 - **Instance:** "nothing enforces the merge-order constraint" shipped while a `ready-for-review`
   handoff owned exactly that work.
 
