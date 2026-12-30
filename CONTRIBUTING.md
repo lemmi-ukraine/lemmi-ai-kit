@@ -86,8 +86,9 @@ conditional step too (`none; to keep X, do Y`). For a step that copies lines, gi
 words and its section, with a condition the adopter can see in the file ("a project without that
 section copies it whole"), never the release that seeded the project: one that followed an earlier
 entry may already hold the section. Try the step by hand on a project seeded by each release whose
-template differs. Quote a rule meant for `### Project rules`, worded as a do-not with its reason:
-that section stands under `## Do not`, so a positive sentence there reads as a ban.
+template differs. Quote a rule meant for `### Project rules` as a whole sentence with its reason, a
+ban as "Do not ...": in a project seeded before `## This project` came, that section still stands
+under `## Do not`, where a positive sentence reads as a ban.
 
 **The `lint` commands check the entries of this repository's own ledgers.** Each `ERROR`
 line names the file, the line and what is wrong. If the base branch shows the same `ERROR`

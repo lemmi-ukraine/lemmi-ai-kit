@@ -165,6 +165,8 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Use blocking I/O inside async flows.
 - Make real external API calls in tests, or patch application or SDK code in a test (`unittest.mock.patch`, `monkeypatch.setattr`, `dependency_overrides`) — fake an external dependency only at its sanctioned seam (a provider-leaf factory, a mock server at the configured base URL, an emulator).
 
+## This project
+
 ### Small tasks
 
 **Small tasks.** Load the `post-task-review` skill before the first edit of any task. If its first page has rules for a small task, they replace the sentences above for that task; if it has none, the sentences above hold.
@@ -179,8 +181,9 @@ this heading nothing is generated, overwritten, or reordered** outside a marked
 block, which is what makes this the one place in the file a convention can safely
 live.
 
-A rule belongs here when it is a do-not, specific to THIS repository, that a
-newcomer would otherwise learn by breaking something. Three near-misses go
+A rule belongs here when it is specific to THIS repository and a newcomer would
+otherwise learn it by breaking something. Write a whole sentence, a ban too
+("Do not ..."): the list of bans above has ended. Three near-misses go
 elsewhere instead: a universal rule belongs in the sections above or in a skill; a
 gotcha for one folder belongs in a `.claude/rules/` file whose `paths` match it, or in
 its README or a nested `AGENTS.md` when Codex sessions need it too; and one still being
