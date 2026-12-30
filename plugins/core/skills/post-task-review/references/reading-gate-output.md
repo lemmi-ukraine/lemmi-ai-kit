@@ -191,10 +191,10 @@ result. Four corollaries:
 
 ---
 
-## 7. Concrete command traps — each one ran, exited 0, and answered a different question
+## 7. Concrete command traps — each one ran and answered a different question
 
 Measured instances. Every row below produced a confident wrong answer, most of them one that drove a decision,
-a few when the command was tried on purpose for this table. What the shells of
+the rest when the command was tried on purpose for this table. What the shells of
 a Windows computer do besides stands in `references/windows-host-traps.md` of the `agent-delegate`
 skill (Orchestration pack).
 
@@ -229,6 +229,11 @@ skill (Orchestration pack).
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |
 | `ls <path> 2>&1 \| grep <pat>` in a DoD | proves presence | the *error text* contains the path, so absence reports as success |
+| `grep -n <word> <file> && <next step>`, or the same in a script with `set -e`, where no hit is the good answer | the next step runs once the word is gone | grep exits 1 on no hit, so the next step never ran. `grep -rn <word> <paths> 2>/dev/null \|\| echo clean` errs the other way: it said clean for two paths that do not exist. Give the search a command of its own, keep its error output, and read the code: 1 is no hit, 2 is a search that failed. A script with `set -e` ends at that command, so put it inside an `if` there: `if grep -n <word> <file>; then echo "still there"; else echo "code $?"; fi` |
+| `<generator> \| tee api.json`, or `<generator> > api.json`, over a file that is there | a failed run leaves the old file | the shell empties the file before the generator has done anything: it could not reach its server, and the pipe exited 0 over 0 bytes. Write to a new file and move it into place only when the generator itself exits 0 and the new file is not empty |
+| `curl -sf <url>` as the test that a service is up | it fails only when nothing answers | it also fails on every status from 400 on: a running server that answered 404 gave exit 22 and no output. `curl -s -o <file> -w '%{http_code}' <url>` prints the status: any status means that something answers there; 502, 503 and 504 can come from a gateway whose service is down. `000` means no HTTP answer, and curl's exit code says why (7: nobody listens) |
+| `check \| tail -5; echo "All checks pass"` | the last line is the check's verdict | it is typed, and stands there whatever the check says: it followed `2 checks failed`, with exit 0. Print the check's own code instead (`cmd > log 2>&1; rc=$?; echo "exit $rc"`) |
+| `wc -w` over a text in another alphabet | its words | without a UTF-8 locale it counted 2 of 7 words, only those in Latin letters. A Python script file that reads the text as UTF-8 and prints `len(text.split())` counted 7 |
 | `str.index("## Heading")` | finds the heading | matches the **prose that mentions** the heading first — silently duplicated a 166 KB document |
 | a `\b` written into generated file **content** | a regex boundary | arrives at the next reader as the **BACKSPACE escape** (`0x08`), putting invisible bytes into a committed file |
 | a syntax-only check of SQL that another person will run (a parser, an EXPLAIN that plans but never executes, a dry run) | the query is validated | it is syntax-clean, not validated: the engine decides what a pattern means. In a PostgreSQL regular expression `\b` is a backspace and `\y` is the word boundary, so a query written with `\b` parses, runs and matches nothing. SQL handed to someone else is validated only by executing it, as written and then widened, on a throwaway database of the target's major version, built by the project's own migrations up to the revision production stands on (a later one gives it a column that production lacks), with known-positive and known-negative rows |
@@ -269,6 +274,9 @@ findings of their own. So "the suite is green" and "the gate is clean" could not
   workflow file, take it for a failure until they say otherwise. Else report it as "not run", and run the
   same job here, on the base as well. In one project the code host refused every job for a while, and twelve
   or more pull requests were merged meanwhile.
+- **"0 warnings" from a compiled project may mean that nothing was compiled.** The same `dotnet build` run twice
+  over one unused variable said 1 warning, then 0, both with exit 0. Take a count of warnings from a full build
+  (`--no-incremental` gave the 1 again), and for "no new warnings" from one of the base as well.
 
 ---
 
