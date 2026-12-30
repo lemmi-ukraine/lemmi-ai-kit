@@ -1,4 +1,5 @@
-"""The tasks template's Deviations Log section points to the overview, in both copies.
+"""The tasks template's Deviations Log section points to the overview, in both copies, and the form of
+a Medium spec holds the sections that its skill lists.
 
 A spec logs its changes after approval in its `overview.md`, so the section the tasks template
 keeps under the old heading holds one link to the overview and no table. A table row there means
@@ -16,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit.manifest import assets_root
+from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import assets_root, shipped_skill_dirs
 
 _REPO = Path(__file__).resolve().parents[1]
 _COPIES: dict[str, Path] = {
@@ -111,3 +113,108 @@ def test_the_check_sees_a_planted_table_and_a_planted_stray_link() -> None:
         _pointer_problems(table)
     with pytest.raises(AssertionError):
         _pointer_problems(pointer + pointer)
+
+
+# --- the one page of a Medium task ----------------------------------------------------------
+#
+# `spec-driven-dev` lists the sections of a Medium spec under "Medium Tasks", in bold, and names
+# the form that holds them. The two say the same, in the same order: a section that only one of
+# them has is either never filled in or never asked for.
+
+_FORMS: dict[str, Path] = {
+    "seeded": assets_root() / "ai" / "templates" / "spec.md",
+    "kit": _REPO / ".ai" / "templates" / "spec.md",
+}
+_MEDIUM = "### Medium Tasks"
+_STEP = re.compile(r"^\d+\. ")
+_BOLD = re.compile(r"\*\*(?P<name>[^*]+)\*\*")
+
+
+def _form_sections(text: str) -> list[str]:
+    return [line[3:].rstrip() for line in text.split("\n") if line.startswith("## ")]
+
+
+def _listed_sections(skill: str) -> list[str]:
+    """The names in bold in the bullets of the one step under "Medium Tasks" that names the form."""
+    _, found, rest = skill.partition(f"\n{_MEDIUM}")
+    if not found:
+        raise AssertionError(f"no heading {_MEDIUM!r}")
+    steps: list[list[str]] = []
+    for line in rest.split("\n### ")[0].split("\n"):
+        if _STEP.match(line):
+            steps.append([line])
+        elif steps:
+            steps[-1].append(line)
+    named = [step for step in steps if "`.ai/templates/spec.md`" in step[0]]
+    if len(named) != 1:
+        raise AssertionError(f"{len(named)} steps name the form, not 1")
+    bullets = [line for line in named[0][1:] if line.lstrip().startswith("- ")]
+    return [found.group("name") for line in bullets for found in _BOLD.finditer(line)]
+
+
+def test_the_form_of_a_medium_spec_has_the_sections_the_skill_lists() -> None:
+    skill = _read(shipped_skill_dirs()["spec-driven-dev"] / "SKILL.md")
+    assert _form_sections(_read(_FORMS["seeded"])) == _listed_sections(skill)
+
+
+def test_the_kits_own_medium_form_is_the_byte_twin_of_the_seeded_one() -> None:
+    assert _FORMS["kit"].read_bytes() == _FORMS["seeded"].read_bytes()
+
+
+def test_a_project_without_the_medium_form_gets_it_and_a_changed_one_stays(
+    tmp_path: Path,
+) -> None:
+    form = tmp_path / ".ai" / "templates" / "spec.md"
+    assert main(["scaffold", str(tmp_path)]) == 0
+    assert form.read_bytes() == _FORMS["seeded"].read_bytes()
+    form.write_bytes(b"# Our own page\n")
+    assert main(["scaffold", str(tmp_path)]) == 0
+    assert form.read_bytes() == b"# Our own page\n"
+
+
+# What each form asks for, by the words it asks with. An instruction in a comment is deleted once the
+# section is filled, so the words count only where they stay on the page.
+_ASKED: dict[str, tuple[str, ...]] = {
+    "spec.md": ("The smallest version that would do", "**The way back:**"),
+    "design.md": ("The smallest version that would do", "**The way back:**"),
+    "overview.md": ("\nSize: ",),
+}
+_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _not_asked(form: str, text: str) -> list[str]:
+    kept = _COMMENT.sub("", text)
+    return [words for words in _ASKED[form] if words not in kept]
+
+
+@pytest.mark.parametrize("form", list(_ASKED))
+@pytest.mark.parametrize("copy", list(_FORMS))
+def test_each_copy_of_a_form_still_asks_its_questions(form: str, copy: str) -> None:
+    assert _not_asked(form, _read(_FORMS[copy].with_name(form))) == []
+
+
+def test_the_look_for_a_question_does_not_count_a_comment() -> None:
+    way_back = "**The way back:** {who}\n"
+    row = "| {The smallest version that would do} | {Benefits} |\n"
+    assert _not_asked("design.md", row + way_back) == []
+    hidden = f"<!-- Two rows:\n{row}-->\n{way_back}"
+    assert _not_asked("design.md", hidden) == ["The smallest version that would do"]
+    assert _not_asked("overview.md", "The Size: line\n") == ["\nSize: "]
+
+
+def test_the_comparison_sees_a_section_that_only_one_side_has() -> None:
+    skill = (
+        f"# Skill\n\n{_MEDIUM} - short\n\n1. **Not a section**\n"
+        "2. Start from `.ai/templates/spec.md`:\n   - **Problem** and **Risk**\n"
+        "3. Next: **Neither**\n\n### Large Tasks\n\n2. - **Large**\n"
+    )
+    assert _listed_sections(skill) == ["Problem", "Risk"]
+    assert _form_sections("# A\n\n## Problem\n\n### In\n\n## Risk\n") == [
+        "Problem",
+        "Risk",
+    ]
+    assert _form_sections("## Problem\n") != _listed_sections(skill)
+    with pytest.raises(AssertionError):
+        _listed_sections("# Skill\n")
+    with pytest.raises(AssertionError):
+        _listed_sections(skill.replace("spec.md", "other.md"))

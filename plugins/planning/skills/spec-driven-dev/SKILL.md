@@ -152,14 +152,13 @@ Needs no document: follow the first page of `post-task-review`.
 Create three documents (spec, tasks, test plan); a design document is added only when the Technical Approach runs past about 60 lines:
 
 1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title (`references/spec-folder.md` in the `plan-critic` skill, "The Ticket Line")
-2. Combine key sections from the requirements and design templates:
-   - Problem Statement (from `.ai/templates/requirements.md`)
-   - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)
-   - Technical Approach (from `.ai/templates/design.md`)
-   - Files to Create/Modify (from `.ai/templates/design.md`)
-   - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; `references/human-docs.md` in the `post-task-review` skill says how to fill it)
-   - Risk Assessment (from `.ai/templates/design.md`)
-   - Dependencies and Constraints, with its Prior art and Rollback lines (from `.ai/templates/requirements.md`)
+2. Start from `.ai/templates/spec.md`; a project without it, from `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/spec.md`. It holds these sections, and `requirements.md` and `design.md` beside it the longer rules for each:
+   - **Problem Statement**, **Actors** and **Acceptance Scenarios** (User Stories with Gherkin OR Use Cases)
+   - **Non-Functional Requirements** and **Scope**
+   - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**
+   - **Documentation Impact**, the spec's table of project docs to update (`references/human-docs.md` in the `post-task-review` skill says how to fill it)
+   - **Risk Assessment**, with the way back
+   - **Dependencies and Constraints**, with its Prior art and Rollback lines
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
 4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
@@ -427,7 +426,7 @@ Before presenting a spec for approval, verify:
 **Structure & Architecture**
 - [ ] Files-to-modify and files-NOT-to-modify are explicit; the spec's Documentation Impact table is filled, or reads `None: searched <where> for <what>.`
 - [ ] Risk assessment identifies at least one risk
-- [ ] Alternatives section is filled in (at least one alternative considered)
+- [ ] Alternatives section is filled in (at least one alternative considered; in a Medium spec, the smallest version under Technical Approach)
 - [ ] Design follows the project's architecture conventions
 - [ ] No implementation code in the spec documents
 - [ ] Task dependencies form a valid DAG (no circular deps)

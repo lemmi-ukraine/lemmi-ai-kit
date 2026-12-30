@@ -70,11 +70,16 @@
 |----|------|-----------|--------|------------|------------|
 | R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} | {automated \| observability \| manual \| accepted-unverified}: {the check, or why the risk is accepted} |
 
+**The way back:** {what is switched off or reverted when it goes wrong for users, who does it, and what stays changed after that}
+
 ## Alternatives Considered
 
-<!-- At least one alternative, even if the chosen approach seems obvious. -->
+<!-- Two alternatives are always here: the smallest version that would do (when you chose it, its row is
+     the chosen one) and not doing the work, with the best reason that somebody who is against it would give. -->
 
 | Approach | Pros | Cons | Why Rejected/Chosen |
 |----------|------|------|---------------------|
 | {Chosen approach} | {Benefits} | {Drawbacks} | **Chosen** — {rationale} |
-| {Alternative} | {Benefits} | {Drawbacks} | Rejected — {rationale} |
+| {The smallest version that would do} | {Benefits} | {What it leaves out} | Rejected — {rationale} |
+| {Not doing it} | {The best reason not to do the work} | {What stays as it is} | Rejected — {what outweighs that reason} |
+| {Another alternative} | {Benefits} | {Drawbacks} | Rejected — {rationale} |
