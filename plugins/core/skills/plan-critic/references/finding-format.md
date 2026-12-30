@@ -77,6 +77,25 @@ Cite a review's findings in the documents it reviewed as "review F-n", never a b
 analyses and review skills all number from F-1, and a bare F-5 written into a spec's log collided
 with the spec's own F-5. Before the close, grep the spec folder for a bare F-n.
 
+## The saved review
+
+A file that holds findings only cannot tell a part of the review that found nothing from one that nobody went through.
+So it opens with this block:
+
+```
+Read: {document}, version {first 8 characters of `git hash-object <document>`, taken before the first fix or from Step 4's copy, or the commit that holds this text}, run {1 or 2, and for 2 who read: a fresh reader or yourself}, {date}
+Walked: {each DoR table, dimension and step that you went through with its page open}
+Left out: {each of the others, with why, or "none"}
+Claims of the document that fell or shrank: {each with what refuted it, or "none"}
+Against this verdict: {the best argument that it is wrong}
+Checked after the fixes: {the result of Step 4's diff, and what Steps 2.8 and 2.9 ask to be recorded, or "none"}
+```
+
+A part whose questions you did not put stands under `Left out`, also when it seemed to have nothing to find. The findings
+follow in the format above (one that was fixed in this run may be one line: what was wrong, and its new text), then the report-only ones,
+then the record line, for a document that is not approved too, with `NOT APPROVED` before its first word:
+`> NOT APPROVED. Plan self-review complete: run 1. ...`
+
 ## Output Format
 
 ### When APPROVED (no unresolved Blockers or Questions)
@@ -107,7 +126,7 @@ These Majors alone do not make this document NOT APPROVED.
 
 ### When NOT APPROVED (unresolved Blockers or Questions)
 
-Prepend this block to the document before presenting to the user:
+Prepend this block to the document before presenting to the user, and end the document with the record line, opened by `NOT APPROVED`:
 
 ```
 ## Plan Review — Action Required

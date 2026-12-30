@@ -296,22 +296,15 @@ Each question must produce either a confident answer or a finding:
 
 4. **Problem evidence**: Does the document state — in operator-plain language, before any solution —
    WHAT problem it solves, HOW OFTEN it occurs (a measured figure with its window and source), and
-   why now? If "how often" is unanswerable from the document, flag as Major. Measured failure
-   (2026-08-03, two spec sessions in one day): the operator had to interrogate the document's author —
-   "why do we nede these changes, what problems we want to solve, how often tthey occure" and
-   "i still don't get why do we need this fdeature" / "explain me like for non tech person" — because
-   the motivation lived in a board row the document assumed the reader had. A document that cannot answer
-   this question in its own text is asking the operator to approve on trust.
+   why now? If "how often" is unanswerable from the document, flag as Major. In two spec sessions of one
+   day the operator had to ask the author for all three, because the reasons stood in a board row that
+   the document took as known: such a document asks for approval on trust.
 
 5. **Inherited framing**: which claims did this plan **inherit rather than measure**? This is the
    one question the other four cannot reach, because a premise every section shares reads as
-   coherence, not as a defect — and coherence is what the dimensions check. Measured failure
-   (2026-08-15): this skill ran on an initiative plan and passed it, and the operator then found
-   **three** scope gaps it had missed — prior shipped work, a substance-vs-delivery mis-framing, and
-   an already-fixed row — each an unexamined inheritance rather than an inconsistency. One of them
-   was a single sentence carried in from the source document ("one category of output genuinely goes
-   deep") that had narrowed a whole-rubric defect to a 12.7%-of-rows defect across **five**
-   downstream sections; one measurement refuted it, 48/48 versus 0/48.
+   coherence, not as a defect — and coherence is what the dimensions check. One initiative plan passed
+   this skill, and the operator then found **three** scope gaps in it, each an inherited claim: one was a
+   single sentence of the source document that shrank the defect in five sections until it was measured.
    - List the claims that **scope** the plan — what is in, what is out, how big the problem is — and
      require each to be marked `measured (window, n)` or `inherited — unverified`. An inherited
      claim is not wrong; it is untested, and it is doing structural work either way.
@@ -361,12 +354,8 @@ Each question must produce either a confident answer or a finding:
 6. **Evidence provenance**: for every load-bearing "all N instances have property P" claim, ask
    **who chose the N**. When the population came from a detector, scan, or grep the author also
    built, the claim is circular — the instances the detector misses are exactly the counter-examples,
-   so its output can never contradict it. This is not hypothetical: an I6 scan of 875 turns found 30
-   narration instances and measured 30 of 30 carried no question, and that number became the
-   load-bearing safety argument of an **approved** spec ("cancelling a guarded turn cannot destroy
-   question content, because there is none"). A concurrently-built second detector found the one
-   instance that falsified it — a narration preface fused to a real question in one spoken turn.
-   Both passes were individually careful and the failure was invisible from inside either.
+   so its output can never contradict it. One approved spec rested its safety on "30 of 30 found cases
+   carry no question", and a second detector, built apart from the first, found the case that did.
    Flag as Major unless the document does one of: (a) tests P over the **whole population** rather
    than the detector's output, or (b) reconciles a second, independently-built detector as a union,
    treating disagreements as findings. Pair every "N of N share P" with **P's base rate** — 9 of 9
@@ -436,12 +425,18 @@ drafter at the next gate saw it.
 
 After the last fix pass, diff the document against its version before the first fix pass: every
 changed line must be a fix you made on purpose, and any other change is reverted.
-Copy the document before the first fix pass and diff against the copy; a tracked document may use
-git instead when git holds that version. The run's record quotes each fix's new text or names the
-line it changed, and states the diff's result: eight fixing runs' records described their fixes
-("Added", "rewritten") instead of quoting them, and none stated the diff's result.
+Copy the document before the first fix pass, note its hash for the saved review, and diff against
+the copy; a tracked document may use git instead when git holds that version. The run's record
+quotes each fix's new text or names the line it changed, and states the diff's result: eight fixing runs' records
+described their fixes ("Added", "rewritten") instead of quoting them, and none stated the diff's result.
 
 ### Step 5 — Determine Output
+
+**Save the review first,** whatever its outcome: for a document in the folder of a spec or an initiative one file a run in
+that folder's `reviews/`, run 1's before run 2 starts, opened as "The saved review" in [references/finding-format.md](references/finding-format.md)
+shows, with the version that was read and the parts that were walked or left out. A review of several documents of one folder is
+one file, with a `Read:` line for each document. Name it `plan-critic-<YYYY-MM-DD>-run<n>.md`, with `-2` before the `.md` when that name is taken.
+Outside such a folder nothing is saved, unless the skill that asks for the review names a place, and the record line says `none`.
 
 - If **any Blockers or Questions remain `[UNRESOLVED]`**: the document is **NOT APPROVED**.
   Present the document with all unresolved findings listed prominently at the top.

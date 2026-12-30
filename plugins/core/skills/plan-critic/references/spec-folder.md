@@ -32,7 +32,7 @@ its `topology.md`, `roadmap.md` and `execution-plan.md`, and at its end for init
 spec documents: each spec of the initiative gets a sibling folder, laid out as above, and names its
 layer in the initiative's `topology.md`.
 
-Name a file inside a subfolder by what it holds (`reviews/plan-critic-2026-11-30.md`, not
+Name a file inside a subfolder by what it holds (`reviews/plan-critic-2026-11-30-run1.md`, not
 `reviews/report.md`), so a listing of the folder reads as a record.
 
 initiative-cleanup's per-file `kinds` gate classifies by name and extension wherever a file sits:
