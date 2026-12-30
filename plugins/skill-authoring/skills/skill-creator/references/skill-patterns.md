@@ -165,11 +165,6 @@ the kit's skills had started 0 times while their jobs were done by hand. In the 
 descriptions named that moment they started 48, 16, 3, 1 and 0 times (a count, not a trial: rules files
 came to name some of them too).
 
-## Extended Thinking
-
-Include the word `ultrathink` anywhere in skill content to enable extended thinking mode.
-Best for skills involving complex reasoning, multi-step analysis, or nuanced decisions.
-
 ## Description Budget
 
 (facts verified 2026-07-02 against code.claude.com/docs/en/skills — re-fetch before editing)
@@ -313,15 +308,6 @@ Key techniques:
 - `$0`, `$1`, `$2` for positional access
 - `argument-hint` in frontmatter for discoverability
 - Graceful fallback when arguments are missing
-
-Example:
-```yaml
----
-name: fix-issue
-argument-hint: "[issue-number]"
----
-Fix GitHub issue $0 following our coding standards.
-```
 
 ## Pattern 7: Dynamic Context Skill (Claude Code)
 
