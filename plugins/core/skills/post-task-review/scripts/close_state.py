@@ -2845,8 +2845,8 @@ class Finished:
     """What `--finished` found: the lines above the last one that the size prints, why a reader is
     owed by names and size (None for none), whether a spec takes the size and the reader away,
     each changed path, as the lines name it and where it lies, for the age of the reader's report,
-    and each measured place with its changed files from its top and the name the lines give it,
-    for the project's settings (`settings_lines`). Without `--finished` only the line
+    and each measured place with its changed files and its task paths from its top and the name the
+    lines give it, for the project's settings (`settings_lines`). Without `--finished` only the line
     `Not checked: …`, and nothing else is checked."""
 
     def __init__(
@@ -2857,7 +2857,7 @@ class Finished:
         owed: str | None = None,
         spec: bool = False,
         changed: Sequence[tuple[str, Path]] = (),
-        places: Sequence[tuple[Path, list[str], str]] = (),
+        places: Sequence[tuple[Path, list[str], list[str], str]] = (),
     ) -> None:
         self.lines = lines
         self.checked = checked
@@ -3093,13 +3093,14 @@ def team_changes(
     review_weight: ModuleType, place: Place, slug: str, looked: list[Path]
 ) -> list[str]:
     """The team's files that changed since the base of a place whose task paths name only files that
-    never count, where the size asks git nothing (`review_weight.team_file_changes`); none where the
-    base cannot be told, as for a place that cannot be measured."""
+    never count, where the size asks git nothing (`review_weight.team_file_changes`); where the
+    base cannot be told, those that are not committed."""
     try:
         base, _ = review_weight.size_base(place.folder, place.given, slug, looked)
         return review_weight.team_file_changes(place.folder, base)
     except review_weight.Unmeasured:
-        return []
+        return review_weight.uncommitted_team_file_changes(place.folder)
+
 
 def reader_needs(
     review_weight: ModuleType,
@@ -3117,8 +3118,9 @@ def reader_needs(
     reader, `not measured` unless a kind is named."""
     kinds: list[tuple[str, str]] = []
     paths: list[tuple[str, Path]] = []
-    # For the settings: each place, its changed files from its top, and its name (`Finished.places`).
-    touched: list[tuple[Path, list[str], str]] = []
+    # For the settings: each place, its changed files and its task paths from its top, and its name
+    # (`Finished.places`).
+    touched: list[tuple[Path, list[str], list[str], str]] = []
     teams = teams or {}
     tests = any_changed = False
     for place in places:
@@ -3135,9 +3137,8 @@ def reader_needs(
             *(result[0].paths if result is not None else ()),
             *teams.get(id(place), ()),
         ]
-        touched.append(
-            (place.folder, list(dict.fromkeys(own)), f"{place.name}/" if named else "")
-        )
+        shown_as = f"{place.name}/" if named else ""
+        touched.append((place.folder, list(dict.fromkeys(own)), place.paths, shown_as))
         # A team's file changed after the reader's pass is newer than the report, wherever it lies.
         paths += [(shown(path), place.folder / path) for path in teams.get(id(place), ())]
         if result is None or not result[0].paths:
@@ -3186,11 +3187,37 @@ def reader_needs(
     )
 
 
+def by_kit_project(
+    folder: Path, changed: list[str], paths: list[str]
+) -> list[tuple[Path, list[str]]]:
+    """The changed files of the place `folder` by the folder whose settings they take: the nearest
+    one above the file, inside the place, that is a kit project of its own (`_kp_own`), no link and
+    no other repository; else the place. Where nothing changed, the task paths say which folders
+    count, each with no file."""
+    judged: dict[Path, bool] = {Path(): True}
+
+    def owns(up: Path) -> bool:
+        if up not in judged:
+            here = str(folder / up)
+            judged[up] = (
+                _kp_own(here) and not _kp_is_link(here) and not _kp_marks(here, ".git")
+            )
+        return judged[up]
+
+    groups: dict[Path, list[str]] = {}
+    for path in changed or paths or ["."]:
+        # The path itself too: a task path, and what git ignores, can be the folder.
+        own = next((up for up in (Path(path), *Path(path).parents) if owns(up)), Path())
+        groups.setdefault(own, []).append(path)
+    return [(folder / own, files if changed else []) for own, files in groups.items()]
+
+
 def settings_lines(finish: Finished) -> Finished:
-    """The project's settings at a finished task without a spec, for each measured place: its kit
-    project (`kit_project`; the place itself when it has none or it cannot be measured) and its
-    changed files; a kit project that is no measured place is asked for a change of its team's
-    file (`kit_team_file_changes`), which then counts for the age of the reader's report too. Their
+    """The project's settings at a finished task without a spec, for each measured place and each
+    folder in it that is a kit project of its own (`by_kit_project`): its kit project
+    (`kit_project`; the place itself when it has none or it cannot be measured) and its changed
+    files; a kit project outside every measured place is asked for a change of its team's file
+    (`kit_team_file_changes`), which then counts for the age of the reader's report too. Their
     `Setting` lines come first, each different one once, with one for a team project whose settings
     do not count (`unread_team_project`); a reader that a setting owes counts only where names and
     size owe none, so a setting can only add."""
@@ -3200,8 +3227,14 @@ def settings_lines(finish: Finished) -> Finished:
 
     lines: list[str] = []
     why = ""
-    measured = {os.path.realpath(folder) for folder, _, _ in finish.places}
-    for folder, changed, shown_as in finish.places:
+    asked = [
+        (each, files, shown_as)
+        for folder, changed, paths, shown_as in finish.places
+        for each, files in by_kit_project(folder, changed, paths)
+    ]
+    # A folder inside a place is measured with it: `team_file_changes` finds its file.
+    measured = {os.path.realpath(folder) for folder, *_ in [*finish.places, *asked]}
+    for folder, changed, shown_as in asked:
         try:
             project = kit_project(str(folder)) or str(folder)
         except KitProjectUnknown:
