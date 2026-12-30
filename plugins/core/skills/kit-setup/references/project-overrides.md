@@ -15,6 +15,9 @@ installed plugin, which the next update replaces, nor keep a changed copy of the
   you follow that skill." The kit fixes neither the name nor the place: that line does. Where a skill
   speaks of the project's **override document**, it means this one, and a document that no loaded file
   names is read by nobody.
+- **A difference that is a procedure of its own,** with steps or files that no entry holds, in a project skill
+  beside the kit's, under another name and with the difference only. The sentence or entry stays in its place
+  above: it names both skills and says whose text wins.
 - **For all repositories of a team**, in the team's rules; for one of them, in its own `AGENTS.md`
   ([workspace-mode.md](workspace-mode.md)).
 

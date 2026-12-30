@@ -45,8 +45,8 @@ skill content (Phase 3, Step 3). This happens when invoked by the `skill-creatio
 
 **Extend-vs-create check:** glob `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` and scan
 descriptions — if an existing skill already covers this ground, extending it beats creating an overlapping
-sibling. One that an update replaces (a plugin's, a tool maker's) cannot be extended: a small difference is one
-sentence in the project's rules, a larger one a skill beside it that names it and says whose text wins.
+sibling. One that an update replaces (a plugin's, a tool maker's) cannot be extended: where the project's
+difference stands instead, small or large, says `references/project-overrides.md` in Core's `kit-setup` skill.
 Heuristic: a skill is warranted when instructions keep getting re-pasted, or when a CLAUDE.md
 section has grown into a PROCEDURE rather than a fact.
 
