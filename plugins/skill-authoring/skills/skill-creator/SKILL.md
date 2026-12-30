@@ -289,6 +289,13 @@ Follow this structure (adapt based on category):
 5. **Acknowledge trade-offs** — don't present one approach as universally correct
    when the research shows trade-offs exist
 
+**What a skill of these kinds holds beside what the request names.** Go through the row that fits before you
+write the steps, and hold the finished draft against it:
+
+| The skill | It also holds |
+|---|---|
+| writes, sends or deletes something outside the repository | In the question it asks before a write: the account and the environment that the write goes to, also when its commands fix them, and the output of the tool's own dry run. After the yes that same command runs, without the dry-run flag and with nothing else changed. Ask once where one yes can cover a class: it covers every write that the question lists, or a kind of write with its limits (these six tickets, this account). A write outside it, and each one that cannot be undone, gets a question of its own. The dry run is there for the person to read what goes out; that it tests little is no reason to leave it out. The rest of such a skill: Pattern 9 in [references/skill-patterns.md](references/skill-patterns.md) |
+
 **Instruction quality rules:**
 - Be specific and actionable (commands, not vague guidance)
 - Let each condition rest on something the agent can see in this run: a file, a field, a count, the

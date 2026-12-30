@@ -145,10 +145,12 @@ and invoke the skill-creator. To avoid nesting a skill inside this running workf
 do not call it via the Skill tool — instead, read its SKILL.md and follow its
 creation pipeline directly, passing the Research Brief as input material.
 
-1. Read `../skill-creator/SKILL.md`
+1. Read `../skill-creator/SKILL.md`, for a short skill too: two of four trial sessions passed it by
 2. Follow its Phase 1 (Discovery) — ask remaining questions not covered in Phase 1 above
 3. Follow its Phase 2 (Classification)
-4. Follow its Phase 3 (Build) — use the Research Brief to inform content
+4. Follow its Phase 3 (Build) — use the Research Brief to inform content, and hold the draft against the
+   table in its Step 3. Where the skill writes outside the repository, its question to the person names the
+   account and the environment and shows the tool's dry run
 5. Follow its Phase 4 (Validation) — structural checks
 
 ### Phase 5 — Structural Review
