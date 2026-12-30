@@ -286,7 +286,10 @@ the brief: apply each one to the brief you are about to send.
   it in a later message.** Never launch an agent in the same message as the command that writes its
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
   launched beside it searched for its missing brief and walked folders its rules forbid (it printed
-  five file names and opened none).
+  five file names and opened none). The prompt then says one thing: read that file and follow it. What
+  occurs to you while you launch goes into the file first, because a successor, a reviewer and you
+  read the file and not the prompt: five of eight workers of one day had started from a prompt that no
+  saved brief held.
 - **A brief that runs tests names one `--basetemp` folder inside the worker's scratch folder,
   reused and cleared after each green run, and asks for no new clone or virtualenv per run**
   ([scratch-cleanup.md](scratch-cleanup.md) section 3): about a dozen test-run trees of about 2 GB
@@ -421,6 +424,10 @@ the brief: apply each one to the brief you are about to send.
   reviewer right. Write the false claim first and run the command that proves it false before the
   brief goes out: one brief said that one of its six claims was false, and all six were true, so
   its reader had no control.
+- **A reader's sources stand still.** Name them by commit where git holds them. Where it does not, or
+  somebody may still edit them, copy them into the run folder with a checksum of each
+  (`sha256sum <files> > sources.sha256`), name the copy in the brief, and compare it with the sources
+  before you act on a finding (`sha256sum -c <run folder>/sources.sha256`). In ten waves 5 of 46 readers had read a file that another agent changed before they ended.
 - **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
   the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
   outside the transcript.
