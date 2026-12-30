@@ -6,7 +6,17 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **16**. v16 renames and removes no key. It adds five shapes to every
+`schemaVersion`: **17**. v17 renames and removes no key. It MOVES counts to `environment`: what the
+host itself refused or stopped has shapes of its own in every `environmentShapes`
+(`permission-denial`, `search-timeout`, `report-file-refusal`, `helper-ended`, `dialog-closed`,
+`message-first`, `no-verdict`; § `errorTaxonomy`, below). v16 filed them as `tool-error` or `runtime-exit`, a closed dialog as
+`userRejected`, and most helpers that ended without their return nowhere. A usage limit counts once
+for each reset, where v16 counted every stop. The digests print more: how an error ends, what a
+dialog asked, and short notes (§ Artifacts, below). It adds `flowDocs` to
+`sessions[].knowledgeUse.homeReads`: reads of the flow documents beside their checks. **A report that compares a window with one
+built by v16 or earlier must say so:** no error count of the two compares, so v17 starts a new base.
+
+v16 renames and removes no key. It adds five shapes to every
 `environmentShapes`, one for each refusal of the kit's shell-prefix gate beside `cd-denial`:
 `shadow-denial`, `assign-denial`, `modifier-denial`, `status-denial` and `pipestatus-denial`. The
 gate's three options on commands brought three more, `login-denial`, `inline-denial` and
@@ -148,6 +158,14 @@ block before it for `sweep_user_corrections.py`. A sub-agent digest has no such 
 operator speaks in a helper's transcript, and marks every user text `USER: `: the helper's prompt, a
 skill's text.
 
+**What a line shows.** An error stands on one line: whole up to `ERROR_HEAD` plus `ERROR_TAIL` characters
+(120 and 300), else its start and its end with ` [...] ` between them, because a traceback or a test run
+names the cause last. A question dialog's line carries each question with the labels of its options. A
+`thinking` block of up to `NOTE_TEXT_CAP` characters (500) is a `  [note] ` line with its text, in the
+digests of sessions and of sub-agents: the host shows a person such short notes. A longer block, and a
+signed one without its text, stands as its length, `  [thinking N chars]`. A note is the agent's: the
+corrections sweep reads `USER: ` lines alone. All of it is masked before it is cut.
+
 **Line endings.** Every file the extractor writes (`aggregate.json`, both kinds of digest,
 `interaction-digest.md`) holds LF line endings and no carriage return at all, on every OS, and
 `sweep_user_corrections.py` writes its own output the same way. The sweep numbers digest lines by LF
@@ -158,7 +176,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 16,
+  "schemaVersion": 17,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -270,7 +288,8 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   A result lands here only when it is an error whose text STARTS with the harness's own denial
   sentence (`USER_REJECTED_SENTENCE`: "The user doesn't want to proceed with this tool use."; a
   trailing note or the user's own feedback after it is fine). A phrase found ANYWHERE in the text
-  does not count: ripgrep's own usage errors ("ripgrep rejected the pattern, glob, or file type")
+  does not count, nor does a question dialog the person closed (`dialog-closed` under `environment`,
+  since v17): ripgrep's own usage errors ("ripgrep rejected the pattern, glob, or file type")
   and any error that merely quotes a denial phrase are ordinary `tool-error` / shell results.
   `count` is the TRUE number of hits (each session's own number is `sessions[].userRejected`);
   `samples` stay capped at 3 per session, so their length is not the count. **A report that
@@ -304,7 +323,7 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   | `skill-blocked` | Skill tool result errored (e.g. `disable-model-invocation`) |
   | `runtime-exit` | Shell non-zero exit, other |
   | `tool-error` | Any other non-shell tool with `is_error` — the non-shell catch-all |
-  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of these shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); and one for each refusal of the kit's shell-prefix gate, known by the opening of its text (`GATE_DENIAL_ANCHORS`, which a test holds equal to the hook's texts; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `): `cd-denial` (a move of the working directory) and, since v16, `shadow-denial` (`cd` redefined), `assign-denial` (a leading variable assignment), `modifier-denial` (`$name:path` in zsh), `status-denial` (`$?` after a pipe) and `pipestatus-denial` (`PIPESTATUS` in zsh), and, where the project switched on the option that refuses it, `login-denial` (a stored sign-in read), `inline-denial` (a script as an argument or a heredoc) and `piped-denial` (a listed check piped into a filter). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Counted by shape in `environmentShapes` |
+  | `environment` | v5. Refused or stopped by the harness or a hook: give the rule a home, not an agent-quality count. An `is_error` result that OPENS (after leading whitespace and the harness's `<tool_use_error>` tag) with one of these shapes: `sleep-denial`, the harness's refusal of a long sleep, put in front of a command (`Blocked: sleep N followed by`, or `Blocked: Start-Sleep N followed by` in PowerShell) or with nothing after it (`Blocked: standalone sleep N.`, or `Blocked: standalone Start-Sleep N.`), one shape because it is one guard with one remedy (shell tools only); `usage-limit`, the harness's limit sentence (`You've hit your … limit`; any tool); and one for each refusal of the kit's shell-prefix gate, known by the opening of its text (`GATE_DENIAL_ANCHORS`, which a test holds equal to the hook's texts; shell tools only), at the opening or right after the harness's hook-error prefix (`PreToolUse:<Tool> hook error: `): `cd-denial` (a move of the working directory) and, since v16, `shadow-denial` (`cd` redefined), `assign-denial` (a leading variable assignment), `modifier-denial` (`$name:path` in zsh), `status-denial` (`$?` after a pipe) and `pipestatus-denial` (`PIPESTATUS` in zsh), and, where the project switched on the option that refuses it, `login-denial` (a stored sign-in read), `inline-denial` (a script as an argument or a heredoc) and `piped-denial` (a listed check piped into a filter). Also a usage-limit stop: the assistant record the harness marks `isApiErrorMessage` whose text opens with the limit sentence, in the main thread and in sub-agents. Since v17 also what else the host refused or stopped, each by the opening of its text: `permission-denial`, by auto mode's classifier or the built-in safety check, with the rule it names behind it (`permission-denial (<rule>)`; any tool); `search-timeout` (Grep, Glob); `report-file-refusal`, a helper's report file (Write, Edit); `helper-ended`, a helper that ended on an API error without its return, whether the host marked the result as an error or not (Agent, Task); `dialog-closed`, a question dialog the person closed (AskUserQuestion); `message-first`, a call held back because a message for the agent had come in (any tool); and `no-verdict`, a call that did not run because auto mode's check ended without an answer, which is no denial (any tool). Counted by shape in `environmentShapes` |
   | `other` | Reserved/forward-compat bucket — always emitted, currently always 0; `classify_error()` never returns it (catch-alls are `tool-error` for non-shell, `runtime-exit` for shell) |
 
   Shell errors are tested `build-compile` **before** `test-failure` (a result matching both
@@ -316,6 +335,16 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   `Exit code N` whoever failed, so that opening names no shape and keeps its behavioural class. No
   other hook's wording is encoded (the kit is public): a project's own hook stays in its
   behavioural class.
+
+  **A usage limit counts once for each reset (v17).** One thread's stops with the same limit sentence
+  are one event while they lie less than 12 hours apart, or 6 days for a weekly limit
+  (`limit_resets`). A session's sub-agents together count a reset once, though each stopped one still
+  has its stop in its own `errorsByCategory`, and so do the two taxonomies over all sessions: their
+  `usage-limit` can be lower than the sum over `sessions[]`. A task digest adds its sessions up.
+
+  **Not counted:** a denial by a deny rule of the settings (no such text was in the store the shapes were
+  read from), and a helper that ran in the background and ended without its return, which the host
+  reports in a notification and not in a result.
 
   A shell result is a non-zero exit when the harness marked it `is_error` or when `Exit code N`
   (N not 0) opens it, after leading whitespace; the same words further in (a search of a test
@@ -514,7 +543,8 @@ error class, exit code or digest gate moves.
       "readme": 3, "skill": 2, "rule": 0,   // Read calls of a home, by kind
       "outsideRoot": 4,            // Read calls of a file of a home's shape outside the root
       "shellReads": { "readme": 1, "skill": 0, "rule": 0 },   // shell reads of a home, by kind
-      "skillFiles": { "plan-critic": 2 }   // v15: reads of each skill's SKILL.md by the skill's name, wherever the file lies
+      "skillFiles": { "plan-critic": 2 },  // v15: reads of each skill's SKILL.md by the skill's name, wherever the file lies
+      "flowDocs": { "reads": 2, "checks": 9 }   // v17: reads of a page under docs/flows/ beside runs of its check
     },
     "subAgents": { … }             // the same keys, over every sub-agent of the session together
   },
@@ -536,7 +566,7 @@ error class, exit code or digest gate moves.
 **A count only under `counted`.** Home reads are `not-counted` when the main transcript records no
 `cwd` (reason `no project root`), or when counting them raised (reason `could not be counted`, with
 the error's name); the session stays in the run and the exit code does not change. `root`,
-`readme`, `skill`, `rule`, `outsideRoot`, `shellReads` and `skillFiles` are then `null`, and
+`readme`, `skill`, `rule`, `outsideRoot`, `shellReads`, `skillFiles` and `flowDocs` are then `null`, and
 `toolCalls` keeps its number, because counting tool calls needs no root. Write the reason, never a 0.
 Both threads carry the same status: the sub-agents are measured against the main thread's root.
 
@@ -588,6 +618,10 @@ is the root, so reads in the other are `outsideRoot`.
   two do not add up. A skill followed from its file is loaded by no `Skill` call, so neither
   `stats.skillsUsed` nor `kitUsage` names it. **A read is not a use:** a session that reviews or edits
   a skill reads the same file.
+- `flowDocs` (v17): `reads`, how often a page under `docs/flows/` of the project was read, by a
+  `Read` or a shell read as above; `checks`, how many commands ran `validate_flow_map.py`. Many
+  checks beside hardly any reads say that the pages are kept true and used by nobody. A search
+  over the folder is no read, and a check that a script or an alias starts is not seen.
 
 **Where a path is.** Every path is placed from its own text, by one rule for the root, a record's
 `cwd`, a path read and a move's target: separators are normalised and `.` and `..` resolved, and
@@ -921,7 +955,7 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
 
 - Every emitted **content** string is redacted: `sk-`/`sk-ant-` keys, JWTs, `Authorization: Bearer`,
   GCP `private_key`/service-account JSON, private keys in PEM blocks, in PGP blocks and in SSH2 and
-  PuTTY key files, Google/AWS key prefixes, GitHub tokens
+  PuTTY key files, also where only the first or the last line is there, Google/AWS key prefixes, GitHub tokens
   (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
   So are e-mail addresses → `[REDACTED_EMAIL_<n>]`.

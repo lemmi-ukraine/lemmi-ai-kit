@@ -60,7 +60,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -120,6 +120,11 @@ SCHEMA_VERSION = 16
 # MOVES their counts to `environment`, from `test-failure` and `runtime-exit` (GATE_DENIAL_ANCHORS).
 # The build that brought v16 also MOVES home reads: the run's project is where the run was started,
 # not a specs repository beside it nor a worktree inside its checkout (run_places).
+# v17 renames and removes no key, and SCHEMA_KEYS gains none. It MOVES counts to `environment`: what
+# the host refused or stopped, each class with a shape of its own (HOST_STOP_ANCHORS,
+# PERMISSION_DENIAL), which stood in `tool-error`, `runtime-exit` and `userRejected`, or, for a
+# helper that ended without its return, mostly nowhere. A usage limit counts once for each reset
+# (limit_resets). The digests show more: the end of an error, a dialog's questions, short notes.
 # A fix of 2026-12-27 lowered kitUsage.programs, scripts and commands without a new version: a value
 # in an array, a glob, a case pattern or [[ ... ]] is no longer counted as a command.
 SCHEMA_KEYS = {
@@ -259,6 +264,16 @@ PER_MESSAGE_TEXT_CAP = 2000
 # of its value. More than the 100 any other call's summary gets, because a helper's return is the
 # evidence a retrospective audits. A starting value, not calibrated.
 RETURN_PREVIEW_CAP = 600
+# What a digest shows of an error: its first characters, which name the tool's complaint, and its
+# last, where a traceback or a test run says what went wrong. In one window 89 of 119 errors had
+# their telling words behind the first 120 characters; with the last 300 shown, 5 would have.
+ERROR_HEAD = 120
+ERROR_TAIL = 300
+ERROR_GAP = " [...] "
+# A thinking block up to this long is shown with its text, as a note: the host shows a person such
+# short notes between two steps. Those of one window had 90 to 482 characters. A longer block is
+# the model's reasoning and stands as its length. A starting value, not calibrated.
+NOTE_TEXT_CAP = 500
 TRANSCRIPT_BYTE_CAP = 120 * 1024
 # Opens the section of operator turns a session digest keeps after the byte cap (outside it). It
 # starts with a rule on purpose: sweep_user_corrections.py ends a USER block at a line that begins
@@ -456,6 +471,26 @@ REDACTIONS = [
             r"|---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----[\s\S]*?"
             r"---- END SSH2 [A-Z0-9 ]*PRIVATE KEY ----"
             r"|PuTTY-User-Key-File-[0-9]+:[\s\S]*?Private-(?:MAC|Hash):\s*[0-9A-Fa-f]+"
+        ),
+        "[REDACTED_PEM]",
+    ),
+    # Then a key of which only one end is there, as `head` or `tail` prints it: from its first line to
+    # the end of the text, and the lines of base64 in front of its last line. 300 lines hold the longest
+    # key, and the limit keeps a long base64 text without such a line from taking minutes. JSON writes
+    # the end of a line as `\n`.
+    (
+        re.compile(
+            r"(?:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+            r"|---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----|PuTTY-User-Key-File-[0-9]+:)[\s\S]*"
+        ),
+        "[REDACTED_PEM]",
+    ),
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9+/=])[A-Za-z0-9+/=]{16,}+"
+            r"(?:[ \t]*+(?:[\r\n]|\\[nr])(?:\s|\\[nr])*+[A-Za-z0-9+/=]++){0,300}(?:\s|\\[nr])*+"
+            r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+            r"|---- END SSH2 [A-Z0-9 ]*PRIVATE KEY ----|Private-(?:MAC|Hash):\s*[0-9A-Fa-f]+)"
         ),
         "[REDACTED_PEM]",
     ),
@@ -1137,7 +1172,44 @@ GATE_DENIAL_ANCHORS = {
     "inline-denial": "Write the script to a file with your file tool",
     "piped-denial": "Do not pipe this check into a filter",
 }
-ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", *GATE_DENIAL_ANCHORS)
+# What else the host itself refused or stopped, each by the opening of the text it writes, read from
+# one transcript store (2026-12-30, 6,238 files) and never behind a hook's prefix:
+#   * permission-denial: auto mode's classifier, which names the rule it applied in brackets, and the
+#     host's built-in safety check. The name stands behind the shape, "permission-denial (<rule>)",
+#     so each rule is counted alone; the bare shape holds the denials that name none. A deny rule of
+#     the settings has a wording of its own, which that store did not hold, so it is not read.
+#   * search-timeout: Grep or Glob stopped by the host after its time.
+#   * report-file-refusal: a helper's report file, which the host wants as the helper's return.
+#   * helper-ended: the result of the call that started a helper which ended on an API error, without
+#     its return. The host marks few of these as errors, so the opening alone decides. A helper that
+#     ran in the background is reported in a notification, which is no result and is not counted.
+#   * dialog-closed: a question dialog the person closed. It opens with USER_REJECTED_SENTENCE, and
+#     from any other tool that sentence stays `user-rejected`.
+PERMISSION_DENIAL = "permission-denial"
+PERMISSION_DENIAL_RE = re.compile(
+    r"Permission for this (?:action|command) was denied by "
+    r"(?:the Claude Code auto mode classifier\.(?: Reason: \[(?P<rule>\w[\w ,.&/'-]{0,59})\])?"
+    r"|a (?P<check>built-in) Claude Code safety check)"
+)
+HOST_STOP_ANCHORS = {
+    "search-timeout": ({"Grep", "Glob"}, "Ripgrep search timed out after "),
+    "report-file-refusal": (
+        {"Write", "Edit"},
+        "Subagents should return findings as text",
+    ),
+    "helper-ended": (
+        {"Agent", "Task"},
+        "Agent terminated early due to ",
+    ),
+    "dialog-closed": ({ASK_TOOL}, USER_REJECTED_SENTENCE),
+}
+ENVIRONMENT_SHAPES = (
+    "sleep-denial",
+    "usage-limit",
+    *GATE_DENIAL_ANCHORS,
+    PERMISSION_DENIAL,
+    *HOST_STOP_ANCHORS,
+)
 TOOL_USE_ERROR_TAG = "<tool_use_error>"
 SLEEP_DENIAL_RE = re.compile(
     r"Blocked: (?:(?:sleep|Start-Sleep) \S+ followed by\b"
@@ -1157,14 +1229,29 @@ def _opening(text):
 
 
 def environment_shape(origin, is_error, text):
-    """The environment shape of one tool result (one of ENVIRONMENT_SHAPES), or None. Only an
-    error result has one; every shape but the usage limit only from a shell tool, and the gate's
-    (GATE_DENIAL_ANCHORS) at the opening or right after the harness's hook-error prefix."""
-    if not is_error:
-        return None
+    """The environment shape of one tool result (one of ENVIRONMENT_SHAPES, a permission denial with
+    its rule behind it), or None. Only an error result has one, but for a helper that ended; a
+    refused sleep and the gate's (GATE_DENIAL_ANCHORS) only from a shell tool, and the gate's at
+    the opening or right after the harness's hook-error prefix."""
     head = _opening(text)
+    stopped = next(
+        (
+            shape
+            for shape, (tools, anchor) in HOST_STOP_ANCHORS.items()
+            if origin in tools and head.startswith(anchor)
+        ),
+        None,
+    )
+    if not is_error:
+        return stopped if stopped == "helper-ended" else None
+    if stopped:
+        return stopped
     if USAGE_LIMIT_RE.match(head):
         return "usage-limit"
+    denial = PERMISSION_DENIAL_RE.match(head)
+    if denial:
+        rule = "built-in safety check" if denial["check"] else redact(denial["rule"] or "")
+        return f"{PERMISSION_DENIAL} ({rule})" if rule else PERMISSION_DENIAL
     if origin in SHELL_TOOLS:
         if SLEEP_DENIAL_RE.match(head):
             return "sleep-denial"
@@ -1174,6 +1261,43 @@ def environment_shape(origin, is_error, text):
             if reason.startswith(anchor):
                 return shape
     return None
+
+
+# Several stops can come from one limit: a session that tries again before the reset, and each helper
+# of a wave. The limit sentence names the kind of limit and its reset, mostly by the clock alone, so
+# two stops with one sentence are one event while they lie nearer than two such resets can. A
+# five-hour window comes back to one clock time after 19 hours at the earliest, a weekly one after
+# 7 days less the day in which its sentence names no date.
+LIMIT_SAME_RESET_S = 12 * 3600
+WEEKLY_LIMIT_SAME_RESET_S = 6 * 86400
+
+
+def limit_stop(text, stamp):
+    """(the limit sentence, the seconds of its time or None) of a usage-limit stop."""
+    sentence = _opening(text).split("\n", 1)[0].split("<", 1)[0]
+    return " ".join(sentence.replace("\u2019", "'").split()), _kit_time(stamp)
+
+
+def limit_resets(stops):
+    """How many resets `stops` (limit_stop) waited for. A stop without a time is taken for one of
+    the others with its sentence."""
+    resets = 0
+    begun = {}  # sentence -> the time of the first stop of its newest event, or None
+    for sentence, when in sorted(stops, key=lambda stop: (stop[1] is None, stop[1] or 0)):
+        first = begun.get(sentence)
+        span = WEEKLY_LIMIT_SAME_RESET_S if "weekly" in sentence else LIMIT_SAME_RESET_S
+        if sentence in begun and (when is None or first is None or when - first < span):
+            continue
+        begun[sentence] = when
+        resets += 1
+    return resets
+
+
+def _is_new_reset(stops, text, stamp):
+    """Add one usage-limit stop to `stops`; True when it waited for a reset no other did."""
+    before = limit_resets(stops)
+    stops.append(limit_stop(text, stamp))
+    return limit_resets(stops) > before
 
 
 def is_usage_limit_stop(obj):
@@ -1196,8 +1320,10 @@ def _count_shape(shapes, shape):
 
 
 def _shapes_in_order(shapes):
-    """A shape count as a plain dict in ENVIRONMENT_SHAPES order, the shapes never seen left out."""
-    return {s: shapes[s] for s in ENVIRONMENT_SHAPES if shapes.get(s)}
+    """A shape count as a plain dict in ENVIRONMENT_SHAPES order, the shapes never seen left out and
+    the permission denials that name their rule last, by name."""
+    named = sorted(set(shapes) - set(ENVIRONMENT_SHAPES))
+    return {s: shapes[s] for s in (*ENVIRONMENT_SHAPES, *named) if shapes.get(s)}
 
 
 def classify_error(origin, is_error, text):
@@ -1205,16 +1331,17 @@ def classify_error(origin, is_error, text):
 
     Content tools are never errors unless is_error is set. Shell tools may also error via a
     non-zero exit code that OPENS the result body, never one quoted further in. 'user-rejected'
-    is USER_REJECTED_SENTENCE at the start of an is_error result and nothing looser; leading
+    is USER_REJECTED_SENTENCE at the start of an is_error result and nothing looser, but for a
+    closed question dialog, which has a shape; leading
     whitespace (but nothing else) is tolerated at either opening because
     a list-of-blocks result joins an empty first block into a leading newline. 'environment' is
-    an is_error result that opens with one of the shapes environment_shape names, read before
-    every behavioural rule: a refused sleep put in front of a test run is no test failure.
+    a result that opens with one of the shapes environment_shape names, read before every
+    behavioural rule: a refused sleep put in front of a test run is no test failure.
     """
-    if is_error and text.lstrip().startswith(USER_REJECTED_SENTENCE):
-        return "user-rejected"
     if environment_shape(origin, is_error, text):
         return "environment"
+    if is_error and text.lstrip().startswith(USER_REJECTED_SENTENCE):
+        return "user-rejected"
 
     low = text.lower()
     is_shell = origin in SHELL_TOOLS
@@ -1272,17 +1399,22 @@ def is_hook_denial(is_error, text):
     return bool(is_error) and HOOK_DENIAL_RE.match(text.lstrip()) is not None
 
 
+def _masked_line(text):
+    """`text` masked and on one line. Masked before its lines are joined, because some rules stop at the
+    end of a line, and a word on the line above would leave an address readable; and once more after it,
+    because a secret can stand on the line below its name and its opening quote."""
+    return redact(_LINE_BREAK_RE.sub(" ", redact(text)))
+
+
 def _structured_output_summary(inp):
     """A structured-output call's input: each top-level key with the start of its value, in the
     input's order, RETURN_PREVIEW_CAP characters in all. The values share what the keys leave: one
     shorter than its share is shown whole and passes the rest on, so every key shows however long
-    a value before it is. Each value is put on one line and redacted before it is cut, so a cut
+    a value before it is. Each value is redacted and put on one line before it is cut, so a cut
     never leaves part of a secret that the redaction would have masked whole."""
     values = {
-        str(key): redact(
-            _LINE_BREAK_RE.sub(
-                " ", v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
-            )
+        str(key): _masked_line(
+            v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
         )
         for key, v in inp.items()
     }
@@ -1294,9 +1426,50 @@ def _structured_output_summary(inp):
     return "; ".join(f"{key}: {starts[key]}" for key in values)
 
 
+def error_excerpt(text):
+    """An error for one line of a digest: whole when it is short, else its first ERROR_HEAD and its
+    last ERROR_TAIL characters. On one line, because a line of the error that opens with `USER: `
+    would read as the person's. Masked before the cut, which could split a key."""
+    shown = _masked_line(text).strip()
+    if len(shown) <= ERROR_HEAD + ERROR_TAIL:
+        return shown
+    return shown[:ERROR_HEAD] + ERROR_GAP + shown[-ERROR_TAIL:]
+
+
+def note_line(block):
+    """The digest's line for a thinking block: a note up to NOTE_TEXT_CAP characters with its text,
+    masked and on one line, else its length alone. The label is the agent's own, two blanks and a
+    bracket as before a tool call, so the corrections sweep never takes a note for the person's
+    words."""
+    think = block.get("thinking")
+    think = think.strip() if isinstance(think, str) else ""
+    if not think or len(think) > NOTE_TEXT_CAP:
+        return f"  [thinking {len(think)} chars]"
+    return f"  [note] {_masked_line(think)}"
+
+
+def _dialog_summary(inp):
+    """A question dialog's input: each question, numbered, with the labels of its options, the
+    questions sharing the room as the values of a structured output do."""
+    asked = {}
+    questions = inp.get("questions")
+    for q in questions if isinstance(questions, list) else []:
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str):
+            continue
+        options = q.get("options")
+        labels = [
+            o["label"]
+            for o in (options if isinstance(options, list) else [])
+            if isinstance(o, dict) and isinstance(o.get("label"), str)
+        ]
+        choices = f" ({' / '.join(labels)})" if labels else ""
+        asked[len(asked) + 1] = q["question"] + choices
+    return _structured_output_summary(asked)
+
+
 def tool_input_summary(name, inp):
     """One-line, redacted summary of a tool_use input for the readable transcript: 100
-    characters, and RETURN_PREVIEW_CAP for what a helper hands back."""
+    characters, and RETURN_PREVIEW_CAP for what a helper hands back and what a dialog asks."""
     if not isinstance(inp, dict):
         return ""
     cap = 100
@@ -1316,9 +1489,11 @@ def tool_input_summary(name, inp):
         s, cap = inp.get("message", ""), RETURN_PREVIEW_CAP
     elif name == "StructuredOutput":
         s, cap = _structured_output_summary(inp), RETURN_PREVIEW_CAP
+    elif name == ASK_TOOL:
+        s, cap = _dialog_summary(inp), RETURN_PREVIEW_CAP
     else:
         s = inp.get("description") or inp.get("prompt") or inp.get("query") or ""
-    return redact(_LINE_BREAK_RE.sub(" ", str(s)))[:cap]
+    return _masked_line(str(s))[:cap]
 
 
 # --- replies cut off (v14) -------------------------------------------------------------------
@@ -1689,6 +1864,7 @@ def process_session(
     operator_tail = []  # operator turns the byte cap cut off: kept outside it, in a section
     left_out = []  # uuids of the repeated events iter_jsonl dropped, here and in the helpers
     uses, sub_uses = new_use_tally(), new_use_tally()  # v7: knowledgeUse tallies
+    stops, sub_stops = [], []  # usage-limit stops (limit_stop), here and in the helpers
 
     def emit(line, operator=False):
         """Add a line to the capped transcript; False when the cap kept it out. An operator turn
@@ -1758,7 +1934,9 @@ def process_session(
             sess["counts"]["assistantMsgs"] += 1
             if isinstance(msg.get("model"), str) and msg["model"]:
                 sess["models"][msg["model"]] += 1
-            if is_usage_limit_stop(obj):
+            if is_usage_limit_stop(obj) and _is_new_reset(
+                stops, result_text(content), ts
+            ):
                 sess["errorsByCategory"]["environment"] += 1
                 _count_shape(sess["environmentShapes"], "usage-limit")
                 if len(local_errors["environment"]) < SAMPLES_PER_CATEGORY:
@@ -1783,7 +1961,7 @@ def process_session(
                             re.I,
                         )
                     )
-                    emit(f"  [thinking {len(think)} chars]")
+                    emit(note_line(b))
                 elif bt == "tool_use":
                     name = b.get("name", "?")
                     sess["counts"]["toolUse"] += 1
@@ -1862,13 +2040,13 @@ def process_session(
                             user_rejected.append(
                                 f"[{sid[:8]}/{origin}] {redact(txt)[:160]}"
                             )
-                    elif cat:
+                    shape = environment_shape(origin, is_err, txt)
+                    # The digest's line below still says it was an error; only the count is one.
+                    again = shape == "usage-limit" and not _is_new_reset(stops, txt, ts)
+                    if cat and cat != "user-rejected" and not again:
                         sess["errorsByCategory"][cat] += 1
-                        if cat == "environment":
-                            _count_shape(
-                                sess["environmentShapes"],
-                                environment_shape(origin, is_err, txt),
-                            )
+                        if shape:
+                            _count_shape(sess["environmentShapes"], shape)
                         if len(local_errors[cat]) < SAMPLES_PER_CATEGORY:
                             local_errors[cat].append(
                                 f"[{sid[:8]}/{origin}] {redact(txt)[:160]}"
@@ -1880,7 +2058,7 @@ def process_session(
                         sess["skillInvocations"].append(
                             {"skill": skill_ids[b["tool_use_id"]], "blocked": is_err}
                         )
-                    status = "ok" if not cat else f"ERROR({cat}): {redact(txt)[:120]}"
+                    status = "ok" if not cat else f"ERROR({cat}): {error_excerpt(txt)}"
                     emit(f"    -> {status}")
             if operator:
                 emit_operator(operator)
@@ -1920,7 +2098,11 @@ def process_session(
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
     is_fork = copied["left out"] + copied["kept"] > 0  # by its main transcript alone
     fork = {"sid": sid, "run": run, "copied": copied}
-    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
+    walk_subagents(
+        jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork, sub_stops
+    )
+    if run is not None:
+        run.setdefault("stops", {})[sid] = {"main": stops, "subAgents": sub_stops}
     places = () if run is None else run["places"]
     sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules, places)
     try:  # v10: a pass of its own, which never costs the session the keys above
@@ -1982,6 +2164,7 @@ def render_subagent(
     uses=None,
     fork=None,
     cuts=None,
+    stops=None,
 ):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
@@ -2000,6 +2183,8 @@ def render_subagent(
     copied here (copied_helper_record for the session `sid`) is counted in `copied` and left out
     or kept by the rule of the main walk (leave_copy_out, with process_session's `run`).
     `cuts`, when given, is a tally (new_cut_tally) that receives this thread's cut replies.
+    `stops`, when given, is a list that receives each usage-limit stop (limit_stop); `errs` and
+    `shapes` count this transcript's once for each reset.
     """
     id_to_tool = {}
     skill_ids = {}  # tool_use_id -> skill name
@@ -2010,6 +2195,7 @@ def render_subagent(
     msgs = 0
     errs = defaultdict(int)
     samples = []
+    own_stops = []
 
     def emit(line):
         nonlocal nbytes, truncated
@@ -2044,7 +2230,9 @@ def render_subagent(
         if otype == "assistant":
             if not isinstance(content, list):
                 continue
-            if is_usage_limit_stop(obj):
+            if is_usage_limit_stop(obj) and _is_new_reset(
+                own_stops, result_text(content), obj.get("timestamp")
+            ):
                 errs["environment"] += 1
                 if shapes is not None:
                     _count_shape(shapes, "usage-limit")
@@ -2064,7 +2252,7 @@ def render_subagent(
                         f"ASSISTANT: {redact(b['text'].strip())[:PER_MESSAGE_TEXT_CAP]}"
                     )
                 elif bt == "thinking":
-                    emit("  [thinking]")
+                    emit(note_line(b))
                 elif bt == "tool_use":
                     name = b.get("name", "?")
                     tid = b.get("id")
@@ -2101,24 +2289,32 @@ def render_subagent(
                     if hooks is not None and is_hook_denial(is_err, txt):
                         _count_shape(hooks, "hookDenials")
                     cat = classify_error(origin, is_err, txt)
-                    if cat and cat != "user-rejected":
+                    shape = environment_shape(origin, is_err, txt)
+                    again = shape == "usage-limit" and not _is_new_reset(
+                        own_stops, txt, obj.get("timestamp")
+                    )
+                    if cat and cat != "user-rejected" and not again:
                         errs[cat] += 1
-                        if cat == "environment" and shapes is not None:
-                            _count_shape(shapes, environment_shape(origin, is_err, txt))
+                        if shape and shapes is not None:
+                            _count_shape(shapes, shape)
                         if len(samples) < SAMPLES_PER_CATEGORY * 2:
                             samples.append((cat, f"{origin}: {redact(txt)[:140]}"))
                     if skills is not None and b.get("tool_use_id") in skill_ids:
                         skills.append(
                             {"skill": skill_ids[b["tool_use_id"]], "blocked": is_err}
                         )
-                    status = "ok" if not cat else f"ERROR({cat}): {redact(txt)[:120]}"
+                    status = "ok" if not cat else f"ERROR({cat}): {error_excerpt(txt)}"
                     emit(f"    -> {status}")
     if cuts is not None:
         cut_replies.close(cuts)
+    if stops is not None:
+        stops.extend(own_stops)
     return "\n".join(lines), msgs, dict(errs), samples
 
 
-def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fork=None):
+def walk_subagents(
+    session_dir, sess, sessions_dir, left_out=None, uses=None, fork=None, stops=None
+):
     """Aggregate nested sub-agent transcripts (<id>/subagents/agent-*.jsonl and
     .../workflows/wf_*/agent-*.jsonl: see SUBAGENT_GLOB), build a per-session sub-agent error
     taxonomy, and emit redacted transcripts for the HIGH-SIGNAL ones (any error, or the largest
@@ -2138,10 +2334,11 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
     # the session's list of the helpers' Skill-tool loads, filled by every helper in turn
     skills = sess["subAgents"]["skillInvocations"]
     cuts = sess["cutReplies"]["subAgents"]  # filled by every helper in turn too
+    stops = [] if stops is None else stops  # and the usage-limit stops of every helper
     for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
         left = fork["copied"]["left out"] if fork else 0
         text, msgs, errs, samples = render_subagent(
-            jf, left_out, shapes, hooks, skills, uses, fork, cuts
+            jf, left_out, shapes, hooks, skills, uses, fork, cuts, stops
         )
         if not msgs and fork and fork["copied"]["left out"] > left:
             continue  # copies and no message of its own: the helper is the source session's
@@ -2189,6 +2386,11 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
             for c, txt in p["samples"]:
                 if len(sample_by_cat[c]) < SAMPLES_PER_CATEGORY:
                     sample_by_cat[c].append(f"[{sid8}/sub] {txt}")
+    # Each helper shows its own stop; a wave that one limit ended is one event of the session.
+    repeats = shapes.get("usage-limit", 0) - limit_resets(stops)
+    if repeats:
+        shapes["usage-limit"] -= repeats
+        agg_errs["environment"] -= repeats
     sess["subAgents"]["errorsByCategory"] = dict(agg_errs)
     sess["subAgents"]["agentsWithErrors"] = agents_with_errors
     sess["subAgents"]["errorSamples"] = dict(sample_by_cat)
@@ -7294,7 +7496,7 @@ def main():
         if "kitUsage" not in sess:  # process_session said so on stderr
             kit_failed.append(sess["sessionId"])
         for shape, n in sess["environmentShapes"].items():
-            env_shapes[shape] += n
+            env_shapes[shape] = env_shapes.get(shape, 0) + n
         for cat, samples in local_errors.items():
             tax[cat]["count"] += sess["errorsByCategory"].get(cat, 0)
             if sess["errorsByCategory"].get(cat):
@@ -7317,6 +7519,7 @@ def main():
                 if len(hook_denials["samples"]) < 8:
                     hook_denials["samples"].append(s)
 
+    _count_each_reset_once(tax, env_shapes, _stops_of(run, sessions, "main"))
     sessions.sort(key=lambda s: s["startTime"] or "")
 
     if task is not None:
@@ -7354,7 +7557,7 @@ def main():
         sub_totals["transcriptsEmitted"] += sa.get("transcriptsEmitted", 0)
         sub_totals["hookDenials"] += sa.get("hookDenials", 0)
         for shape, n in sa.get("environmentShapes", {}).items():
-            sub_env_shapes[shape] += n
+            sub_env_shapes[shape] = sub_env_shapes.get(shape, 0) + n
         for c, n in sa.get("errorsByCategory", {}).items():
             sub_tax[c]["count"] += n
             sub_tax[c]["sessions"].append(s["sessionId"][:8])
@@ -7362,6 +7565,7 @@ def main():
             for smp in lst:
                 if len(sub_tax[c]["samples"]) < 8:
                     sub_tax[c]["samples"].append(smp)
+    _count_each_reset_once(sub_tax, sub_env_shapes, _stops_of(run, sessions, "subAgents"))
 
     stats = {
         "totalSessions": len(sessions),
@@ -7535,6 +7739,20 @@ def main():
             file=sys.stderr,
         )
         sys.exit(EXIT_UNMEASURED)
+
+
+def _stops_of(run, sessions, thread):
+    """The usage-limit stops of the run's sessions on one side, their main threads or helpers."""
+    kept = run.get("stops", {})
+    return [stop for s in sessions for stop in kept[s["sessionId"]][thread]]
+
+
+def _count_each_reset_once(taxonomy, shapes, stops):
+    """Sessions that ran side by side and one limit stopped each count it; the taxonomy that adds
+    them up counts the reset they all waited for once."""
+    repeats = shapes["usage-limit"] - limit_resets(stops)
+    shapes["usage-limit"] -= repeats
+    taxonomy["environment"]["count"] -= repeats
 
 
 def _merge_tools(sessions):

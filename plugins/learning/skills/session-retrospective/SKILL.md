@@ -169,9 +169,9 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    - **(c)** Tell boundary-session analysts which findings the prior report already owns, so their
      slots return only NEW material.
 
-   The extractor caps sub-agent picks at 4 per parent session while others remain (an
-   uncalibrated default). One standing extractor improvement is a candidate, not yet built:
-   downweight sessions the prior report already deep-dived (its ids are in the report).
+   The extractor caps sub-agent picks at 4 per parent session while others remain (an uncalibrated default).
+5. **Before item 2, look for a cut digest:** when a selected session's `transcriptOmittedBytes` is above 0, run the
+   Phase 1 command once more with `--digest-cap <KB>` added, large enough for it, and give a long digest to its reader in parts.
 
 ### Phase 3b — Sub-Agent Behavioral Scan (REQUIRED)
 
@@ -199,7 +199,7 @@ emits **redacted** transcripts for the high-signal ones (any error, or the large
    orchestration-heavy window reads as an agent regression and cross-window comparisons are
    apples-to-oranges. Never quote the headline rate without its composition. Since v5 the extractor
    files refusals under `environment` by shape: `sleep-denial` and `usage-limit` (written by the harness) and
-   those of the kit's own shell-prefix gate, such as `cd-denial` (see `references/extractor-output-schema.md`).
+   those of the kit's own shell-prefix gate, such as `cd-denial`; since v17 also the host's own refusals and stops (see `references/extractor-output-schema.md`).
    A project's own hook stays behavioral, so decompose what still sits in a behavioral bucket.
 2. **Bounded deep-dive of high-signal sub-agents.** CONSUME `aggregate.json`'s
    `subAgentDeepDiveCandidates` (schema v4): `selected[]` is the ≤6 deep-dive set (already
@@ -373,7 +373,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 
 3. **Dispatched == returned.** Reconcile every fan-out worker BEFORE writing; one returning after the report is written is dropped in silence. State `dispatched N == returned M + dropped K`.
 4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them, and `--journal <path>` for each Workflow journal of the run's fan-outs, or `--no-background-workers` when every worker returned before the report was written):
-   0 = complete, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
+   0 = no finding in the checks it names, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
 
 ### Phase 6 — Generate Report
 

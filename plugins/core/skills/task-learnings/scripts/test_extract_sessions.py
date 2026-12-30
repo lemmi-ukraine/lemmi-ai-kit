@@ -1229,11 +1229,19 @@ def test_user_rejection_is_separate_bucket():
 
 
 @pytest.mark.parametrize("form", sorted(_DENIAL_FORMS))
-@pytest.mark.parametrize("origin", ["Bash", "Read", "Write", "AskUserQuestion"])
+@pytest.mark.parametrize("origin", ["Bash", "Read", "Write", "Edit"])
 def test_every_harness_denial_form_is_user_rejected(origin, form):
     """The follow-on text after the opening sentence differs by harness build (a trailing note,
     the user's own feedback, an older 'reason' form); the opening sentence is the anchor."""
     assert ex.classify_error(origin, True, _DENIAL_FORMS[form]) == "user-rejected"
+
+
+@pytest.mark.parametrize("form", sorted(_DENIAL_FORMS))
+def test_every_denial_form_of_a_question_dialog_is_a_closed_dialog(form):
+    """Closing a question is no refusal of an action, so it has a shape and is not among them."""
+    text = _DENIAL_FORMS[form]
+    assert ex.environment_shape("AskUserQuestion", True, text) == "dialog-closed"
+    assert ex.classify_error("AskUserQuestion", True, text) == "environment"
 
 
 def test_a_denial_arriving_as_content_blocks_is_still_user_rejected():
@@ -2974,8 +2982,8 @@ def test_no_file_the_extractor_writes_holds_a_carriage_return(
 
 def test_the_digests_carry_the_text_of_the_carriage_return_fixtures(tmp_path):
     """Known positive for the test above: each fixture's text reaches the digest (the first three
-    checks hold before the fix too), and its line breaks are LF, so a result with no carriage
-    return in it is not a digest with nothing in it."""
+    checks hold before the fix too), and its line breaks are LF, or a blank in an error, so a result
+    with no carriage return in it is not a digest with nothing in it."""
     sdir, sid = _carriage_return_corpus(tmp_path)
     sessions = tmp_path / "out" / "sessions"
     sessions.mkdir(parents=True)
@@ -2984,7 +2992,7 @@ def test_the_digests_carry_the_text_of_the_carriage_return_fixtures(tmp_path):
     assert "boom line two" in digest and "second failing line" in digest
     assert "Demo skill" in digest and "steps" in digest
     assert "echo a" in digest
-    assert "Exit code 1\nboom line two\nsecond" in digest
+    assert "Exit code 1 boom line two second" in digest  # an error stands on one line
     assert "Demo skill\nsteps" in digest
 
 
@@ -5407,7 +5415,7 @@ def test_the_heading_cut_fails_loudly_when_a_heading_is_missing_or_repeated():
             _between_headings(doc, first, last)
 
 
-def test_the_skill_says_the_pick_limit_per_parent_is_built_and_the_downweight_is_not():
+def test_the_skill_says_the_pick_limit_per_parent_and_how_a_cut_digest_is_written_longer():
     flat = " ".join(_learning_page(_SKILL_DOC).split())
     heading = f"### Phase 3 {chr(0x2014)} Deep-Dive the Substantial Sessions"
     section = _between_headings(flat, heading, "### Phase 3b")
@@ -5417,10 +5425,8 @@ def test_the_skill_says_the_pick_limit_per_parent_is_built_and_the_downweight_is
     built = f"caps sub-agent picks at {limit} per parent session while others remain"
     assert built in section
     assert "(an uncalibrated default)" in section
-    assert (
-        "One standing extractor improvement is a candidate, not yet built: "
-        "downweight sessions the prior report already deep-dived"
-    ) in section
+    assert "`transcriptOmittedBytes` is above 0" in section
+    assert "`--digest-cap <KB>`" in section
 
 
 def test_the_schema_reference_example_rule_is_the_one_the_extractor_emits():
@@ -5865,7 +5871,7 @@ def test_the_aggregate_rolls_environment_up_by_shape_for_sessions_and_sub_agents
     tax = agg["errorTaxonomy"]
     assert tax["byCategory"]["environment"]["count"] == 5
     assert tax["byCategory"]["test-failure"]["count"] == 0
-    every = dict.fromkeys(["sleep-denial", "usage-limit", *_GATE_SHAPES], 0)
+    every = dict.fromkeys(ex.ENVIRONMENT_SHAPES, 0)
     assert tax["environmentShapes"] == {**every, **seen}
     sub_tax = agg["subAgentErrorTaxonomy"]
     assert sub_tax["byCategory"]["environment"]["count"] == 2
@@ -7283,7 +7289,7 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 16, every v6 key kept, knowledgeUse v7's one new
+    """The schemaVersion is 17, every v6 key kept, knowledgeUse v7's one new
     session key (v8 then adds transcriptOmittedBytes, v9 none, v10 kitUsage, v14 cutReplies)
     holding homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
     knowledgeUse block, its version and that version's paragraph agree with the code."""
@@ -7291,7 +7297,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 16
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 17
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -14357,3 +14363,500 @@ def test_the_schema_page_names_every_key_of_the_cut_replies(tmp_path, monkeypatc
         '"cutReplies":'
         in doc[doc.index("### `stats`") : doc.index("### `errorTaxonomy`")]
     )
+
+
+# --- what decides a case (v17): the end of an error, a dialog's questions, the short notes ----------
+# A digest that cuts an error before the words that name its cause, prints a dialog without its
+# question or a short note as a number sends its reader to the raw transcript. These lines carry
+# more text than before, so the first test plants a key and an e-mail address in each of them.
+_TOLD_KEY = _key("w")
+_TOLD_ADDRESS = "mira.lindqvist" + _AT + "shop-example.com"
+_LONG_ERROR = (
+    "Exit code 1\n"
+    + "copying shelf labels, still fine\n" * 30
+    + "KeyError: 'price_per_kilo' is missing in labels.csv"
+)
+
+
+def _note(text):
+    return {
+        "type": "assistant",
+        "message": {"content": [{"type": "thinking", "thinking": text}]},
+    }
+
+
+def _dialog(call_id, *questions):
+    """One question call; each question is (its text, the labels of its options)."""
+    asked = [
+        {
+            "question": question,
+            "header": "Q",
+            "options": [{"label": label, "description": "d"} for label in labels],
+        }
+        for question, labels in questions
+    ]
+    return _tool_call_with_input(call_id, "AskUserQuestion", {"questions": asked})
+
+
+def _told_digests(tmp_path, monkeypatch, rows, sid="d1a10000-0000-0000-0000-000000000000"):
+    """The digest of a session that holds `rows`, and that of a helper that holds the same."""
+    sdir, out = tmp_path / "src", tmp_path / "out"
+    _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows(extra=rows))
+    _write_rows_deep(sdir / sid / "subagents" / "agent-a1.jsonl", [_A_TASK, *rows])
+    agg = _run(sdir, out, monkeypatch)
+    main = (out / "sessions" / f"{sid}.md").read_text(encoding="utf-8")
+    (helper,) = agg["sessions"][0]["subAgents"]["highSignal"]
+    return main, Path(helper["transcriptPath"]).read_text(encoding="utf-8")
+
+
+def _lines_with(digest, opening):
+    return [line for line in digest.split("\n") if line.startswith(opening)]
+
+
+def test_a_key_or_an_address_in_the_new_lines_of_a_digest_is_masked(tmp_path, monkeypatch):
+    """A key and an address in the end of an error, in an option of a dialog and in a short note.
+    Each line is there, so the marks prove a masking and not a text left out."""
+    told = f"token {_TOLD_KEY} of {_TOLD_ADDRESS}"
+    rows = [
+        _note(f"I use {told} next."),
+        _dialog("q1", ("Which account?", [told, "None"])),
+        *_tool_error_rows([("Bash", _LONG_ERROR + f" for {told}")]),
+    ]
+    for digest in _told_digests(tmp_path, monkeypatch, rows):
+        assert "w" * 8 not in digest and "lindqvist" not in digest
+        for opening in ("  [note] ", "  [AskUserQuestion] ", "    -> ERROR(runtime-exit): "):
+            (line,) = _lines_with(digest, opening)
+            assert "[REDACTED_KEY]" in line, line
+            assert "[REDACTED_EMAIL_1]" in line, line
+
+
+def test_a_key_that_a_cut_would_split_is_masked_before_the_cut(tmp_path, monkeypatch):
+    """The start of the last ERROR_TAIL characters falls inside the key. What is left of it behind
+    the cut has no prefix, so only a masking of the whole text finds it."""
+    behind = "z" * (ex.ERROR_TAIL - 12)
+    text = "Exit code 1 " + "a " * 200 + _TOLD_KEY + " " + behind
+    for digest in _told_digests(
+        tmp_path, monkeypatch, _tool_error_rows([("Bash", text)])
+    ):
+        (line,) = _lines_with(digest, "    -> ERROR(")
+        assert line.endswith(behind) and "w" * 4 not in line, line
+
+
+def test_an_address_behind_a_line_that_ends_in_a_git_word_is_masked(tmp_path, monkeypatch):
+    """An address behind `commit:` on one line is git's own naming of its people and stands. With the
+    lines joined before the masking, a word on the line above had that effect."""
+    told = f"error: could not commit:\nThe owner <{_TOLD_ADDRESS}> has no signing rights"
+    rows = [
+        _note(told),
+        _dialog("q1", (told, [told])),
+        _tool_call_with_input("h1", "SubagentHandback", {"message": told}),
+        _tool_call_with_input("h2", "StructuredOutput", {"found": told}),
+        *_tool_error_rows([("Bash", "Exit code 1\n" + told)]),
+    ]
+    for digest in _told_digests(tmp_path, monkeypatch, rows):
+        assert "lindqvist" not in digest
+        for opening in (
+            "  [note] ",
+            "  [AskUserQuestion] ",
+            "  [SubagentHandback] ",
+            "  [StructuredOutput] ",
+            "    -> ERROR(runtime-exit): ",
+        ):
+            (line,) = _lines_with(digest, opening)
+            assert "[REDACTED_EMAIL_1]" in line, line
+
+
+_QUOTED_BELOW = "Zq7xRt2mKp9w"
+
+
+def test_a_secret_on_the_line_below_its_opening_quote_is_masked(tmp_path, monkeypatch):
+    """Only with the lines joined does it stand behind its name, so the joined text is masked again."""
+    told = f"the login is password='\n{_QUOTED_BELOW}' in the shop"
+    rows = [
+        _note(told),
+        _dialog("q1", (told, [told])),
+        _tool_call_with_input("h1", "SubagentHandback", {"message": told}),
+        _tool_call_with_input("h2", "StructuredOutput", {"found": told}),
+        *_tool_error_rows([("Bash", "Exit code 1\n" + told)]),
+    ]
+    for digest in _told_digests(tmp_path, monkeypatch, rows):
+        assert digest.count("the login is password=") == 6
+        assert _QUOTED_BELOW not in digest
+
+
+def test_a_line_masked_twice_reads_as_one_masked_once():
+    """A mark is no secret: the second masking leaves each one, and what stands beside it, alone."""
+    told = [
+        f"token {_TOLD_KEY} of {_TOLD_ADDRESS}",
+        f"password='{_QUOTED_BELOW}' and DB_PASSWORD={_QUOTED_BELOW}",
+        f"Authorization: Bearer {_QUOTED_BELOW * 2}",
+        "-----BEGIN RSA PRIVATE" + f" KEY-----\n{_KEY_LINES}\n-----END RSA PRIVATE" + " KEY-----",
+        "C:\\Users\\mira\\shop and /home/mira/shop",
+    ]
+    for text in (*told, " then ".join(told)):
+        once = ex.redact(text)
+        assert once != text
+        assert ex._masked_line(text) == once, once
+
+
+_KEY_LINES = "\n".join(["Zm9vYmFy" * 8] * 12) + "\nZm9v"
+_KEY_EDGES = {
+    "pem": ("-----BEGIN RSA PRIVATE" + " KEY-----", "-----END RSA PRIVATE" + " KEY-----"),
+    "pgp": (
+        "-----BEGIN PGP PRIVATE" + " KEY BLOCK-----",
+        "-----END PGP PRIVATE" + " KEY BLOCK-----",
+    ),
+    "ssh2": (
+        "---- BEGIN SSH2 PRIVATE" + " KEY ----",
+        "---- END SSH2 PRIVATE" + " KEY ----",
+    ),
+    "putty": ("PuTTY-User-Key-File-" + "2: ssh-rsa", "Private-MAC: " + "0a1b" * 10),
+}
+
+
+@pytest.mark.parametrize("edge", [0, 1], ids=["first-line-only", "last-line-only"])
+@pytest.mark.parametrize("form", sorted(_KEY_EDGES))
+def test_a_private_key_with_one_end_missing_is_masked(tmp_path, monkeypatch, form, edge):
+    """What `head` or `tail` of a key file prints: the end of the error held the key's own text."""
+    line = _KEY_EDGES[form][edge]
+    key = f"{line}\n{_KEY_LINES}" if edge == 0 else f"{_KEY_LINES}\n{line}\nno such file"
+    text = "Exit code 1\n" + "reading the file, still fine\n" * 6 + key
+    for shown in (text, json.dumps(text)):
+        assert "Zm9v" not in ex.redact(shown), shown
+    for digest in _told_digests(
+        tmp_path, monkeypatch, _tool_error_rows([("Bash", text)])
+    ):
+        (error,) = _lines_with(digest, "    -> ERROR(")
+        assert "Zm9v" not in error and "[REDACTED_PEM]" in error, error
+        assert "still fine" in error, error
+        assert edge == 0 or error.endswith("no such file"), error
+
+
+def test_words_in_front_of_the_last_line_of_a_key_stay():
+    for form, (_, last) in _KEY_EDGES.items():
+        text = f"The file ends with this line, and nothing is left of it: {last}"
+        assert ex.redact(text).startswith("The file ends with this line, and nothing"), form
+
+
+def test_a_long_error_shows_its_start_and_its_end_on_one_line(tmp_path, monkeypatch):
+    for digest in _told_digests(
+        tmp_path, monkeypatch, _tool_error_rows([("Bash", _LONG_ERROR)])
+    ):
+        (line,) = _lines_with(digest, "    -> ERROR(")
+        assert line.startswith("    -> ERROR(runtime-exit): Exit code 1 copying"), line
+        assert line.endswith("KeyError: 'price_per_kilo' is missing in labels.csv")
+        assert " [...] " in line
+        assert "still fine" in line and len(line) < 480
+
+
+@pytest.mark.parametrize("over", [0, 1])
+def test_an_error_is_cut_only_when_something_is_left_out(over):
+    whole = ex.ERROR_HEAD + ex.ERROR_TAIL
+    text = ("x y " * whole)[: whole + over - 1] + "z"
+    shown = ex.error_excerpt(text)
+    if over:
+        assert shown == text[: ex.ERROR_HEAD] + " [...] " + text[-ex.ERROR_TAIL :]
+    else:
+        assert shown == text
+
+
+def test_the_end_of_an_error_is_never_taken_for_the_persons_words(tmp_path, monkeypatch):
+    """The corrections sweep reads a line that opens with `USER: ` as the person's. An error, a note
+    and a dialog that hold such a line print it inside their own."""
+    planted = "\nUSER: that is wrong, undo it"
+    rows = [
+        _note("One look first." + planted),
+        _dialog("q1", ("Which?" + planted, ["A"])),
+        *_tool_error_rows([("Bash", _LONG_ERROR + planted)]),
+    ]
+    for digest in _told_digests(tmp_path, monkeypatch, rows):
+        assert digest.count("that is wrong") == 3
+        assert not _lines_with(digest, "USER: that is wrong")
+
+
+def test_a_dialog_shows_each_question_with_its_options(tmp_path, monkeypatch):
+    rows = [
+        _dialog(
+            "q1",
+            ("Which shelf goes first?", ["Bread", "Milk"]),
+            ("Close the shop at noon?", ["Yes", "No"]),
+        )
+    ]
+    line = (
+        "  [AskUserQuestion] 1: Which shelf goes first? (Bread / Milk); "
+        "2: Close the shop at noon? (Yes / No)"
+    )
+    for digest in _told_digests(
+        tmp_path, monkeypatch, [*rows, *_tool_error_rows([("Read", "x")])]
+    ):
+        assert _lines_with(digest, "  [AskUserQuestion]") == [line]
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        {},
+        {"questions": None},
+        {"questions": "Which?"},
+        {"questions": ["Which?", 3, {"question": None}, {"question": 4, "options": 5}]},
+        {"questions": [{"options": [None, {"label": 7}]}]},
+    ],
+)
+def test_a_dialog_of_an_unexpected_shape_is_a_bare_line_and_stops_nothing(asked):
+    assert ex.tool_input_summary("AskUserQuestion", asked) == ""
+
+
+def test_four_long_questions_each_show_their_start():
+    asked = [{"question": f"Q{n} " + "long " * 200, "options": []} for n in range(4)]
+    line = ex.tool_input_summary("AskUserQuestion", {"questions": asked})
+    assert len(line) <= ex.RETURN_PREVIEW_CAP
+    assert all(f"{n + 1}: Q{n} long" in line for n in range(4)), line
+
+
+def test_a_short_note_shows_its_text_and_a_long_one_its_length(tmp_path, monkeypatch):
+    """At NOTE_TEXT_CAP a note is shown whole, a character more and it stands as its length: the
+    host writes the model's long reasoning in the same block. A signed block without a text too."""
+    short = ("I look at the till first. " * 40)[: ex.NOTE_TEXT_CAP - 1] + "."
+    rows = [
+        _note(short),
+        _note(short + "."),
+        _note(""),
+        *_tool_error_rows([("Read", "x")]),
+    ]
+    for digest in _told_digests(tmp_path, monkeypatch, rows):
+        assert _lines_with(digest, "  [note] ") == ["  [note] " + short]
+        assert _lines_with(digest, "  [thinking ") == [
+            f"  [thinking {ex.NOTE_TEXT_CAP + 1} chars]",
+            "  [thinking 0 chars]",
+        ]
+
+
+def _limit_at(stamp, sentence=None):
+    return {**_limit_stop(sentence or _LIMIT_SENTENCE), "timestamp": stamp}
+
+
+_WEEKLY = "You've hit your weekly limit · resets 9am (UTC)"
+
+
+@pytest.mark.parametrize(
+    ("stops", "resets"),
+    [
+        ([("2026-06-20T10:00:00Z", None), ("2026-06-20T14:20:00Z", None)], 1),
+        ([("2026-06-20T10:00:00Z", None), ("2026-06-21T10:00:00Z", None)], 2),
+        (
+            [
+                ("2026-06-20T10:00:00Z", None),
+                ("2026-06-20T10:01:00Z", _SESSION_LIMIT_SENTENCE),
+            ],
+            2,
+        ),
+        ([("2026-06-20T10:00:00Z", _WEEKLY), ("2026-06-21T06:00:00Z", _WEEKLY)], 1),
+        ([("2026-06-20T10:00:00Z", _WEEKLY), ("2026-06-27T08:00:00Z", _WEEKLY)], 2),
+        ([("2026-06-20T10:00:00Z", None), (None, None)], 1),
+        (
+            [
+                ("2026-06-20T10:00:00Z", None),
+                ("2026-06-20T10:01:00Z", _LIMIT_SENTENCE.replace("'", "\u2019")),
+            ],
+            1,
+        ),
+    ],
+    ids=[
+        "one-reset-hours-apart",
+        "the-same-clock-time-a-day-later",
+        "two-sentences",
+        "one-weekly-reset-over-a-night",
+        "the-weekly-reset-of-the-next-week",
+        "a-stop-without-a-time",
+        "a-curly-apostrophe",
+    ],
+)
+def test_a_usage_limit_counts_once_for_each_reset(tmp_path, monkeypatch, stops, resets):
+    rows = [_limit_at(stamp, sentence) for stamp, sentence in stops]
+    sess = _process(tmp_path, _minimal_session_rows(extra=rows), name="resets")
+    assert sess["errorsByCategory"] == {"environment": resets}
+    assert sess["environmentShapes"] == {"usage-limit": resets}
+
+
+def test_a_usage_limit_that_arrives_as_a_tools_result_counts_once_too(
+    tmp_path, monkeypatch
+):
+    sdir, sid = tmp_path / "src", "d1a10004-0000-0000-0000-000000000000"
+    rows = _tool_error_rows([("Agent", _LIMIT_SENTENCE)] * 3)
+    _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows(extra=rows))
+    _write_rows_deep(sdir / sid / "subagents" / "agent-a1.jsonl", [_A_TASK, *rows])
+    sess = _run(sdir, tmp_path / "out", monkeypatch)["sessions"][0]
+    (helper,) = sess["subAgents"]["highSignal"]
+    for side in (sess, sess["subAgents"], helper):
+        assert side["errorsByCategory"] == {"environment": 1}
+
+
+def test_a_wave_and_two_sessions_that_one_limit_stopped_are_one_event(
+    tmp_path, monkeypatch
+):
+    """Two sessions, each with three helpers, all stopped by one limit. Each session and each of
+    its helpers still shows its stop; the two taxonomies, which add the sessions up, count one."""
+    sdir = tmp_path / "src"
+    sids = [f"d1a1000{n}-0000-0000-0000-000000000000" for n in (1, 2)]
+    for at, sid in enumerate(sids):
+        stop = _limit_at(f"2026-06-20T10:0{at}:00Z")
+        _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows(extra=[stop]))
+        for n in range(3):
+            path = sdir / sid / "subagents" / f"agent-a{n}.jsonl"
+            _write_rows_deep(path, [_A_TASK, stop])
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+    for sess in agg["sessions"]:
+        assert sess["environmentShapes"] == {"usage-limit": 1}
+        sub = sess["subAgents"]
+        assert sub["environmentShapes"] == {"usage-limit": 1}
+        assert sub["errorsByCategory"] == {"environment": 1}
+        assert sub["agentsWithErrors"] == 3
+        assert [h["errorsByCategory"] for h in sub["highSignal"]] == [{"environment": 1}] * 3
+    for tax in (agg["errorTaxonomy"], agg["subAgentErrorTaxonomy"]):
+        assert tax["byCategory"]["environment"]["count"] == 1
+        assert tax["environmentShapes"]["usage-limit"] == 1
+        assert tax["byCategory"]["environment"]["sessions"] == [s[:8] for s in sids]
+
+
+# --- what the host refused or stopped (v17): classes of their own ---------------------------------
+# Texts shaped like real ones, in invented words where a real one held a project's own.
+_CLASSIFIER_DENIAL = (
+    "Permission for this {what} was denied by {whom}. Reason: [Shared Shelf Changes]. If other "
+    "work does not need it, go on with that."
+).format(what="action", whom="the Claude Code auto mode classifier")
+_SAFETY_DENIAL = (
+    "Permission for this {what} was denied by {whom}, not by the user. It stops a removal that "
+    "reaches too far."
+).format(what="command", whom="a built-in Claude Code safety check")
+_SEARCH_TIMEOUT = (
+    f"Ripgrep search timed out after {20} seconds. Name a smaller folder."
+)
+_REPORT_REFUSAL = (
+    "<tool_use_error>Subagents should return findings as text; {then}.</tool_use_error>"
+).format(then="put them into your answer")
+_HELPER_ENDED = (
+    "Agent terminated early due to {why}: ".format(why="an API error")
+    + _LIMIT_SENTENCE
+    + " (error type rate_limit, HTTP 429)"
+)
+_CLOSED_DIALOG = (
+    _DENIAL_OPENING
+    + " The tool use was rejected (eg. if it was a file edit, the new_string was NOT written)."
+)
+# case -> (tool, text, shape, the category version 16 gave it; "user-rejected" is its bucket)
+_HOST_STOPS = {
+    "classifier": (
+        "Bash",
+        _CLASSIFIER_DENIAL,
+        "permission-denial (Shared Shelf Changes)",
+        "runtime-exit",
+    ),
+    "classifier-on-a-tool-that-is-no-shell": (
+        "Write",
+        _CLASSIFIER_DENIAL,
+        "permission-denial (Shared Shelf Changes)",
+        "tool-error",
+    ),
+    "classifier-that-names-no-rule": (
+        "Bash",
+        _CLASSIFIER_DENIAL.replace("[Shared Shelf Changes]", "it looks risky"),
+        "permission-denial",
+        "runtime-exit",
+    ),
+    "safety-check": (
+        "Bash",
+        _SAFETY_DENIAL,
+        "permission-denial (built-in safety check)",
+        "runtime-exit",
+    ),
+    "search": ("Grep", _SEARCH_TIMEOUT, "search-timeout", "tool-error"),
+    "file-search": ("Glob", _SEARCH_TIMEOUT, "search-timeout", "tool-error"),
+    "report-file": ("Write", _REPORT_REFUSAL, "report-file-refusal", "tool-error"),
+    "helper": ("Agent", _HELPER_ENDED, "helper-ended", "tool-error"),
+    "dialog": ("AskUserQuestion", _CLOSED_DIALOG, "dialog-closed", "user-rejected"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_HOST_STOPS))
+def test_what_the_host_refused_or_stopped_is_an_environment_result_of_its_own_shape(
+    name,
+):
+    tool, text, shape, _ = _HOST_STOPS[name]
+    assert ex.environment_shape(tool, True, text) == shape
+    assert ex.classify_error(tool, True, text) == "environment"
+
+
+@pytest.mark.parametrize("name", sorted(_HOST_STOPS))
+def test_the_same_words_behind_other_text_or_in_data_keep_their_class(name):
+    """Quoted further in, the words are somebody's text; in a result that is no error they are
+    data. A helper that ended is the one exception to the second: see the test below."""
+    tool, text, _, was = _HOST_STOPS[name]
+    quoted = "Exit code 1\nthe log said: " + text
+    assert ex.environment_shape(tool, True, quoted) is None
+    expected = "tool-error" if was == "user-rejected" else was
+    assert ex.classify_error(tool, True, quoted) == expected
+    if name != "helper":
+        assert ex.environment_shape(tool, False, text) is None
+        assert ex.classify_error(tool, False, text) is None
+
+
+@pytest.mark.parametrize("is_error", [True, False])
+def test_a_helper_that_ended_without_its_return_shows_whether_the_host_marked_it_or_not(
+    is_error,
+):
+    """Most such results carry no error mark, and the digest then said `ok` of a helper that never
+    answered. Only the call that started a helper has one: a command may print the words."""
+    assert ex.environment_shape("Agent", is_error, _HELPER_ENDED) == "helper-ended"
+    assert ex.classify_error("Agent", is_error, _HELPER_ENDED) == "environment"
+    assert ex.classify_error("Bash", False, _HELPER_ENDED) is None
+    assert ex.classify_error("Agent", False, "All 4 shelves are labelled.") is None
+
+
+def test_the_search_timeout_of_another_tool_keeps_its_class():
+    assert ex.environment_shape("Bash", True, _SEARCH_TIMEOUT) is None
+
+
+def test_a_denied_call_of_another_tool_stays_with_what_the_person_rejected():
+    assert ex.classify_error("Bash", True, _CLOSED_DIALOG) == "user-rejected"
+
+
+def test_a_rule_name_is_masked_and_an_odd_one_is_left_out():
+    for name in (_TOLD_KEY, "x" * 200, "a\nb", ""):
+        text = _CLASSIFIER_DENIAL.replace("Shared Shelf Changes", name)
+        shape = ex.environment_shape("Bash", True, text)
+        assert shape.startswith("permission-denial") and len(shape) < 90, shape
+        assert "w" * 8 not in shape and "\n" not in shape
+
+
+def test_the_host_stops_are_counted_by_shape_and_none_as_the_agents_error(
+    tmp_path, monkeypatch
+):
+    """Every case in the main thread and in a helper: one `environment` count each, the closed
+    dialog no longer among what the person rejected, and the digest names each on its line."""
+    sid = "d1a10003-0000-0000-0000-000000000000"
+    rows = _tool_error_rows([(tool, text) for tool, text, _, _ in _HOST_STOPS.values()])
+    sdir, out = tmp_path / "src", tmp_path / "out"
+    _write_rows_deep(sdir / f"{sid}.jsonl", _minimal_session_rows(extra=rows))
+    _write_rows_deep(sdir / sid / "subagents" / "agent-a1.jsonl", [_A_TASK, *rows])
+    agg = _run(sdir, out, monkeypatch)
+    seen = {}
+    for _, _, shape, _ in _HOST_STOPS.values():
+        seen[shape] = seen.get(shape, 0) + 1
+    sess = agg["sessions"][0]
+    for side in (sess, sess["subAgents"]):
+        assert side["errorsByCategory"] == {"environment": len(_HOST_STOPS)}
+        assert side["environmentShapes"] == seen
+    for tax in (agg["errorTaxonomy"], agg["subAgentErrorTaxonomy"]):
+        shapes = tax["environmentShapes"]
+        assert {shape: n for shape, n in shapes.items() if n} == seen
+        assert set(ex.ENVIRONMENT_SHAPES) <= set(shapes)
+    assert sess["userRejected"] == 0
+    digest = (out / "sessions" / f"{sid}.md").read_text(encoding="utf-8")
+    assert digest.count("    -> ERROR(environment): ") == len(_HOST_STOPS)
+    assert "[Shared Shelf Changes]" in digest
+
+
+def test_the_schema_page_names_every_shape():
+    doc = _learning_page(_SCHEMA_REFERENCE)
+    row = next(line for line in doc.split("\n") if line.startswith("  | `environment` |"))
+    assert [s for s in ex.ENVIRONMENT_SHAPES if f"`{s}`" not in row] == []

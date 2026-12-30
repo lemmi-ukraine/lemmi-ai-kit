@@ -117,6 +117,36 @@ def test_a_proposals_only_run_with_a_committed_entry_and_no_hypothesis_passes(
     assert "0 finding(s)" in done.stderr
 
 
+@pytest.mark.parametrize(
+    ("flags", "ran"),
+    [
+        (["--check", "sections"], "sections"),
+        ([], "sections, workers, durability"),
+    ],
+)
+def test_the_closing_line_names_the_checks_that_ran_and_calls_nothing_complete(
+    flags: list[str], ran: str, tmp_path: Path
+) -> None:
+    """ "Report is complete" was read as the whole retrospective being done."""
+    done = _run(_repo(tmp_path, entry="committed", hypothesis=True), *flags)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert done.stderr.strip().endswith(f"0 finding(s) -- checks that ran: {ran}")
+    assert "complete" not in done.stderr
+
+
+def test_a_check_that_could_not_measure_is_not_among_those_that_ran(
+    tmp_path: Path,
+) -> None:
+    """A report that records a fan-out, with no log, journal or statement of its workers."""
+    root = _repo(tmp_path, entry="committed", hypothesis=True)
+    report = root / ".ai" / "retrospectives" / f"{_DATE}-retrospective.md"
+    with report.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write("\ndispatched 3 == returned 3 + dropped 0\n")
+    done = _run(root)
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert "checks that ran: sections, durability -- the worker" in done.stderr
+
+
 @pytest.mark.parametrize("check", ["durability", "all"])
 def test_without_the_flag_the_missing_hypothesis_is_still_a_finding(
     check: str, tmp_path: Path

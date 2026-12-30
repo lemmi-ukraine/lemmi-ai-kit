@@ -38,6 +38,9 @@ sessions is the highest-value finding.}
 | Category | Count | Sessions | Sample (redacted) | Already covered? (effect join) |
 |----------|-------|----------|-------------------|------------------|
 | edit-stale-read | 20 | 0f65932c, 640fb5dd, … | "File has been modified since read" | Rule since {date} — 20 occurrences AFTER → prose failing, escalate Enforce-via |
+{`edit-stale-read`: clients from 2.1.356 on no longer send "modified since read" (the count:
+`parallel-session-safety`, section 3), and "not been read yet" only for whole-file saves, so a count that falls
+across that version is no gain: name the clients of both windows}
 {one row per recurring class; the last column carries the 4a effect join — covered-since date +
 post-date occurrence count, and the escalation verdict when the trap recurs despite coverage}
 
@@ -200,7 +203,9 @@ window built by the v4 extractor says so, because that window's counts move agai
 Since v6 the kit gate's move text behind the hook-error prefix counts as `environment`, not
 `runtime-exit`, and sub-agent hook denials have a count of their own; a report that compares with a
 window built by v5 says so. Since v16 the gate's other refusals count there too, no longer as
-`test-failure` or `runtime-exit`; a report that compares with a window built by v15 says so.}
+`test-failure` or `runtime-exit`; a report that compares with a window built by v15 says so. Since v17
+what the host refused or stopped counts there and a usage limit once for each reset: no error count
+compares with a window built by v16 or earlier, so this one starts a new base.}
 
 {The Knowledge use row needs v7: a window built by v6 has no such counts, so write "not measured"
 there, never 0. A session whose home reads are not counted adds its reason to the cell and none of
