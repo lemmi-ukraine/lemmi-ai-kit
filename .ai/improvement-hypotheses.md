@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] the digests of a look back show what decides a case, and a clean-up of the lessons is rehearsed before anything is removed
+- **Category:** Observability
+- **Hypothesis:** By showing the last 300 characters of an error beside its start, the questions of a dialog and the text of a short note, we expect a reader of a look back's digests to judge nearly every error without the raw transcript, because the words that name the cause of an error stand at its end, where the old digest was cut. On record before the change: 30 of the 119 errors of one look back showed their telling words in the digest; with the new cut 114 of the same 119 would have.
+- **Signal:** The look back over sessions due by 2027-01-22, on a build whose digests have schema 17: over the errors that its close readers judge, how many show in the digest the words that name their cause, and how often a reader opened a raw transcript for an error, a dialog or a note of up to 500 characters. Read by the session that runs that look back. Refuted by one such note or dialog without its text, or by more than one error in ten whose telling words are missing; confirmed by neither over at least 50 errors; otherwise inconclusive.
+- **Risk:** The digests grow, so a long session is cut sooner and its reader needs a second run with a larger cap; more text of a session also means more that the masking has to find. How many digests were cut, and what the leak check said, stand in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — the digests of a look back show what decides a case, and a clean-up of the lessons is rehearsed before anything is removed
+
 ### [SKILL-MODIFIED] `cite-check` also follows links, compares quotes and reads several repositories in one run, and the steps that left this to the eye name it
 - **Category:** Speed
 - **Hypothesis:** By giving the look back over sessions one command that holds each quote of its draft against the saved session texts, and a line that says to write no checker, we expect a look back to write almost no quote checker of its own, because the page asked for a check of every quote and named no command that does it. On record before the change: 18 quote checkers written in the one look back that was counted.
