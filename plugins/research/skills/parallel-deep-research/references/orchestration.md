@@ -55,8 +55,10 @@ a WebFetch summary for a hard number — re-check via API/direct signal; if unst
 
 Return STRUCTURED findings only, as JSON matching the schema below. Reference every source by its
 manifest `id`, and rate each claim's `importance` (central / supporting / tangential) to the question —
-the orchestrator adversarially verifies `central` claims by default. Record any NEW source you discover
-under `handoffs` (do NOT analyze it — it is not yours); the orchestrator will assign it.
+the orchestrator adversarially verifies `central` claims by default. An `evidence` that is a quote stands
+in quotation marks with its source id behind it (`"\"<whole sentence>\" (S-001)"`), else no command can
+check it. Record any NEW source you discover under `handoffs` (do NOT analyze it — it is not yours); the
+orchestrator will assign it.
 ```
 
 ### Owner findings schema

@@ -164,7 +164,19 @@ with a Phase 5 caveat that no second check ran.
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite
 sources by `id` → `canonical_url`, and list caveats (angles Phase 1 left out, handoffs Phase 3b did not analyze, findings Phase 4 could not verify within the run's cap, unresolved `needs-more`/`blocked` sources, weak
 `quality_tier`s), and the sources **not read** because their owner brought nothing back. When owners disagree, apply the conflict rule **verified evidence outranks prior
-assertion**. Finally set the manifest `status: done` (this orchestrator is the manifest's single writer
+assertion**.
+
+A quote in the report stands in one sentence with its manifest `id`. Then check the quotes of the report, and of
+each file that an owner wrote, against the saved pages. It takes the Core pack; set `KIT_CORE_PLUGIN_ROOT` to its installed folder:
+`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check "<report or owner's file>" --quotes --texts "<the manifest's folder>/texts" --project "<absolute project root>"`.
+Put a `changed-quote` right from the saved page, or take it out. At any exit, the caveats name each quote that the
+output lists as not judged or not checked; without Core, or at exit 2 (no page saved, or no quote read), they say
+that the quotes were not checked.
+
+Then delete the `texts` folder: it holds other people's pages. A run that stops before this step leaves it on disk,
+and it is never committed.
+
+Finally set the manifest `status: done` (this orchestrator is the manifest's single writer
 once fan-out completes).
 
 ## Output
