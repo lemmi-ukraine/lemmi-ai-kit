@@ -189,9 +189,12 @@ session picks for itself becomes the default.
    review`. `Size: could not measure: …` names what is missing and what to give, most often `--base <commit
    before the work>`, and owes the same. Work of the task that is already on the default branch counts only
    when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
-   measured, so give `--base <commit before the work>` then. Below it a line `Reader: …` says whether the
-   fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows it (a file in a
-   folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
+   measured, so give `--base <commit before the work>` then. When every task path names a file that never
+   counts and nothing in them differs from the default branch, as after a push, the reader is asked for by
+   the names given; a folder's name shows none of its files, and once one of the paths differs again only
+   what differs is tried: give `--base` then. Below it a line `Reader: …`
+   says whether the fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows
+   it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
    whether the report `.ai/tmp/readers/<slug>.md` in the main checkout passes, newer than every changed
    file and every file that `--paths` names. A task file or hand-off that git ignores and that is written
@@ -216,7 +219,7 @@ repository or of the kit project means no `Size:` line at all.
 
 | The place | One place | One place, `--base` | Several places | Several places, its own `--base` |
 |---|---|---|---|---|
-| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`); or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand`; when nothing differs from that commit, as in the row "No change" | 0 lines | 0 lines; when nothing differs from its base, said or quiet, as in the row "No change" |
+| Its task paths name only files that never count, by their names: `.ai/` (hand-offs, lessons), `.specs/`, `tasks/`, a changelog, a lock file, a test file or a folder of test data (not a folder named `tests`), but with a folder among them only where its base is known, else the last row; or only lessons | nothing | `Size: 0 lines outside tests, measured from <commit>, given by hand`; when nothing differs from that commit, as in the row "No change" | 0 lines | 0 lines; when nothing differs from its base, said or quiet, as in the row "No change" |
 | Counted lines differ, committed or not | from 300 lines `Size: <n> lines outside tests since <commit>, <m> of them in <file>: more than a small task`; else nothing | the same with `given by hand` after the commit; below 300 `Size: <n> lines outside tests, measured from <commit>, given by hand` | its lines | its lines |
 | Only tests or uncounted files differ, and one of them is committed since the base | nothing | as the first row | 0 lines | 0 lines |
 | Only tests or uncounted files differ, and none is committed | `Size: could not measure: only tests or uncounted files changed against origin/main; give --base <commit before the work>` | as the first row | said or quiet (below) | 0 lines |
@@ -232,7 +235,7 @@ the repository the command runs in, each group, and each repository that a task 
 repository merely found directly in a task folder, and the repository or group whose task folder holds a
 repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
 team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
-lines when its files or folders are named (`tasks`, `.ai`); given as `.` with nothing committed since its
+lines when its files are named, or, where its default branch is known, its folders (`tasks`, `.ai`); given as `.` with nothing committed since its
 base, it is said, with a `--base` too, because nothing differs from it: name them. `origin/main` stands for the default branch the place compares with; a repository below a task path
 is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
 cannot be listed `give --paths that leave it out`.

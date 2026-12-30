@@ -314,7 +314,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import PACKS, load_manifest
+from lemmi_ai_kit.manifest import PACKS, PACKS_WITH_CORE, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -6559,16 +6559,17 @@ def _kit_texts(prepared: _Prepared) -> list[str]:
 
 def _skills_indexes(tracked: Path) -> set[str]:
     """The skills index of the installed kit in each form a team may rightly hold: with the packs
-    that lie beside this copy, which are all in a whole checkout; with Core alone, as an installed
-    Core prints it; and with Core and the packs of the team's kit file."""
+    that lie beside this copy, which are all in a whole checkout; with Core and the packs that come
+    with it, as an installed Core prints it; with Core alone, as an older installed Core printed it;
+    and with Core and the packs of the team's kit file."""
     manifest = load_manifest()
     beside = {entry.pack for entry in manifest.skills}
     teams = team_project.read_team_kit(tracked).packs or ()
     indexes: set[str] = set()
-    for packs in (beside, {"core"}, {"core", *teams}):
+    installed = {"core", *PACKS_WITH_CORE}
+    for packs in (beside, installed, {"core"}, {"core", *teams}):
         skills = tuple(e for e in manifest.registry.skills if e.pack in packs)
-        text = scaffold.render_claude_md(replace(manifest, skills=skills))
-        indexes.add(scaffold.skills_section(text))
+        indexes.add(scaffold.skills_section(scaffold.claude_md_of(skills)))
     return indexes
 
 
