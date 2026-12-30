@@ -26,4 +26,6 @@ tree can stand still and the verdict can still be wrong.
 - **Cap the concurrent gate runs.** Starting value, uncalibrated: one gate run on the machine at a
   time. Run gates between waves of workers, not inside one, because a wave of verifiers and a suite
   compete for the same processes. Memory limits every heavy lane, a gate run included:
-  [limit recovery](../../orchestrate/references/limit-recovery.md).
+  [limit recovery](../../orchestrate/references/limit-recovery.md). Count the runs inside a container engine
+  too, with `docker ps`: the process list does not show them, and three to five at once made each one
+  fail at its start.

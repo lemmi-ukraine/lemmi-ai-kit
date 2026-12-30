@@ -401,7 +401,8 @@ the brief: apply each one to the brief you are about to send.
 - **The brief is the whole task.** A Workflow sub-agent is shown the session's user request, and a
   probe told only to reply "ok" followed that request instead, running checks with Read and Bash.
   So every brief, a one-word probe's included, opens with the skeleton's first line, and it names the
-  paths its reader must not open.
+  paths its reader must not open. Look at each helper's first calls within minutes of the launch, and stop
+  one that works through the session's own start-up list.
 - **Fence a trial agent's reads and audit its transcript before scoring.** Sub-agents start in the
   session's working folder: give each arm the same read-fence sentence, and list every tool call in
   each transcript for a path outside the run folder, fired at a planted violation before the first
