@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-30
+
+### INFRA-MODIFIED: a search finds the hand-offs, the closing review names members in more languages, and the context meter is right after a compaction
+- **What:**
+  - `scaffold` seeds `.ai/.ignore`, which opens `.ai/handoffs/` and `.ai/retrospectives/` to an agent's search, key files apart, and `.ai/ruff.toml`, which keeps ruff out of both and extends the project's own settings. The scratch folder stays shut, because a line that opens a folder outranks the ignore rules of every clone in it;
+  - `review_core.py`: section 3 reads members by their modifiers in TypeScript, JavaScript, C#, Java and Kotlin (`--max-symbols` 150, names of test files alone last, a common member's readers as a count); section 4 judges a new file against its neighbours; section 5 reads a Commands section in plain words. `probe_checker.py` shows the line it counted;
+  - `lint learnings FILE` lints one file of the store, and `task-learnings` prints it that way;
+  - `context_meter.py` takes the size from after the last compaction and says where it read it; it prints what an answer adds and how many still fit;
+  - the compaction card names no other task: the list of open review starts, decided on 2026-12-16, is gone, and with no note of the session's own the hook prints nothing.
+- **Why:** each gave a wrong answer with a clean exit: at least 43 of 61 empty searches of the hand-offs in one look back, one of 18 members named in four small files, 10 of 13 closing notes that explained away a red line about a sound Commands section, a size from before the compaction, and at 26 of 41 compactions a card that would have shown another task's review starts.
+- **Limits:** a search with a file pattern reads key files and shut folders all the same, and a plain `rg` from the top needs `--hidden`. A sentence that has a running skill's file read again was tried in the card and left out: with it and without it the skill was loaded again in 5 of 5 short runs that began with the text a session gets after a compaction. A real compaction was not tried.
+- **Files:** Core's `scaffold.py`, `cli.py`, `checks.py`, `hooks/reorient_after_compact.py` and README; `post-task-review` (`scripts/review_core.py`, `scripts/probe_checker.py`, `references/fixture-design.md`), `kit-setup` and `task-learnings` (`SKILL.md`); `orchestrate`'s `scripts/context_meter.py`; `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`; seven test files; the build stamps of Core and Orchestration
+- **Affected workflows:** `kit-setup`, `post-task-review`, `task-learnings`, `orchestrate`; a Claude Code session after a compaction, where the card is on
+
 ## 2026-12-29
 
 ### INFRA-MODIFIED: the lessons guard decodes its input as UTF-8, and a file that another program holds for a moment no longer ends a write in an error
