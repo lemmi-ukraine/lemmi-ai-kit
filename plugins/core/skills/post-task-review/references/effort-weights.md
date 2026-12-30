@@ -113,7 +113,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 
 | The rule | An agent of its own? |
 |---|---|
-| plan-critic's second run, for the plans its `SKILL.md` names | yes, in place of the author's own re-read |
+| plan-critic's second run, for the plans its `SKILL.md` names | yes, in place of the author's own re-read; two where its `SKILL.md` asks for a second one |
 | plan-critic's read of all documents of a Large spec before the build | yes, and one more when its findings change the documents |
 | spec-driven-dev's scenario probe of the drafted requirements | yes, when you choose it |
 | test-planner's reader of a Large task's requirements, before the cases are written | yes |

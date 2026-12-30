@@ -94,8 +94,8 @@ re-read, about 0.37M tokens; one at that Large spec's gates cost about 250 thous
 minutes. A plan in none of these three cases, such as one that asks only for one yes to the whole,
 keeps the self re-read. So does one of the three whose reader the person refuses, or a run's agent
 cap leaves out with nobody to ask: the saved review then says that run 2 was a self re-read. In two
-more cases run 2 is that reader and a second one beside it, in the same run (with Core alone, the
-one reader does both jobs), an exception to the one reader that the post-task-review skill gives an
+more cases run 2 is that reader and a second one beside it, in the same run (without Orchestration,
+the one reader does both jobs), an exception to the one reader that the post-task-review skill gives an
 author's own fix round:
 
 - **Run 1's fixes rewrote whole sections:** a diff auditor maps every hunk between the pre-fix copy

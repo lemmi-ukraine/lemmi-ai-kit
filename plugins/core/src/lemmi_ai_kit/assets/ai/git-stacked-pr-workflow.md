@@ -454,7 +454,7 @@ Then merge in a loop that can stop: one layer, the trunk's build, the next layer
 
 `git merge-tree --write-tree` (git 2.38 or later, with `--merge-base` 2.40) exits 0 for clean and 1
 for conflicts; it adds objects to the clone and moves no ref, index or file. It compares text: only
-the row that runs the suite says that the result works.
+the row that runs the tests says that the result works.
 
 | Question | Way | What it does not show |
 |---|---|---|
@@ -462,7 +462,7 @@ the row that runs the suite says that the result works.
 | How far does a rebase onto a moved base conflict? | `--merge-base=<old base>`, see *Cascading a stack after fixes land at the bottom* | stops on a change that the branch later undid (a rebase replays one commit at a time) |
 | Is the conflict that GitHub shows real? | the layer's own change set, above | the case of a layer that has merged `<trunk>` |
 | What does the plan do to the other open PRs? | in a scratch bare clone, `merge-tree` each open head with `<trunk>` plus the whole plan, and leave out the files it already conflicts in with `<trunk>` alone | PRs opened or pushed later, and heads the clone does not hold |
-| Does the combination build and pass? | *Prove the composition, not only the merge*; or merge every branch on a detached HEAD in a clone of your own, and run the suite once | what no test covers |
+| Does the combination build and pass? | *Prove the composition, not only the merge*; or merge every branch on a detached HEAD in a clone of your own, and run once the tests that the joined diff reaches | what no test covers |
 | Does one pair merge, with nothing written into the clone? | `git merge-file -p <ours> <base> <theirs>` on `git show <commit>:<path>` copies of each file both sides changed; the exit code counts the conflicts | renames |
 
 When two edits touch different words of one long line (a paragraph, a table row), merge that line

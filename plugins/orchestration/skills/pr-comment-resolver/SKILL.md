@@ -242,9 +242,9 @@ a git warning) are in `.ai/git-stacked-pr-workflow.md` § *Work the layers in ON
 there; do not re-derive it.
 
 Run the fast suite after the **first** layer of a stacked change, not after the last — the same doc
-records why. **Before you report fixes in several layers as ready, run the suite once on all of them merged onto the
-top of the stack** (`.ai/git-stacked-pr-workflow.md` § *Prove the composition, not only the merge*, in Core's packaged
-copy where an older one lacks it) and note the merged ref and what it returned next to each branch's own run. A `git merge-tree`
+records why. **Before you report fixes in several layers as ready, run once, on all of them merged onto the
+top of the stack, the tests that the joined diff reaches** (`.ai/git-stacked-pr-workflow.md` § *Prove the composition, not only the merge*,
+in Core's packaged copy where an older one lacks it) and note the merged ref and what they returned next to each branch's own run. A `git merge-tree`
 that comes out clean shows that the text combines, no more: a test or a code path higher up can still fail (one run: five fix branches, 241 tests, 9 minutes).
 
 ## Step 4 — Before any cascade: back up, then stop
