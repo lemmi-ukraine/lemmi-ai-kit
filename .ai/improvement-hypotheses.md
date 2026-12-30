@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [INFRA-MODIFIED] the commands that the pages print pass the kit's own shell guard, a project can have three more kinds of call refused, and its computers' traps get a page
+- **Category:** Quality
+- **Hypothesis:** By refusing a script that stands in the command once it holds a quote, a backslash or a pattern, and by naming the file as the way that is left, we expect the scripts that break between two shells to become fewer than half in a project that switches `deny_inline_script` on, because those are the signs that a shell changes or cuts on the way, and a file that is started by its path passes through none. On record before the change: 25 broken scripts in 19 sessions of one project within ten days. Over about 29,000 calls that sessions had made, the option would have refused 193.
+- **Signal:** The look back over sessions due by 2027-01-22: in each project whose `.ai/shell-prefix-hook.json` holds `"deny_inline_script": true`, the failed calls of ten days in which the shell or the interpreter reports a broken quote, an unexpected end or a character it cannot read in a script given as an argument or a heredoc, beside the count of the ten days before the key went in (25 where nobody counted), and the number of `inline-denial` in `environmentShapes`. Read by the session that runs that look back. Refuted when they do not halve; confirmed when they do, over at least ten sessions; inconclusive when no project has switched the option on.
+- **Risk:** Sessions write a file for each one-line probe and leave it behind, or go over to a form that the option does not see (`perl -e`, a string for `eval`); how many calls were refused and what the next call was stand in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — the commands that the pages print pass the kit's own shell guard, a project can have three more kinds of call refused, and its computers' traps get a page
+
 ### [SKILL-MODIFIED] a task names the assertion that fails today, a lane join stops on a loosened test, and the test planner has a page for outcomes that a model decides
 - **Category:** Quality
 - **Hypothesis:** By asking in the task form for the assertion that fails today and its value, with a pointer to the page that says how to get that red, we expect more new test cases to be seen failing on their own assertion before the code is written, because the form asked only which tests to write and a case that was never red looks like any other. On record before the change: 17 of 25 new cases of one Python build of this kit were red on the old code; outside Python nobody has counted. In trial sessions, which are no figure from use, 28 of 31 red tests failed on an assertion before and 22 of 22 after.
