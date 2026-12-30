@@ -74,7 +74,7 @@ PACKS: tuple[Pack, ...] = (
 # The packs that come with Core: `optionalDependencies` in Core's Claude Code manifest, which a
 # test holds equal to this. An installed Core has none of them beside it, so
 # `available_packs` does not name them there; only the skill index lists their skills all the same.
-PACKS_WITH_CORE: tuple[Pack, ...] = ("learning",)
+PACKS_WITH_CORE: tuple[Pack, ...] = ("learning", "planning", "qa", "operations", "team")
 PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "core": "lemmi-ai-kit-core",
     "planning": "lemmi-ai-kit-planning",
