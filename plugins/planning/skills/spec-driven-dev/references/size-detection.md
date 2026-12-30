@@ -7,9 +7,14 @@ once, on the first page of `post-task-review`, with their outcomes, the plan lin
 the go-ahead and the branch; follow them there. Three times yes, or a plan that five lines cannot hold,
 makes it no small task, and the score table below then tells Medium from Large.
 
+**One kind of change is at least Medium, whatever the four answers are:** a switched default model or
+provider mode. The diff can be one line and look like a value, while everything that takes the
+default behaves differently afterwards. A value inside a mode that stays, such as a timeout or a
+rate limit, is not of this kind: it goes by the four questions.
+
 ## Classification Criteria
 
-The score table of `SKILL.md` is read only after three times yes, or when five lines cannot hold the plan, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
+The score table of `SKILL.md` is read only after three times yes, when five lines cannot hold the plan, or for the kind above, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
 
 | Total Score | Size | Workflow |
 |-------------|------|----------|

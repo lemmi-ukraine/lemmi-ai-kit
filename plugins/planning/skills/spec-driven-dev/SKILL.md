@@ -43,8 +43,8 @@ Do NOT activate for:
   a rate limit). These are not architectural decisions.
 
 **Configuration changes that ARE subject to spec classification** (do not exempt these):
-- Changing the *default mode* of an AI provider integration (e.g., switching VAD type,
-  changing audio model, toggling a behavior flag whose description says "architectural").
+- A switched default model or provider mode (e.g., switching VAD type, toggling a behavior flag
+  whose description says "architectural"): at least Medium, a one-line diff too.
 - Adding a new session parameter to a shared protocol that multiple features must implement.
 - Any configuration change that touches 2+ features or a shared cross-feature protocol
   (e.g., a realtime session config protocol).
@@ -55,7 +55,7 @@ Before starting implementation, analyze the task to classify its size.
 
 ### Detection Heuristics
 
-The four questions on the first page of `post-task-review` decide whether a task is Small. Read this table only after three times yes, or when five lines cannot hold the plan: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
+The four questions on the first page of `post-task-review` decide whether a task is Small. Read this table only after three times yes, when five lines cannot hold the plan, or for a switched default model or provider mode, which is at least Medium: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
 
 | Dimension | Small (0) | Medium (1) | Large (2) |
 |-----------|-----------|------------|-----------|
