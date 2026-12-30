@@ -79,10 +79,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 
 ### Learnings system
 - `.ai/learnings/` (and a legacy `.ai/learnings.md`) is a **lean intake buffer**, not the knowledge store. Before a task, draw on: the always-loaded `AGENTS.md` rules; the relevant skills (plugin or project-local); and — **when working in a subsystem, that subsystem's code-adjacent module/feature `README.md`**, where its specific conventions and gotchas live. Skim it only for not-yet-promoted intake entries.
-- After completing a task, extract and record new learnings using the `task-learnings` skill — it writes to the task's own file in `.ai/learnings/`, under the matching category.
 - If a finding reveals a convention gap, write it straight to its home: a universal rule → `AGENTS.md`; a cross-cutting pattern → the relevant skill; a gotcha for one folder → `.claude/rules/<area>.md` whose `paths` match that folder when only Claude Code sessions need it (list the files they match with `git ls-files -- ':(glob)<pattern>'` first, and fix paths that match none), else the folder's README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`; an invariant guard a future edit could break → a co-located code comment.
-- Periodically (~weekly) run `/lemmi-ai-kit-learning:learning-consolidator` (plugin `lemmi-ai-kit-learning@lemmi`) to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
-- See the `task-learnings` skill for the full extraction process.
 
 ### Before a spec, and before a release
 - A product idea that needs shaping: `/lemmi-ai-kit-planning:product-brief`. Requirements others wrote, before design or test design: `/lemmi-ai-kit-qa:requirements-review`. Test cases someone wrote, before they are reused or judged complete: `/lemmi-ai-kit-qa:test-case-review`. A release candidate: `/lemmi-ai-kit-qa:release-readiness`.
