@@ -4602,6 +4602,25 @@ def test_tc03_a_changed_setting_beside_the_version_counts(tmp_path: Path) -> Non
     )
 
 
+@pytest.mark.parametrize(
+    ("odd", "count"),
+    [(b"\r\r\n", 1), (b"\n\x0c\n", 2)],
+    ids=["doubled CR", "form feed"],
+)
+def test_tc03_a_setting_with_an_odd_line_end_is_counted_and_the_close_line_stays(
+    tmp_path: Path, odd: bytes, count: int
+) -> None:
+    """A line end that Python's `splitlines` cuts and git does not leaves an empty piece, which
+    once ended the script with no closing line."""
+    root = _seeded_origin(tmp_path, "repo")
+    (root / "settings.json").write_bytes(b'{"name": "demo"}' + odd)
+    _commit_all(root)
+    done = _finished(root, "--base", "origin/main")
+    assert done.returncode == 0, done.stderr
+    assert (_size_line(done) or "").startswith(f"Size: {count} lines outside tests")
+    assert done.stdout.splitlines()[-1].startswith("Safe to close:")
+
+
 def test_tc07_a_spec_or_requirements_takes_the_size_line_away(tmp_path: Path) -> None:
     root = _seeded_origin(tmp_path, "repo")
     _lines(root, "src/a.py", 312)

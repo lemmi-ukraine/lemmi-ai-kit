@@ -164,7 +164,7 @@ and nothing on a no, and keep the file's own line endings.
   instead remove the section from one of the two files; then leave the choice to the user.
 - **Not readable as UTF-8:** say so, and that whether it holds the kit's sections or the
   import is not known. Offer nothing for that file.
-- **A link that git wrote as a text file:** offer no line for it, which would change where the link
+- **A link that git wrote as a text file, or may have:** offer no line, which would change where it
   leads. Give the report's way out; in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`.
 
 ## Step 1 — Detect the project (read, never guess)

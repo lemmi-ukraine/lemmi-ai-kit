@@ -28,7 +28,9 @@ from test_shared_branch import (
 )
 from test_team_project import NO_MAINTENANCE, NO_NETWORK, git, repository
 
+from lemmi_ai_kit import scaffold
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import load_manifest
 
 RULES = "# Billing\n\nTest command: `make check`\n"
 MANIFEST = '{"name": "b", "version": "1.0.0", "scripts": {"test": "jest"}}\n'
@@ -45,8 +47,13 @@ NEVER_OPENED = "could not measure: a link; it is never opened"
 REPLACE_IT = "could not measure: it is a link; replace it with a file of its own"
 # What each refusal of such a text says after the file's name, or after "it".
 AS_TEXT = (
-    "is a link that git wrote as a text file: git still keeps it as a link, so first delete it "
-    "and commit that, then write it as a file of its own and commit again"
+    "is a link that git wrote as a text file: git still keeps it as a link, so first note the "
+    "path it holds, delete it and commit that, then write it as a file of its own with the text "
+    "that stands at that path, `git add` it and commit again"
+)
+MAY_BE_TEXT = (
+    "holds only the path of another file, as a link that git wrote as a text file does, and git "
+    "does not say here whether it is one: run this again where git answers"
 )
 # A repository with a team map of its own.
 MONO: Files = {
@@ -700,6 +707,100 @@ def test_the_set_up_does_not_write_into_the_text_of_a_link(
 
         assert code == 0 and f"\n  - {name}: {says}\n" in out, out
         assert git(ws / "billing", "status", "--porcelain", name, "docs").strip() == ""
+
+
+@pytest.mark.parametrize("flags", [(), ("--reseed",)], ids=["first run", "reseed"])
+@pytest.mark.parametrize(
+    "silent", ["git is not on the path", "another owner's repository"]
+)
+def test_the_set_up_leaves_what_may_be_the_text_of_a_link_where_git_gives_no_answer(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    silent: str,
+    flags: tuple[str, ...],
+) -> None:
+    """A file that holds just the path of another one: with git silent no run can tell it from a
+    link, so nothing is written into it and no line is asked for in it."""
+    files: Files = {"AGENTS.md": RULES, "CLAUDE.md": Link("AGENTS.md")}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(texts / "billing", files)
+    if silent == "git is not on the path":
+        monkeypatch.setenv("PATH", str(tmp_path / "no-programs"))
+    else:
+        monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+
+    code = main(["scaffold", str(texts / "billing"), *flags])
+    out = capsys.readouterr().out
+
+    assert (texts / "billing" / "CLAUDE.md").read_bytes() == b"AGENTS.md", out
+    assert code == 0 and f"\n  - CLAUDE.md: {MAY_BE_TEXT}\n" in out, out
+    assert NO_IMPORT not in out, out
+
+
+@pytest.mark.parametrize(
+    ("name", "written"),
+    [
+        ("CLAUDE.md", "with the import"),
+        ("CLAUDE.md", "the kit's own file"),
+        ("AGENTS.md", "the kit's own file"),
+        ("AGENTS.md", "the kit's file and a line"),
+    ],
+)
+def test_the_set_up_names_a_link_held_as_text_that_already_holds_what_it_asks_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, written: str
+) -> None:
+    """Somebody, or an older kit, wrote the file into the text of a link: nothing is missing, and
+    the next commit makes those lines the place the link leads to."""
+    files: Files = {name: Link("docs/ai.md"), "docs/ai.md": RULES}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files))
+    held_as_text(texts / "billing", files)
+    scaffold.scaffold(tmp_path / "seed", load_manifest())
+    seeded = (tmp_path / "seed" / name).read_bytes()
+    holds = {
+        "with the import": b"@AGENTS.md\n",
+        "the kit's own file": seeded,
+        "the kit's file and a line": seeded + b"\nOur own line.\n",
+    }
+    (texts / "billing" / name).write_bytes(holds[written])
+
+    code = main(["scaffold", str(texts / "billing")])
+    out = capsys.readouterr().out
+
+    assert code == 0 and f"\n  - {name}: {AS_TEXT}\n" in out, out
+
+
+def test_no_baseline_is_written_where_git_keeps_the_file_as_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Deleted without a commit: git still keeps the name as a link."""
+    name = "accepted-findings.json"
+    files: Files = {**MONO, name: Link("docs/a.json"), "docs/a.json": "{}\n"}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+    assert read(capsys, texts / "mono")[0] == 0
+    (texts / "mono" / name).unlink()
+
+    code, out = said(capsys, texts / "mono", "spec-check", "--write-baseline")
+
+    assert code == 2 and f"could not measure: it {AS_TEXT}" in out, out
+    assert not (texts / "mono" / name).exists()
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["unix", "windows"])
+def test_the_text_of_a_link_saved_with_a_line_end_is_no_rule_of_the_team(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], end: str
+) -> None:
+    """An editor added the line end. The path is not the team's rules and reaches no team block."""
+    name = ".ai/team-rules.md"
+    files: Files = {**MONO, name: Link("../docs/r.md"), "docs/r.md": "Be kind.\n"}
+    _, texts = two_clones(tmp_path, hosted(tmp_path, files, "mono"))
+    held_as_text(texts / "mono", files)
+    (texts / "mono" / name).write_bytes(f"../docs/r.md{end}".encode())
+
+    code, out = read(capsys, texts / "mono")
+
+    assert code == 2 and f"{name}: could not measure: it {AS_TEXT}\n" in out, out
 
 
 NO_IMPORT = "CLAUDE.md: does not import AGENTS.md"
