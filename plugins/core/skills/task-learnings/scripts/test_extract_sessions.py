@@ -243,6 +243,327 @@ def test_self_check_stops_the_run_when_the_redaction_misses_a_stripe_key(
     assert stopped.value.code == 3
 
 
+# --- e-mail addresses -------------------------------------------------------------------------
+# An address says who somebody is, so what the script writes shows a mark in its place: one mark for
+# one address in every file of a run, another for another address, so that two calls about two people
+# stay two. What git writes about a commit, a remote with a user name and a mailbox that nobody reads
+# point to no customer, and a gate that stopped at them would stop every run, so they stay. The gate
+# looks for what the masking hides and for nothing else.
+_DANA, _IVO = "dana.voss@example.com", "ivo-kern+desk@mail.example.org"
+_EMAIL_MARK_RE = re.compile(r"\[REDACTED_EMAIL_[0-9]+\]")
+_AT = "@"  # what only looks like an address is joined at run time: a scan of the shipped files reads it as one
+
+_ADDRESS_PLACES = {
+    "in-a-sentence": "please write to {} today",
+    "at-the-end-of-a-sentence": "It went to {}.",
+    "in-angle-brackets": "From: Dana Voss <{}>",
+    "after-a-colon": "mailto:{}",
+    "before-a-colon": "{}: no answer yet",
+    "in-json": '{{"mail": "{}", "id": 7}}',
+    "after-a-line-end-in-json": "hello\\n{}\\nbye",
+    "after-a-sign-in-json": "\\u003c{}\\u003e",
+    "after-a-sign-in-an-address-bar": "/guests?mail%3D{}&page=2",
+    "after-a-sign-in-one-address-bar-inside-another": "/login?next=%2Fguests%253Fmail%253D{}",
+    "after-a-line-end-in-an-address-bar": "/send?text=hello%0D%0A{}",
+    "in-a-search-of-a-database": "select id from guests where mail like '%{}%'",
+    "after-a-backslash": "CORP\\{}",
+    "in-a-command": "git config user.email {} && git commit",
+}
+_WHAT_STAYS = {
+    "co-author-line-of-a-tool": "Co-Authored-By: Desk Helper <noreply@desk-tool.example>",
+    "co-author-line-of-a-person": f"Co-authored-by: Dana Voss <{_DANA}>",
+    "author-line": f"Author: Dana Voss <{_DANA}>",
+    "author-line-in-other-letters": f"Author: Дана Восс-Керн <{_DANA}>",
+    "author-and-committer": f"commit 1a2b\nAuthor:     Dana <{_DANA}>\nCommit:     Ivo <{_IVO}>",
+    "sign-off": f"Signed-off-by: Ivo Kern <{_IVO}>",
+    "remote-with-a-user-name": "https://dana@git.example.com/team/desk.git",
+    "remote-over-ssh": "git@git.example.com:team/desk.git",
+    "remote-over-ssh-with-its-scheme": "ssh://git@git.example.com/team/desk.git",
+    "mailbox-nobody-reads": "sent by no-reply@example.com and donotreply@example.org",
+    "decorator": f"return x\n{_AT}pytest.mark.parametrize('a', b)",
+    "decorator-in-json": f"return x\\n{_AT}pytest.mark.parametrize('a', b)",
+    "decorator-in-json-from-windows": f"return x\\r\\n{_AT}app.get('/')",
+    "packages-with-versions": f"react-dom{_AT}19.0.0-rc.canary_react{_AT}19.0.0-rc.canary",
+    "action-with-a-version": "uses: actions/checkout@v4.2.2",
+    "picture": f"img/logo{_AT}2x.png and img/logo{_AT}3x.webp",
+    "pictures-of-other-kinds": f"a{_AT}1x.jpeg, a{_AT}2x.jpg, a{_AT}3x.svg and a{_AT}4x.gif.",
+    "plugin": "desk-tools@team-market",
+    "machine": "dana@DESK-PC MINGW64 ~/desk",
+}
+
+
+def _seen_by_the_gate(tmp_path, text):
+    path = tmp_path / "draft.md"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return ex.check_file(path)
+
+
+@pytest.mark.parametrize("place", sorted(_ADDRESS_PLACES))
+@pytest.mark.parametrize("address", [_DANA, _IVO])
+def test_an_address_leaves_only_its_mark(address, place):
+    mark = ex.redact(address)
+    assert _EMAIL_MARK_RE.fullmatch(mark), mark
+    text = _ADDRESS_PLACES[place]
+    assert ex.redact(text.format(address)) == text.format(mark)
+
+
+def test_one_address_has_one_mark_however_it_is_written():
+    mark = ex.redact(_DANA)
+    in_a_bar = [_DANA.replace("@", sign) for sign in ("%40", "%2540")]
+    for written in (_DANA.upper(), _DANA.title(), *in_a_bar):
+        assert ex.redact(f"to {written} now") == f"to {mark} now"
+    assert ex.redact(_IVO) != mark
+    escaped = ex.redact("to dana\\_voss@example.com now")
+    assert escaped == f"to {ex.redact('dana_voss@example.com')} now"
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        pytest.param("jörg@müller.example", id="letters-of-one-language"),
+        pytest.param("дана@пошта.example", id="letters-of-another"),
+        pytest.param(f"dana.voss{_AT}example.io", id="an-ending-of-two-letters"),
+        pytest.param("dana.voss@mail.desk.example.org", id="a-host-of-four-parts"),
+        pytest.param("gita.rao@example.com", id="a-name-that-begins-with-git"),
+        pytest.param(f"dana.voss{_AT}163.example", id="a-host-that-begins-like-a-version"),
+        pytest.param(f"dana.voss{_AT}2x.example", id="a-host-that-begins-like-a-picture"),
+        pytest.param(f"dana.voss{_AT}2x.website", id="with-an-ending-that-begins-like-one-too"),
+        pytest.param(f"dana.voss{_AT}2x.web.example", id="and-goes-on-behind-it"),
+    ],
+)
+def test_an_address_is_masked_whatever_its_name_and_host_look_like(address):
+    assert _EMAIL_MARK_RE.fullmatch(ex.redact(address)), ex.redact(address)
+
+
+def test_an_address_as_the_user_name_of_a_remote_is_masked():
+    text = "https://dana.voss%40example.com@git.example.org/team/desk.git"
+    out = ex.redact(text)
+    assert _EMAIL_MARK_RE.sub("M", out) == "https://M@git.example.org/team/desk.git"
+
+
+@pytest.mark.parametrize("name", sorted(_WHAT_STAYS))
+def test_what_points_to_no_customer_stays_and_stops_no_run(name, tmp_path):
+    """The text itself, inside JSON and inside JSON in JSON, where the aggregate holds it, and cut
+    off after each of its characters, as a digest cuts a long line."""
+    text = _WHAT_STAYS[name]
+    assert ex.redact(text) == text
+    for written in (text, json.dumps(text), json.dumps(json.dumps(text))):
+        assert _seen_by_the_gate(tmp_path, written) == []
+    for end in range(1, len(text)):
+        assert _seen_by_the_gate(tmp_path, text[:end]) == [], text[:end]
+
+
+@pytest.mark.parametrize("place", sorted(_ADDRESS_PLACES))
+def test_the_gate_sees_an_address_and_says_where_but_not_which(place, tmp_path):
+    text = _ADDRESS_PLACES[place].format(_DANA)
+    seen = _seen_by_the_gate(tmp_path, f"first line\nsecond line\n{text}\n")
+    assert len(seen) == 1 and "line 3" in seen[0], seen
+    assert "dana" not in seen[0].lower()
+    masked = ex.redact(text)
+    for end in range(1, len(masked) + 1):
+        assert _seen_by_the_gate(tmp_path, masked[:end]) == [], masked[:end]
+
+
+def test_check_file_ends_with_3_on_an_address_and_does_not_print_it(
+    tmp_path, monkeypatch, capsys
+):
+    draft = tmp_path / "draft.md"
+    monkeypatch.setattr(sys, "argv", ["extract_sessions.py", "--check-file", str(draft)])
+    draft.write_text(f"asked twice by {_DANA}", encoding="utf-8")
+    with pytest.raises(SystemExit) as stopped:
+        ex.main()
+    assert stopped.value.code == 3
+    assert "dana" not in capsys.readouterr().err.lower()
+    draft.write_text(ex.redact(f"asked twice by {_DANA}"), encoding="utf-8")
+    ex.main()  # returns without SystemExit
+    assert "no e-mail address to mask" in capsys.readouterr().err
+
+
+def test_masking_an_address_twice_changes_nothing():
+    for text in (f"to {_DANA} now", f'the token of "{_DANA}"', f'token: "{_DANA}"'):
+        once = ex.redact(text)
+        assert _DANA not in once
+        assert ex.redact(once) == once
+
+
+def test_a_line_full_of_signs_of_an_address_takes_no_more_than_seconds():
+    """Each shape is linear: read again from each of its characters one of them takes a minute."""
+    start = time.monotonic()
+    parts = ("a", "a@", "a@b.", "a@1.", "a@2x.", "\\n", "\\_a@", "://a@", "<a@b.c")
+    for part in (*parts, "%40", "a%40b.", "%25", "25", "a%2540b."):
+        ex._addresses("a@" + part * (200_000 // len(part)))
+    assert time.monotonic() - start < 10
+
+
+_ADDRESS_SESSION = "adde0000-0000-0000-0000-000000000000"
+
+
+def _address_store(store):
+    """One session and one helper with an address in each place that a person, the agent, its tools
+    and a helper write, and lines of git beside them."""
+    ask = f"ask {_DANA} about it, and {_IVO} too"
+    commit = "git commit -m 'x' -m 'Co-Authored-By: Desk Helper <noreply@desk-tool.example>'"
+    calls = [
+        *[("Bash", {"command": f"grep -c {_DANA} mail.log"})] * 3,
+        *[("Bash", {"command": f"grep -c {_IVO} mail.log"})] * 2,
+        *[("Read", {"file_path": f"/desk/{_DANA}/notes.md"})] * 3,
+        ("Grep", {"pattern": _DANA}),
+        ("Agent", {"description": f"mail of {_DANA}"}),
+        ("WebSearch", {"query": f"who is {_DANA}"}),
+        ("StructuredOutput", {"to": _DANA, "nested": {"cc": [_IVO]}}),
+        ("SubagentHandback", {"message": f"wrote to {_DANA}"}),
+        ("Bash", {"command": commit}),
+    ]
+    rows = [
+        {"type": "ai-title", "aiTitle": f"Mail of {_DANA}"},
+        _human(ask, source="typed", gitBranch=f"for/{_DANA}", timestamp="2026-06-20T10:00:00Z"),
+        _injected(f"<command-name>/desk</command-name><command-args>{_DANA}</command-args>"),
+        _midturn(f"no, {_IVO}"),
+        _question("q", f"Is it {_DANA}?"),
+        _answered("q", f"Is it {_DANA}?", _DANA),
+    ]
+    for number, (name, given) in enumerate(calls):
+        rows.append(_tool_call_with_input(f"t{number}", name, given))
+        rows.append(_tool_result(f"t{number}", f"Exit code 1\nno mail of {_DANA}", True))
+    rows.append({"type": "assistant", "message": {"content": [_text(f"{ask}\n{commit}")]}})
+    _write_rows_deep(store / f"{_ADDRESS_SESSION}.jsonl", rows)
+    helpers = store / _ADDRESS_SESSION / "subagents"
+    _write_rows_deep(helpers / "agent-1.jsonl", rows)
+    (helpers / "agent-1.meta.json").write_text(
+        json.dumps({"agentType": "general-purpose", "description": f"write to {_DANA}"}),
+        encoding="utf-8",
+    )
+    return store
+
+
+def _address_run(tmp_path, monkeypatch, out, store=None):
+    store = _address_store(store or tmp_path / "store")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    options = ("--session", _ADDRESS_SESSION, "--digest", "--self-check")
+    return _task_run(store, out, monkeypatch, *options)
+
+
+def test_no_file_of_a_run_holds_an_address(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    assert _address_run(tmp_path, monkeypatch, out) == 0
+    names = sorted(p.name for p in out.rglob("*") if p.is_file())
+    assert names == [
+        f"{_ADDRESS_SESSION}.md",
+        "agent-1.md",
+        "aggregate.json",
+        "interaction-digest.md",
+    ]
+    for path in (p for p in out.rglob("*") if p.is_file()):
+        text = path.read_text(encoding="utf-8")
+        assert "dana" not in text.lower() and "ivo-kern" not in text, path.name
+        assert _EMAIL_MARK_RE.search(text), path.name
+    every, _ = _every_output(out)
+    assert len(set(_EMAIL_MARK_RE.findall(every))) == 2, "one mark for each address"
+    assert "noreply@desk-tool.example" in every, "a tool's own address stays"
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    repeated = agg["sessions"][0]["behavior"]["repeatedCommands"]
+    assert [entry["count"] for entry in repeated] == [3, 2], "two people are two commands"
+    assert len({entry["cmd"] for entry in repeated}) == 2
+
+
+@pytest.mark.parametrize("synced", ["out", "store"])
+def test_an_address_in_the_path_of_a_folder_of_the_run_stops_no_run(
+    synced, tmp_path, monkeypatch
+):
+    """A synced folder can carry its owner's address in its name, and the aggregate holds the paths of
+    its output and of the sessions it read as they are."""
+    folders = {name: tmp_path / name for name in ("out", "store")}
+    folders[synced] = tmp_path / f"SyncDrive-{_DANA}" / synced
+    out = folders["out"]
+    assert _address_run(tmp_path, monkeypatch, out, folders["store"]) == 0
+    held = {p.name for p in out.rglob("*") if p.is_file() and _DANA in p.read_text("utf-8")}
+    assert held == {"aggregate.json"}
+
+
+def test_self_check_stops_the_run_when_the_masking_misses_an_address(tmp_path, monkeypatch):
+    """Known positive for the runs above: with nothing masked the address reaches the digest."""
+    monkeypatch.setattr(ex, "redact", str)
+    out = tmp_path / "out"
+    assert _address_run(tmp_path, monkeypatch, out) == 3
+    assert not (out / "interaction-digest.md").exists()
+
+
+# --- a larger digest --------------------------------------------------------------------------
+def _long_store(store):
+    """A session and a helper that both go on past the cap and end with a key and an address."""
+    key = _stripe_key("secret-live")
+    last = {
+        "type": "assistant",
+        "message": {"content": [_text(f"the last words: {key} of {_DANA}")]},
+    }
+    rows = [_human("go on", source="typed"), *[_filler(i) for i in range(_FILLER_RECORDS)]]
+    _write_rows_deep(store / f"{_ADDRESS_SESSION}.jsonl", [*rows, last])
+    failed = [_tool_call("e", "Bash", "false"), _tool_result("e", "Exit code 1", True)]
+    helper = store / _ADDRESS_SESSION / "subagents" / "agent-1.jsonl"
+    _write_rows_deep(helper, [*failed, *rows, last])
+    return store
+
+
+def _long_digests(tmp_path, monkeypatch, *options):
+    out = tmp_path / "out"
+    options = ("--session", _ADDRESS_SESSION, "--self-check", *options)
+    assert _task_run(_long_store(tmp_path / "store"), out, monkeypatch, *options) == 0
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    main = (out / "sessions" / f"{_ADDRESS_SESSION}.md").read_text(encoding="utf-8")
+    helper = out / "sessions" / "sub" / _ADDRESS_SESSION / "agent-1.md"
+    return agg["sessions"][0], main, helper.read_text(encoding="utf-8")
+
+
+def test_a_run_without_the_option_cuts_a_digest_where_it_always_did(tmp_path, monkeypatch):
+    sess, *digests = _long_digests(tmp_path, monkeypatch)
+    assert sess["transcriptOmittedBytes"] > 0
+    for digest in digests:
+        assert "truncated at 120 KB" in digest
+        assert "the last words" not in digest
+
+
+def test_digest_cap_keeps_the_rest_of_a_digest_and_masks_it_too(tmp_path, monkeypatch):
+    sess, *digests = _long_digests(tmp_path, monkeypatch, "--digest-cap", "400")
+    assert sess["transcriptOmittedBytes"] == 0
+    for digest in digests:
+        assert "truncated at" not in digest
+        assert digest.count(" filler ") == _FILLER_RECORDS
+        assert re.search(r"the last words: \[REDACTED_KEY\] of \[REDACTED_EMAIL_1\]", digest)
+
+
+def test_the_marks_are_the_same_in_a_second_run_with_a_larger_digest(tmp_path, monkeypatch):
+    """A quote from the first run is still found. The first session's address stands behind the cut and
+    takes the first number in both runs, whatever addresses came up before a run began."""
+    store, out = _long_store(tmp_path / "store"), tmp_path / "out"
+    later = "bdde0000-0000-0000-0000-000000000000"
+    _write_rows(store / f"{later}.jsonl", [_human(f"ask {_IVO}", source="typed")])
+    for number, options in enumerate(((), ("--digest-cap", "400"))):
+        ex.redact(f"somebody.else-{number}@example.net")
+        assert _task_run(store, out, monkeypatch, "--self-check", *options) == 0
+        long = (out / "sessions" / f"{_ADDRESS_SESSION}.md").read_text(encoding="utf-8")
+        assert ("[REDACTED_EMAIL_1]" in long) == bool(options)
+        digest = (out / "sessions" / f"{later}.md").read_text(encoding="utf-8")
+        assert "USER: ask [REDACTED_EMAIL_2]" in digest
+
+
+def test_a_digest_past_the_given_cap_says_that_cap(tmp_path, monkeypatch):
+    _, *digests = _long_digests(tmp_path, monkeypatch, "--digest-cap", "130")
+    for digest in digests:
+        assert "truncated at 130 KB" in digest
+
+
+@pytest.mark.parametrize("size", ["0", "-5", "much"])
+def test_a_digest_cap_that_is_no_size_is_refused_before_anything_is_written(
+    size, tmp_path, monkeypatch, capsys
+):
+    out = tmp_path / "out"
+    option = f"--digest-cap={size}"
+    code = _task_run(_long_store(tmp_path / "store"), out, monkeypatch, option)
+    err = capsys.readouterr().err
+    assert (code, "not a whole number of KB" in err) == (2, True), err
+    assert not out.exists()
+
+
 # --- session-dir auto-derivation (portability) ----------------------------------------------
 def test_encode_repo_path_replaces_separators():
     # "/", "\" and ":" all collapse to "-" — mirrors how Claude Code names ~/.claude/projects/<dir>.

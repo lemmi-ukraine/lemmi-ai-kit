@@ -73,7 +73,11 @@ def _load(script: Path, name: str) -> ModuleType:
 
 _Table = list[tuple[re.Pattern[str], str]]
 _EXTRACT = _load(_EXTRACTOR, "extract_sessions_redaction_lists")
-_REDACTIONS = cast(_Table, _EXTRACT.REDACTIONS)
+# Secrets, then what says who a person is: two tables of the script, one list for the reader.
+_REDACTIONS = [
+    *cast(_Table, _EXTRACT.REDACTIONS),
+    *cast(_Table, _EXTRACT.PERSONAL_REDACTIONS),
+]
 _redact = cast(Callable[[str], str], _EXTRACT.redact)
 
 
@@ -106,11 +110,12 @@ _WORDS: dict[str, _Words] = {
     r"\1=[REDACTED]": _Words(r"\bgeneric\b", r"\bkeys\b"),
     "[REDACTED_HEX]": _Words(r"\bhex\b", r"\bhex\b"),
     "~": _Words(r"\bhome-(?:dir )?paths\b", r"\bhome-(?:dir )?paths\b"),
+    "[REDACTED_EMAIL_{}]": _Words(r"\be-mail addresses\b", r"\be-mail addresses\b"),
 }
 
-# The surface in numbers: rules in the extractor's table, and the classes they write.
-_RULES = 26
-_CLASSES = 13
+# The surface in numbers: rules in the extractor's two tables, and the classes they write.
+_RULES = 27
+_CLASSES = 14
 
 
 def _classes(table: _Table) -> list[str]:
@@ -290,19 +295,20 @@ def test_the_github_prefixes_are_found_by_asking_the_extractor() -> None:
 _ARROW = chr(0x2192)
 _DASH = chr(0x2014)
 
-# The two lists as they stood before the GitHub class was named, as literals.
+# The two lists as they stood before the GitHub class was named, as literals, with the one class that
+# came later: e-mail addresses.
 _OLD_LONG = (
     "- Every emitted **content** string is redacted: `sk-`/`sk-ant-` keys, JWTs, `Authorization: Bearer`,\n"
     "  GCP `private_key`/service-account JSON, PEM blocks, Google/AWS key prefixes, generic\n"
     "  `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths "
     + _ARROW
-    + " `~`.\n"
+    + " `~`.\n  So are e-mail addresses.\n"
 )
 _OLD_SHORT = (
-    "(b) The redaction is **SECRET-shapes only** (keys/JWTs/bearer/PEM/hex/home-paths) "
+    "(b) The redaction is **SECRET-shapes only** (keys/JWTs/bearer/PEM/hex/home-paths/e-mail addresses) "
     + _DASH
     + " there are **no\n"
-    "  email or PII patterns**. For transcripts carrying customer or research content, re-evaluate that\n"
+    "  other patterns for a person**. For transcripts carrying customer or research content, re-evaluate that\n"
     '  scope and state it honestly rather than claiming "redacted" generically.'
 )
 
@@ -351,7 +357,7 @@ def _fake_doc(
 
 def test_the_checks_flag_the_lists_as_they_stood() -> None:
     """Planted: the old text. Each check must fire, and only for the class that was missing:
-    the other twelve are found in it, which is the check's control."""
+    the other thirteen are found in it, which is the check's control."""
     passages = _passages(_fake_doc(_OLD_LONG, _OLD_SHORT))
     long_gaps = _gaps(passages["long"], _LONG)
     short_gaps = _gaps(passages["short"], _SHORT)

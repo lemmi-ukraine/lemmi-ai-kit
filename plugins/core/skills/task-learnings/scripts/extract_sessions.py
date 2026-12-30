@@ -12,8 +12,8 @@ Design (see extractor-output-schema.md of session-retrospective, in the learning
     tool. Content-producing tools (Read/Grep/Glob/WebFetch/WebSearch/ToolSearch/NotebookRead)
     are DATA, never errors, unless the tool itself set is_error. This is what kills the
     substring-on-content false-positive class — do NOT reintroduce substring matching on it.
-  * Secret redaction is applied to every emitted string; --self-check greps outputs with the
-    same high-confidence patterns to prove nothing leaked.
+  * Secrets and e-mail addresses are masked in every emitted string; --self-check greps outputs with
+    the same high-confidence patterns to prove nothing leaked. Names and free text stay.
   * Each event is counted once: a resumed or compacted session can write earlier events into its
     transcript again, and iter_jsonl keeps the first occurrence of each uuid (a run that left any
     out says how many on stderr).
@@ -28,7 +28,7 @@ Usage:
 The last form is task mode (two or more --session, or any --sessions-from): it measures exactly
 the sessions a task's hand-offs list, and their helpers, and exits 5 when one of them could not be
 measured (see the task-mode comment above read_handoff_ledger, and the Session scoping section of
-extractor-output-schema.md).
+extractor-output-schema.md). Every form takes --digest-cap <KB>, the size at which a digest is cut.
 
 <session-dir> is OPTIONAL — when omitted it is derived from the working directory plus
 ~/.claude/projects/ (see _derive_session_dir), so the skill works for any engineer on any machine
@@ -443,7 +443,7 @@ _SECRETS_IN_QUOTES = (
 _PLACEHOLDER_RE = re.compile(
     r"<[\w .,:'/\\-]+>|\$\{[\w.\\]+(?::?[-=?+])?\}|\$[A-Z_\\][A-Z0-9_\\]*"
     r"|\$\((?:[^()]|\((?:[^()]|\([^()]*\))*+\))*+\)"
-    r"|\{\{\s*[\w.\\]+\s*\}\}|\{[A-Za-z_][\w.\\]*\}|\*+|\.{3,}|\u2026|\[REDACTED[A-Z_\\]*\]"
+    r"|\{\{\s*[\w.\\]+\s*\}\}|\{[A-Za-z_][\w.\\]*\}|\*+|\.{3,}|\u2026|\[REDACTED[A-Z0-9_\\]*\]"
 )
 
 REDACTIONS = [
@@ -576,6 +576,34 @@ DOC_EXAMPLE_ALLOWLIST = frozenset(
 # unredacted absolute path is the functional `transcriptPath` field in the gitignored
 # aggregate.json (sub-agents need it); it is never part of the report, so the leak gate
 # below targets true secret shapes only, not the home username.
+
+# E-mail addresses say who somebody is. They stand in a list of their own, because LEAK_PATTERNS is
+# also what the check before a push reads, and a commit may name its author. The masking and both leak
+# checks read this list through _addresses(), so a check finds what a masking missed and nothing else:
+# one that stops at a line the masking lets stand would stop every run.
+EMAIL_ADDRESS_RE = re.compile(
+    r"(?<![\w.+\-])"
+    # The end of a line or a sign, as JSON or an address bar writes it, is no part of the name behind
+    # it: `\n`, `\u003c`, `%0A`, `%3D`, or `%253D` in an address inside another. Taken whole or not at
+    # all, else the `n` of a line end would be the name in front of a decorator. Behind `%` a sign
+    # begins with a digit: in a search, `like '%dana@...'`, the name's own `da` is none.
+    r"(?:(?<=\\)(?:[nrtbf]|u[0-9A-Fa-f]{4})|(?<=%)(?:25)*(?:0[AaDd]|[2-7][0-9A-Fa-f]))?+"
+    r"(?P<address>(?P<name>[\w.+\-]++)(?P<sign>@|%(?:25)*40)"
+    # Neither the version of a package (`@1.2.3`) nor a picture for a sharper screen (`@2x.png`), whose
+    # ending a digest can cut short (`@2x.pn`).
+    r"(?!v?[0-9]+\.[0-9]|[1-9]x\.(?:png?|jpe?g?|web?p?|gif?|svg?)(?![\w\-]|\.\w))"
+    r"(?:[\w\-]++\.)+[^\W\d_]{2,})"
+)
+PERSONAL_REDACTIONS = [(EMAIL_ADDRESS_RE, "[REDACTED_EMAIL_{}]")]
+# The number in that mark: one for each address of a run, in the order they come up.
+_ADDRESS_NUMBERS = {}
+# What git writes about a commit names the people who work on the project, and these two mailboxes name
+# nobody: git's own login on a server, and one that takes no answer.
+_GIT_PERSON_RE = re.compile(
+    r"(?i)(?:author|commit|committer|co-authored-by|signed-off-by):[^<>:\r\n]*<\Z"
+)
+_NOBODY_RE = re.compile(r"(?i)git\Z|(?:do[-_.]?)?not?[-_.]?reply")
+_BEFORE_ADDRESS = 400  # characters read before one: a name in JSON takes 6 for a letter outside ASCII
 
 
 def _reading(text, pattern, sign):
@@ -717,8 +745,32 @@ def _secret_places(text, rules):
     return _joined(places + named + _quoted_values(text))
 
 
+def _addresses(text):
+    """Each e-mail address of `text` that can point to a person: where it starts and ends, its mark
+    without the number, and the address in one spelling. What stays is told by the address itself and by
+    what stands before it, never by what follows, because a digest cuts a long text off at its end."""
+    if "@" not in text and "%" not in text:
+        return []
+    reading, place_in_text = _reading(text, _ESCAPED_UNDERSCORE_RE, "_")
+    found = []
+    for pattern, mark in PERSONAL_REDACTIONS:
+        for match in pattern.finditer(reading):
+            start, end = match.span("address")
+            before = reading[max(0, start - _BEFORE_ADDRESS) : start]
+            if (
+                _NOBODY_RE.match(match["name"])
+                or (match["sign"] == "@" and before.endswith("://"))  # a remote's user name
+                or _GIT_PERSON_RE.search(before)
+            ):
+                continue
+            address = match["address"].replace(match["sign"], "@").lower()
+            found.append((place_in_text(start), place_in_text(end), mark, address))
+    return found
+
+
 def redact(text):
-    """Mask secrets/PII in any string before it is emitted. Safe on non-strings."""
+    """Mask secrets and e-mail addresses in any string before it is emitted. Safe on non-strings.
+    Names, phone numbers and whatever else a text says about a person stay."""
     if not isinstance(text, str):
         text = str(text)
     places = _secret_places(text, REDACTIONS)
@@ -735,7 +787,11 @@ def redact(text):
                 )
             ]
         )
-    return _shown(text, places)
+    addresses = [
+        (start, end, mark.format(_ADDRESS_NUMBERS.setdefault(address, len(_ADDRESS_NUMBERS) + 1)))
+        for start, end, mark, address in _addresses(text)
+    ]
+    return _shown(text, _joined(places + addresses) if addresses else places)
 
 
 # --- line endings ----------------------------------------------------------------------------
@@ -792,6 +848,18 @@ def _is_path_error(exc, full):
     return exc.errno == errno.ENAMETOOLONG and all(
         len(part) <= NAME_LIMIT for part in Path(full).parts
     )
+
+
+def digest_cap(run):
+    """The size in bytes at which a run cuts a digest: --digest-cap, else TRANSCRIPT_BYTE_CAP."""
+    return (run or {}).get("cap") or TRANSCRIPT_BYTE_CAP
+
+
+def _kilobytes(value):
+    """The number of KB that --digest-cap names."""
+    if not re.fullmatch(r"[0-9]{1,7}", value) or not int(value):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number of KB from 1 on")
+    return int(value)
 
 
 def _write_digest(path, text, limit=WINDOWS_PATH_LIMIT):
@@ -1611,6 +1679,7 @@ def process_session(
     cmds = defaultdict(int)
     transcript = []
     transcript_bytes = 0
+    cap = digest_cap(run)
     truncated = False
     omitted = [0, 0]  # lines and bytes the cap left out, for the marker and transcriptOmittedBytes
     marker_at = []  # where the cut's marker sits, rewritten with the counts once they are known
@@ -1624,9 +1693,9 @@ def process_session(
         nonlocal transcript_bytes, truncated
         line = _lf(line)
         b = len(line.encode("utf-8", "replace")) + 1
-        if not truncated and transcript_bytes + b > TRANSCRIPT_BYTE_CAP:
+        if not truncated and transcript_bytes + b > cap:
             marker_at.append(len(transcript))
-            transcript.append("\n[...transcript truncated at 120 KB...]")
+            transcript.append(f"\n[...transcript truncated at {cap // 1024} KB...]")
             truncated = True
         if truncated:
             if not operator:
@@ -1665,7 +1734,7 @@ def process_session(
             if not sess["endTime"] or ts > sess["endTime"]:
                 sess["endTime"] = ts
         if obj.get("gitBranch") and not sess["gitBranch"]:
-            sess["gitBranch"] = obj["gitBranch"]
+            sess["gitBranch"] = redact(obj["gitBranch"])
         if otype == "ai-title":
             title = obj.get("aiTitle")
             sess["title"] = redact(title) if title else title
@@ -1874,7 +1943,7 @@ def process_session(
     if marker_at:
         note = "; the operator's turns among them follow at the end" if operator_tail else ""
         transcript[marker_at[0]] = (
-            f"\n[...transcript truncated at 120 KB: {omitted[0]} lines after it "
+            f"\n[...transcript truncated at {cap // 1024} KB: {omitted[0]} lines after it "
             f"({omitted[1] // 1024} KB) are left out{note}...]"
         )
     # A fork is measured by its own records. One that holds no user record of its own still counts
@@ -1933,6 +2002,7 @@ def render_subagent(
     skill_ids = {}  # tool_use_id -> skill name
     lines = []
     nbytes = 0
+    cap = digest_cap(fork["run"] if fork else None)
     truncated = False
     msgs = 0
     errs = defaultdict(int)
@@ -1944,8 +2014,8 @@ def render_subagent(
             return
         line = _lf(line)
         b = len(line.encode("utf-8", "replace")) + 1
-        if nbytes + b > TRANSCRIPT_BYTE_CAP:
-            lines.append("\n[...sub-agent transcript truncated at 120 KB...]")
+        if nbytes + b > cap:
+            lines.append(f"\n[...sub-agent transcript truncated at {cap // 1024} KB...]")
             truncated = True
             return
         lines.append(line)
@@ -3839,8 +3909,9 @@ def select_subagent_deep_dive(sessions):
 
 
 # --- main ------------------------------------------------------------------------------------
-def check_file(path, unreadable_is_leak=True):
-    """Run LEAK_PATTERNS over one file (v4 — the Phase-6 report-privacy gate).
+def check_file(path, unreadable_is_leak=True, own=()):
+    """Run LEAK_PATTERNS over one file (v4 — the Phase-6 report-privacy gate), and look for
+    e-mail addresses that redact() would mask, other than those in `own`.
 
     Same code path as the --self-check artifact gate. Returns a list of leak descriptions.
     The CLI gate treats an unreadable target as a failure (fail-closed); self_check keeps its
@@ -3867,11 +3938,17 @@ def check_file(path, unreadable_is_leak=True):
                 f"{Path(path).name}: matched /{pat.pattern[:40]}/ -> {hit[:30]}"
             )
             break  # one finding per pattern is enough to fail the gate
+    left = [start for start, _, _, address in _addresses(text) if address not in own]
+    if left:  # the line, never the address: what is printed here lands in the next transcript
+        line = text.count("\n", 0, left[0]) + 1
+        leaks.append(f"{Path(path).name}: {len(left)} e-mail address(es), first in line {line}")
     return leaks
 
 
-def self_check(output_dir):
-    """Grep emitted artifacts for high-confidence secret shapes.
+def self_check(output_dir, *folders):
+    """Grep emitted artifacts for high-confidence secret shapes and for e-mail addresses. One in
+    the path of the output folder or of another of the run's own `folders` is no leak: the
+    aggregate holds those paths as they are, and a synced folder can be named after its owner.
 
     Returns `(leaks, files_scanned)`. The count is not decoration: a bare "0 leaks" cannot be
     distinguished from a gate that scanned nothing — an empty output dir, a `sessions/` tree that
@@ -3880,6 +3957,8 @@ def self_check(output_dir):
     """
     leaks = []
     scanned = 0
+    folders = (output_dir.resolve(), *folders)
+    own = {address for folder in folders for *_, address in _addresses(str(folder))}
     for path in [
         output_dir / "aggregate.json",
         # The interaction digest quotes USER MESSAGES verbatim, so it is the highest-risk
@@ -3896,7 +3975,7 @@ def self_check(output_dir):
     ]:
         if path.is_file():
             scanned += 1
-            leaks.extend(check_file(path, unreadable_is_leak=False))
+            leaks.extend(check_file(path, unreadable_is_leak=False, own=own))
     return leaks, scanned
 
 
@@ -6957,11 +7036,11 @@ def main():
             sys.exit(2)
         leaks = check_file(sys.argv[i + 1])
         if leaks:
-            print("CHECK-FILE FAILED — possible secret leak:", file=sys.stderr)
+            print("CHECK-FILE FAILED — possible leak:", file=sys.stderr)
             for lk in leaks:
                 print("  " + lk, file=sys.stderr)
             sys.exit(3)
-        print("CHECK-FILE PASSED — no secret shapes found", file=sys.stderr)
+        print("CHECK-FILE PASSED — no secret shapes, no e-mail address to mask", file=sys.stderr)
         return
 
     ap = argparse.ArgumentParser(
@@ -7005,6 +7084,14 @@ def main():
         action="store_true",
         help="also write interaction-digest.md (requires --session or --sessions-from); "
         "consumed by task-learnings",
+    )
+    ap.add_argument(
+        "--digest-cap",
+        type=_kilobytes,
+        metavar="KB",
+        help=f"size at which a session's or a sub-agent's digest is cut (default "
+        f"{TRANSCRIPT_BYTE_CAP // 1024}); what a larger one adds is masked like the rest. Run "
+        "again with the same arguments: the marks of the e-mail addresses stay the same",
     )
     ap.add_argument(
         "--rereads-min",
@@ -7136,6 +7223,9 @@ def main():
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
     copies = {}  # session id -> the records it copied when it was forked (process_session)
     run = {"ids": {f.stem for f in files}, "taken": set(), "places": places}
+    if args.digest_cap is not None:
+        run["cap"] = args.digest_cap * 1024
+    _ADDRESS_NUMBERS.clear()  # the numbers of a run depend on what it reads alone
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}
@@ -7403,9 +7493,9 @@ def main():
     )
 
     if args.self_check:
-        leaks, scanned = self_check(output_dir)
+        leaks, scanned = self_check(output_dir, session_dir)
         if leaks:
-            print("SELF-CHECK FAILED — possible secret leak:", file=sys.stderr)
+            print("SELF-CHECK FAILED — possible leak:", file=sys.stderr)
             for lk in leaks:
                 print("  " + lk, file=sys.stderr)
             # The digest is a CONSUMED artifact: a caller that ignores the exit code would still
@@ -7419,10 +7509,11 @@ def main():
                     file=sys.stderr,
                 )
             sys.exit(3)
-        # Print the denominator: "no secret shapes found" over an empty file list is a gate that
-        # never ran, and without the count it is indistinguishable from a real pass.
+        # Print the denominator: "no secret shapes" over an empty file list is a gate that never ran,
+        # and without the count it is indistinguishable from a real pass.
         print(
-            f"SELF-CHECK PASSED — no secret shapes found across {scanned} emitted file(s)",
+            "SELF-CHECK PASSED — no secret shapes, no e-mail address to mask, across "
+            f"{scanned} emitted file(s)",
             file=sys.stderr,
         )
         if not scanned:

@@ -211,8 +211,8 @@ Step 0, and otherwise they run items 1 to 8.
    it is not there, discard the claim rather than softening it.
 
 8. **Describe the signal; do not paste the transcript.** The digest lives in gitignored
-   `.ai/tmp/`, but the learnings store is **tracked and shared**, and the extractor's redaction is
-   **secret-shapes only — it has no email or PII patterns**. So an entry must characterise what was
+   `.ai/tmp/`, but the learnings store is **tracked and shared**, and the extractor masks secrets and
+   e-mail addresses **by their shape: names and free text stay**. So an entry must characterise what was
    measured rather than quote it at length: **no verbatim user quote longer than ~15 words**, no
    transcript path, and nothing whose safety depends on redaction that was never written to catch
    it. "The same request was restated twice before it landed" is the finding; the user's two
