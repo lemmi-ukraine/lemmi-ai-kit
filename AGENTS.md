@@ -268,9 +268,9 @@ Uses: orchestrate (workflow), agent-delegate (task)
   parent's model, and size a wave in tokens rather than agents before you start it; see
   `references/limit-recovery.md` in the `orchestrate` skill.
 - Keep single-agent when judgment is the work or the subtasks can't be crisply named.
-- With Core alone, work in one agent; a single sub-agent that a Core skill names, such as the
-  scenario probe, is not an Orchestration workflow. If the user requests an Orchestration workflow,
-  report `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
+- Without Orchestration, work in one agent, apart from the helpers that the text of a skill you run
+  has you start. If the user requests an Orchestration workflow, report
+  `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
 
 ### Parallel research source planning
 Uses: research-source-planner (task), research-source-claim (task), parallel-deep-research (workflow)
