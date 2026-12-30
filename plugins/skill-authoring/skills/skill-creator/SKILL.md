@@ -289,6 +289,11 @@ Follow this structure (adapt based on category):
 
 **Instruction quality rules:**
 - Be specific and actionable (commands, not vague guidance)
+- Let each condition rest on something the agent can see in this run: a file, a field, a count, the
+  request. It sees no clock and no cost unless a command prints them, no other session unless a file holds
+  it, and never what a reader will feel. In one project a rule against reusing an earlier session's opening
+  was broken in 103 of 110 sessions, because each saw only itself. Name the record to read, turn the rule
+  into an act, or let a script hold it
 - Include error handling for common failure modes
 - Use progressive disclosure — keep SKILL.md at 500 lines or fewer by `wc -l`
 - Move detailed reference material to `references/`
