@@ -5578,6 +5578,9 @@ _GATE_SHAPES = [
     "modifier-denial",
     "status-denial",
     "pipestatus-denial",
+    "login-denial",
+    "inline-denial",
+    "piped-denial",
 ]
 
 

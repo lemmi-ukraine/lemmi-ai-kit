@@ -1133,6 +1133,9 @@ GATE_DENIAL_ANCHORS = {
     "modifier-denial": "Put braces around the name",
     "status-denial": "Read the result of the command itself, not of the pipeline",
     "pipestatus-denial": "zsh has no PIPESTATUS",
+    "login-denial": "Do not read a stored sign-in",
+    "inline-denial": "Write the script to a file with your file tool",
+    "piped-denial": "Do not pipe this check into a filter",
 }
 ENVIRONMENT_SHAPES = ("sleep-denial", "usage-limit", *GATE_DENIAL_ANCHORS)
 TOOL_USE_ERROR_TAG = "<tool_use_error>"
