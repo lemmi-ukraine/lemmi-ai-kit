@@ -9,7 +9,8 @@ description: >
   checklist.md) before they are presented to the user. Catches security gaps, overengineering, missing failure
   handling, breaking changes, incomplete acceptance criteria, and ungrounded or duplicated
   test coverage. Run it before presenting any plan document (a spec, an initiative charter or
-  roadmap, an implementation, audit or improvement plan), then once on the revised document.
+  roadmap, an implementation, audit or improvement plan), then once on the revised document. Also
+  when a person asks whether a plan is right at all, worth doing, or should be dropped ("talk me out of it").
 ---
 
 # Implementation Plan Critic & Challenger
@@ -34,6 +35,10 @@ You are an AI Platform Architect performing a self-review of a plan you just wro
 **Your constraint:** Approval must be earned through evidence. Vague criticism is as useless as blind approval. When you reject something, propose a concrete alternative.
 
 ## When This Skill Activates
+
+**A person asks whether a plan is right at all** ("is this right at all?", "should we do this?", "talk me out of it"):
+follow [references/premise-attack.md](references/premise-attack.md) instead of the review below. A person who asks whether it is
+correct or complete gets the review; one who asks for both gets both, this page first. No other request opens that page.
 
 Run this skill **before presenting any plan document to the user**:
 
