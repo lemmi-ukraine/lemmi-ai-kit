@@ -119,6 +119,10 @@ When phasing is used, replace the "Parallel Groups" section in tasks.md with:
 
 The final phase always uses a **Full** quality gate.
 
+A phase that already ships a part of the system to users gets a line `- **Bar for this part**: {which
+sections of cases must be green, and at what bar}` under its exit criteria: what its users can reach is
+held to it now, and what comes later is named as not there yet.
+
 ## Context Handoff Checklist
 
 At the start of each phase (especially after a context reset):

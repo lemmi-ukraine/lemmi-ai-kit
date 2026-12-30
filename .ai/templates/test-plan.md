@@ -123,12 +123,27 @@ the project's testing conventions. Requirements that fall into a banned category
 - [ ] Test data and environment needs above are available
 
 **Exit** — verification is complete when:
-- [ ] Every case at every level passes
+- [ ] Every case at every level passes; a case that is run several times, because a model decides its
+      outcome, meets the bar of its section in the table below
 - [ ] The Traceability Matrix shows it: each pull request's gate has set the Status of the rows it ran,
       from its own records, and no other status line still shows one of those cases as pending
 - [ ] Every `NFR-` has its method satisfied (test green, metric emitting, or checklist signed)
 - [ ] Non-coverage rows are unchanged, or changes are approved
 - [ ] {any project-specific gate — lint, type check, coverage floor}
+
+<!-- Only when a model decides an outcome; else delete both tables. Settle the bars before the first
+     run, by the harm of a fault, never after a result is known. The test-planner skill's
+     `references/model-behaviour-cases.md` says how many runs and what counts as a fault. -->
+
+| Section of cases | Harm of a fault | Runs for each case | Bar | Holds the launch back |
+|---|---|---|---|---|
+| {e.g. authority} | {High \| Med \| Low} | {N} | {e.g. no fault in any run} | {yes \| no} |
+
+**Retired cases** (a number is never used again):
+
+| Case | Retired on | Why, and where that was decided |
+|---|---|---|
+| TC-{nn} | {date} | {reason; the place where the rule's owner wrote it down} |
 
 ## Traceability Matrix
 
