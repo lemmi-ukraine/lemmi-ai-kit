@@ -6153,6 +6153,114 @@ def test_tc19_a_named_path_that_never_counts_still_shows_its_kind(
     assert last.startswith(f"{_NO_PASS}finished; "), last
 
 
+@pytest.mark.parametrize(
+    ("path", "named", "expected"),
+    [
+        (
+            ".ai/review-rules.md",
+            ".ai/review-rules.md",
+            "text that agents follow: .ai/review-rules.md",
+        ),
+        ("uv.lock", "uv.lock", "dependency files: uv.lock"),
+        ("tests/test_a.py", "tests/test_a.py", "only tests"),
+        (".ai/handoffs/note.md", ".ai/handoffs/note.md", None),
+        ("tasks/login/note.md", "tasks/login", None),
+    ],
+    ids=["rules", "lock", "test", "hand-off", "folder"],
+)
+def test_tc19_a_push_takes_no_owed_reader_away_from_a_name_that_never_counts(
+    tmp_path: Path, path: str, named: str, expected: str | None
+) -> None:
+    """Once the work is on the default branch nothing differs any more, so the names as given are
+    tried, as where the base is not known, and the reader owed before the push stays owed. A name
+    of no kind stays quiet, and so does a folder: its name says nothing of the files in it."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, path, 1)
+    _commit_all(root)
+    _push_to_main(root)
+    done = _run(root, "--paths", named, "--no-fetch", "--finished")
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    if expected is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert (
+            reader
+            == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc40_a_prompt_git_ignores_stays_seen_where_nothing_else_differs(
+    tmp_path: Path,
+) -> None:
+    """Control: a prompt that git ignores, in a folder that never counts, is no difference for git;
+    trying the names in place of the difference must not lose it."""
+    root = _seeded_origin(tmp_path, "repo")
+    (root / "AGENTS.md").write_text("Prompt folders: .ai/prompts/\n", encoding="utf-8")
+    (root / ".gitignore").write_text(".ai/prompts/\n", encoding="utf-8")
+    _commit_all(root)
+    _push_to_main(root)
+    _lines(root, ".ai/prompts/system.md", 1)
+    _lines(root, ".ai/note.md", 1)
+    _commit_all(root)
+    _push_to_main(root)
+    reader, _ = _reader(_run(root, "--paths", ".ai", "--no-fetch", "--finished"))
+    assert reader is not None and reader.startswith(
+        "Reader: owed (text that agents follow: .ai/prompts/) by a fresh agent"
+    ), reader
+
+
+@pytest.mark.parametrize(
+    "named",
+    [(".ai",), ("uv.lock", ".ai")],
+    ids=["folder", "file-and-folder"],
+)
+def test_tc09_a_folder_that_never_counts_is_not_measured_without_a_known_base(
+    tmp_path: Path, named: tuple[str, ...]
+) -> None:
+    """Where git cannot tell what differs, a folder's name hides which files in it changed: the
+    place cannot be measured, as one with a counted path, and a reader is owed."""
+    root = _seeded_origin(tmp_path, "repo")
+    for path in ("uv.lock", ".ai/review-rules.md"):
+        _lines(root, path, 1)
+    _commit_all(root)
+    _git(root, "remote", "set-head", "origin", "-d")
+    done = _run(root, "--paths", *named, "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc09_a_group_with_such_a_folder_is_not_measured_without_a_known_base(
+    tmp_path: Path,
+) -> None:
+    """The same among several places, named; its files named one by one leave the service's lines."""
+    team, _ = _team_and_service(tmp_path)
+    _lines(team, "tasks/FEATURE-x.md", 3)
+    _commit_all(team)
+    _git(team, "remote", "set-head", "origin", "-d")
+    done = _service_close(tmp_path, "--paths", "tasks")
+    assert _size_line(done) == (
+        "Size: could not measure: team: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed (not measured)")
+    by_name = _service_close(tmp_path, "--paths", "tasks/FEATURE-x.md")
+    assert _size_line(by_name) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
 def test_tc19_a_named_folder_that_never_counts_owes_nothing_for_an_unlisted_kind(
     tmp_path: Path,
 ) -> None:
@@ -6925,6 +7033,14 @@ _LAST_LINE = "write the verdict as the last line, at the start of a line"
         ["````", "```", "Waiting for: Bo"],
         ["<!--", "Verdict: open - the hook runs twice"],
         ["<!--", "Waiting for: Bo"],
+        ["## Round 2", "**Verdict: open - the hook runs twice**"],
+        ["## Verdict: open - the hook runs twice"],
+        ["- Verdict: open - the hook runs twice"],
+        ["2. __Waiting for:__ Bo"],
+        ["> `Verdict: open - the hook runs twice`"],
+        ["verdict: open - the hook runs twice"],
+        ["**Verdict**: open - the hook runs twice"],
+        ["__Waiting for__: Bo"],
     ],
     ids=[
         "indented-open",
@@ -6933,13 +7049,21 @@ _LAST_LINE = "write the verdict as the last line, at the start of a line"
         "block-waiting",
         "comment-open",
         "comment-waiting",
+        "bold-open",
+        "heading-open",
+        "list-open",
+        "numbered-waiting",
+        "quote-open",
+        "small-letters-open",
+        "bold-word-open",
+        "bold-word-waiting",
     ],
 )
 def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
     tmp_path: Path, later: list[str]
 ) -> None:
-    """A later verdict that does not start at the margin, or that a block or an unclosed comment
-    holds, may be the reader's last word: the pass above it does not count, and the line says
+    """A later verdict that does not start at the margin, that a block or an unclosed comment
+    holds, or that stands behind Markdown signs or in small letters may be the reader's last word: the pass above it does not count, and the line says
     where to write the verdict."""
     root = _hook_change(tmp_path)
     _report(root, "The hook read.", "Verdict: pass", *later, age=100)
@@ -6953,8 +7077,10 @@ def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
     [
         ["The hook read.", "Verdict: pass"],
         ["The hook read.", "Verdict: pass", "", "The form asks for Verdict: open too."],
+        ["The hook read.", "Verdict: pass", "", "**The verdict is above.**"],
+        ["The hook read.", "Verdict: pass", "", "| Verdict: open | the form |"],
     ],
-    ids=["plain", "words-after"],
+    ids=["plain", "words-after", "names-the-verdict", "table-cell"],
 )
 def test_tc17_a_pass_with_no_verdict_below_it_still_counts(
     tmp_path: Path, lines: list[str]
