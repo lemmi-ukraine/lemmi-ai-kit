@@ -18,6 +18,8 @@ git grep -l '<the path or its parent dir>'
 #    against data with retention, the answer is NO regardless of how temporary the path looks.
 ```
 
+Then one question about the sweep as a whole: if this work comes again, could its next run start from what stays?
+When the query or the point where the last run ended lies only here, copy it into a tracked file first.
 
 ## Why this needs a rule rather than judgement
 
