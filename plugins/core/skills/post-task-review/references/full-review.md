@@ -332,7 +332,7 @@ and nothing else in this pipeline detects the difference — which is precisely 
 
 ## Output Format
 
-Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first, then the close line and the Step Inventory):
+Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
 
 ```
 ## Post-Task Review

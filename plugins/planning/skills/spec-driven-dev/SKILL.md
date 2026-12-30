@@ -246,7 +246,7 @@ changes). Say so explicitly rather than silently omitting it.
 
 ## Stage Approval Protocol
 
-**Ask in the person's words, not the process's.** Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
+**Ask in the person's words, not the process's,** in the line `Needed from you:` that opens the reply. Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
 
 Every STOP gate in the pipeline above expects one of four responses from the user:
 

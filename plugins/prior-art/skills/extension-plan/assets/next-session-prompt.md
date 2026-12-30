@@ -101,7 +101,7 @@ section.
 
 ## 6. Replies to the owner
 
-- Open each reply with `Done:`, `Left:`, `Progress: <n> of <N>` and `Needed from you:` (or "nothing").
+- Open each reply with `Needed from you:` (or "nothing"), `Done:`, `Left:` and `Progress: <n> of <N>`.
 - Give a time left only from measured durations: {{the analysis run's measured phase times, from its
   CHECKPOINT.md, and any the project keeps}}; otherwise say it is unknown.
 - At most three questions a dialog, each standing on its own, every id defined in one plain clause.
