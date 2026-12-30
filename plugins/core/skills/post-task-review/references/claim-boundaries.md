@@ -198,17 +198,6 @@ count, a sum, a zero or a claim about what a set holds goes into a record.
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
   corrected five such sentences in two texts.
-- **A limit stands in the sentence of its claim, as a number or a named border, and goes along when the
-  claim is copied.** A pull request text said "every case held"; its own list of limits said that 1 of
-  12 runs had not, and the changelog took over the sentence without the limit: write "11 of 12 held".
-  "A setting can only add a reader" was true beside the kit's own value and false beside the team's: name
-  what the claim was held against.
-- **"Nothing else", "missing" and "not done" name what was read whole.** One text had the reader change a
-  name in two lines and "nothing else", while its changelog named a third line in another file. Write
-  "nothing else in `AGENTS.md`", or read the rest first.
-- **"It does not install" and "it cannot" are run, or marked as only read.** Two planning documents called
-  an install impossible in three places, from reading alone; acting on them would have broken an install
-  that worked.
 - **A known limit is a claim.** At the tip, plant the stated shape and a neighbour one blank line,
   column or place away, and try any remedy it names on that gap: three limits took four corrections,
   because each plant met the condition that the sentence left out. When a fix resolves a limit, keep

@@ -301,13 +301,9 @@ references).
 
 1. Write it after the batch's code is frozen, never before. A draft written earlier is rewritten from
    the frozen tree, not patched.
-2. Every count, commit id and range in it comes from a command run when the text is written
-   ([figures-in-a-record.md](figures-in-a-record.md) has the ways such a figure goes wrong), or the
+2. Every count, commit id and range in it comes from a command run when the text is written, or the
    text names the command and gives no number. What was checked, and how, comes from the review records,
    never from the plan's acceptance criteria: one text described a planted case that nobody had planted.
-   Hold each "every", "only", "nothing else" and "cannot" against
-   [claim-boundaries.md](claim-boundaries.md), the bullets from "A summary of several commits" on: four of
-   ten pull request texts, read once by one reader, said more there than their own source.
    A measured range (`-0.5 to +0.7 ms`) stays out even when a command prints it:
    [claim-boundaries.md](claim-boundaries.md), the bullet on a range from a few runs. Where a script
    writes the file, a correction goes into the script, which then writes the file again; never edit the

@@ -1,12 +1,8 @@
 # Reading a gate's output — how a correct check produced a wrong verdict
 
-The rule: *a gate's verdict is its exit code, read from the command alone, together with the closing
-summary of its own whole log, never what a filter let through.* When they disagree, or a summary that
-this tool always prints is missing, the gate did not pass: a test once ended its runner's process, and
-exit 0 stood over a log with no summary. The last line need not be the summary: some tools end with
-the time they took. A tool that is silent when clean (`git diff --check`) is read by its exit code,
-once a planted fault has shown that it speaks. This file is the next layer down — cases where the log
-**was** read, in full, and the verdict was still wrong, because the instrument or its framing was faulty.
+The rule: *a gate's verdict is its own whole log, never an exit code alone and never what a filter let
+through.* This file is the next layer down — cases where the log **was** read, in full, and the
+verdict was still wrong, because the instrument or its framing was faulty.
 
 All are measured. Some cost real work: two nearly voided clean runs, one nearly licensed a deletion.
 
@@ -271,11 +267,6 @@ findings of their own. So "the suite is green" and "the gate is clean" could not
 
 ## 9. A result can be none
 
-- **A check that is red within seconds, with no step and no log, was probably never started:** the host
-  refused it, or the workflow file itself is broken. Read the annotations, and when the change touches the
-  workflow file, take it for a failure until they say otherwise. Else report it as "not run", and run the
-  same job here, on the base as well. In one project the code host refused every job for a while, and twelve
-  or more pull requests were merged meanwhile.
 - **"0 warnings" from a compiled project may mean that nothing was compiled.** The same `dotnet build` run twice
   over one unused variable said 1 warning, then 0, both with exit 0. Take a count of warnings from a full build
   (`--no-incremental` gave the 1 again), and for "no new warnings" from one of the base as well.

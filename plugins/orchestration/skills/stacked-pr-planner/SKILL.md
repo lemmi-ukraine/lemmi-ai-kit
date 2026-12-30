@@ -419,8 +419,8 @@ later review pass. **A status cell is a claim with a date, not a memory.**
 - **Stage only your own hunks.** With files carrying mixed edits from several sessions, build the
   index line-by-line (`git hash-object -w` + `git update-index --cacheinfo`), leaving the working
   tree byte-identical, verified by checksum before and after.
-- **A gate's verdict is its exit code, read from the command alone, and its log's closing summary.** If
-  they disagree or its summary is missing, it did not pass: one gave exit 0 around `1 failed, 2260 passed`.
+- **A gate's verdict is its log, never its exit code.** A test runner has returned exit 0 around
+  `1 failed, 2260 passed`.
 - **Verify by CLASS, not by instance.** When checking that a finding, a fix, or a redaction is
   complete, target the finding's *category* — not the one example you already saw. A privacy
   redaction in this window was verified with the pattern of its single known instance (`user 2xxx`)

@@ -1,20 +1,13 @@
 # Figures in a record: more ways a figure, a population or a set stood in for the whole
 
 Each of these was true of what it examined, as in [claim-boundaries.md](claim-boundaries.md), and each
-was seen at least once, in a project that uses the kit. The gap is between that and what it was taken to cover.
+was seen once, in a project that uses the kit. The gap is between that and what it was taken to cover.
 
 - **A number you worked out by reading a printout is a typed number.** A command shown beside a
   figure is evidence only if it was run and its output is what you wrote. A sum made in your head
   over a list of rows is typed, and so is a value copied from the wrong line of a printout that
   shows several similar values; nothing about either looks remembered, so a review passes it. Have
   the script print the one value you will quote, with its label, and copy that line.
-- **A count, a time or a status is read by a command in the step that writes it,** also when another
-  document states it already. In four of eight sessions read closely a count typed from memory proved
-  wrong, two months after this kit had its first rules on counts. How a command writes the time stands in
-  `references/hand-back-and-stamps.md` of the `agent-delegate` skill (Orchestration pack).
-- **The search behind a count is not cut short.** With a first-lines filter (`head`) or a cap for each
-  file (`grep -m`) in it, the count is the cap's: a 6 was read off a cut list where 11 was right, and
-  went into three documents. Write a long result to a file and count there.
 - **A figure check reads the digits, not the words around them.** Write out the number that each
   fraction, range and "times" states, and name those phrases in the reviewer's brief, because no
   script reads them: a script held 0.349 and 0.509 and stayed green over "a third and a half of",
@@ -47,9 +40,7 @@ was seen at least once, in a project that uses the kit. The gap is between that 
   count: the revision, `-F` or `-E`, the path filter, the exclusions. The flags change the number:
   under `-E` a `.` matches any character, so a dotted name also matches its underscored sibling,
   where `-F` matches the literal only. A count written from a prose list of the symbols searched can
-  match neither form. Where others keep changing the thing, or no commit holds it (the index, an
-  untracked file, a list of open work), the day goes beside the count too, and the hour on a busy one:
-  the next free numbers that one plan had noted were taken before the plan was carried out.
+  match neither form.
 - **A zero for a character is a zero for one way of writing it.** A search for the long dash itself
   found none in a component that shows two on the screen, because the source writes them `\u2014`.
   Search the character (pattern read from a file, out of any shell's reach) and then every escape

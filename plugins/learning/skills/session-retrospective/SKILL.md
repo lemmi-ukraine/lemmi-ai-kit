@@ -95,7 +95,7 @@ uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-
 - **Date default:** the extractor has NO built-in default — with no `--since/--until` it processes
   ALL history. To honor the 14-day default, THIS skill computes `--since` (today − 14 days) and
   passes it unless the user gave a range. `--since/--until` filter on date *overlap*, not strict
-  containment. List the transcripts by their last write before you take the default: they can lie in blocks with a gap, and one run read 6 of 66. When a gap shows, set `--since` by hand; name the window in the report. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting.
+  containment. Claude Code deletes transcripts older than its `cleanupPeriodDays` setting (30 days when no settings file sets it), so when `--since` is further back, say before the run that the window cannot start earlier than that and name the setting.
 
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,

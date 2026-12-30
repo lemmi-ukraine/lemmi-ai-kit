@@ -811,7 +811,7 @@ least once, most often a zero that read as a clean result.
 - `shift 2` with one argument left keeps that argument and the script goes on, in zsh with an error
   line and in bash 3.2 with none: check `$#` first. One wrapper handed pytest its own log path this
   way, and pytest's exit 4, a usage error before any test ran, passed for the planned red. Read a
-  red run's log for its planned reason, not only its exit code.
+  red run's log for its planned reason, never its exit code alone.
 - Quote a glob passed as an argument (`--include='*.md'`): zsh expands an unmatched glob itself and
   stops with "no matches found" before the command runs, and `rm -rf dir/*` on an empty folder
   stopped a `&&` chain the same way.
