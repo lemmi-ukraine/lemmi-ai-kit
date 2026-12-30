@@ -263,7 +263,7 @@ input_match: '"skill"\s*:\s*"(?:[\w-]+:)?release-notes"'
 
 A near miss has the same grader, named `skill-not-fired.md`, with `min: 0`, `max: 0` and `arm: both`.
 The cases stand in `evals/` at the root of the plugin, never below its `skills/`, where the command refuses
-them. It tests plugins only. Without a `plugin.json` it says "none resolved" and runs the cases with no skill at
+them; an install of the plugin copies the folder along. It tests plugins only. Without a `plugin.json` it says "none resolved" and runs the cases with no skill at
 all, so every near miss passes. For a project's own skills keep the cases in `.claude/evals/`, and before a run copy
 `.claude/skills/` and `.claude/evals/` into an empty folder beside a `.claude-plugin/plugin.json` that
 holds `{"name": "own-skills"}`. The line that runs them, two short sessions for two cases:
