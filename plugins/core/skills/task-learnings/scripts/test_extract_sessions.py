@@ -7032,6 +7032,7 @@ _KU_THREAD_KEYS = {
     "outsideRoot",
     "shellReads",
     "skillFiles",
+    "flowDocs",
 }
 _KU_HOME_KINDS = {"readme", "skill", "rule"}
 # What one thread of ruleActions holds (v9).
@@ -8001,6 +8002,67 @@ def test_a_skill_followed_from_its_file_is_named_in_the_aggregate_and_the_digest
     assert "main thread `one-skill` 2; sub-agents `one-skill` 1" in line
     use = {"homeReads": {"main": {**reads["main"], "skillFiles": {}}, "subAgents": {}}}
     assert "SKILL.md" not in "\n".join(ex._knowledge_use_lines("## Knowledge use", use))
+
+
+_KU_CHECK = "uv tool run python -B -E '/opt/x y/scripts/validate_flow_map.py' {doc}"
+
+
+def test_reads_of_the_flow_documents_stand_beside_their_checks(tmp_path, monkeypatch):
+    """A document that is checked at every change and read by nobody keeps nobody from a mistake:
+    only the two counts side by side show it. Main thread and helpers are counted apart."""
+    project, cwd = _ku_project(tmp_path)
+    doc, other = "docs/flows/one-flow.md", "docs/other/one-flow.md"
+    rows = [
+        _ku_read("r1", project / doc, cwd),
+        _ku_shell("r2", f"head -40 {doc}", cwd),
+        _ku_read("n1", project / other, cwd),
+        _ku_read("n2", project / "docs" / "flows" / "map.json", cwd),
+        _ku_read("n3", tmp_path / "elsewhere" / doc, cwd),
+        *(_ku_shell(f"c{i}", _KU_CHECK.format(doc=doc), cwd) for i in range(3)),
+        _ku_shell("n4", "cat /opt/x/scripts/validate_flow_map.py", cwd),
+        _ku_shell("n5", "git commit -m 'run validate_flow_map.py first'", cwd),
+    ]
+    helper = [_ku_read("s1", project / doc, cwd)]
+    store = _ku_write(tmp_path, cwd, rows, {"a": helper})
+    code, agg, out = _ku_run(project, store, monkeypatch, *_KU_DIGEST)
+    assert code == 0
+    reads = _ku(agg)["homeReads"]
+    assert reads["main"]["flowDocs"] == {"reads": 2, "checks": 3}
+    assert reads["subAgents"]["flowDocs"] == {"reads": 1, "checks": 0}
+    section = _digest_section(_task_digest(out), "## Knowledge use")
+    (line,) = [ln for ln in section.split("\n") if ln.startswith("- Flow documents")]
+    assert "main thread read 2, checked 3; sub-agents read 1, checked 0" in line
+    none = {"homeReads": {"main": {**reads["main"], "flowDocs": {"reads": 0, "checks": 0}}}}
+    assert "Flow doc" not in "\n".join(ex._knowledge_use_lines("## Knowledge use", none))
+
+
+@pytest.mark.parametrize(
+    ("command", "checks"),
+    [
+        ("python {0} d.md", 1),
+        ("python3.12 -B -X utf8 {0} d.md", 1),
+        ("timeout 60 python {0} d.md && echo ok", 1),
+        ("uv run {0} d.md", 1),
+        ("./{0} d.md", 1),
+        ("grep -n x {0}", 0),
+        ("rg x {0}", 0),
+        ("git add {0}", 0),
+        ("git diff -- {0}", 0),
+        ("ruff check {0}", 0),
+        ("ls {0}", 0),
+        ("cp {0} old.py", 0),
+        ("F={0}", 0),
+        ("python -m pytest {0}", 0),
+        ("python build.py {0}", 0),
+    ],
+)
+def test_only_a_command_that_runs_the_check_counts_as_one(tmp_path, command, checks):
+    project, cwd = _ku_project(tmp_path)
+    main, sub = ex.new_use_tally(), ex.new_use_tally()
+    ex.note_cwd(main, {"cwd": cwd})
+    text = command.format("s/validate_flow_map.py")
+    ex.tally_tool_use(main, "Bash", {"command": text}, {"cwd": cwd})
+    assert ex.knowledge_use(main, sub)["homeReads"]["main"]["flowDocs"]["checks"] == checks
 
 
 # --- knowledge use: placed as text --------------------------------------------------------------

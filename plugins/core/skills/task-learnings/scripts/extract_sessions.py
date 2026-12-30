@@ -125,6 +125,8 @@ SCHEMA_VERSION = 17
 # PERMISSION_DENIAL), which stood in `tool-error`, `runtime-exit` and `userRejected`, or, for a
 # helper that ended without its return, mostly nowhere. A usage limit counts once for each reset
 # (limit_resets). The digests show more: the end of an error, a dialog's questions, short notes.
+# Inside sessions[].knowledgeUse.homeReads it adds flowDocs, the reads of the project's flow
+# documents beside the runs of their check (_flow_docs).
 # A fix of 2026-12-27 lowered kitUsage.programs, scripts and commands without a new version: a value
 # in an array, a glob, a case pattern or [[ ... ]] is no longer counted as a command.
 SCHEMA_KEYS = {
@@ -2493,6 +2495,9 @@ def walk_subagents(
 #     `git show <revision>:<path>`, wherever the file lies, under the name of the folder that
 #     holds it (_skill_file). A skill followed from its file is loaded by no Skill call, so
 #     nothing else in the aggregate names it.
+#   * flowDocs counts the reads of a page under docs/flows/ inside the root, by a Read or a shell
+#     read, beside the commands that run the check of those pages (FLOW_CHECK): a page that is
+#     checked at each change and read by nobody helps nobody.
 #   * Every path is placed from its own text (_path_key): the root, a record's cwd, a path read
 #     and a move's target alike. `$`, `%` and a backtick are legal in a folder's name, so text a
 #     transcript records is placed as written; a word of a shell command that holds one is not
@@ -2503,6 +2508,7 @@ def walk_subagents(
 KNOWLEDGE_COUNTED = "counted"
 KNOWLEDGE_NOT_COUNTED = "not-counted"
 HOME_KINDS = ("readme", "skill", "rule")
+FLOW_CHECK = "validate_flow_map.py"
 NO_PROJECT_ROOT = "no project root"
 NOT_COUNTABLE = "could not be counted"
 # A placed path holds at most this many parts: no folder a session works in nests that deep, and
@@ -3437,6 +3443,35 @@ def _shell_skill_files(tool, command, place, home):
     return found
 
 
+def _is_flow_doc(path, root, base, home):
+    """Whether one read names a page under docs/flows/ of the project."""
+    key = _path_key(path, base, home)
+    if key is None or not _is_inside(key, root):
+        return False
+    below = [part.casefold() for part in key[1][len(root[1]) :]]
+    return below[:2] == ["docs", "flows"] and below[-1].endswith(".md")
+
+
+def _runs_flow_check(words):
+    """Whether one simple command runs FLOW_CHECK: as its program, or as the script a Python starts,
+    the first word behind that Python's options."""
+    run = [_kit_basename(word) for word in _kit_unwrap(words)]
+    python = next((at for at, word in enumerate(run) if KIT_PYTHON_RE.fullmatch(word)), None)
+    script = 0 if python is None else _kit_past_options(run, python + 1, {"-X", "-W"})
+    return run[script : script + 1] == [FLOW_CHECK]
+
+
+def _flow_checks(tool, command, place, home):
+    """How many simple commands of one shell command run FLOW_CHECK. A command that reads, stages
+    or searches the script, or only names it, runs nothing."""
+    if FLOW_CHECK not in command:
+        return 0
+    return sum(
+        _runs_flow_check(words)
+        for words, _, _, _ in _shell_places(tool, command, place, home)
+    )
+
+
 def _home_reads_not_counted(tool_calls, reason):
     """One thread's homeReads when they are not counted: the reason, the root and every count
     null, never 0, and the tool calls still a number, because counting them needs no root."""
@@ -3448,14 +3483,16 @@ def _home_reads_not_counted(tool_calls, reason):
     }
     return {
         **out,
-        **dict.fromkeys((*HOME_KINDS, "outsideRoot", "shellReads", "skillFiles")),
+        **dict.fromkeys(
+            (*HOME_KINDS, "outsideRoot", "shellReads", "skillFiles", "flowDocs")
+        ),
     }
 
 
 def _home_reads(thread, root_text, root, started, cache, home):
     """One thread's homeReads (`thread` from _prepared): its Read calls by home kind and outside
-    the root, its shell reads by kind, and the reads of each skill's SKILL.md by the skill's name,
-    beside its tool calls; with no root, not counted. `started`, the placed folder the session
+    the root, its shell reads by kind, the reads of each skill's SKILL.md by the skill's name, and
+    the reads and checks of the flow documents, beside its tool calls; with no root, not counted. `started`, the placed folder the session
     started in, places a relative path of a record that carries no cwd."""
     if root is None:
         return _home_reads_not_counted(thread["toolCalls"], NO_PROJECT_ROOT)
@@ -3467,7 +3504,9 @@ def _home_reads(thread, root_text, root, started, cache, home):
     }
     reads = dict.fromkeys((*HOME_KINDS, "outside"), 0)
     skills = defaultdict(int)
+    flows = {"reads": 0, "checks": 0}
     for path, place in thread["reads"]:
+        flows["reads"] += _is_flow_doc(path, root, place or started, home)
         kind = _classify_home(path, root, cache, place or started, home)
         if kind is not None:
             reads[kind] += 1
@@ -3480,6 +3519,8 @@ def _home_reads(thread, root_text, root, started, cache, home):
             kind = _classify_home(path, root, cache, stands, home)
             if kind in shell:
                 shell[kind] += 1
+            flows["reads"] += _is_flow_doc(path, root, stands, home)
+        flows["checks"] += _flow_checks(tool, command, place, home)
         for skill in _shell_skill_files(tool, command, place, home):
             skills[skill] += 1
     homes = {kind: reads[kind] for kind in HOME_KINDS}
@@ -3489,6 +3530,7 @@ def _home_reads(thread, root_text, root, started, cache, home):
         "outsideRoot": reads["outside"],
         "shellReads": shell,
         "skillFiles": dict(sorted(skills.items())),
+        "flowDocs": flows,
     }
 
 
@@ -4496,6 +4538,17 @@ def _home_read_line(label, reads):
     )
 
 
+def _flow_doc_lines(main, sub):
+    """The line on the project's flow documents, by thread; none when nobody read or checked one."""
+    counts = [reads.get("flowDocs") or {} for reads in (main, sub)]
+    if not any(n for c in counts for n in c.values()):
+        return []
+    named = [f"read {c.get('reads', 0)}, checked {c.get('checks', 0)}" for c in counts]
+    return [
+        f"- Flow documents (`docs/flows/`): main thread {named[0]}; sub-agents {named[1]}"
+    ]
+
+
 def _skill_file_lines(main, sub):
     """The line that names the skills whose SKILL.md a session read, by thread; none when it read
     none, or the home reads were not counted."""
@@ -4566,6 +4619,7 @@ def _knowledge_use_lines(heading, use):
     L.append(_home_read_line("main thread", homes.get("main") or {}))
     L.append(_home_read_line("sub-agents", homes.get("subAgents") or {}))
     L.extend(_skill_file_lines(homes.get("main") or {}, homes.get("subAgents") or {}))
+    L.extend(_flow_doc_lines(homes.get("main") or {}, homes.get("subAgents") or {}))
     rules = _rule_action_lines(
         actions.get("main") or {}, actions.get("subAgents") or {}
     )
