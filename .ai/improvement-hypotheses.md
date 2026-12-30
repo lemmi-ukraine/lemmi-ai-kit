@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a brief's close fits the worker that runs it, a stale brief stops at its first command, and a worker sorts a refusal before it acts
+- **Category:** Speed
+- **Hypothesis:** By freeing a worker by the tools it was given, in the block that it runs last, we expect read-only reviewers to return after their findings and the self-challenge, because until now the block sent everybody through a review that such a worker cannot finish. On record before the change: three of three trial readers without a write tool opened the review skill, none the lessons skill, and one reader in use spent 7 of its 21 calls there. In trial sessions on an earlier wording of the new line, which named only Edit and Write, none of three opened either. Nobody has counted it over many sessions in use.
+- **Signal:** The look back over sessions due by 2027-01-22, or the first one after it that has ten: the ten newest reviewers that were started with no tool that edits or writes a file and whose brief holds the words "No tool that edits or writes a file"; of these, the ones that opened `post-task-review` or `task-learnings`, with the Skill tool or by reading its page. Read by the session that runs that look back. Refuted by three or more of the ten; confirmed by two or fewer; inconclusive with fewer than ten. A reviewer whose task is a change to one of those two skills is left out. Trial sessions do not count.
+- **Risk:** A worker that does write takes itself for freed and drops the review and its note; how many workers with a write tool ended without the review, under a brief with these words, stands in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a brief's close fits the worker that runs it, a stale brief stops at its first command, and a worker sorts a refusal before it acts
+
 ### [SKILL-MODIFIED] a refresh keeps the templates that a project edited, and the skill audit names what is broken and calls less that is sound broken
 - **Category:** Consistency
 - **Hypothesis:** By laying the kit's new text beside a copy that differs, in place of writing over it, with a report that counts these files and says how to take the text, we expect each forced refresh of a real project to end with every new text merged and no `.kit-new` file left, because the reminder comes back in every run and the page for a team's lead names the search. On record before the change: in three projects of one team 18 of 19 templates differ from the kit's present text, and none has a `.kit-new` file.

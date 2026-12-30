@@ -475,6 +475,7 @@ note = [
     "Local override, 2026-12-27: SKILL.md and references/roadmap-template.md count work done after the last review among the completion events. Re-apply on the next sync.",
     "Local override, 2026-12-30 (other companies' AI programs): Step 5 and the external CLI worker in references/execution-plan-template.md give codex, cursor-agent or grok a row only when the program is there and a line under Project rules names its company, ask the person once, and plan a native worker when nobody can be asked. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (override documents): Step 5, references/execution-plan-template.md and references/roadmap-template.md name kit-setup's references/project-overrides.md beside the usage-window line. SKILL.md has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (denied commands tried once): references/dispatch-economics.md, section 2, has a session see each denied command refuse its harmless form before anybody relies on the rule. SKILL.md unchanged. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -762,6 +763,7 @@ note = [
     "Local override, 2026-12-30 (tests that can fail): references/tests-that-can-fail.md is new, with six rows from pr-review-concise's references/reviewing-test-code.md; section 2d of references/fix-rounds.md points at it. Re-apply on the next sync.",
     "Local override, 2026-12-30 (commands in Git Bash and on Windows): references/human-docs.md hands the searched path to git through a pipe, because Git Bash rewrites an argument that opens with a slash; references/claim-boundaries.md prints its import line without an apostrophe inside the quotes; references/reading-gate-output.md, section 7, sends the row on a character in a bracket list to the page on Windows traps of agent-delegate. Re-apply on the next sync.",
     "Local override, 2026-12-30 (lessons store and look back): references/full-review.md, Step 8, logs the task's own change of a rule, a skill, a convention file or another AI infrastructure file, and not only the review's. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (a sub-agent drafts its lessons): item 6 of SKILL.md and Step 8 of references/full-review.md say that a sub-agent runs no task-learnings and hands its drafts back, whatever its brief says, which replaces the override of 2026-12-29 (a helper's lesson drafts); references/fresh-context-review.md, section 2, has the brief name the project's page of host rules. Re-apply on the next sync.",
 ]
 
 [[skills]]
