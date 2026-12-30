@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] another default model is at least a medium task, the provider look-up names addresses that answer, a research report lists what nobody read, and the Python page of patterns gets opened
+- **Category:** Quality
+- **Hypothesis:** By saying that a helper which stopped has not "found nothing", by resuming or starting it once more, and by giving the report a list of what was not read, we expect each helper that failed to stand in its run's report, because a helper that stopped and one that found nothing hand back the same silence. On record before the change: four research runs whose chats are kept, 4 of 4 reports read; two of the runs lost helpers to a usage limit, seven owners and four checkers, all were resumed or started again, and both reports name the stop. So a good count later shows that the rule holds, not that it changed anything.
+- **Signal:** The next ten runs of `parallel-deep-research` on the new build, read by the session that runs the look back over sessions due by 2027-01-22, or at the tenth run if that comes later: each helper that stopped or came back empty, held against its run's report, with the rows it left open and whether they stand there as not read. Refuted when one helper that failed and brought nothing back is missing from its report, or when none of the ten runs lost a helper, because the rule then guards nothing; confirmed when each one stands there; otherwise inconclusive, with the number of runs that were read.
+- **Risk:** A second start is spent while the usage limit still holds, or a report lists rows as not read that a resumed helper did read; both are counted beside the verdict.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — another default model is at least a medium task, the provider look-up names addresses that answer, a research report lists what nobody read, and the Python page of patterns gets opened
+
 ### [SKILL-MODIFIED] the digests of a look back show what decides a case, and a clean-up of the lessons is rehearsed before anything is removed
 - **Category:** Observability
 - **Hypothesis:** By showing the last 300 characters of an error beside its start, the questions of a dialog and the text of a short note, we expect a reader of a look back's digests to judge nearly every error without the raw transcript, because the words that name the cause of an error stand at its end, where the old digest was cut. On record before the change: 30 of the 119 errors of one look back showed their telling words in the digest; with the new cut 114 of the same 119 would have.
