@@ -119,7 +119,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file.
-  With `--links`, follow the relative links of a page or a folder instead; see `cite_check.py`.
+  With `--quotes`, also look for each quote in the lines cited beside it. With `--links`, follow the
+  relative links of a page or a folder instead; see `cite_check.py`.
 - `board` — how far along a plan is, read from its `tasks.md` files: each file's closed, ready
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times that names its basis, and a `may be stale` note when a newer hand-off
@@ -1063,6 +1064,26 @@ def _build_parser() -> argparse.ArgumentParser:
             "the document: Markdown, or JSON when it is named *.json; with --links a Markdown "
             "page or a folder of them. A relative path "
             "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--quotes",
+        action="store_true",
+        help=(
+            "also look for each text in quotation marks in the lines cited in the same sentence or "
+            "table row. Notation is no difference; ... and [words put in] stand for any text. Listed "
+            "and not judged: a quote with no citation beside it, and one of one or two words that is "
+            "not found. Not read: single quotation marks, a block of quoted lines, code. A run that "
+            "read no quote is not measured (exit 2)"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--texts",
+        metavar="DIR",
+        help=(
+            "with --quotes: a folder of saved texts (.md, .txt), such as sessions or web pages. A "
+            "quote is looked for in the text that its sentence names by file name, by folder or by "
+            "the first eight characters of an id. DIR is relative to the project root or absolute"
         ),
     )
     cite_check_p.add_argument(
@@ -3920,7 +3941,13 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     root = _project_root(cast("str | None", args.project))
     tasks = cast("str | None", args.tasks)
     if cast(bool, args.links):
-        given = {"--at": args.at, "--clone": args.clone, "--tasks": tasks}
+        given = {
+            "--at": args.at,
+            "--clone": args.clone,
+            "--quotes": args.quotes,
+            "--tasks": tasks,
+            "--texts": args.texts,
+        }
         for flag, value in given.items():
             if value:
                 raise _UsageError(
@@ -3930,6 +3957,9 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
         for line in cite_check.render_links(found):
             print(line)
         return found.exit_code
+    texts = cast("str | None", args.texts)
+    if texts is not None and not args.quotes:
+        raise _UsageError("--texts names where quotes come from, so it needs --quotes")
     try:
         clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
         report = cite_check.check(
@@ -3938,6 +3968,8 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
             at=cast("str | None", args.at),
             clones=clones,
             tasks=None if tasks is None else Path(tasks),
+            quotes=cast(bool, args.quotes),
+            texts=None if texts is None else Path(texts),
         )
     except cite_check.FlagRefused as error:
         raise _UsageError(checks.ascii_safe(str(error))) from None

@@ -5,7 +5,8 @@ git repositories, built by `_Fixture` (the fixture repository: `docs/a.md` of te
 commit A on `main`, an untracked `notes/u.md`, and commits held only by a backup ref, by a tag, or
 by no ref). Nothing is mocked. `monkeypatch` sets process state only: `PATH` to a folder with no
 tools, to simulate a missing git, `GIT_TRACE`, an input git reads, to count the git processes a run
-starts, and the variables git sets for a hook, which must change no verdict. One test passes a double of the `--tasks` target, for a full disk and a file that a
+starts, and the variables git sets for a hook, which must change no verdict. One test puts the good
+quote of the planted pair in place of the changed one, to see the run stop. One test passes a double of the `--tasks` target, for a full disk and a file that a
 scanner holds, which no system produces on demand; it says so where it is.
 
 What each part holds:
@@ -5370,14 +5371,15 @@ def test_a_link_in_other_letter_case_is_dead_on_every_system(
     assert _marked(lines, "ERROR dead-link") == ["a.md:1 guide.md"]
 
 
-@pytest.mark.parametrize("flag", ["--at", "--clone", "--tasks"])
+@pytest.mark.parametrize("flag", ["--at", "--clone", "--tasks", "--quotes", "--texts"])
 def test_links_take_no_option_of_the_citations(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
     _write(tmp_path / "a.md", "[x](a.md)\n")
+    value = () if flag == "--quotes" else ("o/r=x",)
 
     code, lines = _cli(
-        capsys, "a.md", "--links", flag, "o/r=x", "--project", str(tmp_path)
+        capsys, "a.md", "--links", flag, *value, "--project", str(tmp_path)
     )
 
     assert code == 2
@@ -5401,3 +5403,290 @@ def test_the_links_of_a_hostile_line_are_read_in_linear_time(
 
     assert time.perf_counter() - started < 15
     assert report.relative == 1
+
+
+# --- the quotes beside the citations (`--quotes`) -------------------------------------------
+
+_SOURCE = """\
+# The gate
+A worker must run the **whole** gate before each push.
+Never print a value that a mask has hidden.
+> The report names 12 of 40 files
+> and the day of the reading.
+The [house rules](rules.md) apply to every branch \u2014 also to a draft.
+It's kept for 30\u00a0days.
+| `lint` | reads every ledger of the project |
+It is kept for 0.5 seconds, 12,000 times, and grew by 1.5.
+"""
+
+# A quote as a document writes it, with a mark in other notation where the source has one, and the
+# same quote with one word changed.
+_QUOTED = [
+    ("A worker must run the whole gate before each push.", 2, "must", "should"),
+    ("never print a value that a mask has hidden", 3, "never", "always"),
+    ("The report names 12 of 40 files and the day", "4-5", "12", "21"),
+    ("The house rules apply to every branch - also to a draft", 6, "every", "each"),
+    ("It\u2019s kept for 30 days", 7, "days", "day"),
+]
+
+
+def _quotes_page(tmp_path: Path, *lines: str) -> Path:
+    _write(tmp_path / "docs" / "s.md", _SOURCE)
+    return _write(tmp_path / "r.md", "\n\n".join(lines) + "\n")
+
+
+def _quotes(
+    capsys: pytest.CaptureFixture[str], root: Path, *more: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, "r.md", "--quotes", "--project", str(root), *more)
+
+
+def _found_quotes(lines: list[str]) -> list[int]:
+    """The line of each quote reported as changed."""
+    return [int(line.split(":")[1]) for line in lines if "ERROR changed-quote" in line]
+
+
+def test_of_ten_planted_quotes_the_five_with_a_changed_word_are_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each changed quote stands under its good twin; without the option the page passes as it is."""
+    page: list[str] = []
+    for quote, line, word, other in _QUOTED:
+        assert word in quote
+        page.append(f'"{quote}" (docs/s.md:{line}).')
+        page.append(f'docs/s.md:{line} says "{quote.replace(word, other)}".')
+    _quotes_page(tmp_path, *page)
+
+    code, lines = _quotes(capsys, tmp_path)
+    without, plain = _cli(capsys, "r.md", "--project", str(tmp_path))
+
+    assert code == 1
+    assert _found_quotes(lines) == [3, 7, 11, 15, 19]
+    assert lines[2] == (
+        "quotes: 10 read (5 stand in what is cited beside them, 5 do not); 0 of fewer than 3 "
+        "words and not found, not judged; 0 with no source beside them"
+    )
+    assert without == 0
+    assert plain[-1].startswith("CITE-CHECK PASSED (10 citation(s) resolve")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "\u201cA worker must run the whole gate\u201d (docs/s.md:2)",
+        "\u201eA worker must run the whole gate\u201c (docs/s.md:2)",
+        "\u00abA worker must run the whole gate\u00bb (docs/s.md:2)",
+        '`docs/s.md:2`: "a worker **must** run the *whole* gate,"',
+        '"A worker must ... before each push" (docs/s.md:2)',
+        '"A worker [\u2026] before each push" (docs/s.md:2)',
+        '"[A] worker must run the [entire] gate" (docs/s.md:2)',
+        '| docs/s.md:8 | "`lint` reads every ledger" |\n|---|---|\n| docs/s.md:8 | "lint reads every ledger" |',
+        '- "A worker must run\n  the whole gate" (docs/s.md:2)',
+        '"Never print a value that a mask has hidden. The report names 12 of 40 files" (docs/s.md:3-4)',
+        '"A worker must run the whole gate". (docs/s.md:2)',
+        '"The gate". A sentence with "A worker must run the whole gate" and docs/s.md:2.',
+        '| what | where |\n|---|---|\n| "Run the whole gate" is the rule. It holds. | docs/s.md:2 |',
+        '"kept for 0.5 seconds" and "by 1.5" (docs/s.md:9)',
+        'docs/s.md:2 and docs/s.md:3 say "Never print a value" and "before each push".',
+        '`{"a b c d": 1}` and <a href="a b c d">x</a> and "run the whole gate" (docs/s.md:2)',
+    ],
+)  # fmt: skip
+def test_another_notation_of_the_same_words_is_no_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 0, lines
+    assert "quote(s) stand in what is cited beside them" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        '"A worker must run the whole gates" (docs/s.md:2)',
+        '"worker must run the hole gate" (docs/s.md:2)',
+        '"before each push ... the whole gate" (docs/s.md:2)',
+        '"A worker must run the whole gate" (docs/s.md:3)',
+        '"kept for 3 days" (docs/s.md:7)',
+        '"orker must run the whole gate" (docs/s.md:2)',
+        '"5 seconds, 12,000 times" (docs/s.md:9)',
+        '"12,000 times, and grew by 1." (docs/s.md:9)',
+        '"kept for 0.5 seconds, 12" (docs/s.md:9)',
+        '"000 times, and grew by 1.5" (docs/s.md:9)',
+        '| what | where |\n|---|---|\n| "Run the hole gate" is the rule. It holds. | docs/s.md:2 |',
+    ],
+    ids=[
+        *("ending", "letter", "order", "line", "number", "word start", "decimal start"),
+        *("decimal end", "thousands end", "thousands start", "row of two sentences"),
+    ],
+)
+def test_a_small_change_of_the_words_or_the_line_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 1
+    assert _found_quotes(lines) == [3 if written.startswith("|") else 1]
+    hint = any(
+        "other lines of the file in docs/s.md:3 hold it" in line for line in lines
+    )
+    assert hint == ("docs/s.md:3" in written)
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        ("docs/s.md:2 says it.", "no quote was read; 0 with no source"),
+        ('It is "a sentence with no source". The rest is docs/s.md:2.', "no quote was read; 1 with"),
+        ('The "clean" run is docs/s.md:2.', "no quote was read; 0 with no source"),
+        ('docs/s.md:2 says "A worker must run.', "1 citation(s) or quote(s) not checked"),
+        ('docs/s.md:2 says "... ... ...".', "1 citation(s) or quote(s) not checked"),
+        ('`docs/s.md#The gate` and [x](a.md#L1) say "a b c d".', "no quote was read"),
+        ('docs/s.md:gate_run says "a b c d".', "1 citation(s) or quote(s) not checked"),
+    ],
+    ids=["none", "unpaired", "short", "open", "no-word", "no-citation", "symbol"],
+)  # fmt: skip
+def test_a_run_that_could_not_read_a_quote_never_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str, reason: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 2, lines
+    assert reason in lines[-1]
+
+
+def test_the_quotes_with_no_source_are_located_and_counted_in_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run with one good quote passes, so its last line says how many it could not judge, and one
+    line says where they are. The words are wrong in each of them: none is called good."""
+    loose = 'Nobody said "words that are in no file". Nor "other words in no file".'
+    good = '"run the whole gate" (docs/s.md:2)'
+    _quotes_page(tmp_path, good, loose, '- The item says\n  "words in no file".')
+    _write(tmp_path / "r.json", json.dumps([{"a": good}, {"b": loose}]))
+
+    code, lines = _quotes(capsys, tmp_path)
+    other, listed = _cli(capsys, "r.json", "--quotes", "--project", str(tmp_path))
+
+    assert (code, other) == (0, 0)
+    assert "not judged, no source in its sentence: 3 quote(s): line(s) 3, 6" in lines
+    assert "not judged, no source in its sentence: 2 quote(s): at $[1].b" in listed
+    assert (
+        "; 1 quote(s) stand in what is cited beside them, 3 with no source beside them not judged; "
+    ) in lines[-1]
+
+
+def test_a_run_whose_comparison_fails_its_planted_pair_says_nothing_of_the_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The changed quote of the pair is made the good one, as if the comparison had gone blind."""
+    _quotes_page(tmp_path, '"run the whole gate" (docs/s.md:2)')
+    before, _ = _quotes(capsys, tmp_path)
+    good = 'the gate "must" run before each `push` - never after'
+    monkeypatch.setattr(cite_check, "_PLANTED_CHANGED", good)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert (before, code) == (0, 2)
+    assert "the comparison of quotes fails its own planted pair" in lines[-1]
+
+
+def test_the_quotes_of_a_json_document_are_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _quotes_page(tmp_path, "x")
+    rows = [
+        {"evidence": 'docs/s.md:2 "run the whole gate"'},
+        {"evidence": 'docs/s.md:2 "run the whole suite"'},
+    ]
+    _write(tmp_path / "r.json", json.dumps(rows))
+
+    code, lines = _cli(capsys, "r.json", "--quotes", "--project", str(tmp_path))
+
+    assert code == 1
+    assert [line.split(": ")[0] for line in lines if "changed-quote" in line] == [
+        "r.json#$[1].evidence"
+    ]
+
+
+def _saved_texts(tmp_path: Path) -> Path:
+    texts = tmp_path / "sessions"
+    _write(texts / "4cf2a1b0-77aa.md", "# Session\nUser: do not push without my word\n")
+    _write(
+        texts / "sub" / "4cf2a1b0-77aa" / "agent-1.md", "Helper: all nine tests ran\n"
+    )
+    _write(texts / "91d0c3e5-0001.md", "User: keep the old name\n")
+    _write(texts / "91d0c3e5-0002.md", "User: keep the new name\n")
+    _write(texts / "pricing-page.txt", "Each seat costs ten euros a month.\n")
+    _write(texts / "0empty00-1.md", "")
+    return texts
+
+
+@pytest.mark.parametrize(
+    ("written", "code"),
+    [
+        ('"Do not push without my word" (session 4cf2a1b0)', 0),
+        ('Session `4cf2a1b0-77aa`: "do not push without a word"', 1),
+        ('In 4cf2a1b0 a helper wrote "all nine tests ran"', 0),
+        ('In 4cf2a1b0 a helper wrote "all ten tests ran"', 1),
+        ('"keep the old name" (session 91d0c3e5)', 2),
+        ('"keep the old name" (session 91d0c3e5-0001)', 0),
+        ('"each seat costs ten euros" (pricing-page.txt)', 0),
+        ('"each seat costs two euros" (pricing-page)', 1),
+        ('"keep the old name" (session 0empty00)', 2),
+        ('"keep the old name" (session 5e5e5e5e)', 2),
+    ],
+)
+def test_a_quote_is_looked_for_in_the_saved_text_its_sentence_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str, code: int
+) -> None:
+    """A report over sessions cites no line: each quote carries the id of its text, or its start."""
+    _saved_texts(tmp_path)
+    _write(tmp_path / "r.md", written + "\n")
+
+    found, lines = _quotes(capsys, tmp_path, "--texts", "sessions")
+
+    assert found == code, lines
+    if (
+        code == 1
+    ):  # an id names the text and the folder of its helpers' texts, and is named once
+        assert sum(line.count(" -- not in ") for line in lines) == 1
+        assert not any("4cf2a1b0, 4cf2a1b0" in line for line in lines)
+
+
+def test_a_folder_of_texts_that_holds_none_is_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _quotes_page(tmp_path, '"run the whole gate" (docs/s.md:2)')
+
+    code, lines = _quotes(capsys, tmp_path, "--texts", "sessions")
+    alone, refused = _cli(capsys, "r.md", "--texts", "docs", "--project", str(tmp_path))
+
+    assert code == 2 and lines[-1].startswith("CITE-CHECK NOT MEASURED (")
+    assert "sessions" in lines[-1]
+    assert alone == 2
+    assert refused == [
+        "error: --texts names where quotes come from, so it needs --quotes"
+    ]
+
+
+@pytest.mark.parametrize(
+    "piece", ['"a', "\u201ca", '" "', "... ", "[a] ", "'_", "a.b-", ']("']
+)
+def test_the_quotes_of_a_hostile_line_are_read_in_linear_time(
+    tmp_path: Path, piece: str
+) -> None:
+    root = tmp_path
+    _write(root / "docs" / "s.md", (piece * 20_000) + "\n")
+    page = _write(root / "r.md", f'docs/s.md:1 "a b c d" {piece * 20_000}\n')
+
+    started = time.perf_counter()
+    cite_check.check(page, root, quotes=True)
+
+    assert time.perf_counter() - started < 15

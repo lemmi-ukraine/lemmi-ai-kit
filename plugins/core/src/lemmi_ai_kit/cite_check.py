@@ -25,7 +25,8 @@ commit is `unknown-commit`, and a commit a shallow clone does not hold is not ch
 shallow clone cannot tell a pruned commit from one it never fetched.
 
 A run proves that a citation resolves and that its commit is still held, never that the cited
-lines support the claim. With `--tasks` each claim that cites something is written as a reading
+lines support the claim. With `--quotes` it also proves that a text in quotation marks stands in the
+lines cited beside it. With `--tasks` each claim that cites something is written as a reading
 task, with the lines it cites quoted, for a reader to judge from the lines.
 
 The kit's exit codes hold: 0 clean, 1 findings, 2 could not measure, and cannot-measure is never
@@ -60,6 +61,7 @@ import os
 import posixpath
 import re
 import subprocess
+import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -380,11 +382,8 @@ def _unit(text: str, line: int | None, json_path: str | None) -> ClaimUnit:
     return ClaimUnit(text, line, json_path, tuple(checks.scan_citations(text)))
 
 
-def _block_units(block: _Block) -> list[ClaimUnit]:
-    if block.kind in ("row", "heading"):
-        segment = block.segments[0]
-        text = _squash(segment.text)
-        return [_unit(text, segment.number, None)] if text else []
+def _joined(block: _Block) -> tuple[str, list[int], list[int]]:
+    """The text of a block on one line, the offset each of its lines begins at, and their numbers."""
     parts = [(segment.number, _squash(segment.text)) for segment in block.segments]
     parts = [(number, text) for number, text in parts if text]
     offsets: list[int] = []
@@ -393,8 +392,17 @@ def _block_units(block: _Block) -> list[ClaimUnit]:
         offsets.append(place)
         place += len(text) + 1
     joined = " ".join(text for _, text in parts)
+    return joined, offsets, [number for number, _ in parts]
+
+
+def _block_units(block: _Block) -> list[ClaimUnit]:
+    if block.kind in ("row", "heading"):
+        segment = block.segments[0]
+        text = _squash(segment.text)
+        return [_unit(text, segment.number, None)] if text else []
+    joined, offsets, numbers = _joined(block)
     return [
-        _unit(sentence, parts[bisect.bisect_right(offsets, offset) - 1][0], None)
+        _unit(sentence, numbers[bisect.bisect_right(offsets, offset) - 1], None)
         for offset, sentence in _sentences(joined)
     ]
 
@@ -976,6 +984,7 @@ class Report:
     in_comments: int = 0
     written: str | None = None
     tasks_refused: str | None = None
+    quotes: Quotes | None = None
 
     @property
     def findings(self) -> tuple[Finding, ...]:
@@ -1004,6 +1013,17 @@ class Report:
                     )
                     for problem in resolution.problems
                 )
+        for quote in () if self.quotes is None else self.quotes.results:
+            if quote.problem is not None:
+                found.append(
+                    Finding(
+                        quote.line,
+                        quote.json_path,
+                        quote.problem.kind,
+                        f'"{quote.text}"',
+                        quote.problem.reason,
+                    )
+                )
         return tuple(found)
 
     @property
@@ -1018,6 +1038,12 @@ class Report:
             for claim in self.claims
             for resolution in claim.resolutions
             if resolution.not_checked is not None
+        ) + tuple(
+            NotChecked(
+                quote.line, quote.json_path, f'"{quote.text}"', quote.not_checked
+            )
+            for quote in (() if self.quotes is None else self.quotes.results)
+            if quote.not_checked is not None
         )
 
     def read(self, form: checks.CitationForm) -> int:
@@ -1070,11 +1096,16 @@ class Report:
 
     @property
     def outcome(self) -> Outcome:
-        """The first of the five exit rows that holds."""
+        """The first of the exit rows that holds. A run asked for quotes has to read one: that
+        the citations resolve is no answer to it."""
         if self.unmeasured is not None:
             return Outcome.UNMEASURED
         if self.findings:
             return Outcome.FAILED
+        if self.quotes is not None:
+            if self.not_checked:
+                return Outcome.NOT_CHECKED
+            return Outcome.PASSED if self.quotes.read else Outcome.NO_QUOTE
         if self.read_total == 0:
             return Outcome.NO_CITATION
         if self.not_checked:
@@ -1094,11 +1125,16 @@ class Report:
                 return 0
             case Outcome.FAILED:
                 return 1
-            case Outcome.UNMEASURED | Outcome.NO_CITATION | Outcome.NOT_CHECKED:
+            case (
+                Outcome.UNMEASURED
+                | Outcome.NO_CITATION
+                | Outcome.NO_QUOTE
+                | Outcome.NOT_CHECKED
+            ):
                 return 2
 
     def verdict(self) -> str:
-        """The verdict line: one of the five, a row of the exit table each."""
+        """The verdict line: a row of the exit table each."""
         match self.outcome:
             case Outcome.UNMEASURED:
                 return f"CITE-CHECK NOT MEASURED ({self._unmeasured_what()})"
@@ -1112,16 +1148,28 @@ class Report:
                     "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
                     f"{self.left_total} left to the reader)"
                 )
-            case Outcome.NOT_CHECKED:
+            case Outcome.NO_QUOTE:
+                unpaired = 0 if self.quotes is None else len(self.quotes.unpaired)
                 return (
-                    f"CITE-CHECK NOT MEASURED ({len(self.not_checked)} citation(s) "
-                    "not checked)"
+                    "CITE-CHECK NOT MEASURED (no quote was read; "
+                    f"{unpaired} with no source beside them)"
                 )
+            case Outcome.NOT_CHECKED:
+                what = (
+                    "citation(s)" if self.quotes is None else "citation(s) or quote(s)"
+                )
+                return f"CITE-CHECK NOT MEASURED ({len(self.not_checked)} {what} not checked)"
             case Outcome.PASSED:
                 return (
                     f"CITE-CHECK PASSED ({self.read_total} citation(s) resolve, "
                     f"{self.left_total} left to the reader; "
-                    f"support not checked: {self.tasks} reading task(s))"
+                    + (
+                        ""
+                        if self.quotes is None
+                        else f"{self.quotes.held} quote(s) stand in what is cited beside them, "
+                        f"{len(self.quotes.unpaired)} with no source beside them not judged; "
+                    )
+                    + f"support not checked: {self.tasks} reading task(s))"
                 )
 
     def _unmeasured_what(self) -> str:
@@ -1137,11 +1185,12 @@ class Report:
 
 
 class Outcome(Enum):
-    """The five exit rows, in the order: the first that holds decides."""
+    """The exit rows, in the order: the first that holds decides."""
 
     UNMEASURED = auto()
     FAILED = auto()
     NO_CITATION = auto()
+    NO_QUOTE = auto()
     NOT_CHECKED = auto()
     PASSED = auto()
 
@@ -1718,6 +1767,8 @@ def check(
     at: str | None = None,
     clones: Mapping[str, Path] | None = None,
     tasks: Path | None = None,
+    quotes: bool = False,
+    texts: Path | None = None,
 ) -> Report:
     """Read `document` (relative to `root`, or absolute) and check its citations.
 
@@ -1725,13 +1776,18 @@ def check(
     maps `OWNER/REPO` to a local clone that pinned GitHub URLs of that repository are read in.
     An input that cannot be read ends the run before any check, and the report says so.
 
+    `quotes` looks for each quote in what is cited beside it, and `texts` is a folder of saved texts
+    that a quote may name as its source.
+
     `tasks` is the file the reading tasks are written to: refused when it exists, is the
     document, or has no folder, and when the system refuses the write. The report says so in
     `tasks_refused` and holds all the run found. Nothing else is written, and nothing at all by a
     run that could not read its inputs.
     """
     path = document if document.is_absolute() else root / document
-    report = _report(path, root, at, clones or {})
+    if texts is not None and not texts.is_absolute():
+        texts = root / texts
+    report = _report(path, root, at, clones or {}, quotes, texts)
     if tasks is None:
         return report
     try:
@@ -1744,7 +1800,12 @@ def check(
 
 
 def _report(
-    path: Path, root: Path, at: str | None, clones: Mapping[str, Path]
+    path: Path,
+    root: Path,
+    at: str | None,
+    clones: Mapping[str, Path],
+    quotes: bool,
+    texts: Path | None,
 ) -> Report:
     """What `check` finds in the document at `path`; it writes nothing."""
     name = shown(path, root)
@@ -1753,9 +1814,10 @@ def _report(
     try:
         read = read_claim_units(path)
         run = _Run(root, at, clones)
+        run.look_ahead(citation for unit in read.units for citation in unit.citations)
+        quoted = _read_quotes(path, run, texts) if quotes else None
     except CouldNotMeasure as error:
         return Report(name, root, error, json_document, 0, (), read_at, at, None, ())
-    run.look_ahead(citation for unit in read.units for citation in unit.citations)
     claims = tuple(
         Claim(
             unit,
@@ -1780,7 +1842,399 @@ def _report(
         run.at_problem,
         surfaces,
         read.in_comments,
+        quotes=quoted,
     )
+
+
+# --- quotes ---------------------------------------------------------------------------------
+#
+# `--quotes` looks for each text in quotation marks in the lines cited in the same sentence or table
+# row, or in a saved text (`--texts`) named there. Notation is no difference: both sides go through
+# one clean-up (`_plain`), and only words that changed are left to differ.
+
+_QUOTATION_RE = re.compile(
+    r"“(?P<curly>[^“”]*)”|„(?P<low>[^„“”]*)[“”]|«(?P<angle>[^«»]*)»"
+    r'|(?<![\w"])"(?=[^\s"])(?P<straight>[^"]*)(?<=\S)"(?!\w)'
+)
+_QUOTE_OPENS_RE = re.compile(r'[“„«]|(?<![\w"])"(?=[^\s"])')
+_QUOTE_MARKS_RE = re.compile(r'["“”„«»]')
+# What holds quotation marks that quote nothing: a tag's attributes and a link's title.
+_NO_QUOTATION_RE = re.compile(r"<[A-Za-z/][^<>]*>|\]\([^()]*\)")
+
+_DROPPED_RE = re.compile('[\u00ad\u200b-\u200d\u2060\ufeff*`"“”„«»]')
+_LINE_LEAD_RE = re.compile(r"^[ \t]*(?:(?:>|#+|//+|\*)(?:[ \t]+|$))+")
+_LINK_TEXT_RE = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
+_DASH_RE = re.compile("[\u2010-\u2015\u2212]|--+")
+_LOOSE_MARK_RE = re.compile(r"(?<!\w)[_']+|[_']+(?!\w)")
+_CUT_RE = re.compile(r"\[?\.\.\.\]?")
+_CUT_OR_ADDED_RE = re.compile(r"\[[^\[\]]*\]|\.\.\.")
+_WORD_RE = re.compile(r"\w+")
+
+# Two words in quotation marks are more often a name or a doubt than somebody's sentence.
+_LEAST_WORDS = 3
+_SHOWN_OF_A_QUOTE = 80
+_MAX_SOURCES_NAMED = 5
+_TEXT_SUFFIXES = (".md", ".markdown", ".txt")
+_NAME_RE = re.compile(r"[A-Za-z0-9_][\w.-]*\w")
+_LEAST_OF_A_NAME = 8
+
+
+def _plain(lines: Iterable[str]) -> str:
+    """`lines` as one line of words: no quotation, bold, emphasis or code mark, a link as its text,
+    each dash a hyphen, each run of blanks (a no-break space and a line break too) one space, and no
+    mark of a quote, a heading or a comment at the start of a line."""
+    text = " ".join(_LINE_LEAD_RE.sub("", line, count=1) for line in lines)
+    text = unicodedata.normalize("NFC", text).replace("…", "...")
+    text = _LINK_TEXT_RE.sub(r"\1", _MARKDOWN_ESCAPE_RE.sub(r"\1", text))
+    text = _DASH_RE.sub("-", re.sub("[‘’‚]", "'", _DROPPED_RE.sub("", text)))
+    return _squash(_LOOSE_MARK_RE.sub("", text.replace("|", " ")))
+
+
+def _stand_in_order(pieces: Sequence[str], text: str) -> bool:
+    """Whether `text` holds each of `pieces` whole, one after the other. Only the first letter may be
+    written large in one and small in the other, as where a sentence was quoted from its middle."""
+    place = 0
+    for index, piece in enumerate(pieces):
+        first, rest = piece[0], re.escape(piece[1:])
+        if index == 0 and first.lower() != first.upper():
+            opening = f"[{re.escape(first.lower())}{re.escape(first.upper())}]"
+        else:
+            opening = re.escape(first)
+        # A piece ends at a whole word, and at a whole number: 0.5 holds no quote that begins with 5.
+        before = r"(?<!\w)" if _WORD_RE.match(first) else ""
+        before += r"(?<!\d[.,])" if first.isdecimal() else ""
+        after = r"(?!\w)" if _WORD_RE.match(piece[-1]) else ""
+        after += r"(?![.,]\d)" if piece[-1].isdecimal() else ""
+        found = re.compile(before + opening + rest + after).search(text, place)
+        if found is None:
+            return False
+        place = found.end()
+    return bool(pieces)
+
+
+def _stands_in(quote: str, text: str) -> bool:
+    """Whether the plain `quote` stands in the plain `text`: as it is, or with what its writer marked
+    as cut out (`...`) or put in (`[the gate]`) passed over."""
+    for cut in (None, _CUT_RE, _CUT_OR_ADDED_RE):
+        parts = [quote] if cut is None else cut.split(quote)
+        pieces = [part.strip() for part in parts]
+        pieces[-1] = pieces[-1].rstrip(" .,;:!?")
+        if _stand_in_order([piece for piece in pieces if piece], text):
+            return True
+    return False
+
+
+# One line and two quotes of it: before a run says anything of a document, the first must be found and
+# the second, with one word changed, must not.
+_PLANTED = (
+    "> The **gate** “must” run\u00a0before",
+    "> each push \u2014 never after it.",
+)
+_PLANTED_GOOD = 'the gate "must" run before each `push` - never after'
+_PLANTED_CHANGED = 'the gate "may" run before each `push` - never after'
+
+
+def _probe_quotes(path: Path) -> None:
+    """Could not measure when the comparison fails its own planted pair."""
+    lines = _plain(_PLANTED)
+    if not _stands_in(_plain([_PLANTED_GOOD]), lines) or _stands_in(
+        _plain([_PLANTED_CHANGED]), lines
+    ):
+        raise CouldNotMeasure(
+            path, None, "the comparison of quotes fails its own planted pair"
+        )
+
+
+@dataclass(frozen=True)
+class QuoteResult:
+    """One quote beside a citation and what the run made of it: a finding, a reason it could not be
+    looked for, too few words to judge (`short`), or none of them when its lines hold it."""
+
+    line: int | None
+    json_path: str | None
+    text: str
+    problem: Problem | None = None
+    not_checked: str | None = None
+    short: bool = False
+
+
+@dataclass(frozen=True)
+class Quotes:
+    """The quotes of a document. `unpaired` is where each one stands that has no citation in its
+    sentence: its line, or its place in a JSON document."""
+
+    results: tuple[QuoteResult, ...]
+    unpaired: tuple[int | str | None, ...]
+
+    @property
+    def held(self) -> int:
+        return sum(
+            1
+            for each in self.results
+            if each.problem is None and each.not_checked is None and not each.short
+        )
+
+    @property
+    def read(self) -> int:
+        """The quotes that were looked for with an answer."""
+        return self.held + sum(1 for each in self.results if each.problem is not None)
+
+    @property
+    def short(self) -> tuple[QuoteResult, ...]:
+        return tuple(each for each in self.results if each.short)
+
+
+@dataclass(frozen=True)
+class _Passage:
+    """A block of a document as one line of text, with the offset each of its lines begins at."""
+
+    text: str
+    starts: tuple[int, ...]
+    numbers: tuple[int, ...]
+    json_path: str | None = None
+    is_row: bool = False
+
+    def line_at(self, offset: int) -> int | None:
+        if self.json_path is not None:
+            return None
+        return self.numbers[bisect.bisect_right(self.starts, offset) - 1]
+
+
+def _passages(document: Document, is_json: bool) -> Iterator[_Passage]:
+    if is_json:
+        for where, value in _json_strings(document.path, _json_value(document)):
+            for content in _string_content(document.path, where, value)[0]:
+                yield _Passage(_squash(content), (), (), where)
+        return
+    for block in _blocks(_content_lines(document)[0]):
+        text, starts, numbers = _joined(block)
+        is_row = block.kind == "row"
+        yield _Passage(text, tuple(starts), tuple(numbers), is_row=is_row)
+
+
+class _Texts:
+    """The saved texts a quote can come from, each under its file name without the ending and under
+    the names of the folders it lies in below the folder given."""
+
+    def __init__(self, folder: Path, root: Path) -> None:
+        self.root = root
+        self._by_name: dict[str, list[Path]] = {}
+        self._plain: dict[Path, str | _Unread] = {}
+        for here, folders, files in os.walk(folder):
+            folders.sort()
+            inside = Path(here).relative_to(folder).parts
+            for name in sorted(files):
+                if name.lower().endswith(_TEXT_SUFFIXES):
+                    for each in {*inside, name.rsplit(".", 1)[0]}:
+                        self._by_name.setdefault(each, []).append(Path(here) / name)
+        if not self._by_name:
+            what = f"--texts {shown(folder, root)}: no folder with a .md or .txt file"
+            raise CouldNotMeasure(root, None, what)
+        self._names = sorted(self._by_name)
+
+    def named_in(self, sentence: str) -> list[tuple[str, list[str]]]:
+        """Each name the sentence gives and the names of the texts it can mean: a whole one, or the
+        first characters of an id, eight or more. A plain word is no name."""
+        found: list[tuple[str, list[str]]] = []
+        for token in dict.fromkeys(_NAME_RE.findall(sentence)):
+            stem, _, ending = token.rpartition(".")
+            name = stem if f".{ending.lower()}" in _TEXT_SUFFIXES else token
+            if name in self._by_name:
+                if name != token or re.search(r"[\d_-]", name):
+                    found.append((token, [name]))
+            elif len(name) >= _LEAST_OF_A_NAME and re.search(r"\d", name):
+                first = bisect.bisect_left(self._names, name)
+                last = bisect.bisect_left(self._names, name + "\uffff")
+                if first < last:
+                    found.append((token, self._names[first:last]))
+        return found
+
+    def plain(self, name: str) -> list[str | _Unread]:
+        """The words of each text called `name`, or why one gave none."""
+        for path in self._by_name[name]:
+            if path not in self._plain:
+                self._plain[path] = self._read(path)
+        return [self._plain[path] for path in self._by_name[name]]
+
+    def _read(self, path: Path) -> str | _Unread:
+        try:
+            read = _decode(path.read_bytes())
+        except OSError as error:
+            why = f"the file could not be read ({type(error).__name__})"
+            return _Unread(None, f"{shown(path, self.root)}: {why}")
+        if isinstance(read, _Unread):
+            return _Unread(None, f"{shown(path, self.root)}: {read.reason}")
+        return _plain(read.lines) or _Unread(
+            None, f"{shown(path, self.root)}: the file is empty"
+        )
+
+
+class _QuoteRun:
+    """The quotes of one document, each looked for where its sentence says it comes from."""
+
+    def __init__(self, run: _Run, texts: _Texts | None) -> None:
+        self.run = run
+        self.texts = texts
+        self.results: list[QuoteResult] = []
+        self.unpaired: list[int | str | None] = []
+
+    def read(self, passage: _Passage) -> None:
+        text = passage.text
+        hidden = [
+            *code_spans(text),
+            *(match.span() for match in _NO_QUOTATION_RE.finditer(text)),
+        ]
+        parts: list[str] = []
+        place = 0
+        for start, end in sorted(hidden):
+            if start >= place:
+                parts += [text[place:start], _QUOTE_MARKS_RE.sub("\0", text[start:end])]
+                place = end
+        masked = "".join(parts) + text[place:]
+        quotes = [
+            (match.start(), match.end(), match.start(match.lastgroup or 0))
+            for match in _QUOTATION_RE.finditer(masked)
+        ]
+        blanked = _QUOTATION_RE.sub(lambda match: " " * len(match[0]), masked)
+        opened = [match.start() for match in _QUOTE_OPENS_RE.finditer(blanked)]
+        if not quotes and not opened:
+            return
+        citations = [
+            each
+            for each in checks.scan_citations(text)
+            if not any(start < each.start < end for start, end, _ in quotes)
+        ]
+        # A row gives its source in a cell of its own, whatever number of sentences the others hold.
+        pieces = (
+            [(0, len(text))]
+            if passage.is_row
+            else self._sentences(text, quotes, citations)
+        )
+        for start, end in pieces:
+            inside = [quote for quote in quotes if start <= quote[0] < end]
+            loose = [each for each in opened if start <= each < end]
+            if inside or loose:
+                beside = [each for each in citations if start <= each.start < end]
+                named = (
+                    self.texts.named_in(blanked[start:end])
+                    if self.texts is not None
+                    else []
+                )
+                self._judge(passage, inside, loose, beside, named)
+
+    @staticmethod
+    def _sentences(
+        text: str,
+        quotes: Sequence[tuple[int, int, int]],
+        citations: Sequence[checks.Citation],
+    ) -> list[tuple[int, int]]:
+        """The sentences of a passage as (start, end). One that ends inside a quote goes on after it,
+        and one in parentheses that gives the source belongs to the one before it."""
+        starts = [
+            offset
+            for offset, _ in _sentences(text)
+            if not any(start < offset < end for start, end, _ in quotes)
+        ]
+        cited = [each.start for each in citations]
+        kept: list[int] = []
+        for index, start in enumerate(starts):
+            end = starts[index + 1] if index + 1 < len(starts) else len(text)
+            source = text[start] == "(" and any(start <= each < end for each in cited)
+            if kept and source and not any(kept[-1] <= each < start for each in cited):
+                continue
+            kept.append(start)
+        return list(zip(kept, [*kept[1:], len(text)], strict=True))
+
+    def _judge(
+        self,
+        passage: _Passage,
+        quotes: Sequence[tuple[int, int, int]],
+        loose: Sequence[int],
+        beside: Sequence[checks.Citation],
+        named: Sequence[tuple[str, list[str]]],
+    ) -> None:
+        """The quotes of one sentence against all it cites: which of two sources a quote belongs to is
+        not said by its place, so the words may stand in any of them."""
+        if not beside and not named:
+            self.unpaired += [
+                passage.json_path or passage.line_at(start) for start, _, _ in quotes
+            ]
+            return
+        places: list[tuple[str, str, str]] = []  # the source, its lines, the whole file
+        unread: list[str] = []
+        for citation in beside:
+            resolution = self.run.resolve(citation)
+            if _resolved(resolution):
+                whole = _plain(resolution.text)
+                places.append((citation.text, _plain(resolution.lines), whole))
+            else:
+                unread.append(f"the citation {citation.text} beside it was not read")
+        for token, names in named:
+            if len(names) > 1:
+                unread.append(
+                    f"{len(names)} texts have a name that begins with {token}"
+                )
+                continue
+            for text in self.texts.plain(names[0]) if self.texts is not None else []:
+                if isinstance(text, _Unread):
+                    unread.append(text.reason)
+                else:
+                    places.append((token, text, text))
+        for start, end, inner in quotes:
+            written = passage.text[inner : end - 1]
+            result = QuoteResult(
+                passage.line_at(start), passage.json_path, _short_form(written)
+            )
+            self.results.append(self._found(result, written, places, unread))
+        for start in loose:
+            words = _short_form(passage.text[start + 1 :])
+            result = QuoteResult(passage.line_at(start), passage.json_path, words)
+            why = "its quotation mark has no closing one in the same paragraph"
+            self.results.append(replace(result, not_checked=why))
+
+    @staticmethod
+    def _found(
+        result: QuoteResult,
+        written: str,
+        places: Sequence[tuple[str, str, str]],
+        unread: Sequence[str],
+    ) -> QuoteResult:
+        quote = _plain([written])
+        words = len(_WORD_RE.findall(quote))
+        if not words:
+            return replace(result, not_checked="it holds no word to look for")
+        if any(_stands_in(quote, lines) for _, lines, _ in places):
+            return result
+        if unread:
+            return replace(result, not_checked="; ".join(unread))
+        if words < _LEAST_WORDS:
+            return replace(result, short=True)
+        sources = list(dict.fromkeys(source for source, _, _ in places))
+        why = f"not in {', '.join(sources[:_MAX_SOURCES_NAMED])}"
+        if len(sources) > _MAX_SOURCES_NAMED:
+            why += f" and {len(sources) - _MAX_SOURCES_NAMED} more"
+        elsewhere = [source for source, _, whole in places if _stands_in(quote, whole)]
+        if elsewhere:
+            why += f"; other lines of the file in {elsewhere[0]} hold it"
+        return replace(result, problem=Problem("changed-quote", why))
+
+
+def _short_form(quote: str) -> str:
+    text = _squash(quote)
+    if len(text) <= _SHOWN_OF_A_QUOTE:
+        return text
+    return text[: _SHOWN_OF_A_QUOTE - 3] + "..."
+
+
+def _read_quotes(path: Path, run: _Run, texts: Path | None) -> Quotes:
+    """The quotes of the document at `path`, which has been read once without a fault."""
+    _probe_quotes(path)
+    is_json = _is_json(path)
+    document = read_document(path, markdown=not is_json)
+    quotes = _QuoteRun(run, None if texts is None else _Texts(texts, run.root))
+    for passage in _passages(document, is_json):
+        quotes.read(passage)
+    return Quotes(tuple(quotes.results), tuple(quotes.unpaired))
 
 
 # --- links ----------------------------------------------------------------------------------
@@ -2505,6 +2959,34 @@ def _citations_line(report: Report) -> str:
     )
 
 
+def _quote_lines(report: Report) -> list[str]:
+    """What a `--quotes` run read, where the quotes stand that have no source, and each quote too
+    short to judge."""
+    quotes = report.quotes
+    if quotes is None:
+        return []
+    lines = [
+        f"quotes: {quotes.read} read ({quotes.held} stand in what is cited beside them, "
+        f"{quotes.read - quotes.held} do not); {len(quotes.short)} of fewer than "
+        f"{_LEAST_WORDS} words and not found, not judged; "
+        f"{len(quotes.unpaired)} with no source beside them"
+    ]
+    if quotes.unpaired:
+        places = [
+            "unprintable value" if UNPRINTABLE_RE.search(each) else each
+            for each in dict.fromkeys(map(str, quotes.unpaired))
+        ]
+        lines.append(
+            f"not judged, no source in its sentence: {len(quotes.unpaired)} quote(s): "
+            f"{'at' if report.is_json else 'line(s)'} {', '.join(places)}"
+        )
+    lines += [
+        _located_line(report, (each.line, each.json_path), f'not judged: "{each.text}"')
+        for each in quotes.short
+    ]
+    return lines
+
+
 def _pinned_lines(report: Report) -> list[str]:
     lines: list[str] = []
     for surface in report.surfaces:
@@ -2538,7 +3020,8 @@ def render(report: Report) -> list[str]:
     if report.unmeasured is not None:
         lines += [report.unmeasured.render(report.root), report.verdict()]
         return [_printable(line) for line in lines]
-    lines += [_first_line(report), _citations_line(report), *_pinned_lines(report)]
+    lines += [_first_line(report), _citations_line(report), *_quote_lines(report)]
+    lines += _pinned_lines(report)
     lines.extend(
         _located_line(
             report,
