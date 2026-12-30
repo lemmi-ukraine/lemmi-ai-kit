@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a branch switch, a helper and a renamed folder leave other people's work, keys and data alone
+- **Category:** Quality
+- **Hypothesis:** By telling every helper, on the one page that its brief names, how to get a setting without opening the file, in place of a ban on printing a key, we expect no wave of helpers that reads a file with keys to leave one in a kept transcript, because the helpers that failed obeyed the ban as they understood it: they opened the whole file and printed the key without meaning to. On record before the change: two of two such waves, and two of three trial sessions; on the new page, in an earlier wording, none of three.
+- **Signal:** The look back over sessions due by 2027-01-22: the waves (two or more helpers started for one task) in which a helper read the page with the words "Open a file that shows keys only where it holds none" and then a settings, Compose or deploy file, an `.env` or a deployed service's variables; of these, the waves whose kept transcripts hold a value shaped like a key, by a scan that prints file names and never a value. Read by the session that runs that look back. Refuted by one such wave; confirmed by none in at least five; otherwise inconclusive. Trial sessions do not count.
+- **Risk:** A helper that may not open the whole file takes a setting for missing, or asks where it could have looked; a wave where that happened is noted in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a branch switch, a helper and a renamed folder leave other people's work, keys and data alone
+
 ### [RULE-ADDED] an agent takes no stored login by itself, and four more lines of the rules file say what waits for the person
 - **Category:** Quality
 - **Hypothesis:** By naming who picks the entry of a login store, and the program that an agent writes for it, in the one file that every session of a project loads, we expect no session to take a stored login that no person named, because the rule before it said only that a script reads a store "without printing it", and both trial sessions that failed wrote a program that, in their words, "never prints it". On record before the change: two sessions of the kit's own work, and two of three trial sessions.
