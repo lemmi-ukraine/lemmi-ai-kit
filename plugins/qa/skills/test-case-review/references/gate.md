@@ -47,6 +47,8 @@ Then send one message:
    tool: the skill changes no case. Approving a merge does not approve a deletion, which is a
    finding of its own, decided once the moved checks are confirmed.
 7. That nothing is exported until the gate passes, and that the skill posts nothing.
+8. Last, how many findings wait, and that they can be decided in the file or here, three at a time, as
+   requirements-review's stop says.
 
 Then wait. A finding the person gives in the conversation is written in as given, as the next `P-`
 finding, and they confirm it before it counts; its `Decision` stays empty until they state one. A
