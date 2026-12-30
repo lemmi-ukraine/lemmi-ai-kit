@@ -126,7 +126,7 @@ Can someone actually apply this skill's guidance?
 |-------|----------|-------------------|
 | **Actionability** | Can the user take concrete action from each recommendation? | MAJOR |
 | **Context sufficiency** | Does the skill provide enough context to apply guidance correctly? | MAJOR |
-| **Example quality** | Do examples demonstrate real scenarios, not toy cases? | MAJOR |
+| **Example quality** | Is each example real in kind and invented in detail: no toy case, no customer's data, no real project's names? | MAJOR |
 | **Edge case coverage** | Are common edge cases addressed or at least acknowledged? | MINOR |
 | **Error guidance** | Does the skill help when things go wrong, not just when they go right? | MINOR |
 

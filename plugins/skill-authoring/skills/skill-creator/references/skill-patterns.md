@@ -66,6 +66,9 @@ In Step 2, Validate Inputs:
   the part the output is built from is missing (a ticket with no acceptance criteria), produce only
   the questions and a list of what is needed. A draft built on a guess reads as finished unless the
   guess is marked.
+- **Say what happens when two inputs contradict each other or one has the wrong shape:** which one counts,
+  with both named in the output, or that the run stops there. The kit's first real runs of new skills met
+  such inputs with no verdict written for them.
 
 In Step 3, Execute Core Action:
 - **Cap what the person reads, not what is derived.** Order generated items (scenarios, conditions,
@@ -104,6 +107,9 @@ Key techniques:
 - No task steps — just knowledge and examples
 - A reference that condenses a living external standard names the source and its version or date,
   so its age shows; a skill that gates on it re-reads the source on each run (Pattern 10 below)
+- A skill that sends its reader to a page of the repository copies nothing from it and first checks that
+  the page is there. A path, value or list that a project file holds is named by that file, never copied:
+  of 127 paths copied into one project's skill, 10 led to no file
 
 ## Pattern 5: Pipeline Stage
 
@@ -152,6 +158,12 @@ says 'commit', 'create commit message', or 'finalize changes'."
 
 Bad: "Helps with commits." (too vague, no keywords or triggers)
 
+**Where the skill helps and nobody asks for it by name, name the agent's own moment as well:** the act
+just before which it has to load, such as "and yourself, before you launch several sub-agents". Five of
+the kit's skills had started 0 times while their jobs were done by hand. In the four weeks after their
+descriptions named that moment they started 48, 16, 3, 1 and 0 times (a count, not a trial: rules files
+came to name some of them too).
+
 ## Extended Thinking
 
 Include the word `ultrathink` anywhere in skill content to enable extended thinking mode.
@@ -182,10 +194,11 @@ skills, so disable an unused plugin with `/plugin` instead.
 | Templates | Always in references/ or assets/ | Always |
 | API documentation | Always in references/ | Always |
 
-**Content lifecycle:** an invoked skill body stays in context UN-RE-READ for the whole session;
-after auto-compaction each skill is re-attached keeping only its first ~5,000 tokens, under a
-25,000-token combined budget (most-recent-first). Put load-bearing rules early; workflow skills
-must keep phase state in files (`.specs/`), not in the skill body.
+**Content lifecycle:** an invoked skill body stays in context UN-RE-READ for the whole session. What
+auto-compaction brings back differs: Claude Code 2.1.358 cut each skill at 20,000 characters (about 5,000
+tokens) and brought back the five newest when it ran without the settings it fetches at its start, and
+whole skills in ordinary sessions (measured 2026-12-30; so since 2.1.346). Count on the smaller: put
+load-bearing rules early; workflow skills must keep phase state in files (`.specs/`), not in the skill body.
 
 ## Newer Frontmatter Fields (Claude Code)
 

@@ -63,7 +63,8 @@ Then ask the user these questions (skip any the user already answered in their r
    - WARNING: `context: fork` only works for skills with explicit task instructions.
      Guidelines-only skills (like conventions) get no actionable prompt and return empty.
 5. **Where should it live?**
-   - Project: `.claude/skills/` (this project only)
+   - Project: `.claude/skills/` (this project only). Codex reads `.agents/skills/` instead; for a team on
+     both hosts, section 8 of `docs/adoption-guide.md` in the kit's repository gives three ways to keep one real copy
    - Personal: `~/.claude/skills/` (all your projects)
    - Plugin: `<plugin>/skills/` (where plugin is enabled, uses `plugin-name:skill-name` namespace)
    - Nested: `packages/<pkg>/.claude/skills/` (auto-discovered in monorepos when editing files in that subtree)
@@ -297,13 +298,17 @@ Follow this structure (adapt based on category):
 - Include error handling for common failure modes
 - Use progressive disclosure — keep SKILL.md at 500 lines or fewer by `wc -l`
 - Move detailed reference material to `references/`
-- Reference supporting files explicitly so Claude knows when to load them
+- Open a supporting file at the step that needs it, as an order: "Open checks.md and go through its
+  table row by row", with the link. One that only says where more stands is passed by: a plan reviewed
+  from memory showed 1 major fault, and the walk through the review's own tables found 4 more
 - Include good/bad examples as calibration anchors — **critical** for any skill that defines a
   writing style or subjective quality bar (tone, copy, formatting): output drifts across invocations
-  without concrete good-vs-bad pairs ("spartan" means nothing until you show what it is and isn't)
+  without concrete good-vs-bad pairs ("spartan" means nothing until you show what it is and isn't).
+  Invent every example: no customer's data, no real project's names, code or paths. The examples of 13
+  kit skills once named one project's code, which means nothing to the next reader
 - Skill bodies persist in context UN-RE-READ for the whole session — write standing instructions,
-  not one-time steps, and put load-bearing rules EARLY: after auto-compaction only the first
-  ~5,000 tokens per skill are re-attached (25,000-token combined budget, most-recent-first)
+  not one-time steps, and put load-bearing rules EARLY: auto-compaction may bring back only the
+  beginning ("SKILL.md Size Guidelines" in [references/skill-patterns.md](references/skill-patterns.md) has the figures)
 - Workflow-type skills must externalize phase state to files (`.specs/{task}/` pattern) so an
   interrupted or compacted run can resume; re-invoke a load-bearing skill after compaction
 
@@ -316,11 +321,10 @@ Move detailed content to supporting files when:
 
 For a script or an agent definition, see "Bundled Scripts and Agent Definitions" in [references/skill-patterns.md](references/skill-patterns.md).
 
-Reference them from SKILL.md:
+Open each one from its step in SKILL.md:
 ```markdown
-## Additional Resources
-- For detailed API patterns, see [references/api-patterns.md](references/api-patterns.md)
-- For output templates, see [assets/template.md](assets/template.md)
+### Step 3: Check the draft
+Open [references/checks.md](references/checks.md) and answer each row with the line that shows it.
 ```
 
 ### Phase 4: Validation
@@ -347,9 +351,9 @@ Run this checklist before presenting the skill to the user:
 **Instructions:**
 - [ ] Clear, actionable steps
 - [ ] Error handling included
-- [ ] Examples provided (good/bad)
+- [ ] Examples provided (good/bad), each invented: no customer data, no real project's names
 - [ ] SKILL.md at 500 lines or fewer (`wc -l`)
-- [ ] References clearly linked
+- [ ] Each reference is opened by the step that needs it, not only linked
 - [ ] The header loads: `claude plugin validate <folder>` reports no error and no warning that a link was
       not read. Give it the plugin's folder, the folder that holds the skill's own `.claude/` (in a
       repository of packages that can be a package, not the root), or, for a linked skill, the `skills/`

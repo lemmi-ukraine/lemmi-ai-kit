@@ -66,7 +66,7 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] SKILL.md is 500 lines or fewer by `wc -l` (<5000 tokens recommended by spec)
 - [ ] Detailed tables >50 lines are in `references/`
 - [ ] Templates and examples are in supporting files
-- [ ] References are explicitly linked from SKILL.md
+- [ ] Each reference is opened by the step of SKILL.md that needs it, not only linked
 - [ ] If `context: fork`, skill has explicit task instructions (not just guidelines)
 
 ## Instruction Quality

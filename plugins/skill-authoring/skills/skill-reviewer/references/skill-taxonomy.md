@@ -88,8 +88,8 @@ Manages state, approval gates, and phase transitions.
 - Maintains state across phases (via files on disk — also required for compaction survival)
 - Model-invocable by kit recommendation — do NOT set `disable-model-invocation: true`
   on workflows; the AGENTS.md "don't auto-invoke side-effect skills" rule governs behavior
-- Longest SKILL.md files (but should still use references/; load-bearing rules in the first
-  ~5k tokens — compaction truncates re-attached skills there)
+- Longest SKILL.md files (but should still use references/; load-bearing rules early, because
+  compaction may bring back only the beginning)
 
 **Examples in this project:**
 - `spec-driven-dev` — orchestrates planning pipeline

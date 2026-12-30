@@ -167,10 +167,10 @@ Check current setting against recommended setting. Mismatch = Major finding.
 |-------|------|
 | SKILL.md length | 500 lines or fewer by `wc -l` (the kit's skill audit fails 501) |
 | Reference files | Detailed tables/docs >50 lines should be in references/ |
-| Supporting files | Templates, scripts referenced from SKILL.md |
+| Supporting files | Each page, template and script is opened or run by the step of SKILL.md that needs it, not only linked |
 | Three-level structure | L1: frontmatter (always loaded), L2: SKILL.md (on invocation), L3: references (on demand) |
 | `context: fork` validity | If `context: fork` is set, SKILL.md must contain explicit task instructions, not just guidelines |
-| Compaction survival (workflow skills) | Skill bodies persist un-re-read; auto-compaction keeps only the first ~5k tokens per skill (25k combined, most-recent-first). A workflow skill must keep load-bearing rules early and externalize phase state to files (`.specs/`) |
+| Compaction survival (workflow skills) | Skill bodies persist un-re-read, and auto-compaction may keep only the beginning of each (figures: `skill-creator`'s `references/skill-patterns.md`, "SKILL.md Size Guidelines"). A workflow skill must keep load-bearing rules early and externalize phase state to files (`.specs/`) |
 
 ### Step 6: Instruction Quality
 
