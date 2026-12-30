@@ -5,7 +5,10 @@ It is OFF until a project turns it on, and when it is on it refuses three famili
 
   MOVE        `cd`, `pushd`, `Set-Location` or `Push-Location` to an absolute, home, variable or
               otherwise unreadable target, wherever it sits in the command (after `&&`, `;` or a
-              newline, in a loop, an `if` or a brace group), and `cd` with no target (home) or `-`.
+              newline, in a loop, an `if` or a brace group, in the string that `eval` or
+              `Invoke-Expression` runs), and `cd` with no target (home) or `-`. In PowerShell a
+              target that comes through a pipe counts: a quoted text is read like an argument, and
+              what a command puts out is unreadable.
   SHADOW      a function, `function` keyword or alias that redefines `cd`.
   ASSIGNMENT  a leading `NAME=value`, and its disguises `export`, `readonly`, `declare -x`,
               `typeset -x`, `env NAME=value` and, in PowerShell, `$env:NAME = value`.
@@ -155,12 +158,11 @@ ALLOWED ps-local-variable: `$x = 1; ls` and `$ErrorActionPreference = 'Stop'` ar
   turns on `deny_powershell_assignment`. With it on, only a leading `$name = value` is read: a
   multiple assignment (`$a, $b = 1, 2`), `Set-Variable` and `New-Variable` still pass.
 ALLOWED ps-bare-set-location: `Set-Location` with no target, or with only switches, stays where it is.
-ALLOWED eval-string: a mover inside the string given to `eval`, `Invoke-Expression` or `iex` is not
-  read. (`bash -c "cd /x"` runs a child process and is harmless; a string given to `eval` runs in
-  the persistent shell and is not looked into.)
+ALLOWED eval-string: the string given to `eval`, `Invoke-Expression` or `iex` runs in the persistent
+  shell, so a move or a shadow in it is refused, up to three strings deep. What the string takes from
+  a variable or from the output of a command is not known here: `eval "$(printf 'cd /x')"` and
+  `iex $move` pass. (`bash -c "cd /x"` runs a child process and is harmless.)
 ALLOWED sourced-script: `source x.sh` and `. x.sh` run a file this hook does not open.
-ALLOWED ps-pipeline-mover: `Get-Item .ai | Set-Location` moves to a target that arrives through the
-  pipeline. A mover with no explicit target is judged as having none, which PowerShell leaves in place.
 ALLOWED variable-held-command: a mover whose command word is a variable, as in `"$c" /x`, is not read.
 ALLOWED other-mover-spelling: `popd`, `Pop-Location`, a PowerShell alias made with `Set-Alias`, and
   every other spelling that reaches a mover are not read. Among them: in PowerShell, `cd` glued to
@@ -177,12 +179,12 @@ ALLOWED non-heredoc-shift: `echo $[1<<2]` is a shift inside the legacy arithmeti
   `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.) The
   check of `deny_misread_shell` knows a shift in `$(( ))` only, because `((` can also open a group in a
   group: after `(( f = 1 << 2 ))` it does not see the later lines, where a `cd` is still seen.
-ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text. An
-  assignment that is the real first word of the command but not the first word of the text passes:
-  one after a comment line (`# note`, then `FOO=1 cmd` on the next line), one after `time` or
-  `sudo`, one inside `env -S '...'`, and, in PowerShell, one inside parentheses (`($env:X = 1); ls`)
-  or made with `Set-Item Env:X 1`. (`command FOO=1 ls` is not an assignment: `command` looks
-  `FOO=1` up as a command name.)
+ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text, after any
+  comments and, in Bash, after a bare `true` or `:` that ends in `;`, `&&` or a newline. Another
+  assignment that is the real first word of the command passes: one after `: note;`, one after `time`
+  or `sudo`, one inside `env -S '...'`, and, in PowerShell, one inside parentheses
+  (`($env:X = 1); ls`) or made with `Set-Item Env:X 1`. (`command FOO=1 ls` is not an assignment:
+  `command` looks `FOO=1` up as a command name.)
 ALLOWED wrapped-disguise: the assignment rule reads the first word of the text as it is written, so
   any disguise reached through a path, `command`, `builtin` or a backslash passes:
   `/usr/bin/env X=1 cmd`, `command env X=1 cmd`, `command export A=1; make`,
@@ -591,11 +593,14 @@ def _group_position(words: list[str]) -> bool:
 @dataclass
 class _Statement:
     """One simple command: its words, whether it runs in the persistent shell, and the token that
-    ended it (`&&`, `;`, a newline, `()` for the head of a function definition, and so on)."""
+    ended it (`&&`, `;`, a newline, `()` for the head of a function definition, and so on).
+    `fed`: a pipe leads into it. `quoted`: it is nothing but one quoted text."""
 
     words: list[str]
     persistent: bool
     end: str
+    fed: bool
+    quoted: bool
 
 
 class _Scanner:
@@ -611,8 +616,13 @@ class _Scanner:
         self.arith_depth = (
             0  # inside `$(( ))` or `(( ))`: the depth it opened at, else 0
         )
-        self.piped = False  # the next statement is a segment of a Bash pipeline
-        self.in_subshell = False
+        self.piped = False  # a pipe leads into the next statement
+        self.fed = False  # and into this one
+        self.quoted = False  # the text read last is one quoted text, and the only word
+
+    def add_piece(self, kind: str | None, value: str) -> None:
+        self.quoted = kind in ("sq", "dq") and not self.pieces and not self.words
+        self.pieces.append(value)
 
     def end_word(self) -> None:
         if not self.pieces:
@@ -624,17 +634,19 @@ class _Scanner:
             return
         if not self.words:
             self.started_at_depth = self.depth
-            self.in_subshell = self.piped
-            self.piped = False
+            self.fed, self.piped = self.piped, False
         self.words.append(word)
 
     def end_statement(self, end: str, subshell: bool = False) -> None:
         self.end_word()
         if self.words:
+            # every segment of a Bash pipeline runs in a subshell; PowerShell's share one runspace
             persistent = self.started_at_depth == 0 and not (
-                self.in_subshell or subshell
+                subshell or (self.fed and not self.powershell)
             )
-            self.found.append(_Statement(self.words, persistent, end))
+            self.found.append(
+                _Statement(self.words, persistent, end, self.fed, self.quoted)
+            )
             self.words = []
 
     def open_paren(self, token: str) -> None:
@@ -653,7 +665,7 @@ class _Scanner:
         # `cmd &` and every segment of `a | b` run in a subshell in Bash; PowerShell pipelines
         # and background jobs are not modelled.
         self.end_statement(token, subshell=not self.powershell and token in ("&", "|"))
-        if not self.powershell and token == "|":
+        if token == "|":
             self.piped = True
 
 
@@ -684,7 +696,7 @@ def _statements(text: str, powershell: bool) -> list[_Statement]:
             continue
         kind, piece, pos = match.lastgroup, match.group(), match.end()
         if kind in _PIECES:
-            scan.pieces.append(_unquote(kind, piece, powershell))
+            scan.add_piece(kind, _unquote(kind, piece, powershell))
             continue
         scan.end_word()
         if kind == "herestart":
@@ -692,9 +704,8 @@ def _statements(text: str, powershell: bool) -> list[_Statement]:
             closing = "\n" + piece[1] + "@"
             found = text.find(closing, pos)
             pos = size if found == -1 else found + len(closing)
-            scan.pieces.append(
-                "@"
-            )  # a here-string given to a mover is an unreadable target
+            # a here-string given to a mover is an unreadable target
+            scan.add_piece(kind, _UNREADABLE)
         elif kind == "blockcomment":
             found = text.find("#>", pos)
             pos = size if found == -1 else found + 2
@@ -739,6 +750,7 @@ _NOT_RELATIVE = re.compile(r"[A-Za-z]:|[~/\\$`]")
 # PowerShell only: a target that is no plain path. A name and a colon is a provider path (`HKLM:`,
 # `Env:`); a leading `@` is an array expression or a splat; a leading `(` is an expression.
 _POWERSHELL_UNREADABLE = re.compile(r"[@(]|[^:]*:")
+_UNREADABLE = "@"  # stands for a target that this hook cannot know
 # `(cd x)`, `$(cd x)` and `@(cd x)`: the opening that is not part of the command word itself.
 _POWERSHELL_OPEN = re.compile(r"(?:[$@]?\()+")
 
@@ -806,12 +818,15 @@ def _target_of(args: list[str], powershell: bool) -> str | None:
     return None
 
 
-def _move_rule(words: list[str], config: Config, powershell: bool) -> str | None:
-    """The name of the rule that refuses this simple command, or None."""
+def _move_rule(
+    words: list[str], config: Config, powershell: bool, piped: str | None = None
+) -> str | None:
+    """The name of the rule that refuses this simple command, or None. `piped`: what a PowerShell pipe
+    leads into it, which is the target when none is written."""
     command = words[0].lower() if powershell else words[0]
     if command not in (_POWERSHELL_MOVERS if powershell else _BASH_MOVERS):
         return None
-    target = _target_of(words[1:], powershell)
+    target = _target_of(words[1:], powershell) or piped
     if target is None:
         return (
             None if powershell else "bare-cd"
@@ -836,8 +851,71 @@ def _is_shadow(words: list[str], end: str, powershell: bool) -> bool:
     return first == "alias" and any(word.startswith("cd=") for word in words[1:])
 
 
-# Leading assignments are read from the start of the text, so the shapes that look like one inside
-# a subshell or a group (`( X=1 ls )`, `{ X=1 ls; }`) are not leading ones.
+_EVALS = frozenset({"invoke-expression", "iex"})
+_STRINGS_DEEP = 3  # each string is read once more, so the depth bounds the cost
+
+
+def _string_it_runs(
+    words: list[str], powershell: bool, piped: str | None
+) -> str | None:
+    """The text that `eval` or `Invoke-Expression` runs in this shell; None for another command. A run of
+    evals is walked by index: a string for each would cost the square of its length."""
+    index = 1
+    if powershell:
+        if words[0].lower() not in _EVALS:
+            return None
+        if words[1:2] and words[1].lower() == "-command":
+            index = 2
+        return " ".join(words[index:]) or piped
+    if words[0] != "eval":
+        return None
+    while index < len(words) and words[index] == "eval":
+        index += 1
+    return " ".join(words[index:])
+
+
+def _move_or_shadow(
+    statements: list[_Statement],
+    config: Config,
+    powershell: bool,
+    exempt_first: bool = False,
+    depth: int = 0,
+) -> tuple[str, str] | None:
+    """The first statement of the persistent shell that moves it or shadows `cd`: (family, rule)."""
+    for index, statement in enumerate(statements):
+        if not statement.persistent:
+            continue
+        words = _skip_prefixes(statement.words, powershell)
+        if not words:
+            continue
+        if _is_shadow(words, statement.end, powershell):
+            return SHADOW, "shadow"
+        if index == 0 and exempt_first:
+            continue
+        piped = None
+        if statement.fed:
+            before = statements[index - 1]
+            readable = before.quoted and before.end == "|"
+            piped = before.words[0] if readable else _UNREADABLE
+        rule = _move_rule(words, config, powershell, piped)
+        if rule:
+            return MOVE, rule
+        string = _string_it_runs(words, powershell, piped)
+        if string and depth < _STRINGS_DEEP:
+            inside = _statements(string, powershell)
+            found = _move_or_shadow(inside, config, powershell, depth=depth + 1)
+            if found:
+                return found
+    return None
+
+
+# Leading assignments are read from the start of the command, so the shapes that look like one inside
+# a subshell or a group (`( X=1 ls )`, `{ X=1 ls; }`) are not leading ones. A comment and a statement
+# that does nothing may stand before it.
+_NOTHING_BEFORE = re.compile(
+    r"\s*(?:\#[^\n]*|(?:true|:)(?:[ \t]*(?:;|&&|\r?\n)|[ \t]+(?=\#)))"
+)
+_NOTHING_BEFORE_POWERSHELL = re.compile(r"\s*(?:\#[^\n]*|<\#.*?\#>)", re.DOTALL)
 _ASSIGNMENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 _NON_SPACE = re.compile(r"\S+")
 _POWERSHELL_ENV = re.compile(
@@ -863,6 +941,11 @@ _DISGUISES = frozenset({"export", "readonly", "declare", "typeset", "env"})
 
 def _leading_assignment(text: str, powershell: bool, config: Config) -> str | None:
     """The name of the rule when the command STARTS with an assignment or a disguise of one."""
+    nothing = _NOTHING_BEFORE_POWERSHELL if powershell else _NOTHING_BEFORE
+    start = 0
+    while skipped := nothing.match(text, start):
+        start = skipped.end()
+    text = text[start:]
     first = _NON_SPACE.search(text)
     if first is None:
         return None
@@ -1187,19 +1270,9 @@ def judge(
         return ASSIGN, rule
     statements = _statements(text, powershell)
     exempt = _form_exempts_first(text, statements, tool, config, project_dir)
-    for index, statement in enumerate(statements):
-        if not statement.persistent:
-            continue
-        words = _skip_prefixes(statement.words, powershell)
-        if not words:
-            continue
-        if _is_shadow(words, statement.end, powershell):
-            return SHADOW, "shadow"
-        if index == 0 and exempt:
-            continue
-        rule = _move_rule(words, config, powershell)
-        if rule:
-            return MOVE, rule
+    found = _move_or_shadow(statements, config, powershell, exempt)
+    if found:
+        return found
     if config.deny_misread_shell and not powershell:
         misread = _MisreadScanner(text, zsh).run()
         if misread:

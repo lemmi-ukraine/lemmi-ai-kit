@@ -126,10 +126,11 @@ shell tools keep one working directory across calls, so one `cd` re-bases every 
 project switches the hook on, it refuses three families of call, each with its own message:
 
 - a move: `cd`, `pushd`, `Set-Location` or `Push-Location` to an absolute, home, variable or
-  unreadable target, in any statement of the command (not only the first), and `cd` with no target;
+  unreadable target, in any statement of the command (not only the first), in the string that `eval` or
+  `Invoke-Expression` runs, or fed by a PowerShell pipe; and `cd` with no target;
 - a shadow: a function, `function` keyword or alias that redefines `cd`;
 - a leading assignment: `NAME=value` and its disguises `export`, `readonly`, `declare -x`,
-  `env NAME=value` and, in PowerShell, `$env:NAME = value`.
+  `env NAME=value` and, in PowerShell, `$env:NAME = value`, also behind a comment, `true;` or `:;`.
 
 It is off by default because a default that suits one project breaks another: a project whose own
 instructions tell sessions to start a command with an assignment or a `cd` would have them refused.

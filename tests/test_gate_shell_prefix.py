@@ -1591,34 +1591,242 @@ _ORDINARY: list[Row] = [
     ),
 ]
 
-# ----------------------------------------------------- shapes the hook does not cover, pinned
+# ------------------------------- refused shapes that stand behind something else, and their neighbours
 
-_LIMITS: list[Row] = [
-    ("eval of a move", "Bash", 'eval "cd /x"', _LAX, "allowed:eval-string"),
-    ("eval of a later move", "Bash", 'eval "ls; cd /x"', _LAX, "allowed:eval-string"),
+_BEHIND: list[Row] = [
+    # an assignment behind a comment or behind a statement that does nothing
+    ("an assignment after a comment line", "Bash", "# note\nFOO=1 cmd", _LAX, "assign"),
+    (
+        "an assignment after two comment lines and an empty one",
+        "Bash",
+        "# note\n\n  # more\nFOO=1 cmd",
+        _LAX,
+        "assign",
+    ),
+    ("an assignment after true;", "Bash", "true; FOO=1 cmd", _LAX, "assign"),
+    ("an assignment after :;", "Bash", ":; FOO=1 cmd", _LAX, "assign"),
+    ("an assignment after true &&", "Bash", "true && FOO=1 cmd", _LAX, "assign"),
+    (
+        "an assignment after a colon with a comment",
+        "Bash",
+        ": # note\nFOO=1 cmd",
+        _LAX,
+        "assign",
+    ),
+    (
+        "an export after a comment line",
+        "Bash",
+        "# note\nexport A=1; make",
+        _LAX,
+        "assign",
+    ),
+    (
+        "PowerShell an environment assignment after a comment line",
+        "PowerShell",
+        "# note\n$env:X = 1; ls",
+        _LAX,
+        "assign",
+    ),
+    (
+        "PowerShell an environment assignment after a block comment",
+        "PowerShell",
+        "<# note\nmore #> $env:X = 1; ls",
+        _LAX,
+        "assign",
+    ),
+    (
+        "PowerShell a variable after a comment line, with the option",
+        "PowerShell",
+        "# note\n$x = 1; ls",
+        _PS_ASSIGN,
+        "assign",
+    ),
+    (
+        "PowerShell a variable after a comment line, without the option",
+        "PowerShell",
+        "# note\n$x = 1; ls",
+        _LAX,
+        "allowed:ps-local-variable",
+    ),
+    ("a comment that holds an assignment", "Bash", "# FOO=1 cmd\nls", _LAX, "allow"),
+    ("nothing but a comment", "Bash", "# FOO=1", _LAX, "allow"),
+    ("true before a plain command", "Bash", "true; ls", _LAX, "allow"),
+    ("an assignment as an argument of true", "Bash", "true FOO=1", _LAX, "allow"),
+    ("a default given with a colon", "Bash", ': "${X:=1}"; ls', _LAX, "allow"),
+    ("an assignment that never runs", "Bash", "true || FOO=1 cmd", _LAX, "allow"),
+    ("a word that opens with true", "Bash", "true-up; FOO=1 cmd", _LAX, "allow"),
+    (
+        "an assignment after a comment and a command",
+        "Bash",
+        "# note\nls && FOO=1 cmd",
+        _LAX,
+        "allowed:later-assignment",
+    ),
+    # a move in the string that eval or Invoke-Expression runs here
+    ("eval of a move", "Bash", 'eval "cd /x"', _LAX, "move"),
+    ("eval of a move and a command", "Bash", "eval 'cd /x && ls'", _LAX, "move"),
+    ("eval of a later move", "Bash", 'eval "ls; cd /x"', _LAX, "move"),
+    ("eval of a move given as words", "Bash", "eval cd /x", _LAX, "move"),
+    ("builtin eval of a move", "Bash", "ls; builtin eval 'cd /x'", _LAX, "move"),
+    ("eval of an eval of a move", "Bash", "eval \"eval 'cd /x'\"", _LAX, "move"),
+    ("eval of a shadow", "Bash", "eval 'cd() { :; }'", _LAX, "shadow"),
+    ("eval of a relative move", "Bash", "eval 'cd b'", _LAX, "allowed:relative-cd"),
+    (
+        "eval of a relative move, with the option",
+        "Bash",
+        "eval 'cd b'",
+        _RELATIVE_CD,
+        "move",
+    ),
     (
         "Invoke-Expression of a move",
         "PowerShell",
         f"Invoke-Expression 'Set-Location {_DRIVE}\\x'",
         _LAX,
-        "allowed:eval-string",
+        "move",
+    ),
+    ("iex of a move", "PowerShell", f'iex "Set-Location {_DRIVE}\\x"', _LAX, "move"),
+    (
+        "Invoke-Expression of a move behind its parameter",
+        "PowerShell",
+        f"ls; Invoke-Expression -Command 'cd {_DRIVE}\\x'",
+        _LAX,
+        "move",
     ),
     (
-        "iex of a move",
+        "a move piped into iex",
         "PowerShell",
-        f'iex "Set-Location {_DRIVE}\\x"',
+        f"'Set-Location {_DRIVE}\\x' | iex",
         _LAX,
-        "allowed:eval-string",
+        "move",
     ),
-    ("a sourced script", "Bash", "source ./moves.sh", _LAX, "allowed:sourced-script"),
-    ("a dot-sourced script", "Bash", ". ./moves.sh", _LAX, "allowed:sourced-script"),
+    ("eval of an agent's output", "Bash", 'eval "$(ssh-agent -s)"', _LAX, "allow"),
+    ("eval of a text about cd", "Bash", "eval \"echo 'cd /x'\"", _LAX, "allow"),
+    (
+        "eval of a move in a subshell",
+        "Bash",
+        "eval '(cd /x && ls)'",
+        _LAX,
+        "allowed:subshell-cd",
+    ),
+    (
+        "eval of a move, itself in a subshell",
+        "Bash",
+        "(eval 'cd /x' && ls)",
+        _LAX,
+        "allowed:subshell-cd",
+    ),
+    ("eval of cd .", "Bash", "eval 'cd .'", _LAX, "allowed:cd-dot"),
+    ("a message that names an eval", "Bash", "echo 'eval cd /x'", _LAX, "allow"),
+    (
+        "iex of a text about cd",
+        "PowerShell",
+        f"iex \"Write-Output 'cd {_DRIVE}\\x'\"",
+        _LAX,
+        "allow",
+    ),
+    (
+        "iex of a script file's text",
+        "PowerShell",
+        "iex (Get-Content x.ps1 -Raw)",
+        _LAX,
+        "allow",
+    ),
+    ("iex of a download", "PowerShell", "irm https://x.test/i | iex", _LAX, "allow"),
+    # a PowerShell mover whose target comes through the pipe
+    (
+        "a folder piped into Set-Location",
+        "PowerShell",
+        f"'{_DRIVE}\\x' | Set-Location",
+        _LAX,
+        "move",
+    ),
+    ("a folder piped into cd", "PowerShell", f'"{_DRIVE}\\x" | cd', _LAX, "move"),
+    (
+        "a folder piped into Push-Location over two lines",
+        "PowerShell",
+        f"'{_DRIVE}\\x' |\n  Push-Location -PassThru",
+        _LAX,
+        "move",
+    ),
     (
         "a mover fed by a PowerShell pipeline",
         "PowerShell",
         "Get-Item .ai | Set-Location",
         _LAX,
-        "allowed:ps-pipeline-mover",
+        "move",
     ),
+    (
+        "a mover fed by a block",
+        "PowerShell",
+        "Get-ChildItem | Where-Object { $_.Name -eq 'x' } | Set-Location",
+        _LAX,
+        "move",
+    ),
+    (
+        "a relative folder piped into Set-Location",
+        "PowerShell",
+        "'backend' | Set-Location",
+        _LAX,
+        "allowed:relative-cd",
+    ),
+    (
+        "a relative folder piped into Set-Location, with the option",
+        "PowerShell",
+        "'backend' | Set-Location",
+        _SET_LOCATION,
+        "move",
+    ),
+    ("a dot piped into Set-Location", "PowerShell", "'.' | sl", _LAX, "allowed:cd-dot"),
+    (
+        "a mover that feeds a pipe and names nothing",
+        "PowerShell",
+        "Set-Location | Out-Null",
+        _LAX,
+        "allowed:ps-bare-set-location",
+    ),
+    (
+        "a bare mover after a pipeline has ended",
+        "PowerShell",
+        "'x' | Write-Output; Set-Location",
+        _LAX,
+        "allowed:ps-bare-set-location",
+    ),
+    (
+        "Get-Location in a pipe",
+        "PowerShell",
+        "Get-Location | select Path",
+        _LAX,
+        "allow",
+    ),
+]
+
+# ----------------------------------------------------- shapes the hook does not cover, pinned
+
+_LIMITS: list[Row] = [
+    (
+        "eval of what a command prints",
+        "Bash",
+        "eval \"$(printf 'cd /x')\"",
+        _LAX,
+        "allowed:eval-string",
+    ),
+    (
+        "iex of a string held in a variable",
+        "PowerShell",
+        "iex $move",
+        _LAX,
+        "allowed:eval-string",
+    ),
+    (
+        "a move four strings deep",
+        "Bash",
+        "eval ! eval ! eval ! eval cd /x",
+        _LAX,
+        "allowed:eval-string",
+    ),
+    ("a sourced script", "Bash", "source ./moves.sh", _LAX, "allowed:sourced-script"),
+    ("a dot-sourced script", "Bash", ". ./moves.sh", _LAX, "allowed:sourced-script"),
     (
         "a mover command held in a variable",
         "Bash",
@@ -1716,9 +1924,9 @@ _LIMITS: list[Row] = [
     ),
     # an assignment that is the real first word of the command but not the first word of the text
     (
-        "an assignment after a comment line",
+        "an assignment after a colon with a word of its own",
         "Bash",
-        "# note\nFOO=1 cmd",
+        ": note; FOO=1 cmd",
         _LAX,
         "allowed:unread-leading-assignment",
     ),
@@ -2504,6 +2712,7 @@ _ALL_ROWS: list[Row] = (
     + _PROBE
     + _FOUND
     + _ORDINARY
+    + _BEHIND
     + _LIMITS
     + _OPTION_ROWS
     + _STRICT_ROWS
@@ -2740,6 +2949,7 @@ def test_the_table_states_its_size_in_numbers() -> None:
         "probe": len(_PROBE),
         "found": len(_FOUND),
         "ordinary": len(_ORDINARY),
+        "behind": len(_BEHIND),
         "limits": len(_LIMITS),
         "options": len(_OPTION_ROWS),
         "strict": len(_STRICT_ROWS),
@@ -2750,15 +2960,16 @@ def test_the_table_states_its_size_in_numbers() -> None:
         "probe": 50,
         "found": 257,
         "ordinary": 22,
-        "limits": 43,
+        "behind": 52,
+        "limits": 41,
         "options": 39,
         "strict": 48,
         "unusable": 6,
     }
-    assert len(_ALL_ROWS) == sum(sizes.values()) == 468
+    assert len(_ALL_ROWS) == sum(sizes.values()) == 518
     assert dict(Counter(row[1] for row in _ALL_ROWS)) == {
-        "Bash": 304,
-        "PowerShell": 164,
+        "Bash": 334,
+        "PowerShell": 184,
     }
 
 
@@ -2792,7 +3003,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 35, "REFUSED": 9}, counts
+    assert counts == {"ALLOWED": 34, "REFUSED": 9}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -4869,6 +5080,8 @@ _PREFIX_RUNS: list[tuple[str, str, str]] = [
     ("command options", "Bash", "command " + "-p " * 66_000 + "cd /x"),
     ("PowerShell call operators", "PowerShell", "& " * 100_000 + f"cd {_DRIVE}\\x"),
     ("PowerShell bare parentheses", "PowerShell", "( " * 100_000 + f"cd {_DRIVE}\\x"),
+    ("statements that do nothing", "Bash", "true;" * 40_000 + "cd /x"),
+    ("evals", "Bash", "eval " * 40_000 + "cd /x"),
 ]
 
 
@@ -4958,7 +5171,13 @@ _RULE_PINS: list[tuple[str, str, str, str, str]] = [
     ("Bash", "cd() { :; }", '{"enabled": true}', "shadow", "shadow"),
     ("Bash", "function cd { :; }", '{"enabled": true}', "shadow", "shadow"),
     ("Bash", "alias cd=true", '{"enabled": true}', "shadow", "shadow"),
+    ("Bash", "eval 'cd /x'", '{"enabled": true}', "move", "absolute-cd"),
+    ("Bash", "eval 'cd'", '{"enabled": true}', "move", "bare-cd"),
+    ("PowerShell", "iex 'cd /x'", '{"enabled": true}', "move", "absolute-cd"),
+    ("PowerShell", "'/x' | cd", '{"enabled": true}', "move", "absolute-cd"),
+    ("PowerShell", "ls | cd", '{"enabled": true}', "move", "absolute-cd"),
     ("Bash", "FOO=bar ls", '{"enabled": true}', "assign", "assignment"),
+    ("Bash", "true; A=1 ls", '{"enabled": true}', "assign", "assignment"),
     ("Bash", "export FOO=bar", '{"enabled": true}', "assign", "export"),
     ("Bash", "readonly FOO=bar", '{"enabled": true}', "assign", "export"),
     ("Bash", "declare -x FOO=bar", '{"enabled": true}', "assign", "declare"),
