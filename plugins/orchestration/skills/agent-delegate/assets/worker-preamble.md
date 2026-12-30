@@ -368,8 +368,8 @@ once, and a resume starts from that state.
 - **A compaction is no stop line.** When one happens, Read your brief and checkpoint again, prove the
   last item you finished with a command, then carry on. A coordinator also re-derives the state from
   git (`orchestrate` § 1b).
-- **Run the Close block of your brief**, in its order, without waiting to be asked. A read-only
-  sub-agent that returns text is exempt.
+- **Run the Close block of your brief**, in its order, without waiting to be asked. A worker with
+  no tool that edits or writes a file does its step 1 and returns.
 - **Sessions are the operator's to open.** Never start a successor or peer session yourself (a
   terminal window or a headless run of the agent CLI): propose it, name its prompt and folder, and
   ask first. A sub-agent your brief lets you launch is not one.

@@ -284,7 +284,7 @@ Fill in section 7 of the report. If no documentation was affected, state: "No do
 
 ### Step 8: Learnings Extraction & Changelog
 
-After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close; a sub-agent whose brief sends its lessons to the session that started it runs no `task-learnings` here and drafts as item 4 says).
+After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close; a sub-agent runs no `task-learnings` here and drafts as item 4 says).
 
 Invoke the `task-learnings` skill to:
 

@@ -5,6 +5,7 @@ Only the tests that assert something provable remain: they run a command, parse 
 What each remaining test asserts:
 
 * `test_the_two_close_blocks_agree_step_by_step`: the two close blocks agree step by step
+* `test_the_lines_above_the_steps_agree_and_free_only_a_worker_without_a_writing_tool`: What stands above step 1 (the project's own closing skill, and the close of a worker that has no tool to write a file) reads the same in both copies and holds every phrase of its table, the page that every worker reads frees the same worker, and one word changed in either copy is seen.
 * `test_the_comparison_sees_a_changed_word_and_ignores_wrapping`: The comparison is fired at the real contract block: re-indented and re-wrapped it still agrees, one changed word is the one step reported, and a missing step is reported.
 * `test_the_agreement_check_sees_a_changed_or_missing_no_skill_tool_sentence`: Fired at the sentence for a worker without the Skill tool, planted on the folded steps of the real blocks so that it holds wherever a file wraps its lines: one word of it changed in either copy, or the sentence missing from either copy, is step 2 reported and no other step.
 * `test_a_rewrapped_close_block_still_reads_the_same_and_agrees`: Each block, re-wrapped at three widths, keeps the same folded steps, every phrase of every step (the sentence for a worker without the Skill tool among them) and its agreement with the other block. The planted wrap is real: the narrowest and the widest wrap are different texts, whatever width the file itself is written at, and the narrowest splits the sentence over lines.
@@ -27,6 +28,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _ORCHESTRATE = _REPO_ROOT / "plugins" / "orchestration" / "skills" / "orchestrate"
 _SKILL = _ORCHESTRATE / "SKILL.md"
 _TEMPLATE = _ORCHESTRATE / "references" / "brief-template.md"
+_WORKER_PAGE = _ORCHESTRATE.parent / "agent-delegate" / "assets" / "worker-preamble.md"
 
 _EM = chr(0x2014)
 _SKILL_CLOSE_LEAD = f"**Close {_EM} run in this order, do not wait to be asked.**"
@@ -111,7 +113,37 @@ _STEP_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "then write a short summary for whoever reads it next",
             "bullets, at most 10 lines, plain language, no internal ids",
             "the review's step list and the lessons result in it",
-            "say in plain words that the session may be closed",
+            "whether the session may be closed or waits for a job you name",
+            "when work is left, the line that starts the next session",
+        ),
+    ),
+)
+
+# Who is freed, by the ability and not by one host's name for the tool: Codex calls its own
+# `apply_patch`. The page that every worker reads says it in the same words.
+_NO_WRITING_TOOL = "no tool that edits or writes a file"
+_WORKER_PAGE_CLOSE = f"a worker with {_NO_WRITING_TOOL} does its step 1 and returns"
+
+# What stands above step 1 in both copies (same form as the rows of the steps).
+_LEAD_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "a project's own closing skill takes the place of the five steps, and what it leaves "
+        "out is named",
+        (
+            "**closing skill of the project:** `<its path, or none>`",
+            "with a path, run that skill in place of the five steps",
+            "it leaves out `<which of them, or nothing>`",
+            "your closing message says so",
+        ),
+    ),
+    (
+        "a worker is freed by the tools it was given, whatever its host calls them, and never by "
+        "its task",
+        (
+            f"**{_NO_WRITING_TOOL}, such as edit, write or `apply_patch`?**",
+            "do step 1, then return your result with your lesson drafts and stop",
+            "open neither the review skill nor the lessons skill",
+            "a worker that has such a tool runs all five, also when its task is only to read",
         ),
     ),
 )
@@ -232,6 +264,17 @@ def _steps(block: list[str]) -> list[str]:
     return [" ".join(step.split()) for step in steps]
 
 
+def _lead(block: list[str]) -> str:
+    """What a block says between its heading and step 1, as one line of folded whitespace."""
+    lines: list[str] = []
+    for line in block:
+        if _STEP_START.match(line):
+            return " ".join(" ".join(lines).split())
+        if _SKILL_CLOSE_LEAD not in line:
+            lines.append(line)
+    raise AssertionError("the Close block holds no step")
+
+
 def _close_steps(place: str) -> list[str]:
     if place == _SKILL_PLACE:
         return _steps(_skill_close_block(_read(_SKILL)))
@@ -269,7 +312,7 @@ def _rewrapped(place: str, width: int) -> str:
         prefix = ""
     wrapped = [
         prefix + piece
-        for step in _close_steps(place)
+        for step in (_lead(_close_block(place)), *_close_steps(place))
         for piece in textwrap.wrap(
             step,
             width=width,
@@ -358,6 +401,29 @@ def test_the_two_close_blocks_agree_step_by_step() -> None:
         f"SKILL.md {[skill[n - 1] for n in differing if n <= len(skill)]} "
         f"against the template {[template[n - 1] for n in differing if n <= len(template)]}"
     )
+
+
+def test_the_lines_above_the_steps_agree_and_free_only_a_worker_without_a_writing_tool() -> (
+    None
+):
+    """What stands above step 1 reads the same in both copies and holds every phrase of its table,
+    the page that every worker reads frees the same worker, and one word changed in either copy is
+    seen."""
+    skill = _lead(_close_block(_SKILL_PLACE))
+    template = _lead(_close_block(_TEMPLATE_PLACE))
+    assert skill == template, (
+        f"above step 1: SKILL.md {skill!r} against the template {template!r}"
+    )
+    for claim, phrases in _LEAD_ROWS:
+        missing = _missing(_words(skill), phrases)
+        assert not missing, f"above step 1 nothing states {claim!r}: {missing}"
+    assert _WORKER_PAGE_CLOSE in _words(_read(_WORKER_PAGE)), (
+        "the page that every worker reads frees another worker than the Close block does"
+    )
+    for place in _PLACES:
+        block = _close_block(place)
+        changed = _lead([line.replace("neither", "both") for line in block])
+        assert changed != template, f"{place}: the planted change was not seen"
 
 
 def test_the_comparison_sees_a_changed_word_and_ignores_wrapping() -> None:

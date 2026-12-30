@@ -138,6 +138,12 @@ an agent stopped before it returns loses only the work since.
   confirm your last completed item with a command, then carry on. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
 
 ## Close (run in this order, do not wait to be asked)
+**Closing skill of the project:** `<its path, or none>`. With a path, run that skill in place of the
+five steps; it leaves out `<which of them, or nothing>`, and your closing message says so.
+**No tool that edits or writes a file, such as Edit, Write or `apply_patch`?** Do step 1, then return
+your result with your lesson drafts and stop: open neither the review skill nor the lessons skill. A
+worker that has such a tool runs all five, also when its task is only to read.
+
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
    including "nothing".
 2. Then the completion review: run `lemmi-ai-kit-core:post-task-review` through the Skill tool,
@@ -148,8 +154,9 @@ an agent stopped before it returns loses only the work since.
    its lesson drafts and `Lessons: not run - drafted for <who started you>`. A session runs it.
 4. Save everything into the handoff (the report file or return note your brief names).
 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
-   language, no internal ids, with the review's step list and the lessons result in it, and say
-   in plain words that the session may be closed.
+   language, no internal ids, with the review's step list and the lessons result in it. Say in plain
+   words whether the session may be closed or waits for a job you name, and give, when work is left,
+   the line that starts the next session.
 
 Write the hand-off from your project's `.ai/templates/handoff.md`, keeping its line 1 and its
 headings as they are (in the kit's template, `<!-- handoff-contract: v3 -->`, `## Continue` and
