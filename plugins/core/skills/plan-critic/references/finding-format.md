@@ -109,7 +109,8 @@ Present the document normally, and always end it with this record line, the reco
 
 M counts the findings fixed in the document and K those left open: marked `[UNRESOLVED]`, or a
 `spec-check` or `cite-check` Major shown at the gate unfixed (SKILL.md Steps 2.8 and 2.9); N is M plus K.
-A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three.
+A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three. A Blocker or
+Major that a project's rule lowered is in none of the three and is listed, with both severities, at the top.
 
 A Major left `[UNRESOLVED]` with its justification, or a `spec-check` or `cite-check` Major shown at
 the gate unfixed, does not by itself make the document NOT APPROVED (SKILL.md Steps 2.8, 2.9 and 5).
