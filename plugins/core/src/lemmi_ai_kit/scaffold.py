@@ -85,7 +85,7 @@ from lemmi_ai_kit import (
     team_setup,
     workspace,
 )
-from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
+from lemmi_ai_kit.manifest import PACKS_WITH_CORE, Manifest, SkillEntry, assets_root
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
 from lemmi_ai_kit.team_project import (
     _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
@@ -381,14 +381,22 @@ def _skill_line(entry: SkillEntry) -> str:
 
 
 def render_claude_md(manifest: Manifest) -> str:
-    """Render the supplied catalog with each skill's native plugin namespace.
+    """The kit's `CLAUDE.md`: its index lists the skills of the packs that lie beside this copy, and
+    of the packs that come with Core, from the registry.
 
-    A checkout catalog covers all packs; an installed core payload covers core.
-    Rendering this index never installs or enables any plugin.
+    A checkout holds all packs. An installed Core lies alone, so without the second part the index
+    would leave out the skills of packs that its manifest asks the host to install with it. Rendering
+    this index never installs or enables any plugin.
     """
+    packs = {entry.pack for entry in manifest.skills}.union(PACKS_WITH_CORE)
+    return claude_md_of([e for e in manifest.registry.skills if e.pack in packs])
+
+
+def claude_md_of(skills: Sequence[SkillEntry]) -> str:
+    """The `CLAUDE.md` template with an index of exactly these skills, each under its plugin's name."""
     template = (assets_root() / "templates" / "CLAUDE.md").read_text(encoding="utf-8")
     for placeholder, invocation in _CLAUDE_PLACEHOLDERS.items():
-        lines = [_skill_line(e) for e in manifest.skills if e.invocation == invocation]
+        lines = [_skill_line(e) for e in skills if e.invocation == invocation]
         block = "\n".join(lines) if lines else "- (none)"
         template = template.replace(placeholder, block)
     return template

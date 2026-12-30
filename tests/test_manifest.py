@@ -1,16 +1,21 @@
 """Manifest loading and profile normalization."""
 
+import json
+
 import pytest
 
 from lemmi_ai_kit.manifest import (
     DEFAULT_PROFILES,
+    PACK_PLUGIN_NAMES,
     PACKS,
+    PACKS_WITH_CORE,
     PROFILES,
     ManifestError,
     assets_root,
     load_manifest,
     normalize_profiles,
     pack_for_profile,
+    plugin_root,
     skills_root,
 )
 
@@ -73,6 +78,15 @@ def test_profiles_have_distinct_native_pack_owners() -> None:
     assert len({entry.name for entry in manifest.skills}) == len(manifest.skills)
     with pytest.raises(ManifestError, match="unknown profile"):
         pack_for_profile("unrecognized")
+
+
+def test_the_packs_that_come_with_core_are_those_its_manifest_asks_for() -> None:
+    """The skill index of an installed Core lists the skills of `PACKS_WITH_CORE`; the host installs
+    what `optionalDependencies` names. Two lists of one fact."""
+    path = plugin_root("core") / ".claude-plugin" / "plugin.json"
+    wished = json.loads(path.read_text(encoding="utf-8"))["optionalDependencies"]
+    assert wished
+    assert sorted(PACK_PLUGIN_NAMES[pack] for pack in PACKS_WITH_CORE) == sorted(wished)
 
 
 def test_assets_root_exists() -> None:
