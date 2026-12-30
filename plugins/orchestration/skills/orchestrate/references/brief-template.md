@@ -387,7 +387,10 @@ the brief: apply each one to the brief you are about to send.
   their findings cited one ambiguously, and two drafters gave one question two ids (G6 and G-04),
   which an integration step had to fold into the overview's Q- ids by rewriting every reference.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
-  in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
+  in its brief. Hand out no Q-, D- or CH- id of the spec in advance, since a number that was free when
+  the brief was written can be taken when the worker writes: whoever writes the row reads the next
+  free one from the file in that same run
+  ([12k](../../parallel-session-safety/references/shared-index-protocol.md)). Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
 - **Give workers who share a verdict table the rule for counting each verdict, not just its label.** Two
   analysts marked layers as stays, changes or goes; one counted members added in a new layer as a

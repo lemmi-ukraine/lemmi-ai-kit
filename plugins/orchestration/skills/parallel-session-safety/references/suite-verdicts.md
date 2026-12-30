@@ -23,6 +23,10 @@ tree can stand still and the verdict can still be wrong.
   mutation loop. If such a process still runs after 30 minutes (starting value, uncalibrated),
   start no rerun, report the verdict UNKNOWN with the list of those processes, and stop waiting.
   Otherwise report both runs: the void one with its cause, and the rerun.
+- **A port is taken only when something listens on it.** Ask for listeners alone (`ss -ltn`,
+  `lsof -nP -iTCP:<port> -sTCP:LISTEN`, or on Windows the `LISTENING` rows of `netstat -ano`): a
+  closed connection stays in the full list for a while after any use, so a search for the bare number
+  calls a free port taken, and the suite is put off for nothing.
 - **Cap the concurrent gate runs.** Starting value, uncalibrated: one gate run on the machine at a
   time. Run gates between waves of workers, not inside one, because a wave of verifiers and a suite
   compete for the same processes. Memory limits every heavy lane, a gate run included:
