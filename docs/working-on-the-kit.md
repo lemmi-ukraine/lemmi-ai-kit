@@ -479,11 +479,13 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   both causes.
 - A new scan that reuses another scan's file list inherits its exclusions: read the enumerator's
   docstring and exclusion list against the new check's claim, plant the known positive in an
-  excluded tree too, and state the surface as a number the test asserts. A set taken from a
-  hand-kept list is checked against an instrument of another origin, never against the list.
+  excluded tree too, and have the test hold the number of files read against a floor. A set taken from a
+  hand-kept list is checked against an instrument of another origin, never against the list. What a
+  checker prints of its own reach is in `fixture-design.md` (`post-task-review`), section 4.
 - Before widening a scan, measure every file it will read and derive both counts; exempt a file by
   name with a reason and a test that it still holds what it was exempted for, since a whole-file
-  exemption hides every later hit in it, and put an open threshold to the person at the gate.
+  exemption hides every later hit in it (the same section: print what it hides today), and put an open
+  threshold to the person at the gate.
 - A test that ties a sentence to a config value holds the design rule behind the sentence, not
   today's value: read the next planned change to that config in the spec or the roadmap, and plant
   it once to see the test still pass. Comparing every CI cell's Python with `.python-version` would
