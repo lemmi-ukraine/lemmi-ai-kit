@@ -124,6 +124,14 @@ claims stands.
   ends, and list them all for the reader: a fix changes only the copies its finding names, and one it
   does not name keeps the old order (observed once: a rule written out in five places differed again
   for each of three readers in a row).
+- **The changed document against itself.** A search for old words cannot find two places of one text that
+  disagree. The reader lays seven pairs side by side: a task and its owner, wherever both are named; a
+  title and the text under it; a count and the list it counts; a label and the sentence beside it; a term
+  and the place that explains it; the next step and the drawing or plan that shows it; a summary and what
+  it sums up. In one count at least ten of 26 faults had come in with fixes, on pages that had
+  each been read and found right.
+- **A list of what a script changed comes from the script or from a diff,** never from memory: of 17
+  objections to one such change 15 were gaps in the list that somebody had written by hand.
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
   search, put it into the brief and have the reader check each one (observed once: two fixes each reached
   only one of two twin functions, and both Blockers of that build came from fix rounds). When a git call
