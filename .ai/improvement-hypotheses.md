@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a log analysis says what the loudest warning is, joined pairs are read before a match rate is trusted, and a pointer into a flow document names document and row
+- **Category:** Quality
+- **Hypothesis:** By asking for the document and the row in every pointer, and by saying in the template that the tables hold the facts and that a passing scenario without a test says `untested:`, we expect the flow documents written on the new build to be read without a guess, because a bare number leads to a wrong row that exists: 32 of 51 invariant numbers of one team's flow documents stand in more than one of them. On record before the change: 18 of 20 pointers drawn by lot from two services named their document or stood in it, 2 did not; none of the 5 diagrams that were read held a fact alone; how many passing scenarios have no test nobody has counted.
+- **Signal:** The look back over sessions due by 2027-01-22, or the second flow document written on the new build if that comes later: 20 pointers written after the change, drawn by lot, each with or without its document and its row; each diagram of the two documents held against their tables; and each passing scenario of theirs whose evidence names no test, with or without `untested:`. Read by the session that runs that look back. Refuted by two pointers of the 20 without their document, by one fact that stands in a diagram alone, or by one passing scenario without a test that does not say so; confirmed by none of these in two documents; otherwise inconclusive.
+- **Risk:** The rows grow longer and nobody reads them, or `untested:` stands where a test exists; how many of the rows marked so have a test after all stands in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a log analysis says what the loudest warning is, joined pairs are read before a match rate is trusted, and a pointer into a flow document names document and row
+
 ### [SKILL-MODIFIED] the closing review asks for the project's own conventions, and one page says where a project's exceptions from the kit stand
 - **Category:** Quality
 - **Hypothesis:** By asking the closing review for the conventions that the project has written down, in place of a list that came from one Python service, we expect no closing review of work in a project without Python to hold a finding on file layout, exception classes or a logger that no written rule of that project and no code around the change supports, because the list was the only place that asked for such a finding. On record before the change: none in the last ten closing reviews of one team's work outside Python, and one in three trial sessions (the level of a log call); on the new text none in four.
