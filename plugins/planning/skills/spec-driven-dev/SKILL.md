@@ -492,8 +492,8 @@ Before presenting a spec for approval, verify:
   uncertainty" ("Target: <10s based on the provider's documented speed; verify in impl"), not a
   fabricated hard SLA. Reserve hard SLAs for measured or contractual behavior.
 - **Strategy-boundary safety nets**: when two implementations of one protocol have intentionally
-  different fault-tolerance, document the deviation in BOTH module docstrings AND the spec section
-  (cross-ref the spec ID) so reviewers don't "fix" the asymmetry as drift.
+  different fault-tolerance, name the difference in words in BOTH module docstrings AND in the spec
+  section, which alone holds the reference, so reviewers don't "fix" the asymmetry as drift.
 - **Multi-file mechanical edits**: prefer numbered-plan + parallel executor agents (exact insert
   texts, file allowlists, machine-checkable self-checks) + an orchestrator diff pass over one long
   sequential pass (identical text in many files: one script asserting one hit per file instead).

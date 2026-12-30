@@ -38,7 +38,8 @@ uv run pytest tests/
 - A second hand-off of one task on one day is `<YYYY-MM-DD>-<slug>--<part>.md` (`<part>` one short
   word or number), so two notes never collide.
 - Ids such as `T3`, `AC-07` or `Q2` stay bare inside the task's own documents and are written
-  `<slug>#T3` anywhere else, because every task numbers its own.
+  `<slug>#T3` anywhere else, because every task numbers its own. None goes into committed code, a comment or a
+  test title, unless a project rule keeps them there: the plan is deleted and the pointer stays.
 
 ### AI provider knowledge
 
