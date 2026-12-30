@@ -15,14 +15,16 @@ description: |
 
 # Python Convention Examples — Python Backend
 
-This skill provides **code examples** for the conventions defined in AGENTS.md.
-For the rules themselves, see AGENTS.md § Conventions.
+**Code examples** for the conventions that AGENTS.md § Conventions defines; the rules themselves stand there.
 
 ## When This Skill Activates
 
-- Writing or editing any Python file under `backend/`
-- Adding new classes, enums, models, services, or routes
+- Writing or editing any Python file under `backend/`, a new class, enum, model, service or route too
 - Reviewing code for convention compliance
+
+**Read [references/coding-patterns.md](references/coding-patterns.md) too, before you write or review one of
+these:** a migration (on a table in use: `lock_timeout` first), an optional database read, work nobody awaits, a
+socket, a timeout or health check, a route or its schema, a provider's error, a value tested against an enum.
 
 ## File Organization Examples
 
@@ -427,8 +429,8 @@ result = repository.get_by_id(id)  # sync in async context
 ### Async Task Lifecycle & Concurrency
 
 Fire-and-forget awaiting, `BackgroundTaskRegistry` vs raw `create_task`, self-guarding task
-bodies, idempotency-flag placement, lock-reentrancy in callbacks, `asyncio.Event` as a gate,
-and `ContextVar` mutable defaults:
+bodies (the failure of work nobody awaits is stored, its loading steps too), idempotency-flag placement,
+lock-reentrancy in callbacks, `asyncio.Event` as a gate, and `ContextVar` mutable defaults:
 [references/coding-patterns.md § Async Task Lifecycle](references/coding-patterns.md#async-task-lifecycle--concurrency).
 
 ## Settings Examples
@@ -460,10 +462,10 @@ each call site.
 
 ## Linting Scope
 
-Pass `ruff check --fix` / `ruff format` the EXACT files you edited (e.g. `git status --short | … | xargs`),
-never a parent directory — directory-scoped autofix silently reformats unrelated, pre-existing files
-in that tree and folds them into your changeset. At review time, `git status` every change and revert
-edits to files outside the task's scope.
+Run `ruff check --fix` / `ruff format` in the version the project pins (`uv run`; a one-off runner's newest
+one gave 74 findings of a rule that one project had dropped) on the EXACT files you edited, never on a parent
+directory: that silently reformats unrelated files and folds them into your changeset. At review time,
+`git status` every change and revert edits to files outside the task's scope.
 
 **The verdict depends on the scope you pass**: the project's lint command (AGENTS.md § Commands)
 can exit 0 over its own scope while a wider scope exits 1 on pre-existing violations. Always
@@ -481,9 +483,8 @@ destined for logs must be truncated and non-printable-stripped at the receive si
 
 In `app/schemas/` and `app/constants/`, log with stdlib `logging.getLogger(__name__)`, **never**
 `log_event` — `app/core/__init__.py:18` re-exports the whole core package, so one such import pulls
-`numpy` into a leaf module. `backend/app/schemas/` has **zero** `app.*` imports today; keep it that
-way. Mechanism, the grep, and the detector:
-[references/coding-patterns.md](references/coding-patterns.md).
+`numpy` into a leaf module. `backend/app/schemas/` has **zero** `app.*` imports today; keep it that way.
+Mechanism, the grep, and the detector: [references/coding-patterns.md](references/coding-patterns.md).
 
 ## Call-Site and Serialization Traps
 
@@ -491,8 +492,8 @@ Two defect classes a reviewer reading one function cannot see, plus one serializ
 a function that grows a parameter its only caller never passes is dead code with a passing
 gate (`if <new_param> is not None:` is a review flag); a validator that gains a check can start
 failing its own caller's in-progress state; and never build YAML/JSON/TOML by f-string
-interpolation — use `json.dumps(value)`, whose escapes are valid in both. Mechanisms, measured
-instances, and the fixture corollary: [references/coding-patterns.md](references/coding-patterns.md).
+interpolation — use `json.dumps(value)`, whose escapes are valid in both. Mechanisms and measured
+instances: [references/coding-patterns.md](references/coding-patterns.md).
 
 ## Shared Helpers
 

@@ -1,8 +1,26 @@
 # Coding Patterns Reference — Python Backend
 
-Detailed implementation patterns for error handling, HTTP clients, dependency injection,
-authentication, and feature decorators. Read this file when implementing services that
-involve cross-feature communication, external API calls, route boilerplate reduction, or a published default or an empty return.
+Implementation patterns with their reasons. Find your work in the table and read that section, not the
+whole page.
+
+| You write or review | Section |
+|---|---|
+| a migration on a table in use | Migrations on a Table in Use |
+| work that nobody awaits, a lock, an event, a context variable | Async Task Lifecycle & Concurrency |
+| a WebSocket or a stream, or a place that only so many clients can hold | Sockets and Limited Places |
+| a timeout, a deadline, a health check | Timeouts That Must Bound a Response |
+| a route, a response model, a status code | Published Interfaces; Feature Route Decorators; A published default and an empty return |
+| who the caller is | Auth Token Flow |
+| your own exceptions, or a provider's error | Error Handling Architecture |
+| a client of another service, a side effect in another feature | HTTP Client Architecture; Data Modifier Pattern; Service Dependency Injection |
+| an optional database read | Catching an optional database read's failure |
+| work over many bytes on a hot path | Hot Paths |
+| a log line with a client's text | Client Free Text at Logging Boundaries |
+| an import in a schema or constants module | Leaf Packages |
+| a new parameter, a check that its own caller runs | New Parameters, and Validators |
+| a Pydantic validator that reads `Any` | Narrowing `Any` |
+| YAML, JSON or TOML from code | Never Build YAML/JSON/TOML |
+| a regex over lines, a path in a foreign folder, a value tested against an enum | Standard-library traps |
 
 ## Error Handling Architecture
 
@@ -31,6 +49,14 @@ except YourFeatureServiceError as e:
 
 **HTTPException is only acceptable** for non-standard status codes: 422, 410, 429, 500.
 
+**Sort a provider's error by its class and by the broad type it sends first; a code only narrows that.**
+A code you do not know falls back to the broad type and is logged, never into "try again": one large
+provider raises the same class for too many requests and for an empty balance, and only the broad type
+or the code tells them apart (its page on error codes, read 2026-12-30). Treat the list of codes as open:
+in one project an exhausted balance came back under a new code within two months, with no new library
+version, so a branch and an alert on the old code would have stayed quiet. Keep the exact error of each
+outage as a case in the test of the code that sorts errors.
+
 ## Feature Route Decorators
 
 Each feature should have a decorator in `api/decorators.py` that eliminates boilerplate:
@@ -54,6 +80,17 @@ async def get_resource(
 
 **Reference implementation:** `backend/app/features/<feature>/api/decorators.py` in any
 feature that has adopted the pattern.
+
+## Published Interfaces
+
+- **Compare the generated schema before and after a change to routes or models:** save `app.openapi()`
+  at the base and at your tip and compare the two part by part. In one project a second class of the
+  same name had renamed a published schema: four reviewers could only suspect it, the comparison
+  showed it. A schema file that somebody exported by hand stands for neither side; one lacked 5 of 42
+  operations.
+- **Choose a status by what the client does with it:** one that it may send again, one that its user can
+  correct, one that is final. Before you change the status of a success, read how the client handles
+  it, in its own repository: one page broke because a success came back under another number.
 
 ## HTTP Client Architecture
 
@@ -383,6 +420,20 @@ async def _run() -> None:
     except Exception:
         logger.exception("background task failed")
 
+# Where somebody looks for the outcome later, a log line is not enough: the state is stored BEFORE the first
+# step that can fail, and the guard spans every step, the loading and both marks too. Else a run that died
+# early leaves no row, and whoever reads the table sees "never asked for" instead of "failed".
+# A cancelled or killed task writes nothing: read a row that stays "running" past its time as failed.
+async def _export(export_id: UUID) -> None:
+    try:
+        await exports.mark(export_id, "running")
+        rows = await load_rows(export_id)      # BAD above the `try`: its failure would be stored nowhere
+        await upload(rows)
+        await exports.mark(export_id, "done")
+    except Exception:
+        logger.exception("export failed", extra={"export_id": str(export_id)})
+        await exports.mark(export_id, "failed")
+
 # Set a one-time/idempotency flag right AFTER the committing step, before any fallible awaited tail —
 # else a mid-sequence raise leaves the action half-applied AND repeatable (e.g. a replayed "Continue").
 timer.extend(...); self._extension_used = True
@@ -403,6 +454,33 @@ if self._shutdown_state is ShutdownState.SHUTTING_DOWN:
 # leaks across every context that never calls .set().
 ai_meta: ContextVar[dict | None] = ContextVar("ai_meta", default=None)
 ```
+
+## Sockets and Limited Places
+
+- **A disconnect alone frees no limited place** (a stream slot, a session per user), because the
+  platform may never deliver it. Give each place a bound of its own: the newest connection replaces the
+  oldest, a short life, or a sweep. In one project 47 of 73 reconnects were refused, because each
+  stream held its place to the end of its life; no local run shows it.
+
+## Migrations on a Table in Use (PostgreSQL, Alembic)
+
+A statement that changes a table waits for its lock without an end by default (`lock_timeout` is 0:
+PostgreSQL's documentation, read 2026-12-30). So the migration bounds the wait first, whatever it does
+about the size of the table:
+
+```python
+def upgrade() -> None:
+    op.execute("SET LOCAL lock_timeout = '3s'")   # for this transaction only
+    op.add_column("orders", sa.Column("note", sa.Text(), nullable=True))
+```
+
+- Inside a transaction, reaching the limit ends the migration with an error and leaves the table as it
+  was; the deploy runs it again. Try that once: hold `LOCK TABLE orders IN ACCESS EXCLUSIVE MODE` in a
+  second session and see the upgrade give up after the limit.
+- Outside a transaction (`op.get_context().autocommit_block()`) `SET LOCAL` has no effect beyond a
+  warning: write `SET` there and `RESET` after it. The block also commits what came before it, so a
+  statement after it needs its own `SET LOCAL`. A concurrent index build that fails leaves an invalid
+  index: drop it before the next run.
 
 ## Narrowing `Any` in a Pydantic before-validator
 
@@ -482,11 +560,13 @@ In `app/schemas/` and `app/constants/`, log with stdlib `logging.getLogger(__nam
 `app/core/__init__.py` eagerly re-exports the whole core package, so importing
 anything under `app.core.*` transitively pulls the whole AI client chain and `numpy`;
 one log line in a leaf schema module would have coupled a leaf schema to the
-heaviest package in the tree. `git grep "from app\.|import app\." -- backend/app/schemas/` returns
+heaviest package in the tree. `git grep -nE "from app\.|import app\." -- backend/app/schemas/` returns
 **zero hits** today — a property worth preserving, so run it before adding the first such import.
 Precedent: a leaf constants module's enum parser (stdlib logger). Rule, not gate — numpy is a
 real dep so it resolves in Docker and CI; only `python -c "import app.schemas.<mod>"` in a venv
-missing a transitive dep exposes it.
+missing a transitive dep exposes it. The grep misses a relative import (`from ..helpers`) and does not
+say what a helper pulls in. A fresh process does, and has to print `[]`:
+`python -c "import sys, app.schemas.<mod>; print([m for m in sys.modules if m.startswith('app.core')])"`.
 
 ## Catching an optional database read's failure does not restore the caller's transaction
 
@@ -530,8 +610,12 @@ succeeds, not merely that `applied is False`.
   logged and swallowed, and an optional read that fails (the section above) reports that it did
   not apply (`applied=False`), which is true.
 
-## Two standard-library traps
+## Standard-library traps
 
+- **`value in SomeEnum` raises `TypeError` on Python 3.11 for a plain string,** a member's value too, and
+  answers True or False from 3.12 (run on 3.11.15 and 3.12.13), so a suite on the newer version cannot show
+  it. Hold a stored or outside value against a fixed set: `VALUES = frozenset(m.value for m in SomeEnum)`,
+  after a check that it is a string.
 - **A multiline regex ending in `\s*$` eats the newline** and the blank line after it, gluing the next
   line on: one substitution joined 11 headings and the file's checker then parsed 1 of 12 findings.
   For the end of one line write `[ \t]*$`, and run the file's own checker on the result.
