@@ -203,7 +203,7 @@ copy the template and fill each `<…>`; leave out a part that has nothing to sa
   history, plans and praise.
 - Diagrams and tables: `references/human-docs.md` in the `post-task-review` skill, "How: diagrams and tables", one question each and a dozen nodes at
   most. The header's `As of` is the date it asks for above a diagram; write no second one. Say in your report that nobody has seen
-  the drawing rendered.
+  the drawing rendered, unless somebody has.
 
 ### A decision
 
