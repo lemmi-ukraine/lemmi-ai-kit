@@ -7041,6 +7041,9 @@ _LAST_LINE = "write the verdict as the last line, at the start of a line"
         ["verdict: open - the hook runs twice"],
         ["**Verdict**: open - the hook runs twice"],
         ["__Waiting for__: Bo"],
+        ["`Verdict`: open - the hook runs twice"],
+        ["**Verdict** : open - the hook runs twice"],
+        ["1) Verdict: open - the hook runs twice"],
     ],
     ids=[
         "indented-open",
@@ -7057,14 +7060,17 @@ _LAST_LINE = "write the verdict as the last line, at the start of a line"
         "small-letters-open",
         "bold-word-open",
         "bold-word-waiting",
+        "code-word-open",
+        "space-before-colon-open",
+        "bracket-number-open",
     ],
 )
 def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
     tmp_path: Path, later: list[str]
 ) -> None:
     """A later verdict that does not start at the margin, that a block or an unclosed comment
-    holds, or that stands behind Markdown signs or in small letters may be the reader's last word: the pass above it does not count, and the line says
-    where to write the verdict."""
+    holds, or that stands behind Markdown signs or in small letters may be the reader's last
+    word: the pass above it does not count, and the line says where to write the verdict."""
     root = _hook_change(tmp_path)
     _report(root, "The hook read.", "Verdict: pass", *later, age=100)
     reader, last = _reader(_finished(root))
