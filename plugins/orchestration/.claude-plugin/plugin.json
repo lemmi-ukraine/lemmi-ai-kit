@@ -24,6 +24,7 @@
   "skills": [
     "./skills/"
   ],
+  "hooks": "./hooks/claude-code-hooks.json",
   "dependencies": [
     {
       "name": "lemmi-ai-kit-core",

@@ -87,6 +87,8 @@ def test_copied_native_payloads_have_only_their_declared_skills(
         allowed_roots = {".claude-plugin", ".codex-plugin", "README.md", "skills"}
         if pack == "core":
             allowed_roots.update({"src", "hooks", ".mcp.json", "vendor"})
+        if pack == "orchestration":
+            allowed_roots.add("hooks")
         assert {path.name for path in copied.iterdir()} == allowed_roots
 
         broken_links = _broken_payload_links(copied)

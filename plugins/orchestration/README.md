@@ -42,3 +42,47 @@ skill audit also exits 2 when it found no skill folder under `--skills-dir` (it 
 measure), unless a finding at the threshold has already made it exit 1. A checkout of the kit can run the same
 subcommands from its repository root. Installing a plugin does not install a Python package into
 the consumer's environment. Never assume the current plugin root contains core's `src/`.
+
+## The launch gate
+
+The pack registers one hook, `gate_agent_launch`, in Claude Code only and off by default. In a project
+that switches it on, it refuses the first start of a helper or a workflow until the session has loaded
+the skills that the project names, such as `orchestrate`, so that the brief, the model and the size of
+the wave come from the page and not from memory. In the saved sessions of one project over eleven days,
+119 of 175 that started a helper had loaded none of the two skills on handing out work by then.
+
+The switch is `.ai/agent-launch-hook.json`, in the folder the session started in or the nearest folder
+above it that holds the file. It is read at every call:
+
+```json
+{"enabled": true, "skills": ["orchestrate"]}
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `enabled` | `true` switches the hook on | `false` |
+| `skills` | The skills to load first; the plugin's name in front may stand there and is not compared | none |
+| `ask_before_workflow` | `true` also puts each start of a workflow to you, because one can start many helpers at once; in a headless run, where nobody can answer, it is refused | `false` |
+
+- **A skill counts once it was called** in the session or you typed its name as a command, also when the helper
+  stands in the same message. The call counts and not its result, so a name that is not installed holds helpers
+  back only until the first try.
+- **After two refusals a start goes through,** loaded or not, with one line in the log below: a session without the
+  Skill tool, such as a headless one with a short list of tools, could never load a skill. The refusal tells it to
+  read the skill's page by its path. Helpers started in one message are refused together, and each of these counts.
+- **In doubt the call goes on.** When the hook cannot read the call or the session's record, it refuses
+  nothing and writes one line, without a word of the call, to `.ai/tmp/hooks.log` beside the switch file, if
+  that folder is there. A switch file it cannot use, and a fault of its own, come as a message to you.
+  Without `uv`, or with one too old, the gate does nothing and says nothing; Core's `hook-check` shows that.
+- **Which project.** Unlike Core's hooks it reads no team map. For a service whose team files stand in a
+  repository beside it, and not in a folder above, put the switch file into the service.
+- **Where it was seen to work:** see the table. In an editor's chat panel it is unknown whether a
+  refusal holds. After switching it on, start one helper there and look for the refusal.
+
+| Claude Code, headless | Claude Code in an editor's chat panel | Codex |
+|---|---|---|
+| verified 2026-12-31, 2.1.358: in three of three sessions the first start was refused, the session loaded the skill and the same start then went through | unknown | not registered |
+
+Core's `hook-check` command does not try this hook, because it starts the hooks of its own plugin only. The
+hook starts through `uv` with Core's launcher, so where that command confirms Core's hooks, the runner works
+for this one too.
