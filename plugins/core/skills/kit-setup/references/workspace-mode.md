@@ -988,6 +988,18 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   trim would take; the table in the map file still holds every fact, and a block the team deletes is
   written again by the next `--write`. One name per service, and step 5's size check, bound the
   pointer's cost.
+- **Claude Code, a service's own skills** ("Extend Claude with skills",
+  <https://code.claude.com/docs/en/skills>, read on 2026-12-30): "Skills in a `.claude/skills/`
+  directory below where you started don't load at startup. They load the first time Claude reads or
+  edits a file in that subdirectory and stay available for the rest of the session." With the sandbox
+  on they do not load that way at all. So a session in the workspace folder plans a service's change
+  before it has seen that service's skills: name them by path in the brief (the `Skills:` line of the
+  brief template's Service section), or load them with `/add-dir <service folder>`.
+- **Codex, a service's own skills** ("Build skills", <https://learn.chatgpt.com/docs/build-skills>,
+  read on 2026-12-30): "Codex scans `.agents/skills` in every directory from your current working
+  directory up to the repository root." It names no folder below the one you start in, and no
+  `.claude/skills`; the Claude Code page names no `.agents/skills`. A service that keeps its skills in
+  one of the two folders gives the other host their paths.
 - **Codex** ("Custom instructions with AGENTS.md",
   <https://learn.chatgpt.com/docs/agent-configuration/agents-md>): "Starting at the project root
   (typically the Git root), Codex walks down to your current working directory." and "If Codex

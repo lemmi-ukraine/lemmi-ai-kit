@@ -84,6 +84,7 @@ where you can run the kit's commands; the row is the copy you can always read.
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
 - Team-map lookup: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
+- Skills: <the paths of the repository's own skills that fit this work, or `none`; `git -C '<repository folder>' ls-tree -r --name-only <commit> -- .claude/skills .agents/skills` lists them at the spec revision> (read them before your first edit: a session that started above the repository has not loaded them)
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
 - Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
 - Write scope: <path>, <path>, <path> (scratch) <every path starts with the service as `Repository` names it; one is the scratch folder>
