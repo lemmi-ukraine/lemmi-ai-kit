@@ -423,6 +423,13 @@ After a commit, list what it holds, `git diff-tree --no-commit-id --name-only -r
 compare the list with the declared set: 12m's checks compare trees and the content of your paths,
 and neither lists the paths the commit holds.
 
+Then read its subject back, in a later call and by the commit's id, `git log -1 --format=%s <commit>`: a
+shell can change a message on its way in, and one commit of a shared checkout ended up with a single sign for
+its subject. Its repair with `git commit --amend` rewrote a peer's commit, which had landed on top meanwhile.
+So amend with `git commit --amend --only -F <file>`, which without a path leaves out what somebody staged since,
+and only while `git rev-parse HEAD` still gives your commit; else leave it and tell the operator. With the
+message in a file no shell reads it.
+
 12m's private-index recipe builds HEAD plus your paths. A layer whose base is another commit, built
 from the working tree's files, undoes the base's own edits in every declared file that differs
 between HEAD and the base, in a well-formed commit that nothing flags unless a gate reads those
