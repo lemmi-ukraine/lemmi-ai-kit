@@ -460,7 +460,7 @@ Five rules follow.
   losses in the same window: a truncating in-place write on a full disk permanently destroyed 20
   lines of *another* session's uncommitted edit, and a deliverable vanished when a merge moved HEAD
   while its backup was three edits stale. So for any shared `.ai/` data file you are about to drain,
-  rewrite, or bulk-edit: **commit it as it stands first, in its own commit** — that commit, the
+  rewrite, or bulk-edit: **commit it as it stands first, in its own commit** (ask for it when the run starts) — that commit, the
   restore point, is the backup. In a repository that people outside the team can read, the lessons
   (`.ai/learnings.md`, `.ai/learnings/`) are committed on a local branch that is never pushed
   (`/lemmi-ai-kit-learning:learning-consolidator`, Phase 5). An uncommitted backup is not a backup, so work that exists only

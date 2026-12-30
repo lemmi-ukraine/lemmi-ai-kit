@@ -277,6 +277,12 @@ as the place to copy it back from.
 `- Before shell work read .ai/host-rules.md: it says what a command does differently on our computers.` Where this computer needs them add, on a yes, `- Start Python with -X utf8: here it writes another encoding into a pipe.`
 (a script file that prints `sys.stdout.encoding`, run through `| cat`, names no `utf-8`) and `- Write a script to a file and run it by its path: the shell here changes quotes on the way.` (Windows). Step 6 counts their bytes.
 
+**Two standing answers.** Ask once, together: may a session that closes a task commit the records it wrote (lessons, changelog,
+predictions, task files) without asking each time, and may an AI tool stand as co-author? Advise no to the first where
+outsiders read the repository or a commit deploys. Write only a yes, as a line of the `project-rules` block that names what it lifts:
+`- A closing session commits the lessons, ledger entries and task files it wrote, by path: this is the request that a commit needs. Code, a push and a plan nobody approved still wait.`
+or `- A commit may name an AI tool as co-author: this lifts the line against it.`
+
 When Step 1 established only some of its commands, the `commands` block lists those and
 keeps one `TODO(project):` line for each of the others (dependency sync, lint, format,
 type-check, test, run): `TODO(project): lint not found`, or, for a candidate Step 1

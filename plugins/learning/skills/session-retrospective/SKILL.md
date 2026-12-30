@@ -42,7 +42,7 @@ Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 d
 Check the newest `.ai/retrospectives/*.md` date in the kit project (for a service a team map lists, with no `.ai/` of its own, or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`, its team project). If it is **<7 days old** AND the user did not
 explicitly ask for a retrospective, report "last retrospective is {date} ({N} days ago) —
 fresh; skipping" and stop (offer to run anyway). This keeps the proactive-run permission
-(AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs, and with that user present the run asks now, in one yes-or-no question naming the branch and the files (`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, its file in `.ai/learnings/`), whether it may commit them on that branch: `--check durability` passes only after that commit.
+(AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs, and with that user present the run asks now, in one yes-or-no question naming the branch and the files (`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, its file in `.ai/learnings/`), whether it may commit them on that branch (no question where a line under Project rules lets a closing session commit its records): `--check durability` passes only after that commit.
 
 **Event-trigger exception to the 7-day floor.** The calendar guard is blind to a bad window: in
 2026-08-01→07 the damage landed on days 1–3 (≥20 workers dead on usage limits, a worktree removed

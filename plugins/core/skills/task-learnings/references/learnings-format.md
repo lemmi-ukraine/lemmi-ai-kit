@@ -62,7 +62,10 @@ drains empty it; no session writes to it any more.
   commit holds, as a backup decision, whether or not the line of SKILL.md's Step 5, item 4, is due:
   the `### [` headings that `git diff HEAD` adds in the store's files, and all of those in store files
   git does not track. Put the strict rate, lessons with a home in a commit, beside any capture rate
-  that counts the working copy.
+  that counts the working copy. Where a line under Project rules lets a closing session commit its
+  records, commit them instead: this session's own files by path, after the
+  [look at what is staged](../../commit-message/SKILL.md#look-at-what-is-staged), never code, never a
+  push, and no plan or spec that nobody has approved.
 
 ## Entry Structure
 
