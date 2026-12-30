@@ -306,7 +306,8 @@ undecided, and a declined finding keeps its row and its reason (`references/find
 not-reviewed sections is a finished review, not a failed one.
 
 A report that also cites lines (`path:line`, `<commit>:path:line`) gets one more check once it is written: run
-`cite-check` over it with `--at` the HEAD SHA the report records. Before step 7, fix each finding, and
+`cite-check` over it with `--at` the HEAD SHA the report records, and with `--quotes` when the report quotes the
+lines it cites, so that a quote with a changed word is a finding too. Before step 7, fix each finding, and
 settle each citation it lists as not checked: remove the reason it prints and run it again (in a
 shallow clone, `git fetch --unshallow`; the one commit alone is not enough), read the cited line by
 hand, or say in the report's "not reviewed" section that the citation stays unchecked and why. Never

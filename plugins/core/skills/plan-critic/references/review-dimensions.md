@@ -373,8 +373,8 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   abbreviated path reads as resolved to a person and as missing to the checker. A plain citation
   resolves at the working tree and passes when that line exists there:
   cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
-  plain citation is at that commit, and pin a second tree's citations in a checking copy (a tree
-  with a root of its own gets a run of its own, SKILL.md Step 2.9). An untracked spec file is
+  plain citation is at that commit, and name a second tree with `--tree`, its name in front of each
+  path (SKILL.md Step 2.9). It compares the words of a quote only with `--quotes`. An untracked spec file is
   cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
   `--tasks` in its own work folder. `--tasks` copies each cited line into its file, so a plan about
   text that must not spread (a privacy scrub) cites those lines in prose and says which ones the

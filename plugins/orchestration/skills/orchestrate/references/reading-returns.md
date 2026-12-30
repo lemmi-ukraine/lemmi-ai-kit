@@ -101,6 +101,11 @@ status-line and verifier-stage rules were caught by the reader before they cost 
   follows its old text in the file, or apply it to a copy and read the changed line whole: a new text
   that runs past the end of its old text doubles the words that follow, and a once-only check cannot
   see it.
+- Check a worker's quotes by command, in its return and once more in the text that goes out:
+  `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check "<return file>" --quotes --project "${KIT_PROJECT_ROOT}"`,
+  with `--texts "<folder>"` for quotes of saved pages or sessions. Judge the sentence beside a quote
+  apart from the quote: true words can stand beside a conclusion they do not carry. Many misses at
+  once are first a doubt about the command: try it on a quote you have seen in its source yourself.
 - When several shipped texts describe one feature, build the evidence transcript from the list of
   claims they will make (each sentence that states an output, an exit or a refusal gets a run), give
   each fix round its own reviewer, and run one cold read across all the texts that compares their

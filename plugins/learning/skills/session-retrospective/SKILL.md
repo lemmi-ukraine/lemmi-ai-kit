@@ -361,11 +361,11 @@ Both 2026-08-01 misses surfaced that way.
 
 Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 
-1. **Existence** — every quote you are about to put in the report must be grep-verifiable in the
-   corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
-   `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
-   `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote. A digest can prove that something was said to the user, never its absence: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
+1. **Existence** — every finding must cite a session id present in `aggregate.json`, and every quote must stand in that
+   session's text or its sub-agents' (`sub/<id>/`). Write no checker of your own: give each quote its id, eight characters or more, in the same sentence, and run
+   `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check "<draft-path>" --quotes --texts ".ai/tmp/retro/sessions" --project "<absolute project root>"`.
+   Drop the finding behind a `changed-quote` line (a sub-agent may have paraphrased or hallucinated it), unless it quotes a file or your own words: then cite the file as `path:line`, or take the marks away. Exit 2, and each quote in the line `not judged, no source in its sentence`, is not checked, never clean: give it its id. Count
+   the sessions behind each finding in one scripted pass too, never one agent per quote. A digest can prove that something was said to the user, never its absence: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names

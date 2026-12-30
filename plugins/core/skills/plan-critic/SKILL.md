@@ -257,19 +257,15 @@ A path in a table cell with "(line N)" in the prose is a form the check does not
 form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
 check does read, the form is counted nowhere and the run can pass, exit 0. Resolve such a citation by hand.
 
+Add `--quotes` when the document quotes what it cites: a quote whose words its cited lines do not hold is then a
+finding too. Its relative links and the headings they name are a run of their own, the same command with `--links` in
+place of `--tasks` and its file.
+
 **A document that cites several trees, each with a root of its own** (the repositories of a multi-service spec, a
-plan comparing a source with this project). When every service's folder stands at the commit the document means, one
-run from the workspace root reads `<service>/<path>:<line>`. Otherwise write each path from its own tree's root and run
-the check once per tree's root, with `--project <its root>`, the document and the `--tasks` file given by absolute
-path (a relative one is read from `--project`: three runs of one review stopped with exit 2), each run with its own
-`--at`, if any, and its own `--tasks` file (the tree's name in it) when it writes one. Judge each citation, its reading
-task included, only in the run of the tree it means: an error there is a finding, even when another run resolves it,
-as it may where another tree holds its path (`AGENTS.md:283` passes in every repository whose `AGENTS.md` is that
-long), and `not checked` there is `[UNRESOLVED]`, whatever the exit code. What another run says of it is neither, an
-exit 2 that only such citations cause included. A citation of a path that two trees hold, whose tree the document does
-not say, is a finding too. The citations the runs resolve must add up to the document's number (more means that one
-passes twice), and the runs' reading tasks are joined per claim before anybody judges them: in one review 4 of 12
-flagged tasks only lacked the lines of another run.
+plan comparing a source with this project). Write each path with its tree's name in front (`api/src/a.py:3`), in a
+checking copy when the document itself should not, and name each tree once:
+`--tree "<name>=<absolute root>@<commit>"`, without `@<commit>` to read its files as they lie there. One run gives one
+verdict and one list of reading tasks over all of them. A path that names no tree but is in one is a finding.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".ai/tmp/cite-tasks-<task-name>-<document>-<YYYY-MM-DD>-<run>.md"
