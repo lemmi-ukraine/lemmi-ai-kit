@@ -1185,12 +1185,16 @@ GATE_DENIAL_ANCHORS = {
 #     ran in the background is reported in a notification, which is no result and is not counted.
 #   * dialog-closed: a question dialog the person closed. It opens with USER_REJECTED_SENTENCE, and
 #     from any other tool that sentence stays `user-rejected`.
+#   * message-first: a call held back because a message for the agent had come in. Any tool.
+#   * no-verdict: a call that did not run because auto mode's check ended without an answer. It is no
+#     denial and names no rule, so it is kept apart from `permission-denial`. Any tool.
 PERMISSION_DENIAL = "permission-denial"
 PERMISSION_DENIAL_RE = re.compile(
     r"Permission for this (?:action|command) was denied by "
     r"(?:the Claude Code auto mode classifier\.(?: Reason: \[(?P<rule>\w[\w ,.&/'-]{0,59})\])?"
     r"|a (?P<check>built-in) Claude Code safety check)"
 )
+# shape -> (the tools it is read from, None for any tool; the opening of the host's text)
 HOST_STOP_ANCHORS = {
     "search-timeout": ({"Grep", "Glob"}, "Ripgrep search timed out after "),
     "report-file-refusal": (
@@ -1202,6 +1206,8 @@ HOST_STOP_ANCHORS = {
         "Agent terminated early due to ",
     ),
     "dialog-closed": ({ASK_TOOL}, USER_REJECTED_SENTENCE),
+    "message-first": (None, "This call has not run, because"),
+    "no-verdict": (None, "The server-side auto mode classifier gave"),
 }
 ENVIRONMENT_SHAPES = (
     "sleep-denial",
@@ -1238,7 +1244,7 @@ def environment_shape(origin, is_error, text):
         (
             shape
             for shape, (tools, anchor) in HOST_STOP_ANCHORS.items()
-            if origin in tools and head.startswith(anchor)
+            if (tools is None or origin in tools) and head.startswith(anchor)
         ),
         None,
     )

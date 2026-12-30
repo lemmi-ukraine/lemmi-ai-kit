@@ -14743,6 +14743,13 @@ _CLOSED_DIALOG = (
     _DENIAL_OPENING
     + " The tool use was rejected (eg. if it was a file edit, the new_string was NOT written)."
 )
+_MESSAGE_FIRST = (
+    "<tool_use_error>This call has not run, because {what} came first. Answer it, then "
+    "call again.</tool_use_error>"
+).format(what="a message for you")
+_NO_VERDICT = (
+    "The server-side auto mode classifier gave {what} for Bash: the shelf moved meanwhile."
+).format(what="no verdict")
 # case -> (tool, text, shape, the category version 16 gave it; "user-rejected" is its bucket)
 _HOST_STOPS = {
     "classifier": (
@@ -14774,6 +14781,10 @@ _HOST_STOPS = {
     "report-file": ("Write", _REPORT_REFUSAL, "report-file-refusal", "tool-error"),
     "helper": ("Agent", _HELPER_ENDED, "helper-ended", "tool-error"),
     "dialog": ("AskUserQuestion", _CLOSED_DIALOG, "dialog-closed", "user-rejected"),
+    "message": ("Bash", _MESSAGE_FIRST, "message-first", "runtime-exit"),
+    "message-before-an-edit": ("Edit", _MESSAGE_FIRST, "message-first", "tool-error"),
+    "no-verdict": ("Bash", _NO_VERDICT, "no-verdict", "runtime-exit"),
+    "no-verdict-on-a-write": ("Write", _NO_VERDICT, "no-verdict", "tool-error"),
 }
 
 
