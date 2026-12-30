@@ -532,6 +532,7 @@ note = [
     "Local override, 2026-12-30 (lessons store and look back): scripts/buffer_table.py takes --rehearse, knows the action PROPOSE_TO_KIT and gives a name that two lessons share to neither; references/consolidation-actions.md prints the rehearsal, keeps a lesson until its new text is there, asks lint instructions for the room before a rule, describes .ai/kit-proposals.md and lets only a try end a lesson with the scope until:next use, which SKILL.md says too; SKILL.md Phase 1 looks for a person's rulings in the private notes; references/analysis-report-template.md has a row for items to the kit. Re-apply on the next sync.",
     "Local override, 2026-12-30 (both hosts' skill folders): the row on project skills in Step 2's table of homes names .agents/skills beside .claude/skills. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): a `Home: tasks:` hint that holds a tracker's key or `not filed` creates no task file; the session asks whether the tracker holds the task. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (a trap of the project's computers): the PROMOTE_TO_README row and step 1 of its action in SKILL.md, and the criteria in references/consolidation-actions.md, send a trap of the project's computers to .ai/host-rules.md or the file the project names, with no folder asked for; the same reference compares a quirk of an API by model and day, not by the library's version alone. SKILL.md has 500 lines. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -595,6 +596,7 @@ note = [
     "Local override, 2026-12-26: in the same step 5 of the 2026-12-25 (learnings drain, second look) override, only a manifest whose `status` is `draft`, `ready` or `in-progress` is a sign, in place of every `status` but `done`, and with no operator to ask a sign alone does not hold the run back (a run that is known to be active still does). Re-apply on the next sync.",
     "Local override, 2026-12-27: the planner and owner prompts open with a line saying the brief is the whole task (a copy of the user's request that the host shows beside it is not addressed to the agent) and carry the Decision line right under it (Phase 1 step 3 and both templates of references/orchestration.md), replacing the clause of the 2026-12-11 override that put the Decision line first; its caps stay. Re-apply on the next sync.",
     "Local override, 2026-12-30 (sources nobody read): an owner that stopped or came back empty is resumed or started once more, and its rows go into the report as not read (Phases 3 and 5; not_read in the report schema of references/orchestration.md); a question for one owner is answered in the session in place of the built-in deep-research, so allowed-tools gains WebSearch and WebFetch; a manifest with status done is not written over; two sides that both bring evidence are settled at the disputed source; the report is saved as report.md beside the manifest. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (quotes checked by command): Phase 5 of SKILL.md checks the quotes of the report and of the owners' files with cite-check --quotes against the saved pages, has the caveats name each quote not judged or not checked, and deletes the texts folder as a step of its own; the return format in references/orchestration.md puts a quoted evidence in quotation marks with its source id behind it. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -686,6 +688,7 @@ note = [
     "Local override, 2026-12-30 (tests that can fail): references/dor-tables.md and Dimension 6 of references/review-dimensions.md ask that a task's Test requirements field names TC- ids, each with the assertion that fails today and the value it gets, never a missing name; references/requirements-guide.md has Accessibility as a sixth kind of target. Re-apply on the next sync.",
     "Local override, 2026-12-30 (citations over several repositories): SKILL.md, Step 2.9, reads a document over several repositories in one run with `--tree`, in place of one run for each and a person who joins them, and names `--quotes` and `--links`; the bullet Reading cite-check in references/review-dimensions.md says the same. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md has the review saved before the plan is shown, one file a run for the documents of one spec or initiative folder under a set name and none elsewhere unless the calling skill names a place, takes the document's hash with the copy made before the first fix, sends a person who asks whether a plan is right at all to the new references/premise-attack.md (its description names that request), and tells three cases of Step 3's questions 4, 5 and 6 in a sentence each; references/finding-format.md gains the form of the saved review, and a record line for a document that is not approved; references/review-dimensions.md asks in Dimension 4, report-only, about a number that stands for a place in a list; references/spec-folder.md's example of a review's name carries the run. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (switched defaults, lock waits, lowered findings): references/review-dimensions.md asks who takes a switched default or can still set a removed settings key, and what bounds the wait for a table's lock; references/finding-format.md says that a finding a project's rule lowered is in none of the record line's three counts and is listed at the top. SKILL.md unchanged. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -874,6 +877,7 @@ note = [
     "Local override, 2026-12-25 (learnings drain, second look): the route-walk test that the 2026-12-21 override added also asserts that it judged a route the test names, through a new helper, judged_routes, because a new app already lists four routes of its own. Re-apply on the next sync.",
     "Local override, 2026-12-30 (log calls): references/coding-patterns.md says which level and which fields a log call takes, a line that the closing review of Core held before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the page of patterns): SKILL.md sends the reader to references/coding-patterns.md from its top, by kinds of work, and Linting Scope names the version that the project pins. That page opens with a table of its sections and gains Published Interfaces, Sockets and Limited Places, Migrations on a Table in Use, a provider's error sorted by class and broad type, work whose failure is stored, and the enum test that raises on Python 3.11 under Standard-library traps, the new name of the section that the 2026-12-15 override added; its search for imports in a leaf package takes -nE, without which it finds nothing, and a fresh process shows what a helper pulls in. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (the leaf check is a file): references/coding-patterns.md prints the check for a leaf package's imports as a file to run in the folder that holds app/, in place of an inline python -c line. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -908,6 +912,7 @@ note = [
     "Local override, 2026-12-25: allowed-tools no longer names Bash without a command. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md, assets/consumer-prompt-block.md and references/claim-protocol.md say that a row another owner claimed first shows as an Edit that fails because the old text is no longer found (an older client said file modified since read). Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md has a researcher save the text of each page it quotes under its manifest id, outside git, so that the quotes can be checked by command. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (quotes checked by command): the saved pages stand in texts/ in the manifest's folder, no longer beside the owner's file, and rule 7 of assets/consumer-prompt-block.md asks each owner for them. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1046,6 +1051,7 @@ note = [
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions: a script reads another tool's stored login only when the person named that entry, asks for its name at set-up, says at each run which one it reads and stops when none is named; it replaces the words that let it read the integration's own stored login. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions, gains a pattern on a test script that needs a provider's key: it reads the key by itself and stops at a live one. Re-apply on the next sync.",
     "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create check of Phase 1 looks into .agents/skills beside .claude/skills, and says what to do with a skill that an update replaces: a sentence in the project's rules, or a skill beside it that says whose text wins. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (one page on a project's differences): the extend-vs-create check in SKILL.md points at references/project-overrides.md of kit-setup in place of its own two answers. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1203,6 +1209,7 @@ note = [
     "Local override, 2026-12-30 (three more refusals of the shell guard): scripts/extract_sessions.py knows login-denial, inline-denial and piped-denial by the opening of their texts (GATE_DENIAL_ANCHORS) and counts them as environment, without a new schema version. Re-apply on the next sync.",
     "Local override, 2026-12-30 (lessons store and look back): scripts/extract_sessions.py writes schema 17 and masks a text before and after it joins its lines; SKILL.md Step 3 asks for a machine's check before a text and gives a lesson on an outside tool the scope until:next use; its table of errors beside their entries moved to references/learnings-format.md. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): Step 4 files a defect from .ai/templates/task.md, with three headings where that form is missing; where the line `Tasks:` of the project's AGENTS.md names a tracker it prints the task and files nothing, with `tasks:<its key there>` or `tasks:not filed` as `Home:`, as references/learnings-format.md says too. That page also lets a closing session commit its records where a line under Project rules allows it, after a look at what is staged. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (a trap of the project's computers): the table of homes in SKILL.md has a row that sends such a trap to .ai/host-rules.md or the file the project names. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
 ]
 
