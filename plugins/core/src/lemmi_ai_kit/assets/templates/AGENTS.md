@@ -119,11 +119,7 @@ Uses: orchestrate (workflow), agent-delegate (task)
 - With Orchestration enabled, use `/lemmi-ai-kit-orchestration:orchestrate` for large decomposable tasks: the main model plans and judges;
   scoped subtasks go to cheaper native subagents (Opus for reasoning, Sonnet for mechanical
   work) and external CLI peers that Project rules name (such as codex, cursor-agent, grok) in parallel.
-- Delegation through that plugin uses its brief contract (one concern, inlined context, self-checkable
-  definition of done, short report) — see `references/brief-template.md` in the `orchestrate` skill.
-- A worker's summary is a claim: verify the actual output against the definition of done before
-  merging. For high-stakes decisions, task independent workers in parallel without showing them
-  each other's answers, then synthesize.
+- For a high-stakes decision, give independent workers the same task without showing them each other's answers, then synthesize.
 - A session or worker that may write files, on a task that may outlive its turn, its context or its usage window (a
   wave, a delegated task, a hand-off), writes a checkpoint to the file its brief or hand-off names, else to a notes
   file of its own: a sub-agent on reading its brief, then per finished item and ahead of a long step; a session per
