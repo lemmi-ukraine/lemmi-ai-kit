@@ -207,6 +207,9 @@ session touches, not by a spawn prompt.
 - A session working in that folder needs it; sessions elsewhere don't
 - It is guidance/context, not a single-site invariant (that's `PROMOTE_TO_COMMENT`)
 
+One exception: a trap of this project's computers (a command does something else than its reader
+expects) needs no folder and goes to the host-rules page, `.ai/host-rules.md` or the file the project names.
+
 **A `rule:` target:**
 - Name the file for its area; Claude Code reads `.claude/rules/` at any depth. Put the `paths` in
   YAML frontmatter above the lesson, a list of globs relative to the project root:

@@ -206,7 +206,7 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 | `PROMOTE_TO_SKILL` | Cluster of 3+ related entries reveals a repeatable body of knowledge worth capturing as a skill |
 | `UPDATE_SKILL` | Entry refines or extends an existing skill's instructions |
 | `PROPOSE_TO_KIT` | The remedy lies in an installed kit skill, script or template → an item in the project's `.ai/kit-proposals.md` |
-| `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`; never the always-loaded surface |
+| `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`. **A trap of this project's computers** (a command does something else than its reader expects) → `.ai/host-rules.md`, or the host-rules file the project names, in the form that page shows; the landing audit finds it with `--surface '.ai/host-rules.md'`. Never the always-loaded surface |
 | `PROMOTE_TO_COMMENT` | **Invariant guard** a future edit could silently break → co-located code comment at the exact site |
 | `MERGE_ENTRIES` | Multiple entries describe the same insight from different angles |
 | `KEEP` | Entry is valuable context but not yet promotable (too specific, too recent). **Max dwell: 2 consolidations** — then promote it to a home or drop it |
@@ -310,7 +310,8 @@ For each approved promotion, execute the action (a delegated batch is accepted o
 #### PROMOTE_TO_README
 1. Pick the home ([§ PROMOTE_TO_README](references/consolidation-actions.md#promote_to_readme)):
    `rule:.claude/rules/<area>.md` when only Claude Code sessions need the lesson, else the folder's
-   README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`.
+   README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`. A trap of this
+   project's computers goes to the host-rules page.
 2. For a rule, list the files its `paths` match with `git ls-files -- ':(glob)<pattern>'` and fix
    paths that match none before writing it; the `paths` go in YAML frontmatter above the lesson.
 3. For a README, find it from the project's AGENTS.md and create it if absent, with a short purpose
