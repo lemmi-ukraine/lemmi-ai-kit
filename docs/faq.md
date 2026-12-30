@@ -347,10 +347,11 @@ update does not bring it back. On Claude Code a later update of Core leaves the 
   asked before a run, write two `ask` rules for each skill, `Skill(skill:learning-consolidator)` and
   `Skill(skill:lemmi-ai-kit-learning:learning-consolidator)`: `Skill(<name>)` without `skill:` asks nobody under `ask`.
 - **Your own texts and scripts** that have the prefix `lemmi-ai-kit-core:` before one of the four names, including the
-  two lines that kit-setup wrote into your `AGENTS.md` and any scheduled prompt: change it to `lemmi-ai-kit-learning:`.
-  The skill list that kit-setup wrote into your `CLAUDE.md` names two of them too:
-  `scaffold <your project> --print-skills-index` prints the kit's current list with the new names, and
-  `/lemmi-ai-kit-core:kit-setup` offers it in place of yours, as the next answer says.
+  lines that kit-setup wrote into your `AGENTS.md` (two to five of them) and any scheduled prompt: change it to
+  `lemmi-ai-kit-learning:`. The skill list that kit-setup wrote into your `CLAUDE.md` names them too: change the prefix
+  there by hand as well. An installed Core lists only its own skills, so the list that
+  `scaffold <your project> --print-skills-index` prints, and that `/lemmi-ai-kit-core:kit-setup` offers in place of
+  yours, leaves the four out: keep their lines.
 - **A call of `extract_sessions.py` by its path:** it is now in Core's `skills/task-learnings/scripts/`.
 - **A team project:** add `"learning"` to `packs` in `.ai/team-kit.toml`.
 

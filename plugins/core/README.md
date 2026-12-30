@@ -37,12 +37,13 @@ through the host's MCP manager opts into the bundled version.
 
 ## Hooks
 
-Core registers six command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
-`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The other two are for Claude Code only
+Core registers seven command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
+`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The other three are for Claude Code only
 and are in [hooks/claude-code-hooks.json](hooks/claude-code-hooks.json), the file the `hooks` key of
 `.claude-plugin/plugin.json` names: one on `UserPromptSubmit` (see
-[The README reminder hook](#the-readme-reminder-hook)) and one on `SessionStart` after a compaction
-(see [The compaction card hook](#the-compaction-card-hook)). The `PostToolUse` hook is registered once
+[The README reminder hook](#the-readme-reminder-hook)), one on `SessionStart` after a compaction
+(see [The compaction card hook](#the-compaction-card-hook)), and one in the background when a session
+opens (see [The session counter](#the-session-counter)). The `PostToolUse` hook is registered once
 for each file tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its
 script through `uv`, which must be available to the agent client, as for the rest of Core.
 
@@ -54,6 +55,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `record_session_usage` | Nothing: in Claude Code, when a session opens, it counts in the background the earlier sessions of the project and of its git worktrees that no record holds yet, in the project's usage ledger. | On in every project that holds `.ai/`; off with `collect = false` in `.ai/kit-usage.toml`. |
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
 (`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
@@ -97,6 +99,7 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 | `remind_memory_lessons.py` | verified 2026-12-18, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
 | `remind_readme_reads.py` | verified 2026-12-18, 2.1.341 | unverified | Not registered there |
 | `reorient_after_compact.py` | unverified | unverified | Not registered there |
+| `record_session_usage.py` | unverified | unverified | Not registered there, and it reads Claude Code's transcripts only |
 
 A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
 or another host version, can change what it records. The Claude Code cells come from headless
@@ -424,7 +427,7 @@ the others. Codex picks one manifest, `.codex-plugin/plugin.json` before `.claud
 alone, so it never reads this hook. A test pins that layout: the Claude manifest names
 `hooks/claude-code-hooks.json`, the Codex manifest has no `hooks` key, the plugin has no root
 `plugin.json` that Codex would read first, `hooks/hooks.json` registers the same hooks as before, and
-the Claude-only file registers this one and the compaction card alone. Removing the Codex manifest, or
+the Claude-only file registers this one, the compaction card and the session counter alone. Removing the Codex manifest, or
 adding a `hooks` key to it, would change what Codex loads.
 
 Every prompt pays one launcher start, switched on or off: Claude Code waits for the hook before the
@@ -518,6 +521,78 @@ gave the note's path and its next step, which it could not name before the compa
 off, the hook ran, printed nothing and exited 0. Not tried: an automatic compaction, an editor or
 terminal session, the card of open review starts or of a note another session wrote in a live
 session, and Windows. Not established: whether a session reads its notes less often with the card.
+
+### The session counter
+
+Each session is counted after it ended, with nobody asking: which tools, skills, commands, programs and
+Workflow runs it used and how often, and its tokens. When a session opens, the hook starts in the
+background ([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background)),
+so the session does not wait for it; nor does its registration's `timeout` of 600 seconds stop it, because
+Claude Code cancels no background command hook at its timeout. It looks for transcripts of the folder the session opens in,
+and of the same folder in the repository's other worktrees, that changed after their session's newest
+record and were quiet for 10 minutes, and writes one record for each to `.ai/usage/ledger.jsonl`, the
+longest quiet first. A session changes when its helpers write too: Claude Code keeps their transcripts under
+`<session>/subagents/` beside the session's own ([where Claude Code keeps
+them](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically)). So the last session of a day is counted at the next start. A session that goes on after
+its record is counted again, and the newer record replaces the older one for every reader. A start that is
+stopped halfway, as at the end of a short headless run, keeps what it wrote, and the next start does the
+rest. That rest can wait: a project that only ever runs short headless sessions (`claude -p`) may end each
+run while the counter still reads the same long session, which goes first as the longest quiet, so that no
+session after it is counted until a longer session runs there or the retrospective's sweep counts them. A
+start with nothing to count writes nothing. One that finds the folder a stopped run left,
+`.ai/tmp/usage-recorder/`, removes it as a count does, with the ignore file and the lock that a count places;
+where git does not ignore the ledger, the folder stays, and git ignores it by its own ignore file. The first start after an update counts every session that Claude Code still keeps, by default those
+of the last 30 days ([`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)),
+and in a busy project it works for some minutes.
+
+**Git worktrees.** The sessions of all worktrees of a repository are counted together, in the ledger of its
+main folder, because a worktree's own ledger goes when the worktree is removed. That takes in each worktree
+that git lists and each one that `claude --worktree` made under `.claude/worktrees/`, also after Claude Code
+removed it ([Claude Code's worktrees page](https://code.claude.com/docs/en/worktrees#clean-up-worktrees)). A worktree that
+you placed elsewhere and removed before the next start is not counted, and the retrospective's sweep does
+not find it either. Where the main folder holds no `.ai/`, a worktree counts its own sessions alone.
+So does a start in a subfolder that the main folder lacks. A subfolder that you start Claude Code in counts
+as a folder of its own: a start there counts its sessions, into the same ledger. A folder in no git repository
+counts into the nearest folder above it that holds `.ai/`, as a hand-off there would: where your home folder
+holds an `.ai/`, a session in a plain folder below it is counted in your home folder's ledger.
+
+**One folder for two projects.** Claude Code keeps the transcripts of a folder in `projects/<project>/`,
+named by its path with `-` for every sign but a letter or a digit ([where Claude Code keeps
+them](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored)). So two projects whose paths
+differ only in signs, as `shop-api` and `shop_api`, share one folder of transcripts, and each counts the
+sessions of both. Two limits follow from the same page. A name longer than 200 signs Claude Code cuts at 200
+and ends with a hash of the path, and the counter does not cut it: such a folder is not found from another
+worktree, so the sessions of a worktree placed elsewhere with a path that long are counted only by a start
+in it, and so are those of a main folder with a path that long. And with
+[`CLAUDE_CODE_PROJECT_DIR_NAME`](https://code.claude.com/docs/en/sessions#name-the-project-directory-yourself)
+every project started under one configuration keeps its transcripts in one folder, so each counts the
+sessions of all.
+
+**Hook runs are not counted.** A transcript names a hook when it failed, was cancelled, refused a call or
+added text, and after `Stop` hooks it holds a line that says how many ran; the kit has no `Stop` hook, and
+every other hook that ran and said nothing leaves no trace.
+
+**What is kept.** Counts, names, dates and ids, never message text or a path. A program's name is the first
+word of a shell command as typed, without its path and its arguments; known forms of tokens and addresses
+are left out. Git ignores the file: where a project set up by an older kit has no `.ai/usage/.gitignore`,
+the hook places it. Where a link stands in the place of `.ai/`, or of a file or folder that the hook writes
+in it, the hook counts nothing, because the link could lead out of the project. The hook shares nothing. **In
+a team that shares its records (`share = true`), the next hand-off, task close, lessons run or sweep shares
+these too: every session of this month and the last, also one that nobody closed.**
+
+**Switch it off** for a project with one line in `.ai/kit-usage.toml`: `collect = false`. Then the hook
+counts nothing, and a count already going stops before its next session. The line is read in one place, the
+folder whose ledger takes the sessions: the repository's main folder, for all its worktrees, and in a team the
+team project, for all its services. A line in a worktree or in a service of a team is not read. Do not make an
+`.ai/` folder there for it: a folder whose `.ai/` holds that file becomes a project of its own, so its lessons,
+its hand-offs and the records of its hand-offs and closes stay there, out of the main folder or the team
+project, and can go with a worktree when it is removed. A hand-off, a sweep that somebody runs and the close of a task with a spec or a hand-off still
+record; the close of a smaller task records nothing, so its sessions wait for a sweep. A file
+that cannot be read counts as off. For yourself alone, leave that line uncommitted in your own copy
+of the main folder or of the team project, or set Claude Code's `disableAllHooks` to `true` in your user settings. That switches off
+every hook of every plugin, the kit's guard of the learnings store among them; and it does not hold in a
+project whose own settings set it to `false`, nor for the hooks an administrator set
+([Claude Code's hooks page](https://code.claude.com/docs/en/hooks#disable-or-remove-hooks)).
 
 ### Registration
 

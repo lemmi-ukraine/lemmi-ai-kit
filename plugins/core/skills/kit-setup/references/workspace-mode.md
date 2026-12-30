@@ -337,13 +337,16 @@ reads.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
   the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
   that `CLAUDE.md`: make each a file of its own to take the block. A link that git wrote as a small text
-  file, as it can on Windows, is left too, and an `AGENTS.md` or `.ai/team-map.md` of that kind stops the run,
-  also once somebody has saved the file or deleted it without a commit. Making it a plain file takes two
+  file, as it can on Windows, is left too, and an `AGENTS.md`, `.ai/team-map.md` or `.ai/team-rules.md` of
+  that kind stops the run, also once somebody has saved the file or deleted it without a commit (a rules file
+  saved with more than one line is read as the rules). A run that records a baseline writes no
+  `accepted-findings.json` of that kind either. Making it a plain file takes two
   commits: note the path that the text holds, delete the file and commit that; then write what stands at
   that path as a file of its own (in place of a link to `AGENTS.md` the new file holds `@AGENTS.md`),
   `git add` it and commit again, and push after the second commit. A link that is only taken out of the
   index comes back with some git clients. Where git gives no answer, as when it is not on the path or
-  its index is damaged, no run can tell such a file, and a write goes into it. All this was tried in
+  its index is damaged, no run can tell such a file. The set-up (`scaffold`) then writes nothing into a file
+  that holds just the path of another one, and says so; a write of another command can go into it. All this was tried in
   clones made with `core.symlinks=false`, never on a real Windows. Only that can show what Git for
   Windows sets there and how it treats a junction or a name in other letters.
 - **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead

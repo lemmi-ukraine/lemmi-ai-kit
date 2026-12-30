@@ -102,10 +102,11 @@ _NUDGE = "nudge_learnings_drain.py"
 _REMIND = "remind_memory_lessons.py"
 _README_REMINDER = "remind_readme_reads.py"
 _COMPACT_CARD = "reorient_after_compact.py"
+_RECORDER = "record_session_usage.py"
 # The hooks `hooks.json` registers, which Codex may offer as well; the reminder is not one of them.
 _SHARED = (_DRAIN, _PREFIX, _NUDGE, _REMIND)
 # The hooks the Claude-only file registers, each ending in `exit 0`.
-_CLAUDE_ONLY = (_README_REMINDER, _COMPACT_CARD)
+_CLAUDE_ONLY = (_README_REMINDER, _COMPACT_CARD, _RECORDER)
 
 # The memory-lesson hook is registered once for each file tool, because the host's `if` field
 # narrows a handler to matching paths and names one tool. The filter is the form tried in a
@@ -182,6 +183,7 @@ class _Registered(NamedTuple):
     condition: str | None  # the handler's `if` field
     source: str  # the name of the hooks file it is registered in
     on_failure: bool  # whether the handler has an `onFailure` key
+    background: bool  # the handler's `async` field: the session does not wait for it
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -230,6 +232,7 @@ def _registered() -> list[_Registered]:
                             cast("str | None", hook.get("if")),
                             path.name,
                             "onFailure" in hook,
+                            hook.get("async") is True,
                         )
                     )
     return found
@@ -949,6 +952,7 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             *[(_REMIND, "command")] * len(_FILE_TOOLS),
             (_README_REMINDER, "command"),
             (_COMPACT_CARD, "command"),
+            (_RECORDER, "command"),
         ]
     ), "every registered entry must be a command hook"
     shapes = {
@@ -1072,6 +1076,7 @@ def test_the_memory_lesson_hook_has_one_handler_per_file_tool_behind_its_path_fi
         _NUDGE: None,
         _README_REMINDER: None,
         _COMPACT_CARD: None,
+        _RECORDER: None,
     }
 
 
@@ -1084,6 +1089,7 @@ def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
             *[(_REMIND, "PostToolUse")] * len(_FILE_TOOLS),
             (_README_REMINDER, "UserPromptSubmit"),
             (_COMPACT_CARD, "SessionStart"),
+            (_RECORDER, "SessionStart"),
         ]
     )
 
@@ -1107,8 +1113,19 @@ def test_the_compaction_card_runs_after_a_compaction_alone() -> None:
 
 
 def test_each_hook_has_a_short_timeout() -> None:
+    """All but the session counter, the one hook no session waits for: it can work for minutes."""
+    assert [item.script for item in _registered() if item.background] == [_RECORDER]
     for item in _registered():
-        assert item.timeout is not None and 0 < item.timeout <= _TIMEOUT_CEILING, item
+        if not item.background:
+            assert item.timeout is not None and 0 < item.timeout <= _TIMEOUT_CEILING, (
+                item
+            )
+
+
+def test_the_session_counter_runs_in_the_background_when_a_session_opens() -> None:
+    item = _entry(_RECORDER)
+    assert (item.event, item.background, item.timeout) == ("SessionStart", True, 600)
+    assert set(item.matcher.split("|")) == {"startup", "resume", "clear", "fork"}
 
 
 def test_no_hook_sets_on_failure_so_a_failing_hook_never_blocks() -> None:
@@ -1984,7 +2001,15 @@ def test_the_real_compaction_card_prints_nothing_without_its_switch_file(
 
 # ------------------------------------------------------------ the README's account of the hooks
 
-_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
+_NUMBER_WORDS = {
+    1: "one",
+    2: "two",
+    3: "three",
+    4: "four",
+    5: "five",
+    6: "six",
+    7: "seven",
+}
 
 
 def _readme_section(heading: str) -> str:
