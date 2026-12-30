@@ -319,7 +319,9 @@ is never "none open". One line stands below the reader's:
 
 A fault has ended when its row begins with `fixed <commit>`, `no fault: <proof>` or
 `left: "<the person's words>" (<YYYY-MM-DD>)`; every other row is open, whatever word it begins with.
-The script looks no commit up and weighs no proof. The line changes the last one only where the
+The script looks no commit up and weighs no proof. Below a list that is read stands its line
+`Read by: <each commit, with who read it>` as it is, or `Read by: not on the list: ...`, which is
+never a reason for `no`. The line `Faults:` changes the last one only where the
 `AGENTS.md` of a measured repository or of the kit project holds the line `Open faults: hold`, read as
 `Prompt folders:` is: then a missing list or an open fault is a reason for `no`.
 
@@ -3599,6 +3601,7 @@ def reader_state(
 FAULTS = (".ai", "tmp", "faults")
 SEARCHED = re.compile(r"Searched:(.*\S.*)")
 POSTED = re.compile(r"Posted:(.*\S.*)")
+READ_BY = re.compile(r"Read by:(.*\S.*)")
 LIST_HEADS = ("Searched:", "Read by:", "Posted:")
 FAULT_ROW = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*\S)")
 FIXED = re.compile(r"fixed `?[0-9a-f]{7,40}\b.*")
@@ -3642,8 +3645,9 @@ def faults_hold(folders: Sequence[Path]) -> bool:
 def faults_state(
     finish: Finished, listed_at: Path, shown: str, folders: Sequence[Path]
 ) -> tuple[list[str], str | None]:
-    """The `Faults:` line of a finished task, and the reason for `no` it brings where the project
-    lets an open fault hold (`faults_hold`)."""
+    """The `Faults:` line of a finished task, below it the list's own line on who read each commit,
+    and the reason for `no` that the first brings where the project lets an open fault hold
+    (`faults_hold`)."""
     if not finish.checked:
         return [], None
     try:
@@ -3660,10 +3664,18 @@ def faults_state(
     if searched is None or UNFILLED.fullmatch(searched[1]) or not known:
         line = (
             f"Faults: no list at {shown}: its first line is `Searched: <the texts read for faults>`, "
-            "then one line `- ...` for each fault, with no table, heading or other line "
-            "(references/open-faults.md)"
+            "then `Read by: <each commit, with who read it>`, then one line `- ...` for each fault, "
+            "with no table, heading or other line (references/open-faults.md)"
         )
         return [line], "no list of open faults" if faults_hold(folders) else None
+    readers = [
+        one_line(line)
+        for line in lines
+        if (said := READ_BY.fullmatch(line)) and not UNFILLED.fullmatch(said[1])
+    ] or [
+        "Read by: not on the list: each commit that will be merged, with who read it "
+        "(references/open-faults.md)"
+    ]
     rows = [row[1] for line in lines if (row := FAULT_ROW.fullmatch(line))]
     still = [row for row in rows if not ended(row)]
     if not still:
@@ -3671,7 +3683,7 @@ def faults_state(
         aside = sum(NO_FAULT.fullmatch(row) is not None for row in rows)
         if aside:  # by the author's own word: the person sees that there are such rows
             line += f", {aside} of them set aside as no fault"
-        return [line], None
+        return [line, *readers], None
     # what the user meets; a row that begins with another word is shown whole: that word is wrong
     first = still[0]
     if first.startswith(("open ", "open|", "open:")):
@@ -3683,7 +3695,8 @@ def faults_state(
     ):
         line += " (no `Posted:` line: only this computer has the list)"
     many = "s" if len(still) > 1 else ""
-    return [line], f"{len(still)} open fault{many}" if faults_hold(folders) else None
+    held = f"{len(still)} open fault{many}" if faults_hold(folders) else None
+    return [line, *readers], held
 
 
 def stop_run(signum: int, frame: FrameType | None) -> None:

@@ -195,7 +195,7 @@ comment block only shows the form). A finding that a rule backs names the rule's
 5. **Document Findings and Implement Fixes** — Fix each issue found with clear reasoning.
    A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault.
    What an earlier reader, test or walk wrote down counts too, also what was set aside as small or old: draw the change's list by
-   [open-faults.md](open-faults.md), and name each open row in the report.
+   [open-faults.md](open-faults.md), and give each open row, each row `no fault` with its proof, and the line `Read by:` in the report.
    **The fix pass is not safer than the original work, and the review that produced the fixes does
    not certify them.** Measured three times independently: a stacked-PR research round where *each*
    verification pass found defects introduced by the previous pass's fixes (2026-08-04); a prompt
@@ -354,7 +354,6 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Documentation impact (step 7) | yes/no | {files checked} |
 | Learnings extraction (step 8) | yes/no | {entries appended, or the word "none"} |
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
-| A reader for each commit that will be merged ([effort-weights.md](effort-weights.md) § 1, step 7) | yes/in part/no | {each commit with who read it and did not write it, or "only its author"} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
 | Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_settings import CLOSE_STATE, commit, lines_into, seeded, write
+from test_settings import CLOSE_STATE, commit, git, lines_into, seeded, write
 
 _SLUG = "open-faults-check"
 _LIST = f".ai/tmp/faults/{_SLUG}.md"
@@ -98,7 +98,7 @@ def test_each_of_the_three_endings_ends_a_fault(tmp_path: Path) -> None:
     )
     _plant(root, _SEARCHED, _ENDED[0], _ENDED[2])
     assert _close(root)[0] == "Faults: none open, 2 ended"
-    _plant(root, _SEARCHED)
+    _plant(root, _SEARCHED, "Read by: 1a2b3c4 Ada, 5d6e7f8 only its author")
     assert _close(root)[0] == "Faults: none open, 0 ended"
 
 
@@ -137,6 +137,47 @@ def test_a_list_that_does_not_say_what_was_searched_is_no_list(
     faults, _ = _close(root)
     assert faults.startswith(f"Faults: no list at {_LIST}: ")
     assert "Searched: " in faults
+
+
+@pytest.mark.parametrize("rows", [(_OPEN,), _ENDED[:1], ()])
+@pytest.mark.parametrize(
+    "line",
+    ["Read by: 1a2b3c4 Ada, 5d6e7f8 only its author", "Read by: no commit to merge"],
+)
+def test_who_read_the_commits_is_printed_as_the_list_says_it(
+    tmp_path: Path, rows: tuple[str, ...], line: str
+) -> None:
+    root = _project(tmp_path)
+    _plant(root, _SEARCHED, line, *rows)
+    lines = _run(root, *_FLAGS)
+    below = [each.startswith("Faults: ") for each in lines].index(True) + 1
+    assert lines[below] == line
+    assert len([each for each in lines if each.startswith("Read by: ")]) == 1
+
+
+@pytest.mark.parametrize(
+    "line", ["", "Read by:", "Read by: <each commit that will be merged, by its id>"]
+)
+def test_a_list_that_names_no_reader_says_so_and_holds_nothing(
+    tmp_path: Path, line: str
+) -> None:
+    root = _project(tmp_path)
+    write(root / "AGENTS.md", "Open faults: hold\n")
+    commit(root)
+    _plant(root, _SEARCHED, line, _ENDED[0])
+    lines = _run(root, *_FLAGS)
+    found = [each for each in lines if each.startswith("Read by: ")]
+    assert len(found) == 1 and found[0].startswith("Read by: not on the list: "), lines
+    assert lines[-1].startswith("Safe to close: yes - ")
+
+
+def test_without_a_list_its_line_names_the_readers_and_no_other_line_does(
+    tmp_path: Path,
+) -> None:
+    root = _project(tmp_path)
+    lines = _run(root, *_FLAGS)
+    assert "`Read by: " in next(each for each in lines if each.startswith("Faults: "))
+    assert not [each for each in lines if each.startswith("Read by: ")]
 
 
 def test_a_numbered_row_is_a_fault_like_any_other(tmp_path: Path) -> None:
@@ -281,3 +322,24 @@ def test_any_other_word_or_an_example_of_the_line_holds_nothing(
     write(root / "AGENTS.md", text)
     _plant(root, _SEARCHED, _OPEN)
     assert _close(root)[1].startswith("Safe to close: yes - ")
+
+
+def test_the_line_of_a_second_repository_or_of_the_kit_project_holds_too(
+    tmp_path: Path,
+) -> None:
+    root = _project(tmp_path)
+    other = _project(tmp_path, "other")
+    both = ("--repo", str(root), "--paths", "src", "--repo", str(other))
+    flags = (*both, "--paths", "src", "--finished")
+    assert _close(root, *flags)[1].startswith("Safe to close: yes - ")
+    write(other / "AGENTS.md", "Open faults: hold\n")
+    commit(other)
+    held = "Safe to close: no - no list of open faults"
+    assert _close(root, *flags)[1].startswith(held)
+    # a repository without `.ai/` of its own, inside the folder of its kit project
+    git(root, "rm", "-q", "-r", ".ai")
+    commit(root)
+    write(tmp_path / ".ai" / "README.md", "kit files\n")
+    assert _close(root)[1].startswith("Safe to close: yes - ")
+    write(tmp_path / "AGENTS.md", "Open faults: hold\n")
+    assert _close(root)[1].startswith(held)

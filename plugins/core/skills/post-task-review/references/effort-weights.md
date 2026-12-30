@@ -59,12 +59,11 @@ A batch is the patches one piece of work delivers together. Check and close it i
     skill, `references/scratch-cleanup.md`); a worktree goes only once its branch's tip is on the remote.
 
 **Before a merge, each commit has been read by somebody who did not write it,** also when one agent
-built the whole branch. List the commits of step 7's command, each with its reader; a commit that came
-after a reading has none. This starts no further agent: a reader who is owed anyway takes the unread
+built the whole branch. The line `Read by:` of the change's list ([open-faults.md](open-faults.md)) names
+each commit that will be merged with its reader; a commit that came after a reading has none. This starts no further agent: a reader who is owed anyway takes the unread
 commits along (the blind reader of a spec's lists, after the lists; a fix round's own reader), and
-a colleague's review of the pull request counts for the commits it read. With no such reader the list
-says "only its author", and the person decides. What a reader left open or left out goes on the change's
-list of [open faults](open-faults.md).
+a colleague's review of the pull request counts for the commits it read. With no such reader the line
+says "only its author", and the person decides. What a reader left open or left out goes on the same list.
 
 A mutation probe is a script fired at a planted control, not an agent. Running every gate after every
 patch costs a full run each time and finds what the first integrated run finds.
@@ -221,7 +220,7 @@ session picks for itself becomes the default.
    after the pass makes the pass old when `--paths` names it: leave it out of `--paths`, or set its status
    before the reader. Any `Reader:` line but a pass or a waiver makes the last line
    `no`, and a task with a `spec.md` gets neither line. Every finished task gets a line `Faults: …`: whether
-   the change's list of open faults exists, and what stands open on it ([open-faults.md](open-faults.md)); it
+   the change's list of open faults exists, and what stands open on it ([open-faults.md](open-faults.md)), and below it the list's line `Read by:`; it
    changes the last line only in a project that chose so. Name a file the task deleted or moved away even
    once its removal is committed: with `--finished` a name that the commit the size is measured from
    holds is taken. Inside a named folder only the files that differ are aged: name a file there that

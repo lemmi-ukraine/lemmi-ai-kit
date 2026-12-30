@@ -13,6 +13,7 @@ Then write `.ai/tmp/faults/<slug>.md`, at the path that the `Faults:` line print
 
 ```
 Searched: <each text you read, by name>
+Read by: <each commit that will be merged, by its id, with who read it and did not write it, "only its author", or "no commit to merge">
 Posted: <link to where others can read this list>
 - open | <what the user meets> | <costly or not> | <what would be right, and what must survive the fix> | <the text that names it>
 - fixed <commit> | <what the user meets>
@@ -21,7 +22,11 @@ Posted: <link to where others can read this list>
 ```
 
 - **The first line is what makes it a list.** Without it nobody looked. With it and no row, somebody looked and found none: for most small
-  changes that one line is the whole list.
+  changes that line and `Read by:` are the whole list.
+- **`Read by:` leaves out no commit** that `git log --format=%h <base>..HEAD` prints, all on one line. A reader's report says
+  which commits it covers; you are a reader only of what you did not write. The script prints this line below `Faults:`,
+  and the report of the review repeats it as it stands. Which readers count, and what "only its author" leads to:
+  [effort-weights.md](effort-weights.md), section 1, "Before a merge".
 - **Put it where the merge is decided:** a comment on the pull request, or the tracker, as the project says. Git ignores `.ai/tmp/`, so a list
   that only lies there is unknown to everybody else (seen: seven walks had been made and written up on one computer, while the merges were
   decided on another from texts that said "not yet walked"). Posting it is the person's to allow. One yes covers this list and its later
