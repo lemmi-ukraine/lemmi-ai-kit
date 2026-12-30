@@ -4707,6 +4707,12 @@ PATH_ALLOW_WINDOW = 3
 PATH_ALLOWED_LISTED = 5
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+_CODE_SPAN_RE = re.compile(r"`([^`]+)`")
+# A path in backticks that a skill's page gives for one of the skill's own files: the path alone,
+# so a command in backticks that holds one is not read.
+_OWN_FILE_RE = re.compile(
+    r"(?:\.{1,2}/)*(?:references|scripts|assets|templates|examples)/[\w./-]+\.\w+"
+)
 AUDITED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".sh", ".txt", ".json"})
 
 SEVERITIES: tuple[str, ...] = ("BLOCKER", "MAJOR", "MINOR", "NOTE", "INFO")
@@ -4879,6 +4885,80 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
                     )
                 )
     return findings
+
+
+def _links_nowhere(page: Path, target: str) -> bool:
+    """Does this relative link of `page` lead to no file? The one place that judges a link of a
+    page below SKILL.md; a check of the heading after `#` belongs here."""
+    path = target.split("#")[0].split(' "')[0].strip()
+    if not path or re.match(r"[a-z][a-z0-9+.-]*:|/", path) or set(path) & set("<>{}$*"):
+        return False  # another section, an address, or a place to fill in
+    return not (page.parent / path).exists()
+
+
+def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
+    """What the skill's pages name and is not there, code blocks aside: links on every page but
+    SKILL.md, whose links `_link_findings` reads, and paths in backticks on every page. A command
+    in backticks (`python scripts/run.py`) is not read. A path beside another skill's name, on its
+    line or the one above or below, is that skill's file on the whole page and not judged; a name of
+    one word counts only in backticks, behind a slash or beside the word "skill", because `test` or
+    `review` is an ordinary word too. Nor is a path in a quoted block judged, which shows an example.
+    Notes, because a page may show a link or a path as an example elsewhere too."""
+    links: list[str] = []
+    paths: list[str] = []
+    # A path in backticks may start at the page, the skill, the pack or the project.
+    roots = (skill_dir, skill_dir.parent.parent, skill_dir.parent.parent.parent)
+    others = {folder.name for folder in skill_folders(skill_dir.parent)}
+    others = (others | _catalog_plugins().keys()) - {name}
+    neighbour = f"(?:{'|'.join(map(re.escape, others))})"
+    # Two words joined by a hyphen are a skill's name wherever they stand; none may be there.
+    joined = "|".join(re.escape(other) for other in others if "-" in other) or "(?!)"
+    other_skill = re.compile(
+        rf"`[$@]?{neighbour}`|[/:]{neighbour}(?![\w-]|\.\w)|(?<![\w-])(?:{joined})(?![\w-])"
+        rf"|(?<![\w-]){neighbour}\W{{1,4}}skills?\b|\bskills?\W{{1,4}}{neighbour}(?![\w-])"
+    )
+    for page in sorted(skill_dir.rglob("*.md")):
+        relative = page.relative_to(skill_dir).as_posix()
+        if not page.is_file() or relative.startswith(("assets/", "scripts/")):
+            continue  # material to copy or to test with, whose links are for another place
+        lines = read_text(page).splitlines()
+        fenced = _fence_mask(lines)
+        named: list[tuple[int, str]] = []
+        foreign: set[str] = set()
+        for number, line in enumerate(lines, start=1):
+            if fenced[number - 1]:
+                continue
+            if relative != "SKILL.md":
+                links += [
+                    f"{relative}:{number} -> {target}"
+                    for target in LINK_RE.findall(_CODE_SPAN_RE.sub("", line))
+                    if _links_nowhere(page, target)
+                ]
+            found = [
+                p for p in _CODE_SPAN_RE.findall(line) if _OWN_FILE_RE.fullmatch(p)
+            ]
+            around = _CODE_SPAN_RE.sub(
+                lambda span: "" if _OWN_FILE_RE.fullmatch(span[1]) else span[0],
+                " ".join(lines[max(0, number - 2) : number + 1]),
+            )
+            if others and other_skill.search(around):
+                foreign.update(found)
+            elif not line.lstrip().startswith(">"):
+                named += [(number, path) for path in found]
+        paths += [
+            f"{relative}:{number} -> {path}"
+            for number, path in named
+            if path not in foreign
+            and not any((root / path).exists() for root in (page.parent, *roots))
+        ]
+    return [
+        AuditFinding("NOTE", name, f"{len(found)} {what}: {', '.join(found)}")
+        for found, what in (
+            (links, "link(s) below SKILL.md lead to a missing file"),
+            (paths, "path(s) in backticks name no file"),
+        )
+        if found
+    ]
 
 
 _SECTION_ENDS = ("# ", "## ")
@@ -5086,7 +5166,7 @@ def _listed_name(line: SourceLine) -> tuple[str, str] | None:
     item = line.text.lstrip()
     if not item.startswith("- "):
         return None
-    token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
+    token = item[2:].strip().split(" ")[0].rstrip(":").strip("`").lstrip("/$@")
     # `/plugin-name:skill-name` -- the skill is the part after the colon.
     plugin, _, name = token.rpartition(":")
     return (plugin, name) if SKILL_NAME_RE.match(name) else None
@@ -5094,6 +5174,12 @@ def _listed_name(line: SourceLine) -> tuple[str, str] | None:
 
 def _is_skills_heading(line: SourceLine) -> bool:
     return line.text.startswith("## ") and line.text.strip().lower() == "## skills"
+
+
+def has_skills_section(path: Path) -> bool:
+    """Does this file hold a `## Skills` heading outside a code block?"""
+    lines = parse_document(path, read_text(path)).lines
+    return any(_is_skills_heading(line) for line in lines if not line.fenced)
 
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
@@ -5144,11 +5230,13 @@ def audit_skills(
     skills_dir: Path,
     claude_md: Path | None = None,
     shipped: frozenset[str] | None = None,
+    leave_out: str | None = None,
 ) -> list[AuditFinding]:
     """The mechanical subset of the skill-review checklist, over a whole skills directory.
 
     Findings are review input, not process failures -- the caller decides whether any
-    severity should change an exit code.
+    severity should change an exit code. `leave_out` names one folder that holds pages the
+    skills share and is no skill.
 
     Two upstream checks are deliberately absent, because both encode the source project's
     policy rather than a portable rule:
@@ -5176,9 +5264,27 @@ def audit_skills(
         ]
 
     on_disk: dict[str, Frontmatter] = {}
+    untyped: list[str] = []
     budget = 0
     for skill_dir in skill_folders(skills_dir):
         name = skill_dir.name
+        if name == leave_out:
+            findings.append(AuditFinding("NOTE", name, "left out, as asked"))
+            continue
+        below = [
+            inner.name for inner in skill_folders(skill_dir) if has_skill_md(inner)
+        ]
+        if below and not has_skill_md(skill_dir):
+            findings.append(
+                AuditFinding(
+                    "MAJOR",
+                    name,
+                    f"a folder of skills, not a skill: {len(below)} skill(s) below it are not "
+                    f"loaded from there and not audited: {', '.join(below)}. Move each one up, "
+                    "or give the folder a SKILL.md of its own",
+                )
+            )
+            continue
         if not has_skill_md(skill_dir):
             findings.append(
                 AuditFinding(
@@ -5280,14 +5386,7 @@ def audit_skills(
         metadata = fields.get("metadata")
         skill_type = metadata.get("type") if isinstance(metadata, dict) else None
         if not skill_type:
-            findings.append(
-                AuditFinding(
-                    "MAJOR",
-                    name,
-                    "metadata.type missing (taxonomy: "
-                    f"{'|'.join(sorted(SKILL_TYPES))})",
-                )
-            )
+            untyped.append(name)
         elif skill_type not in SKILL_TYPES:
             findings.append(
                 AuditFinding(
@@ -5319,7 +5418,16 @@ def audit_skills(
 
         findings += _path_findings(skill_dir, name)
         findings += _link_findings(skill_dir, name, text)
+        findings += _page_findings(skill_dir, name)
 
+    missing = f"metadata.type missing (taxonomy: {'|'.join(sorted(SKILL_TYPES))})"
+    if len(untyped) > 1 and len(untyped) == len(on_disk):
+        # The project does not use the kit's types: one choice, not a fault of each skill.
+        findings.append(
+            AuditFinding("NOTE", "(fleet)", f"no skill has a type: {missing}")
+        )
+    else:
+        findings += [AuditFinding("MAJOR", name, missing) for name in untyped]
     findings += _registration_findings(claude_md, frozenset(on_disk), shipped)
     if claude_md is not None:
         # Folder names, not `on_disk`: a copy whose frontmatter does not parse holds the name too.

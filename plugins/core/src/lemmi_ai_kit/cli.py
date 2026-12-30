@@ -646,6 +646,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     audit_p.add_argument(
+        "--leave-out",
+        metavar="FOLDER",
+        help=(
+            "name of one folder in the skills directory that holds pages the skills share and "
+            "is no skill; the report names it"
+        ),
+    )
+    audit_p.add_argument(
         "--fail-on",
         choices=("none", "blocker", "major", "minor"),
         default="none",
@@ -2685,6 +2693,21 @@ def _report_lint(
     return failing
 
 
+def _skills_index(root: Path) -> Path:
+    """The file whose `## Skills` list the audit reads: CLAUDE.md, or the AGENTS.md it imports
+    when only that one has the list."""
+    claude, rules = root / "CLAUDE.md", root / "AGENTS.md"
+    if (
+        claude.is_file()
+        and rules.is_file()
+        and not checks.has_skills_section(claude)
+        and scaffold.diagnose_claude_md(claude.read_bytes()) is None
+        and checks.has_skills_section(rules)
+    ):
+        return rules
+    return claude
+
+
 def _cmd_audit_skills(args: argparse.Namespace) -> int:
     root = _project_root(args.project)
     if args.skills_dir is not None:
@@ -2704,7 +2727,11 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
     # Counted with the walk checks.audit_skills itself reads, one folder per skill.
     # Under --fail-on a run that scanned none, and found nothing at the threshold, could
     # not measure the fleet, so it exits 2 instead of reporting a clean audit of nothing.
-    scanned = sum(len(checks.skill_folders(folder)) for folder in skills_dirs)
+    scanned = sum(
+        skill.name != args.leave_out
+        for folder in skills_dirs
+        for skill in checks.skill_folders(folder)
+    )
 
     findings = [
         finding
@@ -2725,9 +2752,10 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
                         ".claude-plugin/plugin.json",
                     )
                 )
-                else root / "CLAUDE.md"
+                else _skills_index(root)
             ),
             shipped=checks.shipped_skill_names(),
+            leave_out=args.leave_out,
         )
     ]
 

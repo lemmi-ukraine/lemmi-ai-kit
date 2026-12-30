@@ -22,6 +22,7 @@ rejects would otherwise turn every conforming entry into a false positive.
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -3669,6 +3670,180 @@ def test_a_broken_relative_link_is_a_major(tmp_path: Path) -> None:
     findings = checks.audit_skills(tmp_path)
 
     assert any("links to a missing file" in f.message for f in findings)
+
+
+def _audit_lines(
+    root: Path, capsys: pytest.CaptureFixture[str], *flags: str
+) -> tuple[int, dict[str, list[str]]]:
+    """The command's exit code, and each severity's lines as it prints them."""
+    code = main(["audit-skills", "--project", str(root), "--fail-on", "major", *flags])
+    found: dict[str, list[str]] = {}
+    severity = ""
+    for line in capsys.readouterr().out.splitlines():
+        if heading := re.fullmatch(r"([A-Z]+) \(\d+\)", line):
+            severity = heading.group(1)
+        elif line.startswith("  - "):
+            found.setdefault(severity, []).append(line[4:])
+    return code, found
+
+
+_UNTYPED = "---\nname: {0}\ndescription: Does a thing.\n---\n"
+
+
+def test_the_audit_names_what_is_broken_and_calls_nothing_sound_broken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One project with four faults, each beside a sound twin: a dead link on a second page, a
+    dead path in backticks, skills inside a category folder, and a list of skills that stands
+    in the AGENTS.md that CLAUDE.md imports. None of its skills has a type. Notes, but for the
+    category folder: none of its skills loads, so a gate stays red."""
+    skills = tmp_path / ".claude" / "skills"
+    page = (
+        "See [this](other.md), [that](gone.md#part) and `[an example](nowhere.md)`.\n"
+    )
+    alpha = _skill(
+        skills,
+        "alpha",
+        frontmatter=_UNTYPED.format("alpha"),
+        body="Read [more](references/more.md). Run `scripts/run.py`, then `scripts/lost.py`.\n",
+    )
+    _write(alpha / "references" / "more.md", page)
+    _write(alpha / "references" / "other.md", "Sound: `references/more.md`.\n")
+    _write(alpha / "scripts" / "run.py", "")
+    _skill(skills, "beta", frontmatter=_UNTYPED.format("beta"))
+    _skill(skills / "group", "inner")
+    _write(tmp_path / "CLAUDE.md", "# Project\n\n@AGENTS.md\n")
+    _write(
+        tmp_path / "AGENTS.md",
+        "# Rules\n\n## Skills\n\n- alpha: first\n- `beta`: second\n",
+    )
+
+    code, found = _audit_lines(tmp_path, capsys)
+
+    assert code == 1 and found.keys() == {"MAJOR", "NOTE", "INFO"}, found
+    links, paths, types = sorted(
+        found["NOTE"], key=lambda n: ("link(s)" not in n, "path(s)" not in n)
+    )
+    (group,) = found["MAJOR"]
+    assert "references/more.md:1 -> gone.md#part" in links and "1 link(s)" in links
+    assert "SKILL.md:6 -> scripts/lost.py" in paths and "1 path(s)" in paths
+    assert group.startswith("group: ") and "inner" in group
+    assert "or give the folder a SKILL.md of its own" in group
+    assert types.startswith("(fleet): no skill has a type")
+
+    # Without the category folder the gate is green, until the imported list misses a skill.
+    (skills / "group").rename(tmp_path / "group")
+    assert _audit_lines(tmp_path, capsys)[0] == 0
+    _skill(skills, "gamma", frontmatter=_UNTYPED.format("gamma"))
+    code, found = _audit_lines(tmp_path, capsys)
+    assert code == 1
+    assert [line.split(":")[0] for line in found["MAJOR"]] == ["gamma"]
+    assert "NOT listed in AGENTS.md" in found["MAJOR"][0]
+
+
+@pytest.mark.parametrize(
+    ("claude", "named"),
+    [
+        ("# Project\n\n@AGENTS.md\n", "ghost"),
+        ("# Project\n", "alpha"),
+        ("# Project\n\n@AGENTS.md\n\n## Skills\n\n- `alpha`: a\n", ""),
+    ],
+    ids=["imported", "not-imported", "own-list-first"],
+)
+def test_the_list_in_agents_md_counts_only_when_claude_md_imports_it_and_has_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], claude: str, named: str
+) -> None:
+    """AGENTS.md lists `alpha`, which is there, and `ghost`, which is not: the gate turns red on
+    the ghost where that list is read, and on the unlisted `alpha` where no list is."""
+    _skill(tmp_path / ".claude" / "skills", "alpha")
+    _write(tmp_path / "CLAUDE.md", claude)
+    _write(tmp_path / "AGENTS.md", "## Skills\n\n- `alpha`: a\n- `ghost`: g\n")
+
+    code, found = _audit_lines(tmp_path, capsys)
+    majors = " ".join(found.get("MAJOR", []))
+    assert code == bool(named)
+    assert [name for name in ("alpha", "ghost") if name in majors] == named.split()
+
+
+def _missing_paths(
+    root: Path, capsys: pytest.CaptureFixture[str], body: str
+) -> list[str]:
+    """The audit's note on paths in backticks for a skill `alpha` with this body, beside `beta`."""
+    skills = root / ".claude" / "skills"
+    _skill(skills, "alpha", body=body)
+    _skill(skills, "beta")
+    _claude_md(root, "alpha", "beta")
+    _, found = _audit_lines(root, capsys)
+    return [line for line in found.get("NOTE", []) if "name no file" in line]
+
+
+def test_a_path_the_page_gave_to_another_skill_is_that_skills_on_every_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = (
+        "Follow `references/map.md` in the `beta` skill.\n\nMore text.\n\n"
+        "Then see `references/map.md` again, and `references/lost.md`.\n"
+    )
+    (note,) = _missing_paths(tmp_path, capsys, body)
+    assert "1 path(s)" in note and "references/lost.md" in note
+
+
+@pytest.mark.parametrize(
+    ("words", "named"),
+    [
+        ("Then test it with", True),
+        ("Run `npm test` before", True),
+        ("Run `scripts/test/run.py`, then", True),
+        ("The `test` page has", False),
+        ("After /test comes", False),
+        ("After `/pack:test` comes", False),
+        ("The **test** skill has", False),
+        ("The skill test has", False),
+        ("As test-planner's page says, in", False),
+    ],
+)
+def test_a_neighbours_name_that_is_an_ordinary_word_hides_no_dead_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], words: str, named: bool
+) -> None:
+    alpha = _skill(
+        tmp_path / ".claude" / "skills", "alpha", body=f"{words} `scripts/lost.py`.\n"
+    )
+    _write(alpha / "scripts" / "test" / "run.py", "")
+    _skill(alpha.parent, "test")
+    _, found = _audit_lines(tmp_path, capsys)
+    assert any("scripts/lost.py" in line for line in found["NOTE"]) == named, found
+
+
+def test_a_path_in_a_quoted_example_is_not_a_file_of_the_skill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = (
+        "An answer:\n\n> - **Files:** `scripts/start.sh`.\n\nRun `scripts/lost.py`.\n"
+    )
+    (note,) = _missing_paths(tmp_path, capsys, body)
+    assert "1 path(s)" in note and "scripts/lost.py" in note
+
+
+def test_one_folder_of_shared_pages_can_be_left_out_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "alpha")
+    _write(skills / "shared" / "words.md", "# Words\n")
+    _claude_md(tmp_path, "alpha")
+
+    code, found = _audit_lines(tmp_path, capsys)
+    assert code == 1 and found["BLOCKER"][0].startswith("shared: ")
+
+    code, found = _audit_lines(tmp_path, capsys, "--leave-out", "shared")
+    assert code == 0 and "BLOCKER" not in found
+    assert "shared: left out, as asked" in found["NOTE"]
+
+    # A run that leaves out the one folder there is has looked at no skill.
+    shutil.rmtree(skills / "alpha")
+    _write(tmp_path / "CLAUDE.md", "# Project\n")
+    code, _ = _audit_lines(tmp_path, capsys, "--leave-out", "shared")
+    assert code == 2
 
 
 def test_a_link_inside_a_fenced_block_is_an_example_not_a_reference(
