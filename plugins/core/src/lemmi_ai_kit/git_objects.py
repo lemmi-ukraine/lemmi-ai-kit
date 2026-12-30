@@ -81,13 +81,18 @@ class _GitFailed(Exception):
 
 
 def _git(
-    project: Path, *args: str, feed: bytes = b"", settings: Sequence[str] = ()
+    project: Path,
+    *args: str,
+    feed: bytes = b"",
+    settings: Sequence[str] = (),
+    index: str = "",
 ) -> bytes:
     """One read-only git call in the team project, `feed` on its standard input, with no
     optional lock and no search above it: git never reads a repository that holds the team
     project, and starts no program that a repository names for the list of its files, but for
     the filter that the module's docstring names. `settings` are more words like those of
-    `_SETTINGS`, for this call alone. It never fetches: in a partial clone an object that is not
+    `_SETTINGS`, for this call alone, and `index` is an index to read in place of the repository's,
+    as git names one to a hook. It never fetches: in a partial clone an object that is not
     local stays missing instead of being fetched from the promisor remote. Raises `_GitFailed` with
     git's first error line when it refuses."""
     environment = {
@@ -103,6 +108,8 @@ def _git(
     # git has none, and no alias key of a git that old can spell `remote-_`. An empty list would
     # allow an empty name, which the project's `alias.remote-` can define.
     environment["GIT_ALLOW_PROTOCOL"] = "_"
+    if index:
+        environment["GIT_INDEX_FILE"] = index
     try:
         done = subprocess.run(
             [

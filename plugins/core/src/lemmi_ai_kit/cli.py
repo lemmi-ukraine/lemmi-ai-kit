@@ -141,6 +141,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   judges the lines it prints: `stale` the header lines, `changes` the change lines. Exit 0 these
   read in each doc, also when a service could not be checked, 1 such a line or a file does not
   read, 2 nothing done; see `team_docs.py`.
+- `leak-check` — the keys that a commit would keep: in what is staged in the repository of the
+  current folder or of `--project`, or with `--commits <from>..<to>` in each commit of a range, its
+  message included. It names file, line and kind, never a value, and writes nothing. Exit 0 nothing
+  found, 1 something found, 2 nothing staged, no such range or a file it could not look at; see
+  `commit_keys.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -193,6 +198,8 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    commit_keys,
+    leak_check,
     link_text,
     plan_board,
     progress_page,
@@ -1269,6 +1276,35 @@ def _build_parser() -> argparse.ArgumentParser:
                 f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
             ),
         )
+
+    leak_check_p = sub.add_parser(
+        "leak-check",
+        help="name each key in what is staged, or in the commits of a range, and never its value",
+        description=(
+            "Looks through what is staged, or with --commits through each commit of a range and its "
+            "message, for keys, and names file, line and kind, never the value. A key that the file "
+            "held before on the same lines is not named again. Run it before a commit is made, and "
+            "over the commits of a push before they go out: a later commit that takes a key out "
+            "still sends the one that holds it. It writes nothing and fetches nothing. Exit 0 "
+            "nothing found, 1 something found, 2 nothing staged, no commit in the range, no git "
+            "repository, or something that could not be looked at, such as a file of more than "
+            f"{commit_keys.MOST_BYTES // 1_000_000} MB. What the finder knows: "
+            + " ".join(leak_check.looked_for(commit_keys.PASSED_OVER))
+        ),
+    )
+    leak_check_p.add_argument(
+        "--commits",
+        metavar="RANGE",
+        help=(
+            "read these commits one by one in place of what is staged: <from>..<to>, or <commit>^! "
+            "for one commit"
+        ),
+    )
+    leak_check_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help="a folder of the repository to look at (default: the current folder)",
+    )
 
     usage_p = sub.add_parser(
         "usage",
@@ -3983,6 +4019,28 @@ def _cmd_team_docs(args: argparse.Namespace) -> int:
     return _print_outcome(outcome)
 
 
+def _cmd_leak_check(args: argparse.Namespace) -> int:
+    """Print what a look through a commit found; read-only. The report is UTF-8, as `_print_outcome`
+    writes it: a file whose name lost its letters could not be found."""
+    folder = Path(cast("str | None", args.project) or ".").resolve()
+    shown = leak_check.masked_name(str(folder))
+    if not folder.is_dir():
+        raise _UsageError(f"--project is not a directory: {shown}")
+    top = _repository_top(folder)
+    if top is None:
+        raise _UsageError(f"not inside a git repository: {shown}")
+    look = commit_keys.look(top, cast("str | None", args.commits))
+    lines = [*look.lines]
+    if folder != top:
+        # Nor does a bare repository, or a submodule that was never checked out, hold a `.git`.
+        below = leak_check.masked_name(folder.relative_to(top).as_posix())
+        lines.append(
+            f"{below} is not the top folder of a repository: {top.name}, which holds it, was read"
+        )
+    page = "".join(f"{team_project.printed(line)}\n" for line in lines)
+    return _print_outcome(progress_page.Outcome(page, (), look.exit_code))
+
+
 def _print_usage(lines: list[str]) -> int:
     """Print what a `usage` command reports and exit 0: these commands run inside another step,
     which a failure to record must never stop (only a usage error, caught by argparse, exits 2)."""
@@ -4105,6 +4163,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_board(args)
         if args.command == "team-docs":
             return _cmd_team_docs(args)
+        if args.command == "leak-check":
+            return _cmd_leak_check(args)
         if args.command == "usage":
             return _cmd_usage(args)
         if args.command == "settings":

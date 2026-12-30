@@ -193,7 +193,9 @@ Worth knowing, none of it a vulnerability report:
      name, and with git's own fetching of missing objects turned off.
      `team-project preflight`, and `board --page` when it reads the files on disk,
      can start one kind of them, a content filter such as git-lfs's: git asks it
-     about a file that may have changed, as `git status` does.
+     about a file that may have changed, as `git status` does. `leak-check` runs
+     git in the repository you stand in or name, with the same few settings, and
+     starts none.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

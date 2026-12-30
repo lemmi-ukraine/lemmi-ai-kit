@@ -649,6 +649,11 @@ name = "settings"
 id = "LAK-C017"
 aliases = []
 
+[[commands]]
+name = "leak-check"
+id = "LAK-C018"
+aliases = []
+
 # Retired entities. The shipped file holds no [[retired]] row and no `retired` key: a
 # `retired = []` line would have to be deleted before the first [[retired]] row, since TOML
 # forbids defining the key twice, so the table stays absent until the first row exists, and

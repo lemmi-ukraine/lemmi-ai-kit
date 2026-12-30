@@ -31,6 +31,7 @@ from lemmi_ai_kit.leak_check import (
     masked,
     masked_name,
     name_reasons,
+    places,
     reasons,
     way_out,
 )
@@ -118,7 +119,9 @@ HOST = "https://h.example.test"
     ],
 )
 def test_a_value_in_a_query_is_refused(text: str) -> None:
-    assert reasons(f"first line\n{text}\n".encode()) == {HOLDS_A_QUERY: 2}
+    content = f"first line\n{text}\n".encode()
+    assert reasons(content) == {HOLDS_A_QUERY: 2}
+    assert {place[:2] for place in places(content)} == {(2, HOLDS_A_QUERY)}
     assert VALUE not in masked(text)
 
 
@@ -194,7 +197,8 @@ def test_a_value_in_a_query_is_refused(text: str) -> None:
     ],
 )
 def test_a_text_with_no_value_in_a_query_passes(text: str) -> None:
-    assert reasons(f"first line\n{text}\n".encode()) == {}
+    content = f"first line\n{text}\n".encode()
+    assert (reasons(content), places(content)) == ({}, [])
     assert masked(text) == text
 
 
