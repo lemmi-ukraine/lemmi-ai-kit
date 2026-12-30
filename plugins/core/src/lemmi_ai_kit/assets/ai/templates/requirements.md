@@ -222,6 +222,7 @@ Feature: {Feature title — one capability area}
 - **`NFR-03` Reliability**: {e.g., "Must handle WebSocket disconnects gracefully; reconnect within 3s" | "N/A"}
 - **`NFR-04` Scalability**: {e.g., "Must support 100 concurrent sessions without degradation" | "N/A"}
 - **`NFR-05` Observability**: {e.g., "All AI API calls logged with latency, token count, and model version" | "N/A"}
+- **`NFR-06` Accessibility**: {e.g., "Every action works by keyboard alone; the checker finds 0 errors on each changed screen, and a person walks them once with a screen reader" | "N/A"}
 
 ## Scope
 

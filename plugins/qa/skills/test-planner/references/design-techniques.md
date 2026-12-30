@@ -137,7 +137,9 @@ Seven questions find who consumes a change; they are in `references/affected-are
 
 ### Commonly missed conditions
 
-Happy-path coverage misses the same few things again and again. Look for each:
+Happy-path coverage misses the same few things again and again. Look for each. Where the requirements
+do not say what has to happen, that is a question for their owner under Open Gaps, never a Non-Coverage
+row that says "no rule for it":
 
 - **An external integration:** the direct flow, a retry after a rejection, the same request twice or
   two at once, and the branch where the integration must not be called at all.
@@ -145,6 +147,11 @@ Happy-path coverage misses the same few things again and again. Look for each:
 - **States:** each action in a state that allows it and in one that forbids it.
 - **Side effects elsewhere:** the state after the action as other surfaces show it: lists, change
   history, comments, emitted events, stored data.
+- **Awkward moves:** the button pressed twice, a key held down, back, reload, the address opened
+  directly, a second tab, an answer that is slow or never comes.
+- **A late answer:** it arrives when the screen is closed, when a newer change was made here, or when
+  the person it belongs to has signed out. Ask first whether the request can still be running then;
+  if it cannot, there is no case.
 
 ### Error guessing from named sources
 
