@@ -1,5 +1,13 @@
 # External agent CLI cheatsheet
 
+**First the question whether it may see the repository:** a line under Project rules in the project's `AGENTS.md`
+names its company as one that may get it, or nothing goes to it, as "Worker roster and routing" in
+[`orchestrate`](../SKILL.md) says. A line of the team's rules (`.ai/team-rules.md`), which the team block carries to
+each session, counts too. A written no, to one company or to all, stands and is not asked again; a yes that the person
+says in this conversation counts for this task. On another host the other companies are other ones: in Codex, Claude
+Code is one. Telling a program to read no file is no way round: each of the three starts in the working directory and
+can read all of it.
+
 Verified invocation shapes for the external workers. CLIs evolve — on first use in a session,
 sanity-check against `<cli> --help` before relying on a flag. All three read the current working
 directory as the workspace; `cd` to the repo (or worktree) before invoking. Run long calls via

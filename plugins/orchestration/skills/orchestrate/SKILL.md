@@ -35,12 +35,12 @@ needs orchestrator-tier tokens. Spend yours on the plan, the briefs, and the mer
 | **grok** | `grok -p …` via Bash | Another independent perspective; second opinions, research-flavored questions, `--best-of-n` for small self-contained problems. |
 | **cross-session** | Dispatch brief out → handoff file back, carried by the user (see `agent-delegate`) | A peer Claude Code session the user drives. Route here only work that needs its own approval loop (an approval a rule ties to that session), another host, or a session the operator asks for — never for context alone, since a sub-agent has its own window too (§1b). **You cannot spawn it and cannot block on it**, so this is the one worker whose result arrives asynchronously through the filesystem, not a tool return. |
 
-If a custom subagent named `deep-reasoner` or `fast-worker` exists in `.claude/agents/`, prefer
-it; otherwise use the model override on the generic `Agent` tool as shown above.
+**Availability probe (once per session, before the plan):** `command -v codex cursor-agent grok`. Route only to what
+exists, a custom `deep-reasoner` or `fast-worker` of `.claude/agents/` first; check flags against `<cli> --help`.
 
-**Availability probe (once per session, before the plan):** `command -v codex cursor-agent grok`.
-Route only to what exists; native subagents are always available. CLIs evolve — on first use in a
-session, sanity-check flags against `<cli> --help` (the cheatsheet documents the verified shapes).
+**codex, cursor-agent and grok are other companies' AI programs.** One that is here and that you want for a piece gets nothing of the repository,
+neither code nor a diff nor your account of it, before a line under Project rules in `AGENTS.md` allows its company by name. None does, and none says
+no: ask the person once, also after "ask codex", and offer to note the answer there. Nobody to ask: send nothing, give the piece to a native worker and say so.
 
 ## When NOT to orchestrate
 
@@ -465,9 +465,9 @@ To check a returned note's Verification commands: [references/return-note-verifi
 ### 4. High-stakes decisions — independent parallel takes
 For decisions that are expensive to get wrong (architecture choice, tricky root-cause, risky
 migration strategy): task 2–3 workers from *different families* (e.g. deep-reasoner + codex, or
-deep-reasoner + codex + grok) on the same brief **in parallel, without showing any of them
-another's answer**. Synthesize the best of all takes yourself. Keep your own context lean —
-request conclusions, not transcripts.
+deep-reasoner + codex + grok; codex and grok only as the roster allows) on the same brief **in
+parallel, without showing any of them another's answer**. Synthesize the best of all takes yourself.
+Keep your own context lean — request conclusions, not transcripts.
 
 ### 5. Synthesize and report
 Own the merge. Report per brief: what was asked, who did it, what came back, how it was verified,
