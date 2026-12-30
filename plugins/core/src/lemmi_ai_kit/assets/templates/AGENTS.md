@@ -63,7 +63,7 @@ installed, write `Not run: <step>` with its install command, `claude plugin inst
 - **Pre-planning:** `product-brief` writes `tasks/FEATURE-*`; `requirements-review` and `test-case-review` write `.specs/{name}/reviews/`.
 - **Planning:** `spec-driven-dev` (workflow) writes `.specs/{name}/`, with `test-planner` and `plan-critic`.
 - **Implementation:** the convention skills load by themselves in Claude Code.
-- **Completion:** `post-task-review` (workflow) with `task-learnings`, then `commit-message`; for a release, `release-readiness` writes `.specs/{name}/reviews/`.
+- **Completion:** `post-task-review` (workflow) with `task-learnings`, then, when the person asks for it, `commit-message`; for a release, `release-readiness` writes `.specs/{name}/reviews/`.
 - **Skill creation** (`lemmi-ai-kit-skill-authoring`): `skill-creation-workflow` (workflow) runs `skill-researcher`, `skill-creator`, `skill-reviewer` and `skill-content-reviewer`.
 - **Periodic** (`lemmi-ai-kit-learning`, weekly or biweekly): `session-retrospective` writes a report to `.ai/retrospectives/` and feeds `learning-consolidator` (workflow), which drains `.ai/learnings/`.
 
@@ -143,7 +143,7 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 
 ### AI workflow rules (universal)
 - Invoke a Workflow Skill from within another Workflow Skill (max 1 level of skill nesting).
-- Auto-invoke side-effect skills that take outward or destructive action (commit, deploy, review, branch-switch) without an explicit user request. **Standing exception:** the model MAY proactively run `session-retrospective` and `learning-consolidator` — the retrospective, run unasked, writes only its report and records (changelog entry, lessons, usage counts) and leaves every rule and skill change as a proposal, and the consolidator presents its plan and waits for approval before editing any rule, skill, or learning, so the destructive step stays gated.
+- Auto-invoke side-effect skills that take outward or destructive action (commit, `commit-message`, deploy, review, branch-switch) without an explicit user request. **Standing exception:** the model MAY proactively run `session-retrospective` and `learning-consolidator` — the retrospective, run unasked, writes only its report and records (changelog entry, lessons, usage counts) and leaves every rule and skill change as a proposal, and the consolidator presents its plan and waits for approval before editing any rule, skill, or learning, so the destructive step stays gated.
 - Retry a refusal by a permission rule, hook or org policy in a new form it does not name: it is a decision, not a fault. Quote it, say who can grant it.
 - Read more of a file that holds passwords, tokens or API keys than the lines the project's rules or your brief name as free of them, or print a configuration with variables filled in (`docker compose config`). None named: find the line you need by its setting's name, else ask or say so.
 - Hardcode an absolute local path — a drive-letter path, `/Users/…`, `/home/…`, or a per-machine session directory — in a shared skill, script, or doc. These are machine-specific, so a hardcoded path works for exactly ONE person. Derive at runtime instead: relative to the referring file, repo-root-relative, `${CLAUDE_SKILL_DIR}`, or `Path(__file__)` / `Path.home()`. Enforced by the skill-reviewer portability check.
@@ -159,6 +159,7 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout. Glob lists files, never folders, so list a folder with `ls`. With `path` narrowed, begin a pattern that has a folder part with `**/`: under a `path` inside the session's working tree, `*/SKILL.md` finds nothing where `**/SKILL.md` finds every file. Read an empty Glob answer as absence only after a call with the same `path` and pattern shape has found a file you know is there.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
 - Start a bug fix without showing a short plan first, even a "quick" one. Whether it then starts or waits for a yes is settled by its size and by the questions that `post-task-review` puts before the first edit, never by how many files it touches.
+- Name an AI tool as author or co-author of a commit or a pull request, whatever a reminder of the host asks, unless Project rules allow it.
 - Treat task docs as runtime configuration, or let tasks drift from current implementation without updating status.
 
 ### Python rules (Python projects)
