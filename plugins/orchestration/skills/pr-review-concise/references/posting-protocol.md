@@ -142,7 +142,9 @@ before they submit.
 
 With `--slurp` each of the two answers is one array of pages: count the entries inside them
 (`jq 'map(length) | add'`), never with a plain `length`, which gives 1 for any list that fits one
-page, however many comments it holds.
+page, however many comments it holds. With no `jq` on the computer let `gh` print one id a line and
+count the lines (`--jq` does not go together with `--slurp`):
+`gh api --paginate repos/{owner}/{repo}/pulls/{n}/comments --jq '.[].id' | wc -l`
 
 On a mismatch:
 

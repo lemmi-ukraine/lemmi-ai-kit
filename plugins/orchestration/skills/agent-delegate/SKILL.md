@@ -154,12 +154,14 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   board or the predecessor's status line: each is a claim. Before you write it, read by command the
   last lines and the modification time of every output the brief declares (the checkpoint, the
   report, the write set) and list the files newer than the notes' last write
-  (`find <folder> -type f -newer <notes file>`). Name where the notes stop by a command the worker
-  can run (`tail -n 5 <notes file>`), never by a step number copied from a status line, and say that
-  where its files and this message disagree about what is done, its files win. After a restart of the
-  session a resumed worker can be refused a Write of its own earlier file until it has opened it with
-  the Read tool, so allow that Read in the message and in any check of its calls: a writer told that
-  only the Write was left came to five calls where its brief gave three (observed once).
+  (`find <folder> -type f -newer <notes file>`; a copy made with `cp -p` or PowerShell's `Copy-Item`
+  keeps its source's time and is missed there, so compare the declared outputs by content too). Name
+  where the notes stop by a command the worker can run (`tail -n 5 <notes file>`), never by a step
+  number copied from a status line, and say that where its files and this message disagree about what is
+  done, its files win. After a restart of the session a resumed worker can be refused a Write of its own
+  earlier file until it has opened it with the Read tool, so allow that Read in the message and in any
+  check of its calls: a writer told that only the Write was left came to five calls where its brief gave
+  three (observed once).
 - **After a usage limit.** A sub-agent that a usage limit stopped can be resumed with `SendMessage`
   once requests are accepted again; for one with a long history start a fresh worker on its files
   instead ("Near the context window" below). Say what you measured and what is left, and re-read

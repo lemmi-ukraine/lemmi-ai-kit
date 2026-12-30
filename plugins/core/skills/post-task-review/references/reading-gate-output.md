@@ -189,13 +189,14 @@ result. Four corollaries:
 
 ## 7. Concrete command traps — each one ran, exited 0, and answered a different question
 
-Measured instances. Every row below produced a confident wrong answer that drove a decision.
+Measured instances. Every row below produced a confident wrong answer that drove a decision. What the shells of
+a Windows computer do besides stands in `references/windows-host-traps.md` of the `agent-delegate`
+skill (Orchestration pack).
 
 | Command shape | What you think it does | What it does |
 |---|---|---|
 | `grep -E 'a\|b'` | alternation | `\|` inside `-E` is a **literal pipe**; `-E` wants a bare `\|`. Four "0 files untracked" results in one sweep were silent zeros |
 | `git grep 'def name\b'`, plain or with `-E` | word-boundary match | whether `\b` is read depends on the build: a plain one once reported **29 real tests ABSENT**, and Apple Git 2.54 finds 0 files with `-E` where the plain form finds 44. Use `-P`, or `-w -F 'def name'`, and fire it at a name you know is there first |
-| `grep -E '^ +[×✓] <test name>'` in Git Bash, `git grep -E` too | finds a test's pass or fail line | with `LANG` and `LC_ALL` unset a bracket matches one byte, and `×` has two, `✓` three, so a bracket with fixed text on both sides finds nothing: a guard that had failed under its mutant read as one that had not. Match the whole character (`grep -F -e '×' -e '✓'`, or an alternation), never in a bracket; `LC_ALL=C.UTF-8` mends `grep` and not `git grep -E` (measured on git 2.55). Arrows and dashes behave the same |
 | `git grep <pat> HEAD` | searches your fix | searches the **commit**, so your just-applied worktree fix reads as still-broken |
 | `git grep <pat>` (no rev) | searches the committed tree | searches the **worktree**, so a "has it landed?" gate passes on a peer's uncommitted edit |
 | `git grep -n "<symbol>"` or `git diff --name-only --no-renames HEAD` as the sweep of a task's files | every reader, every changed file | **tracked** files only: a file the task created and has not added is invisible to both, so the sweep is silent about the files you wrote. `git grep -n --untracked` adds them and still skips ignored files; `git ls-files --others --exclude-standard` lists them. Git refuses `--untracked` with a revision, so a ref-based "did it land?" grep stays as it is. Every sweep for readers of a symbol, a claim or an old name counts untracked files (the Untracked-dependency check reads the tracked tree on purpose). Say which form ran next to the count |

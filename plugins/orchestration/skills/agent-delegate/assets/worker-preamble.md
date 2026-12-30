@@ -14,8 +14,8 @@ a prompt were broken no less often than rules left out (the measurement:
 ## 0 · Host rules (project-specific — kept in the project's host-rules file)
 
 > The project's own host rules — shell and path rules, forbidden directories, interpreter names,
-> redirection requirements — live in the project's own host-rules file, if it keeps one, not in
-> this file: an edit to an installed plugin copy does not survive an update. Point every brief at
+> redirection requirements — live in the project's own host-rules file, `.ai/host-rules.md` where
+> set-up seeded it, not in this file: an edit to an installed plugin copy does not survive an update. Point every brief at
 > that file as well as at this preamble, and never edit this copy. Keep that file to constraints a
 > worker can *violate*, not general advice. A worker reads the host-rules file its brief names; a
 > brief that names none means there are no host rules.
@@ -30,7 +30,8 @@ it by path. Passed through a second shell layer (`python -c`, `bash -c`, a hered
 on from PowerShell), its quotes and backslashes break or change without a warning: a broken quote
 was the most common sub-agent error shape in one measured corpus (21 of 150 transcripts).
 Git Bash on Windows also mangles a git argument such as `origin/main:.github/ci.yaml` (a slashed ref,
-then a dot-first path): give the commit id, not the branch name.
+then a dot-first path): give the commit id, not the branch name. On Windows, read the
+[traps of its shells](../references/windows-host-traps.md) before your first command.
 
 ---
 
@@ -218,10 +219,10 @@ Assume this checkout is shared and that other sessions are writing to it right n
   with about 800 characters that are the same in every one. Stop only your own, by process id; when
   unsure, report the row and leave it running.
 - **Do not wait with a long `sleep N`.** It says nothing about what you wait for, and some client
-  builds refuse the whole call, so that nothing in it runs (`Blocked: standalone sleep N.`, or
-  `Blocked: sleep N followed by: CMD`). To wait, start a background job and read its completion
-  notice, or use the host's monitor tool (Monitor) with an until-loop on the condition, then run the
-  command (under a hand-back tool, wait in the foreground instead: section 4).
+  builds refuse the whole call (`Blocked: standalone sleep N.`). To wait, start a background job and
+  read its completion notice, or use the host's monitor tool (Monitor) with an until-loop on the
+  condition (under a hand-back tool, wait in the foreground instead: section 4).
+- **Join steps that need each other with `&&`**, so that a failed one stops the rest.
 - **Open no call with `cd`: name the folder where it is used**, with `git -C <dir>`, a program's own
   option or an absolute path. Where a program knows neither, run a script that moves. In Claude
   Code's auto mode a first call that moves gets its parallel batch refused with "no verdict": send the
