@@ -219,6 +219,9 @@ For EACH issue, follow this investigation sequence:
 - Trace the code path from the entry point (route handler → service → storage/external call).
 - Identify WHERE the error originates vs. where it surfaces (they're often different).
 - Cross-reference with the learnings store — if this pattern was seen before, note it.
+- **Test the suspected cause on all of its occurrences:** does it come before every case, and does it also occur where
+  nothing went wrong? Order by when each thing began, not by its line: a duration is logged when it ends, so a warning
+  written during a long wait stands above the line of that wait, and is its effect.
 - Check for known patterns:
   - Missing null/None checks
   - Race conditions in async code
@@ -312,6 +315,7 @@ Present findings in this format:
 
 ### Root Cause
 {Evidence-based explanation with code references}
+Loudest warning beside it: {name, count} - cause, effect or neither, and how many of its lines belong to this fault
 
 ### Evidence
 - `{file_path}:{line}` — {what this code does wrong}
