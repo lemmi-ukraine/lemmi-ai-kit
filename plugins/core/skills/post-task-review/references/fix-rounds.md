@@ -169,6 +169,9 @@ claims stands.
   coordinator's wording had named one of a fix's two clauses. Keep the probe's old cases, which test
   only the old scope, and add two for each finding the fix answers: one the new clause must catch and
   one its exemption must let through.
+- **A clean verdict names its reader and the commit it read, and holds for that commit only.**
+  "One independent reader, no findings" hides how much it is worth: in a replay one blind reader found two
+  of four known faults and two readers three ([effort-weights.md](effort-weights.md), section 4).
 - **The return ends with what the reader did not check.** Step 9 of the review asks the same of its
   author. The reader lists the files, claims and places it did not reach and says how it knows the
   list is complete, or says UNKNOWN. A return with no such list does not say how far the reader got,
