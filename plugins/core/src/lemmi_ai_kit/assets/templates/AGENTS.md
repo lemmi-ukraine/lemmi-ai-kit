@@ -127,12 +127,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 
 ### Post-task review
 Uses: post-task-review (workflow), task-learnings (task), commit-message (task)
-- Run the post-task review at every completion event of the checklist above. A close with no changed files still runs every step at the task's close, reading the report's claims where there is no diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only (`review_weight.py`, see `references/effort-weights.md` of the `post-task-review` skill). Inside a workflow skill, run it as its own top-level step after that workflow ends (a workflow skill is never invoked from inside another).
-- Step 0: dependency and blast radius — list the dependents of every changed symbol and mark each checked or unknown, before the code review (see the `post-task-review` skill).
-- Steps 1–6: code review and convention compliance (see the `post-task-review` skill).
-- Step 7: documentation impact analysis — check and update affected docs.
-- Step 8: learnings extraction — capture and record project knowledge.
-- Step 9: close self-challenge — run last, before any hand-off or report; ask what the work did not look at and state the findings, or none (see the `post-task-review` skill).
+- When it runs, and what a stop before the close may leave to the close: the checklist above. Inside a workflow skill, run it as its own top-level step after that workflow ends.
 
 ### Plan self-review (plan-critic)
 Uses: plan-critic (review) — **universal, not limited to spec-driven-dev**
