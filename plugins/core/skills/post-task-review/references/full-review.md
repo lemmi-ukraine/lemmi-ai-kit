@@ -93,6 +93,7 @@ the three commands above are the minimum.
    caveat that did not gate its own headline, and a pytest **collection** error written into a
    hand-off as "the tree does not import". It also holds four shorter cases, where a status word or
    a figure stood in for what it summarises, and what a quoted timing or a sweep's zero has to say.
+   Before a count, a sum or a zero goes into the report: [figures-in-a-record.md](figures-in-a-record.md).
    Three further verified traps: (a) any claim grounded in a NAMED config/settings field is
    unverified until the field's description/usage is read — a name that pattern-matches the claim
    ("tolerance" ≈ leniency) is a false friend; (b) every COUNT written into a ledger/changelog entry
