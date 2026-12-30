@@ -185,7 +185,7 @@ Determine if the entry's knowledge is already captured elsewhere:
 | Check against | How |
 |---------------|-----|
 | `AGENTS.md` | Grep for key terms from the entry's Finding/Impact |
-| `.claude/skills/*/SKILL.md` | Grep for the pattern or rule described |
+| `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` | Grep for the pattern or rule described |
 | Every other home that the project's AGENTS.md names (a page of conventions, a folder's README, a second skills folder) | Grep each one, all of them before the verdict `NOT_COVERED` |
 | An editor's rule file (`.cursor/rules/`, `.kiro/steering/`) | Grep only one that the project's AGENTS.md names as a home; a match in any other covers nothing, because it can be an old file that nobody reads |
 

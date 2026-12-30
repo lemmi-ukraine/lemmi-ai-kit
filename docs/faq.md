@@ -538,6 +538,13 @@ In Codex no rule is advised. Codex matches a rule's words from the start of the 
 so a rule for this form would either name one script of one kit version or allow any
 Python. After an update that changes Core's hooks, review them in Codex again.
 
+## Can the kit read our tickets and documents?
+
+Four skills of the QA pack can: `requirements-review`, `test-case-review`, `test-planner` and `release-readiness`. They read
+through a connection that your host already has, for example a connector you switched on there, and only read: what they
+want to say in a ticket they write as text for you to post. No skill of the kit makes the connection or asks for a
+password. Without one, give the skill an export, a file or the pasted text.
+
 ## What is "spec-driven development" here, exactly?
 
 Writing the specification before the code, as artifacts the agent produces and you

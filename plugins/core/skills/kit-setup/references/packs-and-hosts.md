@@ -61,6 +61,11 @@ Claude declares core as a native versioned dependency of each pack that needs it
 Research and Python do not require core. Use the host's native project/user scope
 and enable/disable controls instead of copying skills into a project.
 
+**What a committed settings file brings a colleague.** On Claude Code, a `.claude/settings.json` that names the
+marketplace (`extraKnownMarketplaces`) and turns packs on (`enabledPlugins`) brings the marketplace with the first session
+in the trusted clone, but no pack: each person then installs each pack once there, with `--scope project` (seen in
+scripted sessions on Claude Code 2.1.358, 30 December 2026; whether an interactive session offers the install was not seen).
+
 ## Stay on the team release
 
 A team project records the release its members work on, and the packs, in `.ai/team-kit.toml`
