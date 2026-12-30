@@ -479,7 +479,8 @@ every backend:
    share a service name and a region, so a filter or command that names the service alone reads
    whichever environment the tool points at. Put the project, account or cluster in the filter and
    in every command that takes one, label each result with the environment it came from, and read
-   the identifiers from the deploy manifests, not from memory.
+   the identifiers from the deploy manifests, not from memory. Where both run in one account, the full
+   deployed name takes that place: ask for it with an exact match, because a prefix reads both.
 
 [references/gcp-query-templates.md](references/gcp-query-templates.md) works this through in GCP
 Cloud Logging's query dialect — a worked example to translate, not the required backend.
