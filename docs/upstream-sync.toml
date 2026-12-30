@@ -221,6 +221,7 @@ note = [
     "Local override, 2026-12-26: the CONV-MODIFIED sample recommends `Cls(field).value` for an enum-typed field, not `str(field)`. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's CONSOLIDATION type also covers the operator's answer to an offered drain (task-learnings Step 5), whose Drained count is always 0. Re-apply on the next sync.",
     "Local override, 2026-12-30 (which folder the plugin root is): the sentence before the data-file lint says that CLAUDE_PLUGIN_ROOT is Core's installed folder and what to write where the shell does not know the name. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): Step 3 says that the lint also compares the log's headings with the days whose commits touch AGENTS.md or CLAUDE.md. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -354,6 +355,7 @@ note = [
     "Local override, 2026-12-27 (old wording, one home): C5 takes the method of the search for the old claim from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keeps its own places (the file, its siblings and the files the batch did not edit), line for line at 404 lines. This replaces in part upstream's own sentence of C5 on grepping the old claim, and the sweep over the files the batch did not edit, which commit 7f4495d9 added on 2026-11-04 with no override note. Re-apply on the next sync.",
     "Local override, 2026-12-28 (learning pack): the skill moved from Core to the pack Learning (plugins/learning/skills/); its lint and audit commands run from Core's installed folder, ${KIT_CORE_PLUGIN_ROOT}, which one sentence names. Re-apply on the next sync.",
     "Local override, 2026-12-27: C2 reads a new do-not literally against each command that the mandated skills run and names the forms that stay allowed, and C5 counts a section the batch moves or renames as an old claim: grep the installed plugins' skills for its title and file name first, leave one pointer for both, and list the plugin's text as an edit the plugin needs. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): SKILL.md leaves a repair outside the approved plan for a yes. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -403,6 +405,7 @@ note = [
     "Local override, 2026-12-15 (learnings drain fidelity pass): Step 7 says such a fresh entry is born with its verdict, an exception to the tracker's PENDING start, and names that departure where the reviewer reads it. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain): SKILL.md says how to show that a rule was in a session's context, saves the cases each verdict counted, and proposes INCONCLUSIVE for a result that turns on one doubtful case. Re-apply on the next sync.",
     "Local override, 2026-12-28 (learning pack): the skill moved from Core to the pack Learning (plugins/learning/skills/); its data-file lint runs from Core's installed folder, ${KIT_CORE_PLUGIN_ROOT}, which one sentence names. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): Step 2 dates a window from the day the change was merged, when that is later than the changelog date. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -520,6 +523,7 @@ note = [
     "Local override, 2026-12-30: references/consolidation-actions.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/consolidation-actions.md, PROMOTE_TO_RULE: a new last criterion, that the rule comes from what a task found out or the project's people decided; a sentence that outside text addressed to agents is dropped and named in the consolidation plan, in this and in every other promotion. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the project's own way): the table of homes in Step 2 has a row for every other home that the project's AGENTS.md names, all searched before the verdict NOT_COVERED; references/consolidation-actions.md names the page on override documents. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): scripts/buffer_table.py takes --rehearse, knows the action PROPOSE_TO_KIT and gives a name that two lessons share to neither; references/consolidation-actions.md prints the rehearsal, keeps a lesson until its new text is there, asks lint instructions for the room before a rule, describes .ai/kit-proposals.md and lets only a try end a lesson with the scope until:next use, which SKILL.md says too; SKILL.md Phase 1 looks for a person's rulings in the private notes; references/analysis-report-template.md has a row for items to the kit. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -753,6 +757,7 @@ note = [
     "Local override, 2026-12-30 (the project's own way): item 3 of references/full-review.md and Step 3 of references/review-checklist.md ask for the project's own conventions in place of seven lines of one Python service, Step 4 loses its question on shared exceptions, and the list of common mistakes is a sample of three. The Step Inventory has a row for each step, reader or check that a sentence of the project put off, made smaller or barred. SKILL.md, the first page, is as it was. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): references/tests-that-can-fail.md is new, with six rows from pr-review-concise's references/reviewing-test-code.md; section 2d of references/fix-rounds.md points at it. Re-apply on the next sync.",
     "Local override, 2026-12-30 (commands in Git Bash and on Windows): references/human-docs.md hands the searched path to git through a pipe, because Git Bash rewrites an argument that opens with a slash; references/claim-boundaries.md prints its import line without an apostrophe inside the quotes; references/reading-gate-output.md, section 7, sends the row on a character in a bracket list to the page on Windows traps of agent-delegate. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): references/full-review.md, Step 8, logs the task's own change of a rule, a skill, a convention file or another AI infrastructure file, and not only the review's. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -974,6 +979,7 @@ note = [
     "Local override, 2026-12-30 (override documents): the line on P1 and P2 as proposals names kit-setup's references/project-overrides.md. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (three more refusals of the shell guard): references/extractor-output-schema.md names login-denial, inline-denial and piped-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
     "Local override, 2026-12-30 (quotes by command): SKILL.md, Phase 5, checks the quotes of the draft with Core's `cite-check --quotes --texts` in place of a script of the session's own, asks for a session's id beside each quote, and says that a quote listed with no source is not checked. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): references/extractor-output-schema.md is at version 17 (the end of an error, a dialog's questions, short notes, the host's own stops, one count for each reset, flowDocs, a private key with one end missing); references/kit-report.md gives each item an outcome line and sends none twice; references/report-template.md names the clients that no longer send one stale-edit error; SKILL.md writes a cut digest again with a larger cap; references/run-design.md no longer calls a note a bare length; scripts/check_report.py names the checks that ran and calls no report complete. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1173,6 +1179,7 @@ note = [
     "Local override, 2026-12-30: Step 0 ends with an item 9, which deletes the folder of the session's own extracts, item 8 says that e-mail addresses are masked while names and free text stay, and item 2 joins two paragraphs (500 lines). Re-apply on the next sync.",
     "Local override, 2026-12-30 (the project's own way): Step 0 says which folder CLAUDE_PLUGIN_ROOT is, and the line on a project that has its AI files reviewed names kit-setup's references/project-overrides.md as the page on override documents. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (three more refusals of the shell guard): scripts/extract_sessions.py knows login-denial, inline-denial and piped-denial by the opening of their texts (GATE_DENIAL_ANCHORS) and counts them as environment, without a new schema version. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (lessons store and look back): scripts/extract_sessions.py writes schema 17 and masks a text before and after it joins its lines; SKILL.md Step 3 asks for a machine's check before a text and gives a lesson on an outside tool the scope until:next use; its table of errors beside their entries moved to references/learnings-format.md. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
 ]
 
