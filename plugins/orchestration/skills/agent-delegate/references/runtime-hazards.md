@@ -8,7 +8,8 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
-  course, let the run return and brief again. A sub-agent that has stopped is a different case: the
+  course, let the run return and brief again; to end its agents, stop the run and never one agent by its
+  id: the originals ended, the copies worked on, and the run took their results. A sub-agent that has stopped is a different case: the
   bullets of the "Resuming a worker" section of the skill cover a native one, and the journal bullet
   below covers a run.
 - **Hand a last stage over as a standalone script with its arguments, never a resume id.** A resume
@@ -18,6 +19,9 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   own hard-coded text, and `args` it never reads do not reach it: passing them would have re-run
   round 1's contract as round 2 (stopped within a minute; the build diffed clean), so write a new
   script for the next round, or make the script read `args`.
+- **Before you wait for a job that another session handed over, look whether it still runs:** when its
+  agents' transcripts last changed, whether the session that launched it lives, and whether its journal
+  already holds the results you need. Two coordinators waited about ten minutes for agents that were dead.
 - **A sub-agent stays in its turn while its background run, or a worker it resumed, finishes.** A
   sub-agent that ended its turn to wait for a background run was not woken when the run finished
   (observed once), and one that ended it to wait for a worker it had resumed with a message handed

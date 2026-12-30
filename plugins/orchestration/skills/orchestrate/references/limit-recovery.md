@@ -3,7 +3,7 @@
 Read this before you start or resume a wave of sub-agents or a heavy local lane (a test suite, a
 type check), and when a usage limit stops one. Before a first start leave "After a stop or a stall"
 and "A background session" for their event; in two more sections, "Sleep, reboots and power loss" and
-"When a limit stops the wave", you then need only the bullets on what the window had held, a headless
+"When a limit stops the wave", you then need only the bullets on what the helpers left, on what the window had held, a headless
 session, an operator who goes away, a script's null result, sleep and OS temp.
 
 It adds to the usage preflight of [`SKILL.md` § 1b](../SKILL.md) and to "Resuming a worker" in the
@@ -194,6 +194,25 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 ## When a limit stops the wave
 
+- **Before anything starts again, write down what each helper left:** one line for each in your
+  checkpoint, with finished, in part or nothing, the files it wrote and what is missing of its piece.
+  Take it from its files, the journal and its transcript, never from the empty result. In the last ten
+  stopped waves of one project that were started again, no such line had been written (counted 2026-12-30).
+- **Read of a stopped helper's transcript only what it said itself, and take that as a clue.** The words
+  between its calls can hold what it found: those of two stopped reviewers held 17 leads. Each one is
+  checked at its source before it counts. Never open the transcript whole, because it also keeps what
+  its tools printed, keys included. This prints the helper's words alone, and a helper may have
+  written none:
+
+  ```sh
+  grep '"type": *"assistant"' TRANSCRIPT | grep -oE '"type": *"text", *"text": *"([^"\\]|\\.)*"'
+  ```
+
+  Without a pipe, search the file (`grep -E`, or a search tool) for
+  `"type": *"assistant".*"type": *"text"|"type": *"text".*"type": *"assistant"`
+  and show the lines that match.
+  Count key-shaped strings in the words first, as the
+  [worker preamble](../../agent-delegate/assets/worker-preamble.md) says in section 1.
 - **Read each failure's own message, not only the first.** A Workflow gives it in its completion
   notice, while the result shows only `null`. A second and longer limit can follow the first within
   minutes, so a resume timed from the first can stop again: probe as the section above says before
@@ -237,7 +256,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **A headless `claude -p` session that the limit stops looks like a crash: the launch exits 1, and
   only the notice "You've hit your 5-hour limit" (it names the reset time) tells you.** Write each
   session's id into your checkpoint at launch (`claude --session-id <uuid>` sets it;
-  `launch_session.py` passes it on from `--cli "claude --session-id <uuid>"`). After the reset,
+  `launch_session.py` passes it on from `--cli "claude --session-id <uuid>"`). After the reset, look
+  first whether a live process still holds the session (`claude agents --json --all`, else the process
+  list), because two would write into one transcript (preventive); then
   `claude -p --resume <session id> "<prompt>"` goes on in the same session, with its context and with
   its cut-off Workflow runs in the cache (`resumeFromRunId` works in no other session). The prompt
   names the checkpoint to re-check, what is left, the runs to resume by id and the figure for this

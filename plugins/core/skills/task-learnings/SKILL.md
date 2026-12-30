@@ -247,7 +247,7 @@ Look back at all changes made during the task:
 - Did any external service behave unexpectedly?
 - What lesson drafts did your workers leave in their reports? Before you say that all were read, run
   `command grep -rlE '^#+ .*[Ll]esson draft' <reports>`, then look in every report for a draft with no heading: at the
-  end of each one it does not list, and outside the section of each one it lists. When a script extracts the sections,
+  end of each one it does not list, outside the section of each one it lists, and in the file that a report only points to. When a script extracts the sections,
   compare its list with grep's: a quoted code fence hid 1 section in 110 files from one.
 
 ### Step 2: Identify Findings

@@ -180,7 +180,8 @@ Assume this checkout is shared and that other sessions are writing to it right n
   with `cat`, `sed` or `git show` is not a read, so the save can be refused
   (`File has not been read yet`). Of a file that shows keys read the one line only (section 1). Change
   a note with Edit: after a compaction it was the full Write that was refused. Write a script in one
-  message and run it in the next: twice a write was refused and the stale script ran.
+  message and run it in the next: twice a write was refused and the stale script ran. For several changes
+  to one long file read it once, make them all, then check them by one search: one session read a file 16 times.
 - **In a script, read and write a repository file as bytes** (`read_bytes`, `write_bytes`), or change it
   with the Edit tool: on Windows, Python's `Path.write_text` and `open(path, "w")` silently rewrite every
   LF ending as CRLF, and `read_text` turns CRLF into LF. After a scripted edit count the CR bytes in
@@ -355,6 +356,8 @@ once, and a resume starts from that state.
   split it: into sub-agents when your brief makes you a coordinator, else into staged sessions with a
   prompt each. Your stop line is the one your brief or the project's host rules give: for a sub-agent a
   number of tool calls, for a session a figure that a command measures. This file gives none.
+- **Before each gate look whether your brief has changed since you read it** (its file time, its revision
+  line): two reports at a gate called a fault what the brief no longer asked for.
 - **Plan the close.** At the stop line start no new work, but finish a change that is already
   designed, with its test. In an operator-driven session, save your checkpoint and ask before you go
   on, quoting your measurement in one line: continue here or hand over? Otherwise run the Close block of

@@ -36,7 +36,8 @@ that names none means the project has none.
 - Files: <paths the work touches, with one-line roles, and each pattern to follow by its exact
   file> — a STARTING SET, not a boundary
 - Read budget: <the files read whole, and the ones read only by grep or by their headings; reading
-  everything whole can cost more context than the work>
+  everything whole can cost more context than the work. Name each file that is longer than one call of
+  the Read tool returns, with the ranges to read: its reader gets the first part only>
 - Constraints/conventions: <the TASK-SPECIFIC rules — inline them, don't cite them>
 - Known facts: <what the orchestrator already verified; state these as COMMANDS that regenerate
   the figure, not as figures — a brief's measured premise is the most common thing to go stale>
@@ -341,7 +342,9 @@ the brief: apply each one to the brief you are about to send.
   an uncalibrated default.
 - **A rule changed while sessions or workers run is sent to each running one as a message.** A
   session reads its brief and the files the brief names once, so a change that is only written to
-  a file reaches only the sessions that happen to read it again. The revision line under the
+  a file reaches only the sessions that happen to read it again. An agent that a workflow drives is the
+  exception: a message starts a second copy of it, so let the run return, or have each part read a rules
+  file as it starts. The revision line under the
   blocker line says which version each one read.
   Write a ruling into the spec before you send it, because reviewers read the spec and not your
   message. A ruling that stops or refuses something also names the case it must never stop, and a
@@ -452,8 +455,9 @@ the brief: apply each one to the brief you are about to send.
   statement, noting where it came from and whether code or data showed it; ask the requester only
   where code cannot settle it.
 - **Resolve each pack's cache folder when writing the brief.** Each pack in the plugin cache has its
-  own version folder, so a path typed with another pack's version does not exist: list the pack's
-  folder and paste the resolved path.
+  own version folder, so a path typed with another pack's version does not exist, and an old version
+  can lie beside the one that runs: take the folder from the host's record of what is installed
+  (`installPath` in `~/.claude/plugins/installed_plugins.json`) and paste the resolved path.
 - **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
   file only as an "Only in" line.
 - **Phrase the scope check of a wave that writes one tree as "each changed path belongs to just one
