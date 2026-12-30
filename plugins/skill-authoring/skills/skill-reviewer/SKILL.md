@@ -38,7 +38,8 @@ You have two modes:
 > agentskills.io/specification — re-fetch BOTH before editing budget numbers, field
 > semantics, or override rules here.
 >
-> The mechanical subset of Steps 2, 5, and parts of 8 is automated: run (read-only, fleet-wide)
+> The mechanical subset of Steps 2, 5, 6 and 8 is automated, and
+> [the checklist](references/review-checklist.md) marks its rows **audit**: run (read-only, fleet-wide)
 > `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`
 > (`KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says) and fold its findings in;
 > the tables below define the severities. Add `--fail-on major` to make it gate rather than report.
@@ -97,7 +98,7 @@ Evaluate the description against the formula: `[WHAT] + [WHEN] + [keywords]`
 | WHAT | First sentence clearly states what the skill does | Agent Skills spec |
 | WHEN | Second sentence states when to use it | Agent Skills spec |
 | Keywords | Includes specific keywords that help agents identify relevant tasks | Agent Skills spec |
-| Trigger phrases | Includes 2+ specific phrases users would say (in quotes) | Project convention |
+| Trigger phrases | Where people ask for the skill: 2+ specific phrases they would say (in quotes). Where only the agent loads it (`user-invocable: false`): the act just before which it loads, and no invented phrases | Project convention |
 | Specificity | Not vague ("helps with projects" = FAIL) | Agent Skills spec |
 | Negative triggers | Clarifies what NOT to trigger on (for broad skills) | Best practice |
 | Name neutrality | The NAME carries no model/tool/vendor qualifier unless the skill cannot function without it — the name is routing metadata read BEFORE the body, so a qualifier silently scopes the skill to matching sessions (`fable-orchestrate`: zero invocations in 47 sessions while model-agnostic in content; renamed `orchestrate` → immediate re-registration) | Kit convention |
@@ -290,8 +291,8 @@ Check against existing project skills:
 10. **Cross-references must CONTAIN the rule** — for every "see X §Y" the skill makes, open the
     target and confirm the cited content is actually there; a resolving header is NOT verification
     (two review passes missed exactly this on 2026-06-27). Prefer anchoring references to
-    standing/always-in-force blocks and restating the rule inline so the pointer is navigation,
-    not load-bearing.
+    standing/always-in-force blocks. Restate inline only a rule of one clause; a copied list, such as
+    a gate's steps or a table, is a finding under item 5, because the copy goes stale.
 
 ### Step 9: Generate Report
 

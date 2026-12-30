@@ -151,7 +151,8 @@ name: {kebab-case-name}              # Spec: required. Claude Code: optional (fa
 description: >                        # Spec: required. Claude Code: recommended (falls back
   {What it does}. {When to use it}.   # to first paragraph). Max 1024 chars.
   Use when the user says "{trigger}", # Include keywords that help agents identify tasks.
-  "{trigger}", or "{trigger}".        # WHAT + WHEN + keywords (spec) + trigger phrases (project).
+  "{trigger}", or "{trigger}".        # WHAT + WHEN + keywords (spec) + trigger phrases (project);
+                                      # a skill only the agent loads names its moment instead.
 license: {license-name}              # Optional. License name or reference to LICENSE file.
 compatibility: {requirements}        # Optional. Max 500 chars. Environment requirements.
 metadata:                            # Optional. Arbitrary key-value pairs (string→string).
@@ -342,7 +343,8 @@ Run this checklist before presenting the skill to the user:
 **Description:**
 - [ ] Includes WHAT and WHEN (Agent Skills spec)
 - [ ] Includes keywords for agent matching (Agent Skills spec)
-- [ ] Includes trigger phrases in quotes (project convention)
+- [ ] Includes trigger phrases in quotes where people ask for it; where only the agent loads it, the act
+      just before which it loads (project convention)
 - [ ] Under 1024 characters (Agent Skills spec); `description` + `when_to_use` combined under
       1,536 chars (Claude Code listing cap)
 - [ ] Fits within the fleet's listing budget (default 1% of context window; overflow silently drops

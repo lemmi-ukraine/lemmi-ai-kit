@@ -151,7 +151,8 @@ preloading, and blocks scheduled-task prompts (v2.1.196+).
 ```
 
 The Agent Skills spec requires: keywords that help agents identify relevant tasks.
-This project also uses: quoted trigger phrases users would say.
+This project also uses: quoted trigger phrases users would say, where people ask for the skill. A skill
+that only the agent loads (`user-invocable: false`) names the act just before which it loads instead.
 
 Good: "Generate conventional commit messages from staged changes. Use when the user
 says 'commit', 'create commit message', or 'finalize changes'."
@@ -177,7 +178,10 @@ Skill descriptions share a listing budget that defaults to **1% of the model's c
 On overflow, descriptions of the LEAST-INVOKED skills are dropped first — names always survive,
 so `/skill-name` keeps working while model-side auto-invocation degrades silently. Each entry's
 combined `description` + `when_to_use` is capped at **1,536 characters**
-(`skillListingMaxDescChars`). Diagnose with `/doctor` (shows shortened/dropped skills). Raise
+(`skillListingMaxDescChars`), cut from its end, so the trigger that matters most stands first. **Before
+you reword a trigger that does not fire, look whether the description is listed at all:** in one session
+of 2026-12-30, 18 of the kit's 49 listed skills stood there by name alone, and no wording repairs that.
+Diagnose with `/doctor` (shows shortened/dropped skills). Raise
 the budget via the `skillListingBudgetFraction` setting (e.g. `0.02` = 2%) or a fixed character
 count in the `SLASH_COMMAND_TOOL_CHAR_BUDGET` environment variable. Free budget by setting
 low-priority personal or project skills to `"name-only"` in the `skillOverrides` setting (also
@@ -525,7 +529,7 @@ Key techniques:
 4. **Monolithic SKILL.md** — Keep it at 500 lines or fewer by `wc -l` (spec: <5000 tokens); use references/.
 5. **IDE-specific references** — Use environment-agnostic alternatives.
 6. **No examples** — Always include good/bad calibration examples.
-7. **Vague descriptions** — Must include WHAT + WHEN + keywords (spec) and trigger phrases (project).
+7. **Vague descriptions** — Must include WHAT + WHEN + keywords (spec) and trigger phrases or the agent's moment (project).
 8. **`context: fork` with guidelines-only** — Forked skills need explicit tasks, not just reference content.
 9. **Consecutive hyphens in name** — Spec forbids `--` in skill names; use single hyphens.
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.
