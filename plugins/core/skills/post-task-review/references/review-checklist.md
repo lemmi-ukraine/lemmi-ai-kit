@@ -46,6 +46,7 @@ invisible to anyone working from it.
 - [ ] The change was held against those conventions on each of these points (a sample: a list of the project's own replaces it, or extends it where that list says so): how a file declares what it uses; where a new file goes and what it is called; which layer may call which; how an error reaches the caller; what a log line holds; how an outside service is called
 - [ ] Tests replace only what the project's testing rules let a test replace, and wait for a condition up to a limit, never for a fixed time; with no testing rule written, the tests beside the changed ones are the measure
 - [ ] A fault whose severity the project has set carries that severity; where that is lower than the kit's Blocker or Major, the report shows both
+- [ ] A hook that the change adds to the project: its command finds the script through the project folder that the host fills in, never by a relative path; it stands in the tracked settings file in the same commit, with a test; each way out that its refusal names was run once; and the project's own instructions were searched for the shape that it refuses, since a rule that asks for what a hook refuses stops every session
 
 ### Step 4: Self-Challenge
 - [ ] "What could go wrong here?"

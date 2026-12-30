@@ -119,6 +119,35 @@ Hosts share no common form for hooks: their events, tool names and payloads diff
 nobody has run on a host promises a protection nobody has seen there. A recorded run on Codex
 reopens this.
 
+### After an update of the host
+
+The table above holds what was seen on one computer. Go through this list once on each of yours, and
+again after Claude Code, `uv` or this plugin was updated.
+
+1. **Do the scripts and their runner work here?** Run this, or have a session run it. In place of
+   `${CLAUDE_PLUGIN_ROOT}` goes the folder of the installed Core plugin, the one that holds `hooks/`
+   and `src/`:
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check
+   ```
+
+   It starts each hook once in a throwaway project and prints a line for it, such as
+   ``confirmed gate_shell_prefix.py: refused a planted `cd` ``, or `unproven` with the reason. When
+   that is a runner too old, update `uv`; when a script is missing or failed, update or reinstall the
+   plugin and start a new session; when no answer came in time, run it once more, because a first
+   start can wait for a Python. If no `uv` is found the command does not start, and no hook does.
+2. **Does the client call them?** That shows only in a new session, in what a hook leaves behind:
+
+   | Hook | What to do | What it looks like |
+   |---|---|---|
+   | `gate_learnings_drain`, always on | on a day without an approved consolidation plan, which lets the call through, ask the session to run `rm .ai/learnings/no-such-lesson.md`, a file that is not there | the call comes back refused, with the guard's text; `No such file or directory` means that the guard was not called |
+   | a hook that prints a line and that you switched on | let its moment come: open a session, send a prompt, save a memory note, compact | the session's transcript, below `~/.claude/projects/`, holds the line in a record of type `hook_additional_context` |
+   | `record_session_usage` | open a session ten minutes or more after another one ended | `.ai/usage/ledger.jsonl` holds a line with the ended session's id |
+3. **Confirmed in 1 and nothing in 2?** Then the client does not call the hook. `/hooks` shows what it
+   has loaded. Look for `"disableAllHooks": true` in the settings, for a plugin that is switched off,
+   and for a session that was open before the update.
+
 ### The shell-prefix hook
 
 A prefix in front of a command defeats the permission rules that match on the bare command, and the

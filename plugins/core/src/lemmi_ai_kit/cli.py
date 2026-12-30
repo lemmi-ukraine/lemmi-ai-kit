@@ -165,6 +165,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   team's in `.ai/team-kit.toml`, or the person's in `~/.lemmi-ai-kit.toml`), what it changes,
   each line that does not count, and below them what other files decide, shown only. Writes
   nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
+- `hook-check` — whether Core's hooks work on this computer: it starts each registered one once,
+  in a throwaway project that switches it on, with a call that it has to answer. Writes nothing
+  outside that folder. Exit 0 each is confirmed, 1 one is unproven, 2 the registration cannot be
+  read; see `hook_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -202,6 +206,7 @@ from lemmi_ai_kit import (
     checks,
     cite_check,
     commit_keys,
+    hook_check,
     leak_check,
     link_text,
     plan_board,
@@ -1561,6 +1566,19 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help=(
             "the project, as an absolute path (default: discovered from the working directory)"
+        ),
+    )
+
+    sub.add_parser(
+        "hook-check",
+        help="whether Core's hooks work on this computer",
+        description=(
+            "Starts each registered hook of this copy of Core once, in a throwaway project that "
+            "switches it on, with a call that it has to answer, and prints 'confirmed', or "
+            "'unproven' with the reason. That proves the scripts and their runner on this "
+            "computer, not that the agent client calls them. Writes nothing outside the "
+            "throwaway folder. Exit 0 each is confirmed, 1 one is unproven, 2 the "
+            "registration cannot be read."
         ),
     )
 
@@ -4260,6 +4278,14 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     return code
 
 
+def _cmd_hook_check() -> int:
+    """Print which of the hooks beside this package answer; it writes in a throwaway folder only."""
+    lines, code = hook_check.report(Path(__file__).resolve().parents[2])
+    for line in lines:
+        _print_as_typed(line)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -4304,6 +4330,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_usage(args)
         if args.command == "settings":
             return _cmd_settings(args)
+        if args.command == "hook-check":
+            return _cmd_hook_check()
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         _print_as_typed(f"error: {exc}")
         return 2
