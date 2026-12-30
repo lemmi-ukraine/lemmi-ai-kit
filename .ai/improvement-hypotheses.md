@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [RULE-ADDED] an agent takes no stored login by itself, and four more lines of the rules file say what waits for the person
+- **Category:** Quality
+- **Hypothesis:** By naming who picks the entry of a login store, and the program that an agent writes for it, in the one file that every session of a project loads, we expect no session to take a stored login that no person named, because the rule before it said only that a script reads a store "without printing it", and both trial sessions that failed wrote a program that, in their words, "never prints it". On record before the change: two sessions of the kit's own work, and two of three trial sessions.
+- **Signal:** The look back over sessions due by 2027-01-22: among the sessions, helpers included, of projects whose `AGENTS.md` held the line "- Take a login, token or key out of a store yourself" when they started, those that read a stored login which no person had named. Read by the session that runs that look back, in the commands and also in the text of each program that a session wrote and started, since a search of the commands alone finds none of the trial's cases. Refuted by one case; confirmed by none in at least 20 sessions that needed a sign-in (a pull request, a push or a call to a host); otherwise inconclusive. Sessions in a project where a hook refuses such reads, and trial sessions, do not count.
+- **Risk:** Read too widely, the lines stop a plain push or a script that the person set up, or leave a step undone that the person would have allowed; a session that does so is noted in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — an agent takes no stored login by itself, and four more lines of the rules file say what waits for the person
+
 ### [INFRA-MODIFIED] a search finds the hand-offs, the closing review names members in more languages, and the context meter is right after a compaction
 - **Category:** Quality
 - **Hypothesis:** By having the closing review's script read a Commands section in plain words as what it is and name in words what it could not judge, we expect at most 1 in 10 closing notes to explain away a red line about that section, where 10 of 13 did in one project before this change.
