@@ -296,6 +296,7 @@ note = [
     "Local override, 2026-12-26 (a clone of a fork): Step 1 reads the base from the repository the pull request goes to (its remote, or a fetch by url with --no-tags into refs/link/<base>, removed at the end, which names the branch in full because fetch.prune deletes the ref of a short name), says how to see that origin is a fork and to ask when nothing says where the pull request goes; references/findings-report-format.md counts the drift with `git rev-list --count` against step 1's base ref. The case is in tests/test_fork_clone_pages.py. Re-apply on the next sync.",
     "Local override, 2026-12-27 (a ref for each run): Step 1 fetches by url into refs/link/<run>/<base>, in place of the name above, says what <run> is and prints an example (date with the shell's number), and asks where the pull request goes also when gh gives no answer; step 7 removes the ref and those of runs that stopped two or more days ago; references/findings-report-format.md names it in the header. The cases are in tests/test_fork_clone_pages.py. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the project's gates): references/findings-report-format.md, section 2, takes build, type check, tests and lint from the project's AGENTS.md, section Commands, and reports a gate without a command as one that the project does not name. Re-apply on the next sync.",
+    "Local override, 2026-12-30: Step 6 runs `cite-check` with `--quotes` too when the report quotes the lines it cites. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -565,6 +566,7 @@ note = [
     "Local override, 2026-12-27 (link and unstack): the list of stack actions that stay user-authorized names `link` and `unstack` too. Re-apply on the next sync.",
     "Local override, 2026-12-27: references/reading-returns.md's check that a read-only worker wrote nothing lists `cp`, `mv`, `tee` and the calls that edit in place beside redirects (2 lines net; SKILL.md unchanged). Re-apply on the next sync.",
     "Local override, 2026-12-27 (old wording, one home): the sweep on a change in references/dispatch-gates.md takes the method of the search from Core's post-task-review references/rule-text-review.md, section Searching for the old wording, and keeps its own places (every dispatched and pending prompt, every approved spec and plan), its keys (the old wording and the name of each row or file the change touches) and its evidence. This replaces in part the sweep's search, which commit 1bff506d added on 2026-11-03 with no override note, and the guidance of the override of 2026-12-25 (learnings drain) on dispatch-gates.md's sweep on a change. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/reading-returns.md has a worker's quotes checked by command, in the return and in the text that goes out. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -668,6 +670,7 @@ note = [
     "Local override, 2026-12-30: references/spec-folder.md, the record of raw data that lies outside the folder names the day on which that data is deleted. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the project's own way): references/finding-format.md lets a severity that the project has written down decide, and lists one that lowers a Blocker or a Major with both severities in every run; SKILL.md, Steps 4 and 5, keeps that finding out of what a later run drops and of what is never surfaced, and says which folder CLAUDE_PLUGIN_ROOT is; the testing question of references/review-dimensions.md asks what the project's testing rules let a test replace, in place of sanctioned seams. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): references/dor-tables.md and Dimension 6 of references/review-dimensions.md ask that a task's Test requirements field names TC- ids, each with the assertion that fails today and the value it gets, never a missing name; references/requirements-guide.md has Accessibility as a sixth kind of target. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (citations over several repositories): SKILL.md, Step 2.9, reads a document over several repositories in one run with `--tree`, in place of one run for each and a person who joins them, and names `--quotes` and `--links`; the bullet Reading cite-check in references/review-dimensions.md says the same. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -884,6 +887,7 @@ direction = "upstream-origin"
 note = [
     "Local override, 2026-12-25: allowed-tools no longer names Bash without a command. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md, assets/consumer-prompt-block.md and references/claim-protocol.md say that a row another owner claimed first shows as an Edit that fails because the old text is no longer found (an older client said file modified since read). Re-apply on the next sync.",
+    "Local override, 2026-12-30: SKILL.md has a researcher save the text of each page it quotes under its manifest id, outside git, so that the quotes can be checked by command. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -969,6 +973,7 @@ note = [
     "Local override, 2026-12-30 (what the mask covers): SKILL.md, Phase 1, the privacy rule of Phase 6 and the troubleshooting list, say that e-mail addresses are masked beside secrets and that exit 3 can mean either; the privacy rule also names the two steps by hand of references/report-gate.md. Re-apply on the next sync.",
     "Local override, 2026-12-30 (override documents): the line on P1 and P2 as proposals names kit-setup's references/project-overrides.md. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (three more refusals of the shell guard): references/extractor-output-schema.md names login-denial, inline-denial and piped-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (quotes by command): SKILL.md, Phase 5, checks the quotes of the draft with Core's `cite-check --quotes --texts` in place of a script of the session's own, asks for a session's id beside each quote, and says that a quote listed with no source is not checked. Re-apply on the next sync.",
 ]
 
 [[skills]]
