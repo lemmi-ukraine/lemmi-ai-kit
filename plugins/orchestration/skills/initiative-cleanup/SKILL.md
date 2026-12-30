@@ -258,8 +258,8 @@ open task and no newer note names it and what it says stands elsewhere. The taxo
 ## Step 4 - Retire, don't just delete
 **Four preconditions gate EVERY deletion. All must pass, or the file stays:** **4a** it is actually implemented · **4b** every inbound reference is repointed · **4c** it is not an
 irreplaceable input misfiled under a scratch path: read 4c *before* applying the disposition table, since it decides whether a `.ai/tmp/` target is a deletion candidate at all ·
-**4d** no stash, hidden ref or other branch holds a copy that says more: `git log --all --reflog --full-history --format="%h %cs %s" -- <target>`, then read what each row this branch lacks
-has and the file here has not: [references/retirement-sweep.md](references/retirement-sweep.md#another-copy-that-says-more).
+**4d** no stash, hidden ref or other branch holds a copy that says more: from the repository root, `git log --all --reflog --full-history --format="%h %cs %s" -- <target>`, then `git diff <commit> -- <target>` for **every** row that this branch's
+own `git log` lacks, whatever its date, a stash's rows (`WIP on`, `index on`, `untracked files on`, `On <branch>:`) included. Reading them, and what to do with a line found: [references/retirement-sweep.md](references/retirement-sweep.md#another-copy-that-says-more).
 
 ### 4a. The work must actually be implemented — verified, not assumed
 
