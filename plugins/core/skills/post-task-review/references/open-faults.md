@@ -16,7 +16,7 @@ Searched: <each text you read, by name>
 Posted: <link to where others can read this list>
 - open | <what the user meets> | <costly or not> | <what would be right, and what must survive the fix> | <the text that names it>
 - fixed <commit> | <what the user meets>
-- no fault: <proof> | <what the user meets>
+- no fault: <proof>; <for a costly one, the second reader who agrees> | <what the user meets>
 - left: "<the person's words>" (<YYYY-MM-DD>) | <what the user meets>
 ```
 
@@ -50,7 +50,9 @@ once a second reader agrees. The costly class lies within the row "High" for Imp
 
 A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or
 cannot be reached; or **left** by the person's own word on that one fault. A failed try to reproduce it ends nothing, and neither does
-"small", "old" or "known". A yes to the merge, or to a list as a whole, is no word on one fault.
+"small", "old" or "known". That the approved text asks for it is no proof either: what a user meets as untrue or as a loss stays open until the
+person who approved the text has ruled on it. A proof is something you ran or read at the commit that will be merged, and it shows that no
+user can meet the fault; a text that says how it should be is none. A yes to the merge, or to a list as a whole, is no word on one fault.
 
 ## 5. What an open fault holds
 

@@ -315,7 +315,7 @@ is never "none open". One line stands below the reader's:
 
     Faults: no list at <list>: <what to write, and by which page>
     Faults: <n> open: <the first> (no `Posted:` line: only this computer has the list)
-    Faults: none open, <n> ended
+    Faults: none open, <n> ended, <n> of them set aside as no fault
 
 A fault has ended when its row begins with `fixed <commit>`, `no fault: <proof>` or
 `left: "<the person's words>" (<YYYY-MM-DD>)`; every other row is open, whatever word it begins with.
@@ -3667,7 +3667,11 @@ def faults_state(
     rows = [row[1] for line in lines if (row := FAULT_ROW.fullmatch(line))]
     still = [row for row in rows if not ended(row)]
     if not still:
-        return [f"Faults: none open, {len(rows)} ended"], None
+        line = f"Faults: none open, {len(rows)} ended"
+        aside = sum(NO_FAULT.fullmatch(row) is not None for row in rows)
+        if aside:  # by the author's own word: the person sees that there are such rows
+            line += f", {aside} of them set aside as no fault"
+        return [line], None
     # what the user meets; a row that begins with another word is shown whole: that word is wrong
     first = still[0]
     if first.startswith(("open ", "open|", "open:")):

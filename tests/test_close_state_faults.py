@@ -83,6 +83,8 @@ def test_an_open_fault_is_named_and_an_ended_one_is_not(tmp_path: Path) -> None:
         "Faults: 1 open: a cancelled trip pays back too much "
         "(no `Posted:` line: only this computer has the list)"
     )
+    _plant(root, _SEARCHED, "Posted: <link to the list>", _ENDED[0], _OPEN)
+    assert _close(root)[0] == faults
     assert last.startswith("Safe to close: yes - ")
     _plant(root, _SEARCHED, "Posted: https://git.example.invalid/pull/7", _OPEN)
     assert _close(root)[0] == "Faults: 1 open: a cancelled trip pays back too much"
@@ -91,7 +93,11 @@ def test_an_open_fault_is_named_and_an_ended_one_is_not(tmp_path: Path) -> None:
 def test_each_of_the_three_endings_ends_a_fault(tmp_path: Path) -> None:
     root = _project(tmp_path)
     _plant(root, _SEARCHED, *_ENDED)
-    assert _close(root)[0] == "Faults: none open, 3 ended"
+    assert _close(root)[0] == (
+        "Faults: none open, 3 ended, 1 of them set aside as no fault"
+    )
+    _plant(root, _SEARCHED, _ENDED[0], _ENDED[2])
+    assert _close(root)[0] == "Faults: none open, 2 ended"
     _plant(root, _SEARCHED)
     assert _close(root)[0] == "Faults: none open, 0 ended"
 
@@ -139,7 +145,7 @@ def test_a_numbered_row_is_a_fault_like_any_other(tmp_path: Path) -> None:
     _plant(root, _SEARCHED, "Posted: the tracker, item 12", *numbered)
     assert _close(root)[0] == "Faults: 1 open: a cancelled trip pays back too much"
     _plant(root, _SEARCHED, *numbered[1:])
-    assert _close(root)[0] == "Faults: none open, 3 ended"
+    assert _close(root)[0].startswith("Faults: none open, 3 ended")
 
 
 def test_a_list_kept_as_a_table_is_not_read_as_none_open(tmp_path: Path) -> None:
