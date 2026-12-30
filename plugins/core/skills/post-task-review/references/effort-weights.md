@@ -190,8 +190,9 @@ session picks for itself becomes the default.
    before the work>`, and owes the same. Work of the task that is already on the default branch counts only
    when a start record holds this worktree: with no record anywhere, no `Size:` line says that it was not
    measured, so give `--base <commit before the work>` then. When every task path names a file that never
-   counts and the work is already on the default branch, the reader is asked for by the names given, and a
-   folder's name shows none of its files: name the files, or give `--base`. Below it a line `Reader: …`
+   counts and nothing in them differs from the default branch, as after a push, the reader is asked for by
+   the names given; a folder's name shows none of its files, and once one of the paths differs again only
+   what differs is tried: give `--base` then. Below it a line `Reader: …`
    says whether the fresh reader is owed: by the list of the first page of SKILL.md as far as a name shows
    it (a file in a folder that a line `Prompt folders: …` of `AGENTS.md` names is text that agents follow), from
    more than 100 lines outside tests, when only tests changed, or when the size could not be measured; and
@@ -234,7 +235,7 @@ the repository the command runs in, each group, and each repository that a task 
 repository merely found directly in a task folder, and the repository or group whose task folder holds a
 repository, found there or given its own `--repo`, that has counted lines or a commit since its base. So a
 team project's group with only task documents, hand-offs, a changelog and lessons never hides a service's
-lines when its files or folders are named (`tasks`, `.ai`); given as `.` with nothing committed since its
+lines when its files are named, or, where its default branch is known, its folders (`tasks`, `.ai`); given as `.` with nothing committed since its
 base, it is said, with a `--base` too, because nothing differs from it: name them. `origin/main` stands for the default branch the place compares with; a repository below a task path
 is told `give it its own --repo <its folder> --paths … --base <commit before the work>`, and a folder that
 cannot be listed `give --paths that leave it out`.

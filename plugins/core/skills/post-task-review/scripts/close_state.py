@@ -286,7 +286,7 @@ on the same line; and in `<pre>`. A folder that git ignores whole and that a tas
 is tried on the reader's list by its own name only, not by the files in it: name such a file itself.
 Where every task path names a file that never counts and nothing differs from the default branch, as
 after a push, the files are tried by the names given, and a folder is not: name the files in it, or
-give `--base`. Where the base is not known, such a folder makes the size "could not measure".
+give `--base`. Once one of the paths differs again, only what differs is tried: give `--base`. Where the base is not known, such a folder makes the size "could not measure".
 One line stands below the size's:
 
     Reader: owed (<kind>: <path> | <n> lines | only tests | not measured) by a fresh agent, no report at <report>
@@ -3332,7 +3332,7 @@ WAITING = re.compile(r"Waiting for: (.*\S.*)")
 MARKS = ("Verdict:", "Waiting for:", "Waived:")
 # A line below the verdict that counts which starts so, behind spaces and Markdown signs and in any
 # letter case, makes it no verdict; `**Verdict**:`, whose bold ends before the colon, does too.
-LATER_MARKS = re.compile(r"(?:[\s*_#>+`-]|\d+\.)*(?:verdict|waiting for)[*_]*:", re.I)
+LATER_MARKS = re.compile(r"(?:[\s*_#>+`-]|\d+[.)])*(?:verdict|waiting for)[\s*_`]*:", re.I)
 AT_THE_END = "write the verdict as the last line, at the start of a line"
 
 
