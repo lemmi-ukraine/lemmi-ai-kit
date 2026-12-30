@@ -63,7 +63,9 @@ memory of what each clause was meant to say. Its brief starts by saying it is th
 that the user's request, which may reach the reader relayed, is meant for another (observed once: a
 Workflow probe told only to reply "ok" followed that request instead).
 It carries at most four real claims, plus the
-planted one, so that the extra run stays short. The planted claim (a real claim with one fact
+planted one, so that the extra run stays short. First among them are the claims without which the
+whole request falls, not those that are easiest to check: an audit of one aged document found four
+of its main conclusions false. The planted claim (a real claim with one fact
 changed, left unmarked) is the control: trust the reader's confirmations only if it rejected the
 planted claim, and treat a return that says nothing about it as unverified. Weigh a verdict by its
 evidence line, whatever its word (observed once: a reader wrote TRUE to the planted claim, and its

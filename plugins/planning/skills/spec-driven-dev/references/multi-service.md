@@ -569,6 +569,10 @@ requests are open. `## Streams`, one row per stream:
   request this table lacks makes the run "could not measure", so a wait on a different
   spec's pull request goes in a note below the table and among the merging phase's entry
   criteria.
+- **Merged is not live.** Services that release on days of their own can reach users in another order
+  than the one they merged in. Where a step needs another one to be running first, say so in a note
+  below the table: `<pull request> is released only once <pull request> has been seen live`, with who
+  looks and where.
 - **Step** is a positive integer and the table's key: no two rows share one (`duplicate-id`).
   **Contract action** is `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or
   `none`. A `move` waits, directly or through other steps, for the `add` of that version, and a
