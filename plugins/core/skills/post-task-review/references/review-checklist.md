@@ -84,6 +84,7 @@ invisible to anyone working from it.
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable
 - [ ] The task changed a service that a team map lists (a `## Team map` heading is among the loaded instructions): its row compared with the change, and each value that differs shown with the offer to update it, or named in the report as left until the merge ("When a service changes" in `references/workspace-mode.md` of the kit-setup skill). No write of the map runs by itself
+- [ ] The task changed such a service and the team project has a task for the work: the pull request offered as a link in that task, with the words to say after the merge: "finish the <name> task"
 - [ ] The task made commits: each looked through for keys, private files and lines that point to them before a push takes it along, with the commands of [Commits that are made already](../../commit-message/SKILL.md#commits-that-are-made-already), because a commit made on a plain word never opened that page. A hit is named to the person, a key's value never
 - [ ] When the work closes a spec that has an overview: the overview's Changes after approval is complete, so every CH row has its Kind, its Agreed cell (`none needed` for a `detail`) and what was Updated, and the closing report lists the CH rows; a spec that was already under way has no overview and keeps its Deviations Log in `tasks.md` (`references/overview-and-changes.md` in the spec-driven-dev skill, "The close")
 - [ ] Results reported (updated / no change needed)

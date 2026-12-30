@@ -2473,7 +2473,7 @@ def holds_a_url(path: str, line: int = 1, place: str = "") -> str:
 def holds_a_home(path: str, line: int = 1, place: str = "") -> str:
     return (
         f"refused: {path}:{line}: holds an absolute home path{place}; write it relative to the "
-        "project, or with ~ in the place of the home folder"
+        "project, or say in words what lies there"
     )
 
 

@@ -79,6 +79,11 @@ On a no, change nothing.
 - "What is in progress", "show me the page": fetch as in step 1 of sharing-a-change.md, then run
   the command below. Show what was asked, and the commit and day that the page names. It is built from
   the default branch: say that open pull requests and edits in the checkout are not in it. When the fetch failed, say so first: the page is then as old as the last fetch.
+  `Status since` is the day from which that branch has the status: tell it as a day, never as somebody's delay.
+  Then name the task files that nobody else sees, and offer to share them:
+  `git -C "<team>" status --porcelain --ignored -uall -- tasks/` lists those in no commit, and
+  `git -C "<team>" log --branches --not --remotes --name-only --format= -- tasks/` those in a commit that was not pushed.
+  Do the same after a task is finished.
 - "Compare": step 4.
 
 ```bash
@@ -132,7 +137,10 @@ changes, to this member's login; on a no nothing does.
 - the checkout holds an edit of this file, a copy that git does not track while the host has the file, or commits of its own: what
   step 3 of sharing-a-change.md says about them
 - finish: first read each pull request that the task links, with the loop of step 4. Name each that is not merged and each that
-  you could not read, with the reason, and ask whether the task is done all the same
+  you could not read, with the reason, and ask whether the task is done all the same. When it links none, ask
+  what shows that it is done, such as a pull request, a page or the person who saw it: an address goes into
+  `pull-requests`, anything else into the text of the change. When nothing shows it yet, offer `blocked` with the
+  missing piece in `depends-on`
 
 ## Step 3 — Write the header
 

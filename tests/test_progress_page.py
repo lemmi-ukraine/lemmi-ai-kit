@@ -75,6 +75,8 @@ def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # of every case.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    # The day of every commit of a case, which the page shows beside each status.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"{DAY}T12:00:00 +0000")
 
 
 @pytest.fixture
@@ -850,13 +852,13 @@ REFUND = ("[refund-table](tasks/BUG-refund-table.md)", "`Refund table`")
 GIFTS = ("[gift-cards](tasks/FEATURE-gift-cards.md)", "`Gift cards`")
 LIMITED_CARDS = ("[card-limits](tasks/FEATURE-card-limits.md)", "`Card limits`")
 OPEN_ROWS = {
-    "In progress": (*ONLINE, "`web`, `api`", "`octocat`", "-", "1 of 2"),
+    "In progress": (*ONLINE, DAY, "`web`, `api`", "`octocat`", "-", "1 of 2"),
     "Blocked": (
-        *(*REFUND, "`web`", "`hubot`"),
+        *(*REFUND, DAY, "`web`", "`hubot`"),
         *("`online-payment`, `the client's answer`", "-"),
     ),
-    "Ready": (*GIFTS, "`billing`", "-", "-", "-"),
-    "Idea": (*LIMITED_CARDS, "team project", "-", "-", "-"),
+    "Ready": (*GIFTS, DAY, "`billing`", "-", "-", "-"),
+    "Idea": (*LIMITED_CARDS, DAY, "team project", "-", "-", "-"),
 }
 CLOSED_ROWS = [
     "| [card-colour](tasks/BUG-card-colour.md) | `Card colour` | Done | 2026-12-21 "
@@ -912,7 +914,7 @@ def test_the_page_says_the_numbers_and_the_cells_of_the_files(
         return "| " + " | ".join(OPEN_ROWS[status]) + " |"
 
     fill = [
-        f"| [{slug}](tasks/FEATURE-{slug}.md) | `More` | `billing` | - | - | - |"
+        f"| [{slug}](tasks/FEATURE-{slug}.md) | `More` | {DAY} | `billing` | - | - | - |"
         for slug in named
     ]
     ready = [row("Ready"), *fill]

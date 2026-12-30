@@ -228,7 +228,8 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
   --project "<absolute worktree, as the team project>" --branch "<branch>" --text "<absolute title file>" --text "<absolute text file>"
 ```
 
-- `ready`: go on.
+- `ready`: go on, after each `note:` line above it. A path that no colleague can open becomes a sentence that says what is
+  there. Make the commit again as under `refused`. A mail address stays only when the member says so.
 - `refused`: tell the member which file, line and kind, never the value. Take it out where it is. When it stands in a
   commit, a further commit that deletes it would still send it, so make the commits that were not pushed again:
   `git -C "<tree>" reset --soft "$(git -C "<tree>" merge-base HEAD "origin/<start>")"`, then step 4. A real key that was

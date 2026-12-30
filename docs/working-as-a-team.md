@@ -512,6 +512,8 @@ skills do the work:
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
   title and text of the pull request, and who is asked for a review. The agent works in a folder of its own, so the
   files you have open stay as they are. "Not now" keeps the change on your machine, to be sent later.
+- **What a colleague cannot open is named before the push:** a path to a file that only your computer has, in a task, a doc
+  or the text of the pull request, and a mail address. It stops nothing; you decide.
 - **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
   never merge: a person does, on the host's web page (on GitLab, by default, only the lead). Where the lead has
   [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
@@ -528,9 +530,11 @@ skills do the work:
 
 - **Only the first lines of a task's file hold its status.** `PROGRESS.md` is built from them, so what somebody types
   there by hand is lost at the next refresh. The page names its day, and shows the default branch as it was then:
-  a change that is not merged is not in it.
+  a change that is not merged is not in it. `Status since` is the day from which that branch has the task's status, from
+  git. In a clone whose history is cut it can read `not known`.
 - **A merged pull request does not close its task.** When the work is merged, say "finish the refund task". The agent
-  names each linked pull request that is not merged yet, and you say whether the task is done.
+  names each linked pull request that is not merged yet, and you say whether the task is done. When none is linked, it
+  asks what shows that the task is done.
 - **The comparison sees only what is linked.** Of the tasks under way or done without a link it gives the number, no more.
 - **It reads pull requests on `github.com` only.** One on another host, a company's own GitHub address included, is
   listed as not checked, never as fine. There the agent also cannot open the pull request or ask for a review: it

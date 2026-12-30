@@ -121,6 +121,8 @@ Did you change only internal service logic with no external behavior change?
   than the setup, a refresh from an older version), and write which it needs and what to do in the others:
   one that finds a commit through a file's history gave three wrong answers in a row. For a page of many
   commands, keep a script that reads the harmless ones out of the text and runs them in a scratch project.
+- A page for newcomers is tried once from an empty folder, by somebody without the kit, or the report says that
+  nobody did. A session stands in for a person only when it has none of the kit's skills and rules.
 - Sweep the added lines for number words as well as digits: count guards match digits, so "three
   hooks" passes every gate. Restate a fact one document guards without its count in another, or
   point to the guarded one.

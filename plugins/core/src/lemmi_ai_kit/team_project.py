@@ -104,7 +104,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   `--branch` counts them only. It says what it looks for (`leak_check.looked_for`) and what it
   does not read (`_NOT_READ`). It names
   each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:` line, which
-  changes no exit code, since a team may mean it. Before the refusals it prints the `not read:`
+  changes no exit code, since a team may mean it. Neither does a `note:` line, on a task, a spec, a doc or
+  a `--text` file that names a file only one computer has or that holds a mail address
+  (`leak_check.notes`). Before the refusals it prints the `not read:`
   line of `status`, where a repository inside a monorepo makes each service folder of its map count
   as a repository. It runs git only in the team project, read-only, and a git error is printed with
   exit 2.
@@ -138,7 +140,7 @@ import tomllib
 import unicodedata
 from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol, cast
@@ -220,14 +222,7 @@ _PLAIN = (
 )
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
-# The same names as `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
-LOCAL_ONLY_FOLDERS = (
-    "tmp",
-    "handoffs",
-    "retrospectives",
-    "usage",
-    "consolidation-gates",
-)
+LOCAL_ONLY_FOLDERS = leak_check.LOCAL_ONLY_FOLDERS
 
 # What stands beside every advice of this module to rename a folder that can hold a service. Docker
 # Compose names a project after its folder when nothing else names it, and each volume after the
@@ -2060,10 +2055,12 @@ class SentCopy:
     alone. A folder is not judged by the local-only rule: such a folder is committed for its own
     `.gitignore`, and each file in it is judged. `commit` is the id of the commit that sends the
     copy, empty for one of the index or the working tree. `staged` marks an index copy whose
-    working copy is another one, or gone."""
+    working copy is another one, or gone. `notes` is what a Markdown file is noted for and not
+    refused (`leak_check.notes`)."""
 
     path: str
     reasons: Mapping[str, int] | None = None
+    notes: Mapping[str, int] = field(default_factory=dict[str, int])
     folder: bool = False
     commit: str = ""
     staged: bool = False
@@ -2390,6 +2387,12 @@ def _content_reasons(
     return {**own, _NOT_HERE: 0} if _LFS_WHOLE_RE.fullmatch(content) else own
 
 
+def _content_notes(content: bytes, paths: Collection[str]) -> dict[str, int]:
+    """What `content` is noted for, when a Markdown file is among `paths`."""
+    is_page = any(path.casefold().endswith(".md") for path in paths)
+    return leak_check.notes(content) if is_page else {}
+
+
 def sent_copies(project: Path, push: _Push) -> SentCopies:
     """Every copy a first commit and the push of it and of the commits of `push` could send.
 
@@ -2427,11 +2430,13 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
             paths.setdefault(entry.object_id, set()).add(entry.path)
     store = _lfs_store(project)
     judged: dict[str, dict[str, int]] = {}
+    noted: dict[str, dict[str, int]] = {}
     pointers: set[str] = set()
     ordered = sorted(paths)
     for at in range(0, len(ordered), _OBJECTS_AT_ONCE):
         for name, blob in _blobs(project, ordered[at : at + _OBJECTS_AT_ONCE]).items():
             judged[name] = _content_reasons(project, store, blob, paths[name])
+            noted[name] = _content_notes(blob, paths[name])
             if blob.startswith(_LFS_POINTER):
                 pointers.add(name)
     changed = set(_listed(project, "-m"))
@@ -2450,6 +2455,7 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
         SentCopy(
             entry.path,
             None if entry.mode == _GITLINK else judged[entry.object_id],
+            noted.get(entry.object_id, {}),
             staged=entry.path in changed or not entry.compared,
         )
         for entry in index
@@ -2460,12 +2466,17 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
         working.append(
             SentCopy(path)
             if content is None
-            else SentCopy(path, _content_reasons(project, store, content, (path,)))
+            else SentCopy(
+                path,
+                _content_reasons(project, store, content, (path,)),
+                _content_notes(content, (path,)),
+            )
         )
     history = [
         SentCopy(
             entry.path,
             judged[entry.object_id] if entry.kind == "blob" else None,
+            noted.get(entry.object_id, {}),
             folder=entry.kind == "tree",
             commit=entry.commit,
         )
@@ -2823,6 +2834,28 @@ def _text_refusals(project: Path, texts: Collection[Path]) -> list[_Refusal]:
     ]
 
 
+def _note_lines(project: Path, sent: SentCopies, texts: Collection[Path]) -> list[str]:
+    """A line for each note on a task, a spec or a doc that is still there, by its newest version (on
+    disk before staged, staged before committed), and on each file of `texts`. Other pages, such as the
+    kit's own, give none: they speak of such folders."""
+    homes = ("tasks", ".specs", read_team_kit(project).docs_home or DOCS_HOME)
+    there = set(sent.files)
+    newest: dict[str, Mapping[str, int]] = {}
+    on_disk = sent.copies[sent.staged : sent.staged + sent.working]
+    for copy in (*on_disk, *sent.copies):
+        if copy.path in there and copy.path.startswith(tuple(f"{x}/" for x in homes)):
+            newest.setdefault(copy.path, copy.notes)
+    found = [(leak_check.masked_name(path), newest[path]) for path in sorted(newest)]
+    for path in texts:
+        name = leak_check.masked_name(spec_tables.shown(path, project))
+        found.append((f"--text {name}", leak_check.notes(_given_text(path))))
+    return [
+        f"note: {name}:{line}: {note}{leak_check.way_out(note)}"
+        for name, notes in found
+        for note, line in notes.items()
+    ]
+
+
 def preflight(
     project: Path, branch: str | None = None, texts: Sequence[Path] = ()
 ) -> Outcome:
@@ -2840,6 +2873,7 @@ def preflight(
         short = {name: commit.short for name, commit in commits.items()}
         refusals = _file_refusals(sent.copies, short, services, embedded)
         left_out = _left_out(project)
+        notes = _note_lines(project, sent, dict.fromkeys(texts))
     except _GitFailed as failed:
         return Outcome(
             (f"could not measure: {failed.line}", "preflight: could not measure"), 2
@@ -2884,6 +2918,8 @@ def preflight(
     lines += left_out
     if unread is not None:
         lines.append(unread)
+    if notes:
+        lines += [*notes, "a note stops no push: look at each one before it goes out"]
     lines += [f"refused: {refusal.said}" for refusal in refusals]
     if any(refusal.in_commit for refusal in refusals):
         lines.append(
