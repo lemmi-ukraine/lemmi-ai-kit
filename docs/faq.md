@@ -116,6 +116,8 @@ No, and this is the design decision the rest follows from. The `AGENTS.md` that
 you, with nothing to register and no schema to satisfy. Where one of your rules
 disagrees with the kit's, say in it which kit rule it replaces: a place later in the file
 [does not settle that](adoption-guide.md#which-rule-wins-when-two-levels-disagree).
+Where the exceptions stand once there are many, and when each can go, is
+[a page of its own](../plugins/core/skills/kit-setup/references/project-overrides.md).
 
 The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) of
 the adoption guide covers it, including what to do when you already have conventions
@@ -420,6 +422,32 @@ update uv the hooks guard nothing: the learnings guard does not stop a call that
 lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a hook's verdict, the
 exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
 check that `uv --version` prints 0.5.26 or newer, and start a new session.
+
+## Our scan for machine paths reports `AGENTS.md`. Is something wrong there?
+
+No. The seeded rules hold one line that forbids such paths, and it names their shapes (a drive letter, the
+folder of a user on macOS or on Linux), so a scan for the shapes finds the line that forbids them. Exempt that one line, by its words
+"Hardcode an absolute local path". Do not exempt the whole file: a real path can land in it one day.
+
+## A session's `git push` or `git fetch` hangs and says nothing. What is it waiting for?
+
+Most often for a sign-in window that opens on your desktop, or for a question in a terminal that nobody sees. Sign in
+once yourself with your git host's own tool (on GitHub `gh auth login`), and give the sessions a git configuration of
+their own that asks this tool. Make a file, say `~/.claude/git-sessions.gitconfig`:
+
+```ini
+[include]
+    path = ~/.gitconfig
+[credential "https://github.com"]
+    helper =
+    helper = !gh auth git-credential
+```
+
+Then name it with its full path in `~/.claude/settings.json`: `"env": { "GIT_CONFIG_GLOBAL": "<path of that file>" }`.
+Your own terminals keep your settings. If you keep them in `~/.config/git/config`, name that file in a second `path` line.
+The empty `helper =` line switches the helpers above it off, the one with the
+window among them. The session still sees no token: git asks the tool, and the tool answers git. Seen working on
+Windows with Claude Code; other systems and hosts were not tried.
 
 ## What happens if I run setup again later?
 

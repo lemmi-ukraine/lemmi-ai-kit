@@ -292,7 +292,7 @@ A changed cross-repository contract is a chokepoint too: name it in the derivati
 than a few minutes is stale during a fan-out. Past the warn threshold, do not start the wave:
 checkpoint continuation notes first. A wave that dies at the wall costs re-dispatch **plus
 duplicate-dispatch races** — every resume message must state who else is on the item. **If the
-project's AGENTS.md or its override documents say the usage window is not a gate**, report the
+project's AGENTS.md or its override documents (`references/project-overrides.md` of Core's `kit-setup` skill) say the usage window is not a gate**, report the
 reading and its age, if one exists, and never defer, shrink or skip verification on a wave because of
 it; derivation 3 then reads `not applied: project opt-out`, the cap stays the minimum of the other
 two, and the project accepts the risk the gate protects against. Write the cap with all three

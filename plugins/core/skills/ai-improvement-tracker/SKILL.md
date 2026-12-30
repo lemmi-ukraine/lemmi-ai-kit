@@ -229,7 +229,8 @@ Before writing, verify:
 
 ### Step 5: Write and verify (structural, not eyeballed)
 
-Append the entry, then run the data-file lint:
+Append the entry, then run the data-file lint (`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`;
+where the shell does not know the name, write the path itself):
 
 ```
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint hypotheses --project "<absolute project root>"

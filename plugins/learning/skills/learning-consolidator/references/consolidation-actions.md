@@ -1008,7 +1008,7 @@ and the critic's recovery read of the store's last committed contents (check C1 
 subcommand reads the store to check it, and copies nothing). **In every project the operator makes
 each commit, copy, read or deletion in their own terminal** and the session never names a store file
 on a shell line: Phase 1, Phase 5 and C1 describe this one route. A project whose own rules
-(AGENTS.md or its override document) keep the store's paths
+(AGENTS.md or its override document: `references/project-overrides.md` of Core's `kit-setup` skill) keep the store's paths
 off session shell lines requires exactly this; a project without such a rule takes the same route,
 because the instructions of these skills print no shell line that names a store file (the one place
 in their files that prints one is the snapshot block of `drain_audit.py`'s module docstring, which

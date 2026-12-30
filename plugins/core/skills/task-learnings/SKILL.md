@@ -108,7 +108,7 @@ run items 1 to 9. **A clean session is a valid result, not a skipped step.**
    > against the session. When a repeated command is mandated, record it as compliance and name
    > the rule that mandates it; the repeated-command list is evidence to interpret, not a defect list.
 
-2. **Run the extractor from the project root, scoped by session id:**
+2. **Run the extractor from the project root, scoped by session id** (`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; where the shell does not know the name, write the path itself):
 
    ```bash
    uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
@@ -468,7 +468,7 @@ If a finding reveals a gap in existing project rules:
 **Rules for updating rules:**
 - Always explain the rationale in the learnings entry first
 - Only add to rules — never modify or remove existing rules without human approval
-- When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
+- When the project's `AGENTS.md` or its override document (`references/project-overrides.md` in the `kit-setup` skill) says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
 - When the brief or the routine that runs this skill names another writer for rule changes, edit no rule file: draft each convention gap in your return, name that writer and list it as not done (Step 5's `not run - drafted for <writer>` is the same rule for entries)
 - Keep additions concise and consistent with the surrounding style
 - If unsure whether something belongs in rules, record it in learnings only

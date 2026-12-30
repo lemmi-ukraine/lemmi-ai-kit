@@ -121,6 +121,46 @@ Moved skill invocations now use their owning plugin namespace, for example
 `/lemmi-ai-kit-research:parallel-deep-research`. Do not leave local duplicates as
 aliases for the old core namespace.
 
+## Retire a project's old copy of a skill
+
+A copy under `.claude/skills/<name>/` can hold edits that nobody remembers, and rules, settings and other skills
+call it by its bare name. Deleted first, it takes both along. So in this order, and only where the pack that
+ships the skill is on for everyone who works in the project:
+
+1. **Find the release it came from.** The nearest one is its origin. In a full clone of the kit, with its tags
+   (`git clone https://github.com/lemmi-ukraine/lemmi-ai-kit.git "<kit clone>"`), count for each release the lines in
+   which the copy differs; the search prints every release with the smallest number, the newest last. Run it in the
+   project's top folder, on Windows in Git Bash:
+
+   ```bash
+   for tag in $(git -C "<kit clone>" tag --sort=creatordate); do
+     page=$(git -C "<kit clone>" ls-tree -r --name-only "$tag" | grep "/skills/<name>/SKILL.md$") || continue
+     lines=$(git -C "<kit clone>" show "$tag:$page" | diff --strip-trailing-cr - ".claude/skills/<name>/SKILL.md" | grep -c '^[<>]')
+     printf '%s\t%s\t%s\n' "$lines" "$tag" "$page"
+   done | sort -s -n | awk -F'\t' 'NR==1{m=$1} $1==m'
+   ```
+
+   Several may tie: take the last line. No line at all, while `git -C "<kit clone>" tag` lists the releases: none of them holds
+   a skill of that name, so the copy is a skill of the project, or a renamed one.
+2. **List what is the project's own:** each line in which the copy differs from that release
+   (`git -C "<kit clone>" show "<tag>:<page>" | diff --strip-trailing-cr - ".claude/skills/<name>/SKILL.md"`), and the same for
+   every other file in its folder. A file that the release does not have is the project's own, whole.
+3. **Give each of them a place.** The installed skill says the same today, or better: it can go. It does not: it
+   becomes an exception of the project ([project-overrides.md](project-overrides.md)). What no sentence can
+   carry, a script for example, keeps the copy: it stays as long as it holds something that the plugin lacks.
+4. **Move every caller to the full name first,** `lemmi-ai-kit-core:<name>` with the pack that ships it. This finds
+   them in this repository, files that git ignores included, and leaves out those that have the full name:
+
+   ```bash
+   git grep -nE --untracked --no-exclude-standard "(^|[^[:alnum:]_:-])<name>([^[:alnum:]_-]|$)" -- . ":(exclude).claude/skills/<name>/"
+   ```
+
+   It does not look into a folder that is a repository of its own (a team project's services, a submodule): run it
+   in each of those too. Read every hit: a common word can stand there as itself. A permission such as `Skill(<name>)` is a caller too, and
+   so is a path into the copy's folder. Search the person's own `~/.claude/` and scheduled jobs outside the project as well.
+5. **Then delete the copy,** once the person has seen the list of steps 3 and 4 and said yes, in a commit of its
+   own. Run the search again, and in a new session check that only the full name is offered.
+
 ## Verify
 
 Read the native plugin inventory after installation. Claude's component inventory

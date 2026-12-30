@@ -48,7 +48,8 @@ Three questions, asked in the project's top folder, where git gives and takes th
    as well.
 2. **Is a key there?** Exit 0 is the only pass. Exit 1 names file, line and kind, and never the value: you
    neither open that line nor repeat it. Exit 2 names what it could not look at, such as a file that git-lfs keeps:
-   look at that one yourself, or name it and ask.
+   look at that one yourself, or name it and ask. `${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`;
+   where the shell does not know the name, write the path itself.
 
    ```bash
    uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --project "<absolute project root>"

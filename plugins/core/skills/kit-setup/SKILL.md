@@ -125,11 +125,11 @@ that share a name: *"A plugin skill and a skill at any of the locations above ->
 because plugin skills are namespaced as `/plugin-name:skill-name`"*
 (<https://code.claude.com/docs/en/skills>).
 
-So recommend deleting a project copy and relying on the plugin only where the pack that ships
-that skill is enabled for everyone who works in the project (`claude plugin list`, run at its root,
-must say enabled, and it shows only the set-up of the person who runs it) and no edit of theirs is in
-the copy: elsewhere it is the only copy. Say plainly that installing the plugin does **not** on its
-own retire the copies, and that until they are deleted the older copy is what the bare name runs.
+So recommend deleting a project copy only where the pack that ships that skill is enabled for everyone
+who works in the project (`claude plugin list`, run at its root, shows only the set-up of the person who
+runs it): elsewhere it is the only copy. Say that installing the plugin does **not** retire it. Its edits and
+its callers come first: [retire it in this order](references/packs-and-hosts.md#retire-a-projects-old-copy-of-a-skill).
+What a project does otherwise than a kit skill says stands in its own files: [project-overrides.md](references/project-overrides.md).
 
 ### Instruction files without the kit's sections
 
