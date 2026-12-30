@@ -59,7 +59,8 @@ Changelog ref date, any existing `Validation notes:`.
 ### Step 2: Window check (hard guardrail)
 
 Determine each hypothesis's **signal window** from its own Signal text (typical: "next 2-4
-weeks", "next 2 runs"); date it from the **Changelog ref date**. Then:
+weeks", "next 2 runs"); date it from the **Changelog ref date**, or from the day the change was
+merged, when that is later. Then:
 
 - **Window not yet elapsed** → NO status change, even if evidence looks decisive. Record
   interim evidence as a dated `Validation notes:` sub-field (Status stays `PENDING`).
