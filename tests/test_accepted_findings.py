@@ -17,6 +17,7 @@ import stat
 import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
+from itertools import takewhile
 from pathlib import Path
 
 import pytest
@@ -554,6 +555,19 @@ DEFECTS: dict[str, bytes] = {
     "l an empty file": _with(ENTRY.replace('"AGENTS.md"', '""')),
     "m count named twice": _with(ENTRY.replace('"count": 1', '"count": 1, "count": 1')),
     "n two entries with one key": _with(ENTRY, ENTRY),
+    "q a reason that is no text": _with(
+        ENTRY.replace('"count": 1', '"count": 1, "reason": 3')
+    ),
+    "r an empty reason": _with(ENTRY.replace('"count": 1', '"count": 1, "reason": ""')),
+    "s a reason named twice": _with(
+        ENTRY.replace('"count": 1', '"count": 1, "reason": "a", "reason": "b"')
+    ),
+    "t a reason of two lines": _with(
+        ENTRY.replace('"count": 1', '"count": 1, "reason": "a\\nb"')
+    ),
+    "u a reason of blanks": _with(
+        ENTRY.replace('"count": 1', '"count": 1, "reason": "   "')
+    ),
 }
 
 
@@ -585,7 +599,7 @@ def test_a_file_the_reader_cannot_read_is_could_not_measure_for_a_reason_of_its_
     folder.mkdir()
     accepted_findings.place(folder).mkdir()
     reasons["o a folder"] = _refusal(folder, accepted_findings.place(folder)).what
-    assert len(reasons) == 15, sorted(reasons)
+    assert len(reasons) == 20, sorted(reasons)
     assert len(set(reasons.values())) == len(reasons), reasons
     not_json = _refusal(tmp_path / "b", accepted_findings.place(tmp_path / "b"))
     assert not_json.line == 1, "the line JSON names"
@@ -713,6 +727,68 @@ def test_one_set_of_entries_gives_one_byte_sequence(tmp_path: Path) -> None:
             for k, n in ordered.items()
         ],
     }
+
+
+# --- the reason of an accepted finding ----------------------------------------------------------
+
+WHY = "the ledger's folder comes with its first release"
+
+
+def _because(key: Key, reason: str) -> Key:
+    return Key(key.check, key.file, key.kind, key.subject, reason)
+
+
+def test_a_reason_is_read_with_its_entry_and_written_back_as_it_was(
+    tmp_path: Path,
+) -> None:
+    """The entry's reason, a letter beyond ASCII and a quote in it, survives a read and a write; an
+    entry without one is written as before, so a file that holds no reason keeps its bytes."""
+    reason = 'the folder "ledger" comes sp\u00e4ter'
+    entries = {
+        _because(key, reason) if key == LEDGER else key: count
+        for key, count in ENTRIES.items()
+    }
+    data = accepted_findings.serialized(entries)
+    assert data == EXPECTED.replace(
+        b'"subject": "ledger", "count": 1}',
+        b'"subject": "ledger", "count": 1, '
+        b'"reason": "the folder \\"ledger\\" comes sp\\u00e4ter"}',
+    )
+    place = accepted_findings.place(tmp_path)
+    place.write_bytes(data)
+    held = accepted_findings.read(tmp_path, place)
+    assert held is not None
+    assert held == ENTRIES, "a reason is no part of the key"
+    assert [key.reason for key in held if key == LEDGER] == [reason]
+    assert accepted_findings.serialized(held) == data
+
+
+def test_a_merge_keeps_the_reason_of_a_key_the_run_finds_again() -> None:
+    """In the run's scope and outside it, also when the count changes; a key that the file does
+    not hold gets none, and one that the run no longer finds goes with its reason."""
+    scope = accepted_findings.spec_check_scope("AGENTS.md", None, ())
+    outside = Key("brief-check", S3_SHOWN, "no-scratch", "Write scope", "agreed")
+    gone = Key("spec-check", "AGENTS.md", "row-without-folder", "press", "old")
+    fresh = Key("spec-check", "AGENTS.md", "repo-unmapped", "payments")
+    accepted = {_because(LEDGER, WHY): 1, outside: 1, gone: 1}
+    done = accepted_findings.merge([LEDGER, LEDGER, fresh], scope, accepted)
+    assert {key: (key.reason, count) for key, count in done.entries.items()} == {
+        LEDGER: (WHY, 2),
+        outside: ("agreed", 1),
+        fresh: ("", 1),
+    }
+
+
+def test_judge_gives_the_reason_of_each_finding_the_file_accepts() -> None:
+    """One per finding handed in, in its order: empty for a finding without a reason and for one
+    that is new, a key found more often than accepted included."""
+    scope = accepted_findings.spec_check_scope("AGENTS.md", None, ())
+    bare = Key("spec-check", "AGENTS.md", "repo-unmapped", "payments")
+    accepted = {_because(LEDGER, WHY): 1, bare: 1}
+    judgement = accepted_findings.judge([bare, LEDGER], scope, accepted)
+    assert judgement.reasons == ("", WHY)
+    twice = accepted_findings.judge([LEDGER, LEDGER], scope, accepted)
+    assert (twice.pre_existing, twice.reasons) == ((False, False), ("", ""))
 
 
 # --- running the checks and reading what they print ---------------------------------------------
@@ -1398,6 +1474,48 @@ def test_a_write_replaces_its_own_scope_and_keeps_every_other_entry(
     assert refreshed.scan.endswith(" written: 0 for this run, 1 dropped, 2 kept ---")
 
 
+def give_reason(place: Path, subject: str, reason: str) -> None:
+    """A person's edit by hand: `reason` in the one entry of `subject`."""
+    data = json.loads(place.read_text(encoding="utf-8"))
+    (entry,) = [entry for entry in data["entries"] if entry["subject"] == subject]
+    entry["reason"] = reason
+    place.write_text(json.dumps(data) + "\n", encoding="utf-8", newline="\n")
+
+
+def below(run: Run, opening: str) -> str:
+    """The last of the indented lines below the one line of `run` that opens with `opening`: a
+    finding's note comes first."""
+    (at,) = [n for n, line in enumerate(run.lines) if line.startswith(opening)]
+    indented = list(takewhile(lambda line: line.startswith("  "), run.lines[at + 1 :]))
+    assert indented, run.out
+    return indented[-1]
+
+
+def test_spec_check_prints_the_reason_below_its_finding_and_a_write_keeps_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The life of one reason: written by hand, printed by a judged run, kept by a write, and named
+    once more when its finding is gone, by a judged run and by the write that drops it. The
+    control is the same run without a reason: the same lines but that one."""
+    ws = copy_three_service(tmp_path)
+    map_file = ws / MAP_FILE
+    add_ledger_row(map_file)
+    assert spec_run(capsys, ws, "--write-baseline").code == 0
+    plain = spec_run(capsys, ws, "--baseline")
+    give_reason(ws / FILE, "ledger", WHY)
+    told = f"  accepted because: {WHY}"
+    judged = spec_run(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out + judged.err
+    assert below(judged, PRE) == told
+    assert [line for line in judged.lines if line != told] == plain.lines
+    assert spec_run(capsys, ws, "--write-baseline").code == 0
+    assert below(spec_run(capsys, ws, "--baseline"), PRE) == told
+    plant_line(map_file, LEDGER_ROW, [])
+    assert below(spec_run(capsys, ws, "--baseline"), "stale: ") == told
+    assert below(spec_run(capsys, ws, "--write-baseline"), "dropped: ") == told
+    assert accepted_findings.read(ws, ws / FILE) == {}
+
+
 SPEC_CHECK_E1: dict[str, tuple[Callable[[Path], None], bool]] = {
     "a no design": (_no_design, True),
     "b no section": (_no_section, True),
@@ -1779,6 +1897,24 @@ def test_a_brief_is_judged_only_by_its_own_entries(
     own = brief_run(capsys, ws, BRIEFS[2], "--baseline")
     assert (own.code, own.findings) == (0, []), own.out
     assert kinds_of(pre_existing(own)) == [NO_SCRATCH]
+
+
+def test_brief_check_prints_the_reason_below_its_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A control character in the reason never reaches the terminal, and a letter beyond ASCII
+    prints as `?`, as in every printed line."""
+    ws = copy_three_service(tmp_path)
+    no_scratch(ws, BRIEFS[2], S3_SCOPE)
+    assert brief_run(capsys, ws, BRIEFS[2], "--write-baseline").code == 0
+    subject = NO_SCRATCH[2]
+    give_reason(ws / FILE, subject, "agreed sp\u00e4ter")
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert (judged.code, judged.findings) == (0, []), judged.out + judged.err
+    assert below(judged, PRE) == "  accepted because: agreed sp?ter"
+    give_reason(ws / FILE, subject, "agreed\x1b[2J")
+    judged = brief_run(capsys, ws, BRIEFS[2], "--baseline")
+    assert below(judged, PRE) == "  accepted because: unprintable value"
 
 
 def test_a_lookup_bullet_naming_a_service_with_no_row_is_accepted_like_any_finding(

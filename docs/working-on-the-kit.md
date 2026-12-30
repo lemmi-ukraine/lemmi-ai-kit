@@ -135,7 +135,10 @@ writes only with `--write`: the team project's `PROGRESS.md`. `team-map` and `te
 write nothing.
 `brief-check` and `spec-check` write one file, `accepted-findings.json` in the tracked location,
 and only with `--write-baseline`, which a person runs and commits through the tracked location's
-pull request, where the accepted findings are reviewed. None of them contacts a remote.
+pull request, where the accepted findings are reviewed. A person can add a `reason` to an entry by
+hand, one line of text after its `count`; a run then prints it below the finding, and a write keeps
+it. A kit from before the field refuses the whole file, so every member updates first. None of them
+contacts a remote.
 
 `--help` on the command or any subcommand is the authority; the table above is a
 map, not a contract. Python 3.11 or newer is required, since the manifest is read

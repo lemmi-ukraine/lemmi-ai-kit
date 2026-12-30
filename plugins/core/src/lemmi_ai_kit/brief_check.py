@@ -177,6 +177,7 @@ class Report:
     scope: accepted_findings.Scope | None = None
     # With --baseline, `findings` holds the new findings and these the ones the file accepts.
     pre_existing: tuple[Finding, ...] = ()
+    reasons: tuple[str, ...] = ()  # why the file accepts each of `pre_existing`, or ""
     baseline: accepted_findings.Outcome | None = None  # what the run did with the file
 
     @property
@@ -394,11 +395,14 @@ def _baselined(
     except CouldNotMeasure as problem:
         return replace(report, findings=(), unmeasured=problem.render(root))
     judgement = accepted_findings.judge(keys, scope, accepted or {})
-    judged = list(zip(report.findings, judgement.pre_existing, strict=True))
+    judged = list(
+        zip(report.findings, judgement.pre_existing, judgement.reasons, strict=True)
+    )
     return replace(
         report,
-        findings=tuple(finding for finding, old in judged if not old),
-        pre_existing=tuple(finding for finding, old in judged if old),
+        findings=tuple(finding for finding, old, _ in judged if not old),
+        pre_existing=tuple(finding for finding, old, _ in judged if old),
+        reasons=tuple(why for _, old, why in judged if old),
         baseline=accepted_findings.judged(file, accepted, judgement),
     )
 
@@ -784,18 +788,17 @@ def _scan_line(report: Report) -> str:
 def render(report: Report) -> list[str]:
     """The lines brief-check prints: the could-not-measure or no-verdict line, else one line per
     finding, then each finding the accepted-findings file accepts after the word
-    `pre-existing:`, then the file's stale or dropped entries; then the scan surface, on every
-    run."""
+    `pre-existing:`, with the reason the file gives for it on the next line, then the file's stale
+    or dropped entries; then the scan surface, on every run."""
     lines: list[str] = []
     if report.unmeasured is not None:
         lines.append(report.unmeasured)
     elif report.no_verdict:
         lines.append(f"{shown(report.brief, report.workspace)}: {NO_VERDICT}")
     lines += [_finding_line(finding, report) for finding in report.findings]
-    lines += [
-        accepted_findings.PRE_EXISTING + _finding_line(finding, report)
-        for finding in report.pre_existing
-    ]
+    for finding, reason in zip(report.pre_existing, report.reasons, strict=True):
+        lines.append(accepted_findings.PRE_EXISTING + _finding_line(finding, report))
+        lines += accepted_findings.because(reason)
     if report.baseline is not None and report.unmeasured is None:
         lines += report.baseline.lines
     lines.append(_scan_line(report))

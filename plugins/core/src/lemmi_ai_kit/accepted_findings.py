@@ -12,9 +12,16 @@ accepted:
 
 A finding's **key** is the check that printed it, the file it is printed against (relative to the
 workspace, as every printed path is), its kind and its subject. The line is no part of it, since it
-moves with every edit above the element, and nor is the severity, which a run sets. The key is
-built from the finding itself and never read back from a printed line: a printed line is made
-ASCII, and a subject holding a control character prints as a place, whose line moves too.
+moves with every edit above the element, nor is the severity, which a run sets, nor is the
+entry's reason (below). The key is built from the finding itself and never read back from a
+printed line: a printed line is made ASCII, and a subject holding a control character prints as a
+place, whose line moves too.
+
+An entry can end with a `reason`, why the team accepts the finding, one line of text that a person
+writes by hand after the count. A run prints it below each finding that the entry accepts and below the
+entry's own line when it is stale or dropped, and a write keeps it for as long as it keeps the
+entry. A kit from before the field refuses a file that holds one, so every member updates before
+the first is written.
 
 A run **judges** only the entries of its own check whose file it reads, its scope. A finding is
 pre-existing when the file accepts its key at least as many times as the run finds it, and new in
@@ -41,7 +48,7 @@ import enum
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard, cast
 
@@ -55,11 +62,13 @@ BRIEF_CHECK = "brief-check"
 CHECKS = (SPEC_CHECK, BRIEF_CHECK)
 TOP_FIELDS = ("format", "entries")
 ENTRY_FIELDS = ("check", "file", "kind", "subject", "count")
+OPTIONAL_FIELDS = ("reason",)
 # The words that open the lines a run prints for the file.
 PRE_EXISTING = "pre-existing: "
 STALE = "stale"
 DROPPED = "dropped"
 UNPRINTABLE = "unprintable value"
+BECAUSE = "  accepted because: "
 
 
 class Mode(enum.Enum):
@@ -71,12 +80,15 @@ class Mode(enum.Enum):
 
 @dataclass(frozen=True, order=True)
 class Key:
-    """A finding as the file accepts it. The field order is the file's sort order."""
+    """A finding as the file accepts it. The field order is the file's sort order. The entry's
+    `reason` travels with its key and is no part of it: two keys that differ in it alone are
+    equal, so a run's finding, which has none, finds the entry that has one."""
 
     check: str
     file: str
     kind: str
     subject: str
+    reason: str = field(default="", compare=False)
 
 
 @dataclass(frozen=True)
@@ -131,6 +143,13 @@ def place(tracked_location: Path) -> Path:
 # --- judging and merging ------------------------------------------------------------------------
 
 
+def because(reason: str) -> list[str]:
+    """The line that a run prints below what `reason` belongs to; none for no reason."""
+    if not reason:
+        return []
+    return [BECAUSE + (UNPRINTABLE if UNPRINTABLE_RE.search(reason) else reason)]
+
+
 @dataclass(frozen=True)
 class Change:
     """An entry of a run's scope that the run finds fewer times than the file accepts it."""
@@ -154,11 +173,13 @@ class Change:
 
 @dataclass(frozen=True)
 class Judgement:
-    """A run judged by the file: whether each key handed in, in its order, is pre-existing, and
-    the stale entries of the run's scope, sorted by key."""
+    """A run judged by the file: whether each key handed in, in its order, is pre-existing, the
+    stale entries of the run's scope, sorted by key, and for each key handed in the reason it is
+    accepted for, empty when the entry has none or the key is new."""
 
     pre_existing: tuple[bool, ...]
     stale: tuple[Change, ...]
+    reasons: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -200,27 +221,35 @@ def judge(keys: Sequence[Key], scope: Scope, accepted: Mapping[Key, int]) -> Jud
     is neither matched nor reported."""
     found = _counted(keys, scope)
     held = {key: count for key, count in accepted.items() if scope.holds(key)}
+    reasons = {key: key.reason for key in held}
+    pre_existing = tuple(found[key] <= held.get(key, 0) for key in keys)
     return Judgement(
-        tuple(found[key] <= held.get(key, 0) for key in keys),
+        pre_existing,
         tuple(
             Change(key, count, found[key])
             for key, count in sorted(held.items())
             if found[key] < count
+        ),
+        tuple(
+            reasons[key] if old else ""
+            for key, old in zip(keys, pre_existing, strict=True)
         ),
     )
 
 
 def merge(keys: Sequence[Key], scope: Scope, accepted: Mapping[Key, int]) -> Merge:
     """The entries a write leaves: every entry outside `scope` as it was, and one entry per key
-    of the run's findings with its count."""
+    of the run's findings with its count, and with the reason the file held for it."""
     found = _counted(keys, scope)
+    held = {key: key for key in accepted}
     kept = {key: count for key, count in accepted.items() if not scope.holds(key)}
     dropped = tuple(
         Change(key, count, found[key])
         for key, count in sorted(accepted.items())
         if scope.holds(key) and found[key] < count
     )
-    return Merge({**kept, **found}, len(found), dropped, len(kept))
+    own = {held.get(key, key): count for key, count in found.items()}
+    return Merge({**kept, **own}, len(own), dropped, len(kept))
 
 
 def judged(
@@ -242,8 +271,12 @@ def judged(
     return Outcome(
         f"; baseline {file}: {count} pre-existing, {len(judgement.stale)} stale",
         tuple(
-            change.line(STALE) + by_kind.get(change.key.kind, "")
+            line
             for change in judgement.stale
+            for line in (
+                change.line(STALE) + by_kind.get(change.key.kind, ""),
+                *because(change.key.reason),
+            )
         ),
     )
 
@@ -253,7 +286,11 @@ def written(file: str, done: Merge) -> Outcome:
     return Outcome(
         f"; baseline {file} written: {done.written} for this run, "
         f"{len(done.dropped)} dropped, {done.kept} kept",
-        tuple(change.line(DROPPED) for change in done.dropped),
+        tuple(
+            line
+            for change in done.dropped
+            for line in (change.line(DROPPED), *because(change.key.reason))
+        ),
         wrote=True,
     )
 
@@ -339,23 +376,28 @@ def _listed(names: Sequence[str]) -> str:
 
 
 def _fields(
-    path: Path, value: object, what: str, names: tuple[str, ...]
+    path: Path,
+    value: object,
+    what: str,
+    names: tuple[str, ...],
+    optional: tuple[str, ...] = (),
 ) -> dict[str, object]:
-    """The fields of the JSON object `value`, which holds exactly `names`, each once."""
+    """The fields of the JSON object `value`, which holds each of `names` once, each of
+    `optional` at most once, and no other."""
     if not isinstance(value, _Object):
         raise CouldNotMeasure(path, None, f"{what} is not an object")
     seen: dict[str, object] = {}
-    for name, field in value.pairs:
+    for name, given in value.pairs:
         if name in seen:
-            twice = f"`{name}`" if name in names else "one field"
+            twice = f"`{name}`" if name in (*names, *optional) else "one field"
             raise CouldNotMeasure(path, None, f"{what} names {twice} twice")
-        seen[name] = field
+        seen[name] = given
     for name in names:
         if name not in seen:
             raise CouldNotMeasure(path, None, f"{what} has no `{name}` field")
-    if len(seen) != len(names):
+    if not seen.keys() <= {*names, *optional}:
         raise CouldNotMeasure(
-            path, None, f"{what} has a field other than {_listed(names)}"
+            path, None, f"{what} has a field other than {_listed((*names, *optional))}"
         )
     return seen
 
@@ -374,9 +416,22 @@ def _text(path: Path, fields: Mapping[str, object], name: str, what: str) -> str
     return value
 
 
+def _reason(path: Path, fields: Mapping[str, object], what: str) -> str:
+    """The entry's reason, empty when it has none. It prints as one line, so one with a line break in
+    it, which would print as `unprintable value`, is refused like an empty one."""
+    if "reason" not in fields:
+        return ""
+    reason = _text(path, fields, "reason", what)
+    if reason.isspace():
+        raise CouldNotMeasure(path, None, f"{what} has a `reason` of blanks only")
+    if reason.splitlines() != [reason]:
+        raise CouldNotMeasure(path, None, f"{what} has a `reason` with a line break")
+    return reason
+
+
 def _entry(path: Path, value: object, number: int) -> tuple[Key, int]:
     what = f"entry {number}"
-    fields = _fields(path, value, what, ENTRY_FIELDS)
+    fields = _fields(path, value, what, ENTRY_FIELDS, OPTIONAL_FIELDS)
     check = fields["check"]
     if not isinstance(check, str) or check not in CHECKS:
         raise CouldNotMeasure(
@@ -392,7 +447,7 @@ def _entry(path: Path, value: object, number: int) -> tuple[Key, int]:
         )
     if count < 1:
         raise CouldNotMeasure(path, None, f"{what} has a count below 1")
-    return Key(check, file, kind, subject), count
+    return Key(check, file, kind, subject, _reason(path, fields, what)), count
 
 
 # --- writing -------------------------------------------------------------------------------------
@@ -426,7 +481,8 @@ def _row(key: Key, count: int) -> str:
             ("subject", key.subject),
         )
     )
-    return f'    {{{named}, "count": {count}}}'
+    why = f', "reason": {_quoted(key.reason)}' if key.reason else ""
+    return f'    {{{named}, "count": {count}{why}}}'
 
 
 def serialized(entries: Mapping[Key, int]) -> bytes:

@@ -703,7 +703,9 @@ freshness reads `unknown`, `spec-check`'s workspace scan exits 2 with no finding
 `--write-baseline` writes nothing. Have every teammate update the kit before anyone writes with a
 newer version, whether or not that write moves a map: an older kit stops on a moved map and writes
 nothing, and once a write has added the provenance block, an older kit's way back (`--in-agents-md`
-with `--write`) stops at that block and writes nothing. The old layout writes no team block and
+with `--write`) stops at that block and writes nothing. The same holds before anyone adds a `reason`,
+one line on why the team accepts a finding, to an entry of `accepted-findings.json`: an older kit's
+`brief-check` and `spec-check` stop at a file that holds one. The old layout writes no team block and
 says so; its way back takes out a team block an earlier write left. Release 1.3.0 reads a map this
 release wrote: the Clone URL column as one more column, and a monorepo row as a service named by
 its path. The team block's `Team kit:` line shows every session the team's release, so a member
