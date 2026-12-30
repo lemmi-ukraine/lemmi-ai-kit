@@ -5790,6 +5790,7 @@ KIT_LINT_OPTIONS = {
     "--print-digest": True,
     "--strict": False,
     "--no-attribution": False,
+    "--names-from": True,
 }
 KIT_PYTHON_RE = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.I)
 # Python's options that take a value: these letters take the rest of their word or the next word.

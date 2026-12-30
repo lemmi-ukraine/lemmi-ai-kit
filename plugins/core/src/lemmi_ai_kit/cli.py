@@ -24,8 +24,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
   of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code
   span), a line of the clone's body deny list
-  (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
-  verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
+  (`info/pr-body-deny-list` in its git folder) or, with `--names-from DIR`, a file name of that
+  folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
   1 with `--strict`; 2 when it could not read the body, and when it could not read the list or
   git's folder unless `--strict` and a finding make it 1, `names: NOT CHECKED` printed either
   way; with no list it says names were not checked and exits 0, or 2 under `--strict` when there
@@ -604,6 +604,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "with 'body', also report an attribution line (a co-author trailer, or a line "
             "saying a tool generated the text); off by default, because that rule is the "
             "repository owner's, not every adopter's"
+        ),
+    )
+    lint_p.add_argument(
+        "--names-from",
+        metavar="DIR",
+        help=(
+            "with 'body', look for the file names in DIR too (each without its extension), "
+            "beside the clone's body deny list; nothing is written. Every file counts, so keep "
+            "only pages named after a person or customer there. A relative path resolves "
+            "against the project root. Exit 2 when DIR cannot be read or gives no name"
         ),
     )
 
@@ -2022,6 +2032,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         for flag, given in (
             ("--strict", args.strict),
             ("--no-attribution", args.no_attribution),
+            ("--names-from", args.names_from is not None),
         )
         if given
     ]
@@ -2157,10 +2168,15 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
         text = body_lint.read_body(path, shown)
     except body_lint.BodyUnreadable as error:
         raise _UsageError(checks.ascii_safe(str(error))) from None
+    names = body_lint.read_names(root)
+    folder = cast("str | None", args.names_from)
+    if folder is not None:
+        # An absolute DIR replaces `root` in this join.
+        names = body_lint.add_folder(names, root / folder)
     report = body_lint.build_report(
         text,
         shown,
-        body_lint.read_names(root),
+        names,
         strict=cast(bool, args.strict),
         attribution=cast(bool, args.no_attribution),
     )

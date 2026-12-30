@@ -16,7 +16,10 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a linked
   worktree reads its main clone's), one entry per line, a blank line or a `#` line skipped (so is
   an entry with no letter or digit). It is never tracked: it holds the names the repository must
-  not carry. Part 1's matcher is the model (the push gate's `tests/check_pushed.py`, on the branch
+  not carry. `--names-from DIR` adds names for this run: each file name in DIR, less its last
+  extension, is an entry too (a folder with one page per person or customer is such a list
+  already); hidden files and subfolders are not read, and nothing is written. Part 1's
+  matcher is the model (the push gate's `tests/check_pushed.py`, on the branch
   `chore/pre-push-hygiene-gate`): entry and
   text are read as their letters and digits, in NFC and case-folded, and every run of other
   characters is a gap, so a hard wrap, a double space, markup, `_`, `-`, `.`, `/` or `@` does not
@@ -65,7 +68,9 @@ read is exit 2, the one stop that prints no findings. A git that cannot say wher
 folder is, and a list that exists and cannot be read, are exit 2 unless `--strict` and a finding
 make it 1, which is no pass either; either way a `names: NOT CHECKED` line names what could not be
 read, and the checks that did run still report. No list at all is `names: NOT CHECKED (no list
-at <path>)` and exit 0, or 2 under `--strict` when no finding already makes it 1. The path is
+at <path>)` and exit 0, or 2 under `--strict` when no finding already makes it 1; with
+`--names-from` the folder's names are the list, and a folder that is not there, cannot be read or
+gives no name is exit 2 as an unreadable list is. The path is
 shown relative to the project root when the list is inside it, else as
 `<git common dir>/info/pr-body-deny-list`, never as an absolute path of the machine.
 
@@ -103,7 +108,7 @@ import re
 import subprocess
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import unescape
 from itertools import groupby
 from pathlib import Path
@@ -197,7 +202,7 @@ _SHOWN_COMMON_DIR = "<git common dir>"
 
 _DESCRIPTIONS = {
     LITERAL_NEWLINE: "a backslash and an n outside code: write a real line break",
-    NAME: "a line of the clone's body deny list is in this line",
+    NAME: "a name of the deny list or of --names-from is in this line",
     ROLE_WORD: (
         "a role or relationship word beside a feedback verb, on its line or in its sentence"
     ),
@@ -644,6 +649,35 @@ def read_names(root: Path) -> Names:
     )
     unused = unused_git_dir() if another_git_dir(root) else ""
     return Names(entries, shown, True, False, unused)
+
+
+def add_folder(names: Names, folder: Path) -> Names:
+    """`names` and, as further entries, the file names of `folder` without their last extension. A
+    folder that gives none is a list that could not be read; the folder is named by its option,
+    never by its path, which can hold a name itself."""
+    try:
+        stems = [
+            path.stem
+            for path in sorted(folder.iterdir())
+            if path.is_file() and not path.name.startswith(".")
+        ]
+    except OSError as error:
+        problem = f"cannot be read ({type(error).__name__})"
+        stems = []
+    else:
+        problem = "gives no file name to look for"
+    found = tuple(stem for stem in stems if _stream_of(stem).text)
+    if not found:
+        note = f"the folder of --names-from {problem}"
+        if not (names.checked or names.absent):
+            note = f"{names.note}; {note}"
+        return replace(names, checked=False, absent=False, note=note)
+    entries = tuple(dict.fromkeys((*names.entries, *found)))
+    if names.absent:
+        note = f"; {names.note}"
+        return Names(entries, "the folder of --names-from", True, False, note)
+    shown = f"{names.shown} and the folder of --names-from"
+    return replace(names, entries=entries, shown=shown)
 
 
 def _count(number: int, noun: str) -> str:
