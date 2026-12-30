@@ -73,6 +73,9 @@ You verify each entry against the current codebase before deciding its fate.
    into this run's consolidation plan (re-verify it against the live skill/codebase first —
    coverage may have shifted since it was deferred). Deferred ≠ dropped only if something
    re-surfaces it; this step is that something.
+   Then look for a person's rulings in the project's private notes, in each `~/.claude/projects/<encoded>/memory/`
+   that belongs to it (a clone or a worktree has its own): one that binds the team goes into the plan
+   as a candidate, in general words, and enters the store only with that person's yes.
 3. Count entries per category. The canonical category set is defined in
    `references/learnings-format.md` of `lemmi-ai-kit-core:task-learnings` (§ Canonical Categories) —
    the single source of truth shared with the producer (`task-learnings`). Report the inventory:

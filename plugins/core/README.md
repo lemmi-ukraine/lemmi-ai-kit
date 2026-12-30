@@ -359,7 +359,9 @@ tool result:
 `Lesson in this note (gotcha, method, ruling), even amid status? Also record it now via task-learnings Step 5, generalised: no people, session ids or project names. Status and preferences may stay.`
 
 The host keeps its auto memory on one machine, so a project lesson saved only there reaches no
-teammate, no other machine and no worker. `task-learnings` already says that such a lesson goes to
+teammate, no other machine and no worker. A worker is handed the notes' index, `MEMORY.md`, and no
+note's text (seen in Claude Code 2.1.358 on Windows, 2026-12-30), so what an index line gives away is
+known to a helper that you meant to be fresh. `task-learnings` already says that such a lesson goes to
 the intake and never to memory alone, but only a session that loads the skill reads that; this hook
 says it at the write. The line is a constant, the same for every note: the hook reads no note, so
 it cannot tell a lesson from status and leaves that to the session. It names the step of
