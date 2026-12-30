@@ -138,6 +138,8 @@ Write `unknown` for what nobody could read. The next wave is sized from these li
   red runs into one slot and its green runs into another, and read from its logs only the lines that
   give the verdict. Budget 300K or more even for one commit, as the full checks are no cheaper for a
   small diff.
+- A helper that reads one large picture again adds it again as a whole: 3,000 by 2,000 points cost about 3,456
+  tokens for each reading, in every later request (Claude Code 2.1.358, 2026-12-30). Have it read once, or cut.
 - Bar network calls in every fan-out brief, except where fetching is the task itself or is time-limited:
   one `WebFetch` hung for 7.5 of a pilot's 32 minutes.
 - A judgement pass over many items: budget tool calls per item in the brief, forbid exploratory

@@ -119,6 +119,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   on that model and drains its bucket. Keep builders off your own model where another will do: builder
   waves have used one up while another still answered, and you are the one who joins their work.
 
+- **Read `CLAUDE_CODE_EFFORT_LEVEL` before you size a wave by effort.** Where it is set, every helper runs
+  at that level, whatever its brief or script asks for. Else a helper runs at the level it was given, or at
+  the session's (`CLAUDE_CODE_SUBAGENT_EFFORT` sets another for those given none; Claude Code 2.1.358, 2026-12-30).
+
 ## Admit local lanes by memory as well as by tokens
 
 - **Read the machine's free memory before you start a heavy local lane, and admit lanes by it.**

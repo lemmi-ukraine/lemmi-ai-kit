@@ -325,10 +325,10 @@ not move together — a `judgment` session doing a routine review is `high`, whi
 entire job is to **refute** a claim earns `max` regardless of how small it is. Record it per row.
 
 > **Set effort with the `--effort` flag.** It is a first-class CLI flag; an unknown value only warns
-> (CLI 2.1.316). A plan that routes effort through a `/effort` slash command inside the prompt
-> string is working around a limitation that does not exist on this version — the slash-command
-> route survives only because the **`Agent` tool** has no effort parameter, so it remains the
-> fallback for *native subagents*, not for spawned CLI sessions.
+> (CLI 2.1.316). A native subagent takes its level from the **`Agent` tool**'s own effort parameter (2.1.292 on). No plan needs
+> a `/effort` slash command inside the prompt string any more. Where `CLAUDE_CODE_EFFORT_LEVEL`
+> is set, that level outranks both the parameter and the script (2.1.358, 2026-12-30), so read it
+> before you route by effort.
 
 Two corrections this encodes, both against the obvious mapping:
 

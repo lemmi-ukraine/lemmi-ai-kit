@@ -395,8 +395,8 @@ Whether fan-out is *economic* is a plan-time question (`initiative-planner` step
   returns `error: unknown option`. Use it to inject the project's own host-rules file, if it keeps
   one — spawned sessions do **not** inherit `AGENTS.md`.
 - **`--effort` is a real flag** (`--help` lists `low·medium·high·xhigh·max`); on CLI **2.1.316** an
-  unknown value only warns and the default effort runs. The `Agent` tool has no effort parameter, so
-  `/effort` inside a prompt string remains the fallback for native subagents only.
+  unknown value only warns and the default effort runs. The `Agent` tool has an effort parameter too (2.1.292 on),
+  but not where `CLAUDE_CODE_EFFORT_LEVEL` is set: that level then holds for every helper (2.1.358, 2026-12-30).
 - **Validate a launch table before dispatching it, at zero API cost:** append a sentinel flag
   (`--zzz-sentinel`) to each row; `unknown option '--zzz-sentinel'` proves every real flag parsed.
   **This checks flag names and syntax only** — `--model` has no enum (`--help`: *"Provide an alias …
