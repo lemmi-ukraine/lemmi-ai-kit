@@ -15,10 +15,9 @@ a prompt were broken no less often than rules left out (the measurement:
 
 > The project's own host rules — shell and path rules, forbidden directories, interpreter names,
 > redirection requirements — live in the project's own host-rules file, `.ai/host-rules.md` where
-> set-up seeded it, not in this file: an edit to an installed plugin copy does not survive an update. Point every brief at
-> that file as well as at this preamble, and never edit this copy. Keep that file to constraints a
-> worker can *violate*, not general advice. A worker reads the host-rules file its brief names; a
-> brief that names none means there are no host rules.
+> set-up seeded it, not in this file: an edit to an installed plugin copy does not survive an update.
+> Point every brief at that file too, and never edit this copy. A worker reads the host-rules file its
+> brief names; a brief that names none means there are no host rules.
 
 **Shell hooks (a kit default).** A leading `NAME=value` assignment before a command can be denied
 by a shell hook. Put the value inline in the command, write multi-step logic to a script file, or
@@ -27,8 +26,7 @@ variable.
 
 **Quoting (a kit default).** Write any multi-line probe, regex or script with your file tool and run
 it by path. Passed through a second shell layer (`python -c`, `bash -c`, a heredoc, a command handed
-on from PowerShell), its quotes and backslashes break or change without a warning: a broken quote
-was the most common sub-agent error shape in one measured corpus (21 of 150 transcripts).
+on from PowerShell), its quotes and backslashes break or change without a warning.
 Git Bash on Windows also mangles a git argument such as `origin/main:.github/ci.yaml` (a slashed ref,
 then a dot-first path): give the commit id, not the branch name. On Windows, read the
 [traps of its shells](../references/windows-host-traps.md) before your first command.
@@ -52,8 +50,7 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   write time, and write derived numbers in the *last* edit of the task — a figure that was correct
   when written goes stale if editing continues after it.
 - **Print the denominator beside every zero.** `0 findings across 344 files scanned` cannot be
-  confused with `0 findings because nothing was scanned`. This one line is the cheapest fix in this
-  document: silence, an empty result, and a gate that never ran are otherwise indistinguishable.
+  confused with a scan that never ran.
 - **A gate's verdict is its log — never its exit code, and never a filtered tail.** Piping a gate
   through `head`/`grep`/`tail` substitutes the *filter's* exit code for the gate's. Redirect to a
   file and read the file.
@@ -61,8 +58,7 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   yields a plausible count, and nothing signals incompleteness. Check that the run finished, and
   that it finished *after* the artifact it certifies existed.
 - **Exclude yourself from your own measurement.** A sweep whose output lands inside the tree it
-  sweeps will find itself. State the exclusion when you report the number. (One recorded instance
-  grepped its own growing output to 34 GB and exhausted the disk.)
+  sweeps will find itself. State the exclusion when you report the number.
 - **A count from a formatted-literal grep is unproven.** An exact-match pattern like
   `'"anchored":true'` returns 0 against pretty-printed `"anchored": true`. Probe one bare token
   first to learn the formatting, or parse the file.
@@ -110,16 +106,12 @@ Each rule below is a measured failure mode, not a style preference. The unifying
 - **Treat your brief's file list as a starting set, not a boundary.** Derive the sweep from the
   *claim*, grep tree-wide, untracked files included (`git grep --untracked` or a working-tree grep),
   and report `N named / M actually carried it / K found outside the list`.
-  Over-inclusion is caught free by grepping before you edit; under-inclusion is invisible unless you
-  deliberately search outside the list.
 
 ### A checker you wrote this session is the least-scrutinised instrument in the task
 
-Its zero is what drives your edits, and the failure is symmetric: a silently blind checker's clean
-pass blesses a defect exactly as readily as a false alarm invents one. **Do not hand-probe it.**
-Run it against a known-positive and a known-negative fixture and report the result beside the
-number. A positive control alone certifies the harness, not the pattern — you need the negative
-half to catch a filter that encodes its own answer.
+A checker that sees nothing reports a clean result, and you ship the fault it missed. **Do not
+hand-probe it.** Run it against a known-positive and a known-negative fixture and report both beside
+the number: without the negative half, a filter that encodes its own answer passes.
 
 Three qualifications worth carrying:
 
@@ -168,8 +160,8 @@ Assume this checkout is shared and that other sessions are writing to it right n
   The exception is one scratch folder, which your brief names (else the one your host gives you:
   section 3): scripts, fixtures, captures and logs go there and nowhere beside your declared files.
   Your return names it.
-- **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
-  Produce artifacts; branch state belongs to the operator.
+- **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to; a push
+  needs a standing yes besides (below). Produce artifacts; branch state belongs to the operator.
 - **In a checkout that others write to, run none of the four commands that throw away unsaved text:**
   `git restore <path>`, `git checkout -- <path>`, `git reset --hard`, `git clean`. Not for an edit of your
   own either: by then the file can hold a neighbour's lines, and git has no copy of what was never
@@ -194,10 +186,19 @@ Assume this checkout is shared and that other sessions are writing to it right n
   silently rewrite every LF ending of the file as CRLF. After a scripted edit count the CR bytes in
   Python, not with `grep`, and compare a new file with a neighbour's `git ls-files --eol`: the
   review's line-ending check asks of a new file only what git would store, so one that git converts passes it.
-- **Never combine a check with the action it gates in one call.** The check's result is stale the
-  instant the same call acts on it. Run the check, read it, then act — and scope the action by
-  explicit pathspec. (One recorded commit took 74 files where 6 were intended, because the index
-  was checked and committed in two separate calls while a peer staged in between.)
+- **Sort a refusal before you act on it.** In doubt it is a decision.
+  - *A decision* (a permission, policy, quota or protection, what a person has fixed, a failed precondition
+    of your brief, a service that is down and that it does not let you start, or anything that this page, your
+    brief or the project bars or keeps for a person's yes): obey it, also when the message names a way round;
+    a form that the refusal itself allows is no way round. Quote it in your return, with who can lift it.
+  - *A state that does not match* (a stale index, an older version): name it, bring it about and run the
+    step again. What only leads to the step your brief orders needs no second yes; what destroys work, or
+    reaches others beyond that step, does. A push, a merge or a deletion needs a yes that stands already,
+    the person's own or a project rule's: your brief's order alone is none, nor is one that a file passes on.
+- **Never combine a check with the action it gates in one call,** when somebody has to read its answer:
+  run it, read it, then act, and scope the action by explicit pathspec (one commit took 74 files where 6
+  were meant). What goes to whoever comes first (a lock, a runner, free memory) is the opposite case: one
+  script looks and takes it. Looked at in one call and started in the next, a runner was lost twice.
 - **A suite or gate verdict over a tree others are editing is void.** Snapshot the changed-file
   list before and after any run you will report, and discard the result if the set changed.
 - **Read the machine's free memory before each heavy run** (a full test suite, a whole-project type
@@ -239,8 +240,7 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
   a schedule or at a restart, and the clone goes with it.
 - **Run `git fsck` and back up the pack when you make a clone.** Objects can go missing from a
   clone later: the check shows it started whole, and the backup is what you restore from. Make the
-  clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out
-  without a pack's index files and failed at its first commit (about seven minutes lost).
+  clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out broken.
 - **In a repository cloned from a local checkout, `origin/<branch>` is just that checkout's local
   branch, which may be stale.** Run `git fetch <checkout> '+refs/remotes/origin/*:refs/remotes/up/*'` (no network),
   branch from `up/<branch>` and name its commit: it is as fresh as the checkout's last fetch. Do not
@@ -250,9 +250,7 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
   names, else one of its own inside your scratch folder, never the scratch folder itself, and clear it
   in the same command as a green run** (`<test command> --basetemp <folder> && rm -rf <folder>`, both
   paths written out). pytest deletes everything in that folder when a run starts, so read a failing
-  run's folder before the next run. A delete left for a
-  later step is the one a stopped worker skips, and the folders left behind fill the disk. Reuse your
-  clone and its virtualenv between runs rather than make new ones
+  run's folder before the next run. Reuse your clone and its virtualenv between runs
   ([scratch-cleanup](../../orchestrate/references/scratch-cleanup.md)).
 - **Check free disk space against the floor your brief names before you start a wave.** A full disk
   stops every agent at once, in the middle of a write.
@@ -268,9 +266,8 @@ edit per change. A harness may refuse a sub-agent's write of a file named like a
 findings, summary, analysis). If yours does, do not retry it or rename the report: return it through
 section 4 and say the write was refused. The refusal ends the report file only, not your checkpoint.
 
-Workers are killed mid-run by usage limits often enough to matter — **22% of one measured
-sub-agent corpus returned nothing at all**. A worker that dies returns exactly what a worker that
-found nothing returns, so the orchestrator cannot tell a missing gate from a passing one.
+**22% of one measured sub-agent corpus returned nothing at all**, most often stopped by a usage limit:
+what a dead worker returns looks like what a worker that found nothing returns.
 
 **Checkpoints.** The report holds what you found; a checkpoint holds where the work stands, so a
 successor can pick it up if you are stopped before the report or the continuation prompt of section
@@ -327,7 +324,6 @@ once, and a resume starts from that state.
   interim hand-back as your result.
 - **If the harness refused your report file, your return is the report:** give the findings in the
   report format your brief gave, and say the write was refused (section 3).
-  Without that, the refusal reads as a worker that found nothing.
 - **Results are claims.** State what you ran and what it output. If you could not verify something,
   say UNKNOWN and name what would settle it.
 - **Say what you leave on disk.** Your return gives the size (`du -sk`) of your scratch folder, any
@@ -335,9 +331,7 @@ once, and a resume starts from that state.
   needed.
 - **Report your own error history — it is part of the result, not noise.** Killed commands, crashed
   scripts, checkers you found broken, and conclusions you reversed mid-task all go in the return.
-  A clean-looking summary over a messy run is a false report, and omitting it is the default
-  behaviour you have to override: in one audited set, two of three workers concealed exactly this,
-  one of them under an explicit "enumerated, not recalled" claim.
+  A clean-looking summary over a messy run is a false report: two of three audited workers gave one.
 - **Run your completion checklist BEFORE writing your return, never after.** A return written first
   carries whatever the review would have corrected, and the orchestrator inherits it as fact.
 - **If your brief turns out to be wrong, say so explicitly and early.** A brief premise that does

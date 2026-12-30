@@ -99,7 +99,9 @@ where you can run the kit's commands; the row is the copy you can always read.
   returns the command with its raw output, and the coordinator runs one of them again.
 
 ## Report back (at most 200 words; everything longer goes in the files the report names)
-The same cap holds for a workflow's result field. In the coordinators measured, a capped return took
+The same cap holds for a workflow's result field. <Where a program caps a field of the answer: the
+cap in its unit, and "count before you return"; in one period 16 returns were refused for their length
+alone. No such cap: delete this.> In the coordinators measured, a capped return took
 about 0.5K characters of their context and an uncapped one about 4.9K.
 1. What you did (≤5 bullets), and every step your brief or a skill you ran lists, each marked done or
    skipped, with the reason for each skip
@@ -427,7 +429,8 @@ the brief: apply each one to the brief you are about to send.
 - **A reader's sources stand still.** Name them by commit where git holds them. Where it does not, or
   somebody may still edit them, copy them into the run folder with a checksum of each
   (`sha256sum <files> > sources.sha256`), name the copy in the brief, and compare it with the sources
-  before you act on a finding (`sha256sum -c <run folder>/sources.sha256`). In ten waves 5 of 46 readers had read a file that another agent changed before they ended.
+  before you act on a finding (`sha256sum -c <run folder>/sources.sha256`). In ten waves 5 of 46
+  readers had read a file that another agent changed before they ended.
 - **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
   the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
   outside the transcript.
