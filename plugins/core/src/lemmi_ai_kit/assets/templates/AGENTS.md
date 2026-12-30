@@ -148,13 +148,7 @@ Uses: orchestrate (workflow), agent-delegate (task)
 
 ### Parallel research source planning
 Uses: research-source-planner (task), research-source-claim (task), parallel-deep-research (workflow)
-- These routes apply when Research is enabled. With Core alone, use a single-agent
-  lookup; if the user requests this parallel workflow, report `lemmi-ai-kit-research@lemmi`
-  as a prerequisite before starting it.
-- **One-command path:** `/lemmi-ai-kit-research:parallel-deep-research <question>` runs the whole flow after one question, whether another deep run is active — scope → plan sources (planner) → fan out one sub-agent per owner (claim protocol) → synthesize a cited report.
-- **Manual path / pre-step:** before any hand-rolled parallel/multi-session fan-out, run `/lemmi-ai-kit-research:research-source-planner <question>` first. It builds a deduplicated `source-manifest.md` that assigns each source to exactly one owner.
-- Each fan-out worker then follows `research-source-claim`: workers touch ONLY their assigned rows.
-- Skip for single-agent lookups (1 owner → no overlap to prevent).
+- A question over many sources: `/lemmi-ai-kit-research:parallel-deep-research <question>`. Before a fan-out of your own: `/lemmi-ai-kit-research:research-source-planner <question>`; each worker then reads only its own rows (`research-source-claim`). One reader needs neither.
 
 ## Do not
 
