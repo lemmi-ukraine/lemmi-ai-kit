@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-31
+
+### [SKILL-MODIFIED] what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
+- **Category:** Cognitive Load
+- **Hypothesis:** With the form of a question on the page that a session with helpers loads, and at the stop of the spec skill, we expect fewer answers that say the question was not understood, and no question of one kind put twice in one task, because a question that holds two things, shows no case and leaves no room for "I do not know" can only be answered by asking back. On record before the change: 5 such answers beside 61 dialogs in one look back, after a rule on wording alone had shipped; and one session that asked for a yes of one kind seven times more and got it each time.
+- **Signal:** The look back over sessions due by 2027-01-22, if it holds 60 sessions or more, else the first one after it that does: every question dialog and every numbered question to the person, on a build whose `orchestrate` page holds "One question holds one thing"; of these, the answers that say the question was not understood or ask what it means, and each question of one kind asked twice in one task. Read by the session that runs that look back. Confirmed by fewer than 5 such answers for every 61 dialogs and no question asked twice; refuted by 5 or more for every 61; otherwise, or with fewer than 40 dialogs, inconclusive. Trial sessions do not count. Counted beside it and deciding nothing: stopped waves with a line on each helper before the next start (0 of 10 before), waves with a due time at the launch (3 of 13 before), and restarts that opened a helper's transcript whole.
+- **Risk:** The question gets its case and grows so long that nobody reads it, or a session asks less and decides what was the person's to decide; each choice that the person took back afterwards is noted in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
+
 ## 2026-12-30
 
 ### [SKILL-MODIFIED] ten more commands that mislead, a checker says what it read and could judge, and an accepted finding can say why

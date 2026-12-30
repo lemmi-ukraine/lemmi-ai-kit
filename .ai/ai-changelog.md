@@ -10,6 +10,15 @@
 
 ---
 
+## 2026-12-31
+
+### SKILL-MODIFIED: what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
+- **What:** `limit-recovery.md` has a line for each stopped helper before the next start, the likely cost and the coordinator's own turns beside the share that is left, a due time with its measured run, a stop after two empty returns, and two rules on memory. `orchestrate` section 1b holds the rule on a stopped helper's transcript with a search bound to the record's own type; its rules for turns to a person hold the form of a question, and section 4 has blind second answers with one maker's model. `fan-out-budget.md` gives the form of a line in `.ai/wave-costs.md`, a new file that a session makes by itself. The stops of three QA reviews take decisions by threes, and one yes can name a class of steps.
+- **Why:** none of the last ten restarted waves of one project had a record of what its helpers left, 10 of its last 13 waves had no due time, and five answers beside 61 dialogs said that the question was not understood.
+- **Limits:** the same as in `CHANGELOG.md`, entry of this title: above all, the rule on a stopped helper's transcript stands as an exception to the bar (0 of 3 on the text before it, 0 of 3 on the first wording; moved to the page that is loaded first, search repaired, not tried since), and the sentence that gives the person each answer has not been tried.
+- **Files:** orchestration: `orchestrate/` (`SKILL.md`, `references/brief-template.md`, `references/fan-out-budget.md`, `references/limit-recovery.md`, `references/operator-questions.md`, `references/reading-returns.md`, `references/scratch-cleanup.md`), `agent-delegate/` (`assets/worker-preamble.md`, `references/runtime-hazards.md`), `initiative-planner/` (`SKILL.md`, `references/execution-plan-template.md`, `references/operating-rules.md`), `parallel-session-safety/references/suite-verdicts.md`, `pr-review-concise/SKILL.md`, `stacked-pr-planner/SKILL.md`; planning: `spec-driven-dev/SKILL.md`; qa: `requirements-review/references/gate.md`, `test-case-review/references/gate.md`, `release-readiness/references/decision.md`; core: `task-learnings/SKILL.md`; learning: `session-retrospective/references/run-design.md`; `docs/upstream-sync.toml`, `.ai/improvement-hypotheses.md`, both `plugin.json` files of these five packs
+- **Affected workflows:** `orchestrate`, when a wave is planned, launched or stopped and in every question to the person; every helper that a brief points at the helper page; `initiative-planner`, `stacked-pr-planner` and `pr-review-concise`, in the lines on effort, on a part's first action and on what one yes covers; `spec-driven-dev`, `requirements-review`, `test-case-review` and `release-readiness`, at their stops
+
 ## 2026-12-30
 
 ### SKILL-MODIFIED: ten more commands that mislead, a checker says what it read and could judge, and an accepted finding can say why
