@@ -41,14 +41,6 @@ uv run pytest tests/
 
 **Rule: Always fetch official docs before answering questions about AI model internals.**
 
-Never rely on in-memory training knowledge for AI provider specifics. Model IDs, API
-parameters, event schemas, audio formats, rate limits, and capabilities change between
-releases. Stale answers cause bugs that are hard to trace.
-
-Prefer authoritative, auth-free sources (fetch with `WebFetch` before answering) — e.g.
-provider docs pages and, when docs pages are unreliable, raw SDK type source files
-(for OpenAI: `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/...`).
-
 See the `ai-docs-lookup` skill for the full lookup process.
 
 ## AI Development Workflows
