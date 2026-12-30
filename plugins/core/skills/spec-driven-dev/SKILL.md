@@ -48,7 +48,7 @@ Before starting implementation, analyze the task to classify its size.
 
 ### Detection Heuristics
 
-The four questions in `references/size-detection.md` decide whether a task is Small. Read this table only after three times yes: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
+The four questions in `references/size-detection.md` decide whether a task is Small. Read this table only after three times yes, or when five lines cannot hold the plan: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
 
 | Dimension | Small (0) | Medium (1) | Large (2) |
 |-----------|-----------|------------|-----------|
@@ -58,7 +58,7 @@ The four questions in `references/size-detection.md` decide whether a task is Sm
 | **Cross-feature communication** | None | Reads from another feature | New integration |
 | **Architectural decisions** | None | Minor (pattern choice) | Major (new pattern) |
 
-**Classification** (after three times yes a sum of 0 to 2 is Medium; the first line below is the one the `AGENTS.md` files still quote):
+**Classification** (once this table is read, a sum of 0 to 2 is Medium; the first line below is the one the `AGENTS.md` files still quote):
 - Total score 0–2 → **Small** — direct implementation, no spec needed
 - Total score 3–6 → **Medium** — lightweight spec (spec + tasks + test plan)
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)
@@ -72,7 +72,7 @@ After detection, present the classification to the user:
 
 ```
 Task size: {SMALL | MEDIUM | LARGE}
-Rationale: {the four answers, each yes with its reason; past three times yes, the score}
+Rationale: {the four answers, each yes with its reason; when the table was read, the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
 {only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```

@@ -20,7 +20,7 @@ When the task is finished, `close_state.py --finished` of `post-task-review` mea
 
 ## Classification Criteria
 
-The score table of `SKILL.md` is read only after three times yes, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
+The score table of `SKILL.md` is read only after three times yes, or when five lines cannot hold the plan, to tell Medium from Large. Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for the final classification.
 
 | Total Score | Size | Workflow |
 |-------------|------|----------|
