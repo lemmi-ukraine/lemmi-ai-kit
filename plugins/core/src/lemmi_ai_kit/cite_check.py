@@ -26,7 +26,8 @@ shallow clone cannot tell a pruned commit from one it never fetched.
 
 A run proves that a citation resolves and that its commit is still held, never that the cited
 lines support the claim. With `--quotes` it also proves that a text in quotation marks stands in the
-lines cited beside it. With `--tasks` each claim that cites something is written as a reading
+lines cited beside it. With `--tree` a document over several repositories is judged in one run: a path
+that begins with the name of a tree is read in that tree, at its commit. With `--tasks` each claim that cites something is written as a reading
 task, with the lines it cites quoted, for a reader to judge from the lines.
 
 The kit's exit codes hold: 0 clean, 1 findings, 2 could not measure, and cannot-measure is never
@@ -948,7 +949,7 @@ class Claim:
 @dataclass(frozen=True)
 class Finding:
     """One finding: where it is (a line, or a JSON path), its kind, the citation as written
-    and why. A finding about the `--at` commit has `--at <commit>` for its citation."""
+    and why. A finding about the commit of an option has the option for its citation."""
 
     line: int | None
     json_path: str | None
@@ -985,22 +986,20 @@ class Report:
     written: str | None = None
     tasks_refused: str | None = None
     quotes: Quotes | None = None
+    trees: tuple[tuple[str, str], ...] = ()
+    tree_problems: tuple[tuple[str, Problem], ...] = ()
 
     @property
     def findings(self) -> tuple[Finding, ...]:
         """Every finding, in the order a reader meets it: the `--at` commit's first."""
-        found: list[Finding] = []
+        line, json_path = (None, "$") if self.is_json else (1, None)
+        flags = list(self.tree_problems)
         if self.at_problem is not None:
-            line, json_path = (None, "$") if self.is_json else (1, None)
-            found.append(
-                Finding(
-                    line,
-                    json_path,
-                    self.at_problem.kind,
-                    f"--at {self.at}",
-                    self.at_problem.reason,
-                )
-            )
+            flags.insert(0, (f"--at {self.at}", self.at_problem))
+        found = [
+            Finding(line, json_path, problem.kind, flag, problem.reason)
+            for flag, problem in flags
+        ]
         for claim in self.claims:
             for resolution in claim.resolutions:
                 found.extend(
@@ -1247,17 +1246,20 @@ class _Place:
     """Where a citation is read: the project's working tree (no repository), or one commit of a
     repository. `commit` is the id the document, or `--at`, wrote, and `named` is the same text
     for a message; a file is asked of git at the commit's full id, which the repository gave for
-    `commit` when the gate resolved it."""
+    `commit` when the gate resolved it. `tree` is the one a `--tree` names, when the citation's path
+    begins with its name: `folder` is where it lies, and the rest of the path is read from there."""
 
     repository: _Repository | None
     commit: str | None
     named: str
+    tree: str = ""
+    folder: Path | None = None
 
     @property
     def phrase(self) -> str:
         """Where a finding says it looked."""
         if self.repository is None:
-            return "in the working tree"
+            return f"in the working tree{self.of_tree}"
         where = f"at commit {self.named}"
         if self.repository.name == PROJECT_NAME:
             return where
@@ -1267,10 +1269,23 @@ class _Place:
     def task_phrase(self) -> str:
         """Where a reading task says the lines were read."""
         if self.repository is None:
-            return "in the working tree"
+            return f"in the working tree{self.of_tree}"
         if self.repository.name == PROJECT_NAME:
             return f"at {self.named}"
         return f"in {self.repository.name} at {self.named}"
+
+    @property
+    def of_tree(self) -> str:
+        return f" of {self.tree}" if self.tree else ""
+
+
+@dataclass(frozen=True)
+class Tree:
+    """A folder a `--tree` names, and the commit its files are read at, or `None` for the files as
+    they lie there."""
+
+    folder: Path
+    commit: str | None
 
 
 _WORKING_TREE = _Place(None, None, "")
@@ -1336,7 +1351,13 @@ class _Run:
     check and the lines a reading task quotes come from the same bytes.
     """
 
-    def __init__(self, root: Path, at: str | None, clones: Mapping[str, Path]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        at: str | None,
+        clones: Mapping[str, Path],
+        trees: Mapping[str, Tree] | None = None,
+    ) -> None:
         self.root = root
         self.project = _Repository(PROJECT_NAME, root)
         self.clones: dict[str, _Repository] = {}
@@ -1358,10 +1379,10 @@ class _Run:
                     f"tree, not its top: name the top of the clone{unused}",
                 )
             self.clones[name.lower()] = repository
-        self._guards: dict[str, workspace.GuardedPath] = {}
-        self._names: dict[str, frozenset[str]] = {}
+        self._guards: dict[tuple[Path, str], workspace.GuardedPath] = {}
+        self._names: dict[tuple[Path, str], frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
-        self._tracked: dict[tuple[str, ...], list[str] | None] = {}
+        self._tracked: dict[tuple[str, ...], frozenset[str] | None] = {}
         self._cited: dict[tuple[_Repository, str], dict[str, None]] = {}
         self._held: dict[tuple[_Repository, str], dict[str, _Entry]] = {}
         self._blobs: dict[tuple[_Repository, str], _Read] = {}
@@ -1369,6 +1390,11 @@ class _Run:
         self.at_problem: Problem | None = None
         self.at_place: _Place | None = None
         self.at_unreadable: str | None = None
+        self.trees: dict[str, _Place] = {}
+        self.tree_repositories: dict[str, _Repository] = {}
+        self.tree_problems: list[tuple[str, Problem]] = []
+        for name, tree in (trees or {}).items():
+            self._read_tree(name, tree)
         if at is not None:
             self._read_at(at)
 
@@ -1396,15 +1422,43 @@ class _Run:
         # so `<at>:<path>` names an object and can never be read as an option.
         self.at_place = _Place(self.project, at, at)
 
+    def _read_tree(self, name: str, tree: Tree) -> None:
+        """Take in a `--tree`: its folder has to be there, and its commit, checked as the `--at` one
+        is, has to be one that git can read."""
+        flag = f"--tree {name}"
+        if not tree.folder.is_dir():
+            where = shown(tree.folder, self.root)
+            raise CouldNotMeasure(
+                self.root, None, f"{flag}: there is no folder {where}"
+            )
+        repository = _Repository(name, tree.folder)
+        self.tree_repositories[name] = repository
+        commit = tree.commit
+        if commit is None:
+            self.trees[name] = _Place(None, None, "", name, tree.folder)
+            return
+        if commit.startswith("-") or _is_path_shaped(commit):
+            raise CouldNotMeasure(self.root, None, f"{flag}@{commit}: {_NO_COMMIT}")
+        found = repository.commit(commit)
+        if found.state is CommitState.ORPHANED:
+            self.tree_problems.append(
+                (f"{flag}@{commit}", Problem("orphaned", found.reason))
+            )
+        elif found.state is not CommitState.HELD:
+            raise CouldNotMeasure(self.root, None, f"{flag}@{commit}: {found.reason}")
+        self.trees[name] = _Place(repository, commit, commit, name, tree.folder)
+
     def repositories(self) -> tuple[_Repository, ...]:
-        return (self.project, *self.clones.values())
+        return (self.project, *self.clones.values(), *self.tree_repositories.values())
 
     def look_ahead(self, citations: Iterable[checks.Citation]) -> None:
         """Note the paths the document cites at each commit, those that git may be asked for, so
         that the first one read there asks for them all."""
         for citation in citations:
-            place, path = self._place(citation), citation.path
-            if place is None or path is None:
+            if citation.path is None:
+                continue
+            place, path = self._place(citation, citation.path)
+            if place is None:
                 continue
             if place.repository is None or place.commit is None:
                 continue
@@ -1448,27 +1502,77 @@ class _Run:
             case _:
                 return self._read_citation(citation)
 
-    def _place(self, citation: checks.Citation) -> _Place | None:
-        """Step 1, where the citation reads; `None` for a URL whose repository has no clone."""
-        match citation.form:
-            case checks.CitationForm.PLAIN:
-                return self.at_place or _WORKING_TREE
-            case checks.CitationForm.COMMIT_PINNED:
-                return _Place(self.project, citation.commit, citation.commit or "")
-            case checks.CitationForm.PINNED_URL:
-                clone = self.clones.get(f"{citation.owner}/{citation.repo}".lower())
-                if clone is None:
-                    return None
-                return _Place(clone, citation.commit, citation.commit or "")
-            case _:
-                return _WORKING_TREE
+    def _place(self, citation: checks.Citation, path: str) -> tuple[_Place | None, str]:
+        """Step 1, where the citation reads, and its path from there; no place for a URL whose
+        repository has no clone. A path that begins with the name of a `--tree` is read in it, and
+        so is one pinned to a commit that a tree has and the project does not."""
+        commit = citation.commit
+        if citation.form is checks.CitationForm.PINNED_URL:
+            clone = self.clones.get(f"{citation.owner}/{citation.repo}".lower())
+            return (
+                None if clone is None else _Place(clone, commit, commit or "")
+            ), path
+        name, slash, below = path.partition("/")
+        tree = self.trees.get(name) if slash else None
+        if citation.form is checks.CitationForm.COMMIT_PINNED:
+            pinned = commit or ""
+            if tree is not None:
+                repository = self.tree_repositories[name]
+                return _Place(repository, commit, pinned, name, tree.folder), below
+            for other, repository in self.tree_repositories.items():
+                if self.project.commit(pinned).id is not None:
+                    break
+                if repository.commit(pinned).id is not None:
+                    folder = self.trees[other].folder
+                    return _Place(repository, commit, pinned, other, folder), path
+            return _Place(self.project, commit, pinned), path
+        if tree is not None:
+            if citation.form is checks.CitationForm.PLAIN:
+                return tree, below
+            return _Place(None, None, "", name, tree.folder), below
+        if citation.form is checks.CitationForm.PLAIN:
+            return self.at_place or _WORKING_TREE, path
+        return _WORKING_TREE, path
+
+    def _named_by_no_tree(self, place: _Place, path: str) -> Problem | None:
+        """A plain citation that names none of the run's trees, whose path one of them holds: which
+        file is meant is the writer's to say, whatever the project holds there."""
+        if place.tree or not self.trees:
+            return None
+        holding = [
+            name
+            for name, tree in self.trees.items()
+            if tree.folder is not None
+            and not _same_place(tree.folder, self.root)
+            and self._outside_root(path, tree) is None
+            and self._holds(tree, path)
+        ]
+        if not holding:
+            return None
+        return Problem(
+            "ambiguous",
+            f"{', '.join(holding)} of the --tree options hold(s) this path, and the citation names "
+            f"none: write {holding[0]}/{path}, or wt:{path} for the project's own",
+        )
+
+    def _holds(self, tree: _Place, path: str) -> bool:
+        """Whether `tree` has a file at `path`. At a commit its one listing says so, because reading
+        each path there is a git call or two; where git gives no listing, the path is read."""
+        names = None if tree.commit is None else self._tracked_names(tree)
+        if names is not None:
+            return _from_root(path) in names
+        return isinstance(self._file(tree, path), _FileText)
 
     def _read_citation(self, citation: checks.Citation) -> Resolution:
-        place = self._place(citation)
+        written, first, last = _line_citation(citation)
+        place, path = self._place(citation, written)
         if place is None:
             return _left(citation, f"no --clone names {citation.owner}/{citation.repo}")
-        path, first, last = _line_citation(citation)
         problems: list[Problem] = []
+        if citation.form is checks.CitationForm.PLAIN:
+            unnamed = self._named_by_no_tree(place, path)
+            if unnamed is not None:
+                return Resolution(citation, problems=(unnamed,))
         outside = self._outside_root(path, place)  # step 2
         if outside is not None:
             problems.append(outside)
@@ -1524,7 +1628,7 @@ class _Run:
                 "a path from a root or a drive letter leaves the project; not opened",
             )
         if place.repository is None:
-            left = self.guarded(path).left
+            left = self.guarded(path, place.folder).left
             if left is not None:
                 return Problem(
                     "outside-root",
@@ -1537,10 +1641,12 @@ class _Run:
             )
         return None
 
-    def guarded(self, path: str) -> workspace.GuardedPath:
-        guarded = self._guards.get(path)
+    def guarded(self, path: str, folder: Path | None = None) -> workspace.GuardedPath:
+        """`path` as the guard lets it be opened below `folder`, the project root by default."""
+        key = (folder or self.root, path)
+        guarded = self._guards.get(key)
         if guarded is None:
-            guarded = self._guards[path] = workspace.guard(self.root, path)
+            guarded = self._guards[key] = workspace.guard(*key)
         return guarded
 
     def _gate(self, citation: checks.Citation, place: _Place) -> _Gate:
@@ -1571,14 +1677,18 @@ class _Run:
         per commit and path, whatever length the id was written in: it is read at the commit's
         full id."""
         if place.repository is None or place.commit is None:
-            target = self.guarded(path).path
+            target = self.guarded(path, place.folder).path
             if target is None:  # the root check has refused such a path before this
                 return _Unread("outside-root", "the path leaves the project root")
             key = ("disk", str(target))
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
             read = self._reads[key]
-            written = self.in_other_case(path) if isinstance(read, _FileText) else None
+            written = (
+                self.in_other_case(path, place.folder)
+                if isinstance(read, _FileText)
+                else None
+            )
             if written is None:
                 return read
             return _Unread(
@@ -1606,7 +1716,7 @@ class _Run:
             return _Unread(None, f"the file could not be read ({type(error).__name__})")
         return _decode(data)
 
-    def in_other_case(self, path: str) -> str | None:
+    def in_other_case(self, path: str, root: Path | None = None) -> str | None:
         """The path as the folders below the root spell it, when `path`, which the system opens,
         differs from that in letter case; `None` when it does not, or when a folder cannot say.
         Each folder is listed once, and only as the guard returns it. Two paths in the wrong case
@@ -1617,14 +1727,15 @@ class _Run:
         written: list[str] = []
         for part in os.path.normpath(path).split(os.sep):
             folder = "/".join(written) or "."
-            if folder not in self._names:
-                listed = self.guarded(folder).path
+            key = (root or self.root, folder)
+            if key not in self._names:
+                listed = self.guarded(folder, root).path
                 try:
                     held = [] if listed is None else os.listdir(listed)
                 except OSError:
                     held = []
-                self._names[folder] = frozenset(held)
-            names = self._names[folder]
+                self._names[key] = frozenset(held)
+            names = self._names[key]
             if part not in names:
                 folded = part.casefold()
                 same = sorted(name for name in names if name.casefold() == folded)
@@ -1718,14 +1829,14 @@ class _Run:
             1 for each in names if each != name and each.rsplit("/", 1)[-1] == name
         )
 
-    def _tracked_names(self, place: _Place) -> list[str] | None:
+    def _tracked_names(self, place: _Place) -> frozenset[str] | None:
         """The tracked paths of a place, from `git ls-files` or `git ls-tree`, once; `None`
         when git cannot say. Both run in the project root and list what is below it, each path
         from it: a name that only the repository above the root carries is no name here. A tree
         is listed at its commit's full id, once per commit."""
         if place.repository is None or place.commit is None:
-            key = ("tracked", "disk")
-            folder, args = self.root, ("ls-files", "-z")
+            folder, args = place.folder or self.root, ("ls-files", "-z")
+            key = ("tracked", "disk", str(folder))
         else:
             commit = place.repository.commit(place.commit).id
             if commit is None:
@@ -1741,7 +1852,7 @@ class _Run:
             else:
                 listing = answer.out.decode("utf-8", "replace")
                 self._tracked[key] = (
-                    [name for name in listing.split("\0") if name]
+                    frozenset(name for name in listing.split("\0") if name)
                     if answer.code == 0
                     else None
                 )
@@ -1769,12 +1880,16 @@ def check(
     tasks: Path | None = None,
     quotes: bool = False,
     texts: Path | None = None,
+    trees: Mapping[str, Tree] | None = None,
 ) -> Report:
     """Read `document` (relative to `root`, or absolute) and check its citations.
 
     `at` is a commit the plain citations are read at instead of the working tree, and `clones`
     maps `OWNER/REPO` to a local clone that pinned GitHub URLs of that repository are read in.
     An input that cannot be read ends the run before any check, and the report says so.
+
+    `trees` maps a name to a folder with a root of its own: a path that begins with the name is read
+    there, so one run judges a document over several repositories.
 
     `quotes` looks for each quote in what is cited beside it, and `texts` is a folder of saved texts
     that a quote may name as its source.
@@ -1787,7 +1902,7 @@ def check(
     path = document if document.is_absolute() else root / document
     if texts is not None and not texts.is_absolute():
         texts = root / texts
-    report = _report(path, root, at, clones or {}, quotes, texts)
+    report = _report(path, root, at, clones or {}, quotes, texts, trees or {})
     if tasks is None:
         return report
     try:
@@ -1806,6 +1921,7 @@ def _report(
     clones: Mapping[str, Path],
     quotes: bool,
     texts: Path | None,
+    trees: Mapping[str, Tree],
 ) -> Report:
     """What `check` finds in the document at `path`; it writes nothing."""
     name = shown(path, root)
@@ -1813,7 +1929,7 @@ def _report(
     json_document = _is_json(path)
     try:
         read = read_claim_units(path)
-        run = _Run(root, at, clones)
+        run = _Run(root, at, clones, trees)
         run.look_ahead(citation for unit in read.units for citation in unit.citations)
         quoted = _read_quotes(path, run, texts) if quotes else None
     except CouldNotMeasure as error:
@@ -1843,6 +1959,14 @@ def _report(
         surfaces,
         read.in_comments,
         quotes=quoted,
+        trees=tuple(
+            (
+                name,
+                WORKING_TREE_NAME if tree.commit is None else f"commit {tree.commit}",
+            )
+            for name, tree in trees.items()
+        ),
+        tree_problems=tuple(run.tree_problems),
     )
 
 
@@ -2913,6 +3037,27 @@ def parse_clones(values: Sequence[str], root: Path) -> dict[str, Path]:
     return found
 
 
+_TREE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]*[A-Za-z0-9_-]")
+
+
+def parse_trees(values: Sequence[str], root: Path) -> dict[str, Tree]:
+    """The `--tree NAME=DIR[@COMMIT]` flags as `{NAME: Tree}`, DIR read against `root` when it is
+    relative. An `@` that belongs to the name of a folder that is there begins no commit. A NAME that
+    could not begin a cited path, and one given twice, are refused."""
+    found: dict[str, Tree] = {}
+    for value in values:
+        name, _, rest = value.partition("=")
+        folder, commit = rest, None
+        if "@" in rest and not (root / rest).is_dir():
+            folder, _, commit = rest.rpartition("@")
+        if _TREE_NAME_RE.fullmatch(name) is None or not folder or commit == "":
+            raise FlagRefused(f"--tree wants NAME=DIR or NAME=DIR@COMMIT, got {value}")
+        if name in found:
+            raise FlagRefused(f"--tree names {name} twice")
+        found[name] = Tree(root / folder, commit)
+    return found
+
+
 # --- printing -------------------------------------------------------------------------------
 
 
@@ -2936,6 +3081,7 @@ def _first_line(report: Report) -> str:
         f"cite-check: {report.document}: {report.lines} lines, "
         f"{len(report.claims)} claim units ({report.citing} cite, "
         f"{report.uncited} cite nothing); plain citations read at {report.read_at}"
+        + "".join(f"; {name}/ at {read_at}" for name, read_at in report.trees)
     )
 
 

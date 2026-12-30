@@ -119,7 +119,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file.
-  With `--quotes`, also look for each quote in the lines cited beside it. With `--links`, follow the
+  With `--tree`, read a path that begins with a tree's name in that tree. With `--quotes`, also look
+  for each quote in the lines cited beside it. With `--links`, follow the
   relative links of a page or a folder instead; see `cite_check.py`.
 - `board` — how far along a plan is, read from its `tasks.md` files: each file's closed, ready
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
@@ -1064,6 +1065,18 @@ def _build_parser() -> argparse.ArgumentParser:
             "the document: Markdown, or JSON when it is named *.json; with --links a Markdown "
             "page or a folder of them. A relative path "
             "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--tree",
+        metavar="NAME=DIR[@COMMIT]",
+        action="append",
+        default=[],
+        help=(
+            "a repository or folder that the document cites beside the project (repeatable): "
+            "NAME/path:line is read in DIR, at COMMIT when one is given. A plain path that names no "
+            "tree but is in one is a finding (ambiguous). DIR is relative to the project root or "
+            "absolute"
         ),
     )
     cite_check_p.add_argument(
@@ -3947,6 +3960,7 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
             "--quotes": args.quotes,
             "--tasks": tasks,
             "--texts": args.texts,
+            "--tree": args.tree,
         }
         for flag, value in given.items():
             if value:
@@ -3962,6 +3976,7 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
         raise _UsageError("--texts names where quotes come from, so it needs --quotes")
     try:
         clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
+        trees = cite_check.parse_trees(cast("list[str]", args.tree), root)
         report = cite_check.check(
             Path(cast(str, args.file)),
             root,
@@ -3970,6 +3985,7 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
             tasks=None if tasks is None else Path(tasks),
             quotes=cast(bool, args.quotes),
             texts=None if texts is None else Path(texts),
+            trees=trees,
         )
     except cite_check.FlagRefused as error:
         raise _UsageError(checks.ascii_safe(str(error))) from None

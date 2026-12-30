@@ -5371,7 +5371,9 @@ def test_a_link_in_other_letter_case_is_dead_on_every_system(
     assert _marked(lines, "ERROR dead-link") == ["a.md:1 guide.md"]
 
 
-@pytest.mark.parametrize("flag", ["--at", "--clone", "--tasks", "--quotes", "--texts"])
+@pytest.mark.parametrize(
+    "flag", ["--at", "--clone", "--tasks", "--quotes", "--texts", "--tree"]
+)
 def test_links_take_no_option_of_the_citations(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
@@ -5690,3 +5692,199 @@ def test_the_quotes_of_a_hostile_line_are_read_in_linear_time(
     cite_check.check(page, root, quotes=True)
 
     assert time.perf_counter() - started < 15
+
+
+# --- a document over several trees (`--tree`) -----------------------------------------------
+
+
+def _two_trees(tmp_path: Path) -> tuple[Path, _Fixture, _Fixture]:
+    """A project, and beside it two repositories that both hold `docs/a.md`. In `web` its lines are
+    `w1` to `w4`, and its working tree has gone on since the commit."""
+    project = tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    api, web = _Fixture(tmp_path / "api"), _Fixture(tmp_path / "web")
+    _write(web.root / "docs" / "a.md", "w1\nw2 run_all\nw3\nw4\n")
+    _git(web.root, "commit", "-q", "-am", "W")
+    web.a = _git(web.root, "rev-parse", "HEAD")
+    _write(web.root / "docs" / "a.md", "later\n")
+    return project, api, web
+
+
+def _over(
+    capsys: pytest.CaptureFixture[str], project: Path, *argv: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, "doc.md", "--project", str(project), *argv)
+
+
+def test_one_run_reads_each_citation_in_the_tree_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One verdict and one list of tasks; the claim that names what only the second tree's line holds
+    draws no flag, which it did in the run of the first tree alone."""
+    project, api, web = _two_trees(tmp_path)
+    _write(project / "docs" / "own.md", "o1\n")
+    _write(
+        project / "doc.md",
+        "The step `run_all` is called at api/docs/a.md:10 and web/docs/a.md:2.\n\n"
+        "The list ends at web/docs/a.md:9.\n\n"
+        f"Pinned: {web.a}:docs/a.md:4 and {api.a}:api/docs/a.md:3.\n\n"
+        "Now: wt:web/docs/a.md:1 and docs/own.md:1.\n",
+    )
+    trees = ("--tree", "api=../api", "--tree", f"web=../web@{web.a[:9]}")
+
+    code, lines = _over(capsys, project, *trees, "--tasks", "t.md")
+    tasks = (project / "t.md").read_text(encoding="utf-8")
+
+    assert code == 1
+    assert [line for line in lines if "ERROR" in line] == [
+        "doc.md:3: ERROR out-of-range: web/docs/a.md:9 -- the file has 4 lines "
+        f"in web at commit {web.a[:9]}"
+    ]
+    assert lines[0].endswith(
+        "plain citations read at the working tree; api/ at the working tree; "
+        f"web/ at commit {web.a[:9]}"
+    )
+    assert "4 reading task(s), 0 flagged" in lines[-3]
+    for read in (
+        "api/docs/a.md:10, read in the working tree of api",
+        f"web/docs/a.md:2, read in web at {web.a[:9]}",
+        f"docs/a.md:4, read in web at {web.a}",
+        "web/docs/a.md:1, read in the working tree of web",
+        "docs/own.md:1, read in the working tree\n",
+    ):
+        assert read in tasks
+    assert "  10: l10" in tasks and "  2: w2 run_all" in tasks and "  1: later" in tasks
+
+
+def test_a_path_that_names_no_tree_but_is_in_one_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project holds the path too, so without the trees the citation passes: the wrong file can
+    be as long. `wt:` says that the project's own is meant."""
+    project, _, _ = _two_trees(tmp_path)
+    _write(project / "docs" / "a.md", "p1\np2\n")
+    _write(project / "doc.md", "See docs/a.md:1.\n\nSee wt:docs/a.md:2.\n")
+
+    alone, _ = _over(capsys, project)
+    code, lines = _over(capsys, project, "--tree", "api=../api", "--tree", "web=../web")
+
+    assert alone == 0
+    assert code == 1
+    assert [line for line in lines if "ERROR" in line] == [
+        "doc.md:1: ERROR ambiguous: docs/a.md:1 -- api, web of the --tree options hold(s) this "
+        "path, and the citation names none: write api/docs/a.md, or wt:docs/a.md for the "
+        "project's own"
+    ]
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_the_paths_of_the_project_cost_no_git_call_for_each_tree(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    held: bool,
+) -> None:
+    """Forty plain citations beside two trees at a commit start the git processes that one starts,
+    whether a tree holds their paths or not. The path that both trees hold is named each time, so
+    the trees were looked at."""
+    project, api, web = _two_trees(tmp_path)
+    _write(project / "docs" / "a.md", "p1\n")
+    cited = [f"docs/own{number}.md" for number in range(40)]
+    for path in cited:
+        _write(project / path, "o1\n")
+        if held:
+            _write(web.root / path, "w1\n")
+    if held:
+        _git(web.root, "add", "-A")
+        _git(web.root, "commit", "-q", "-m", "the same paths")
+        web.a = _git(web.root, "rev-parse", "HEAD")
+    trees = (f"--tree=api=../api@{api.a}", f"--tree=web=../web@{web.a}")
+    calls: dict[int, list[str]] = {}
+    found: dict[int, list[str]] = {}
+
+    for count in (1, len(cited)):
+        lines = [f"See {path}:1." for path in (*cited[:count], "docs/a.md")]
+        _write(project / "doc.md", "\n\n".join(lines) + "\n")
+        trace = tmp_path / f"{count}.trace"
+        monkeypatch.setenv("GIT_TRACE", str(trace))
+        _, printed = _over(capsys, project, *trees)
+        calls[count] = _git_calls(trace)
+        found[count] = [line for line in printed if "ERROR" in line]
+
+    assert [len(each) for each in found.values()] == ([2, 41] if held else [1, 1])
+    assert "ERROR ambiguous: docs/a.md:1 -- api, web of" in found[40][-1]
+    assert any(call.startswith("ls-tree -r") for call in calls[1])
+    assert len(calls[40]) == len(calls[1]), calls[40]
+
+
+def test_a_pinned_path_is_the_projects_own_when_a_tree_has_the_commit_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The tree is a folder of the project's own repository, where the same path is not there."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "doc.md", f"See {repo.a}:docs/a.md:10.\n")
+
+    code, lines = _over(capsys, repo.root, "--tree", "part=docs", "--tasks", "t.md")
+
+    assert code == 0, lines
+    tasks = (repo.root / "t.md").read_text(encoding="utf-8")
+    assert f"docs/a.md:10, read at {repo.a}" in tasks
+
+
+def test_a_tree_can_be_a_plain_folder_or_a_part_of_a_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder no git knows is read as it lies there; a service's folder in one repository is read
+    at the commit from its own top. An `@` in a folder's name begins no commit."""
+    project, api, _ = _two_trees(tmp_path)
+    _write(tmp_path / "old@v1" / "x.md", "x1\n")
+    _write(project / "doc.md", "See old/x.md:1 and part/a.md:10.\n")
+
+    code, lines = _over(
+        capsys,
+        project,
+        *("--tree", "old=../old@v1", "--tree", f"part=../api/docs@{api.a}"),
+    )
+
+    assert code == 0, lines
+
+
+def test_no_path_leaves_its_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, api, _ = _two_trees(tmp_path)
+    _write(tmp_path / "secret.md", "s1\n")
+    _write(project / "doc.md", "See api/../secret.md:1.\n")
+
+    for tree in ("api=../api", f"api=../api@{api.a}"):
+        code, lines = _over(capsys, project, "--tree", tree)
+
+        assert code == 1
+        assert any("ERROR outside-root: api/../secret.md:1" in line for line in lines)
+
+
+def test_a_tree_that_cannot_be_read_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, api, _ = _two_trees(tmp_path)
+    _write(project / "doc.md", "See api/docs/a.md:1.\n")
+    refused = {
+        "api=../gone": "there is no folder",
+        f"api=../api@{'0' * 40}": "git has no commit with that id in api",
+        "api=../api@--all": "that names no commit",
+        "api": "--tree wants NAME=DIR",
+        "a/b=../api": "--tree wants NAME=DIR",
+        "api=../api@": "--tree wants NAME=DIR",
+    }
+
+    for value, reason in refused.items():
+        code, lines = _over(capsys, project, "--tree", value)
+
+        assert code == 2, value
+        assert any(reason in line for line in lines), lines
+    twice, said = _over(capsys, project, "--tree", "api=../api", "--tree", "api=../web")
+    held, orphan = _over(capsys, project, "--tree", f"api=../api@{api.unreferenced}")
+
+    assert twice == 2 and said == ["error: --tree names api twice"]
+    assert held == 1
+    assert any(f"orphaned: --tree api@{api.unreferenced}" in line for line in orphan)
