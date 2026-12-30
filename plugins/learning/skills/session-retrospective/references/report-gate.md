@@ -104,11 +104,12 @@ sends it on by mistake.
 
 ## Last step: delete the extracts
 
-`.ai/tmp/retro/` holds what people typed over weeks, and no later step opens it. Once every quote has been
-found (Phase 5) and this gate has ended with 0, delete the whole folder and write into the Method note that
-it is gone. A question that comes later is answered from a new run, for as long as the host keeps the
-transcripts. A run that ends before its report is done deletes the folder too, or names it in the hand-off
-with the session that will.
+The folder that Phase 1 wrote into (`.ai/tmp/retro/`, or `.ai/tmp/retro/<service folder name>/`) holds what
+people typed over weeks, and no later step opens it. Once every quote has been found (Phase 5) and this gate
+has ended with 0, or with only the finding that the exception above allows, delete it, all but a service's
+folder inside it, which is another run's, and write into the Method note that it is gone. A question that
+comes later is answered from a new run, for as long as the host keeps the transcripts. A run that ends before
+its report is done deletes its folder in the same way, or names it in the hand-off with the session that will.
 
 ## Probing the gate
 
