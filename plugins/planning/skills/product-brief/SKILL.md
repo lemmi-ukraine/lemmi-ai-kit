@@ -87,6 +87,12 @@ date where it stands and keeps what others wrote into it; for another idea take 
 
 **Type:** Feature
 
+## Decisions
+
+{Each choice that shaped this brief, the user's answers to the challenges and what you chose yourself, one row each:
+| Choice, and why | Who, on which day | For the team |. The last cell says `keep`, `may change, with a reason` or `open: {who decides}`.
+The one that would change most if it fell comes first. No choice was made: leave the section out.}
+
 ## Problem
 
 {Why this matters. 2-3 sentences max. No fluff.}
@@ -96,6 +102,11 @@ date where it stands and keeps what others wrote into it; for another idea take 
 {What changes for the user. Describe the new flow as the user experiences it.
 Use numbered steps for sequential flows. Use bullet points for rules/conditions.
 Include edge cases inline — don't separate them into their own section.}
+
+## Result
+
+{What will be different for whom, today's value with where it comes from, which count or observation will show it, who takes
+it and when, and what must not get worse. "No number yet: this count is the first" is a full answer when the count is named.}
 
 ## UX Content
 
@@ -140,13 +151,17 @@ For detailed criteria per section, see [references/practices.md](references/prac
 
 **Dimension 1: Problem Strength**
 - Is the Problem section falsifiable? Could someone reasonably disagree?
-- Does it contain at least one concrete number (cost, frequency, count)?
+- Does it contain at least one concrete number (cost, frequency, count) and say where that comes from? Nobody has counted:
+  say so in its place, and name the count in Result. A number made up to pass this line is the worse fault.
+- Does Result name what will show that the problem got smaller? A brief whose success nobody could see = FAIL.
 - Is it 2-3 sentences, not a motivation essay?
 - FAIL example: "Users may benefit from a better exit experience" — vague, unfalsifiable.
 - PASS example: "Users who end sessions under 5 minutes consume 3-6 LLM calls for transcripts too short to produce meaningful results" — specific, quantified, arguable.
 
 **Dimension 2: Behavior Completeness**
 - Are ALL user states covered? Check: happy path, error path, edge cases, reload/close, timeout.
+- Go through every place that shows something, one by one: what stands there when there is nothing to show, while it loads,
+  when it failed, when the text is longer than the place, when the data is old? Describe each, or name it in Out of Scope.
 - For each behavior statement: could a QA engineer verify it without reading code?
 - Is every "what if" from the Phase 2 challenges reflected in the behavior?
 - Missing state = FAIL. Rewrite to cover it before presenting.
@@ -197,7 +212,7 @@ block it needs — Goal, Hypothesis, Expected value, Falsifiers — none of whic
   logic, user behavior patterns, or competitive context instead of code. State in Phase 2
   that the feature is new and research found no existing touchpoints.
 - **User rejects all challenges**: Proceed to Phase 3 without reiteration. Note in the brief's
-  Implementation Notes that the challenges were raised and resolved by user decision. Never
+  Decisions that the challenges were raised and resolved by user decision. Never
   challenge the same point twice.
 - **Idea is a bug, not a feature**: Redirect — "This sounds like a bug. Write it directly to
   `tasks/BUG-*.md` instead. Need help with that?" Do not force the product-brief structure

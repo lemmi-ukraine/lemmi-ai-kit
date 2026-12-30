@@ -125,7 +125,7 @@ decision is a slice inside it — write the ADR at level 3, not level 1.
   shared fields plus the PDR-only and ADR-only blocks. The shared block ends with the operator rules in force: each rule, what measures it, what enforces it and who counts slips.
 
 **Both shapes carry the same four load-bearing fields**, and `/lemmi-ai-kit-planning:product-brief`'s output does **not**
-include three of them — its template runs Problem · Behavior · UX Content · Out of Scope ·
+include three of them — its template runs Decisions · Problem · Behavior · Result · UX Content · Out of Scope ·
 Implementation Notes. So on the PDR path, run `/lemmi-ai-kit-planning:product-brief` first, then **add the charter block**
 from the template:
 

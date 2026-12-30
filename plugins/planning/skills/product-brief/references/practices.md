@@ -7,7 +7,7 @@ A strong Problem section is **falsifiable** — someone could disagree with it.
 | Quality | Criterion |
 |---------|-----------|
 | Grounded | References a real signal: user behavior data, support tickets, token costs, observed drop-off. Not "we think users might want..." |
-| Quantified | Includes at least one number: cost, frequency, percentage, or count. "3-6 LLM calls per short session" beats "wastes AI resources." |
+| Quantified | Includes at least one number with its source: cost, frequency, percentage, or count. "3-6 LLM calls per short session" beats "wastes AI resources." Nobody has counted? Then the text says that, and Result names the count. |
 | Scoped | States one problem. If you need "and" to connect two issues, split them or pick the primary one. |
 | Falsifiable | Someone could say "actually, that's not a problem because..." If no one could disagree, the statement is too vague to be useful. |
 | Timely | Explains why this matters now, not later. Implicit is fine if obvious (e.g., it's already costing money). |
@@ -24,7 +24,7 @@ A strong Behavior section is **implementable without questions**.
 
 | Quality | Criterion |
 |---------|-----------|
-| Complete states | Every state the user can be in is described: happy path, error path, edge cases, boundary conditions. |
+| Complete states | Every state the user can be in is described: happy path, error path, edge cases, boundary conditions. Every place that shows something has its text for nothing there, loading, failed, too long and out of date, or Out of Scope names the one left out. |
 | User-first | Describes what the user sees and does, not what the system does internally. "Modal appears" not "frontend dispatches SHOW_MODAL action." |
 | Deterministic | For any given input/state, the behavior is unambiguous. No "may" or "could" — state what happens. |
 | Edge cases inline | Don't separate edge cases into their own section. Put them where they belong in the flow: "If the user reloads during step 3, [behavior]." |
@@ -35,6 +35,20 @@ A strong Behavior section is **implementable without questions**.
 - Missing the reload/close/back-button/timeout cases.
 - Behavior described for the happy path only.
 - Implementation details leaking in: "React state updates to..." — that's for the spec, not the brief.
+
+## Result Section
+
+A strong Result section lets **somebody else say later whether it worked**.
+
+| Quality | Criterion |
+|---------|-----------|
+| Observable | Names the count, query or observation, who takes it and when. "Sessions ended under 5 minutes, from the session table, four weeks after release" not "fewer short sessions." |
+| Has a start | Gives today's value with its source, or says that there is none and that this count is the first. |
+| Bounded | Names what must not get worse, so that a gain here is not paid for there. |
+
+**Red flags:**
+- A target with no value to start from: "30% fewer" than what?
+- The feature itself as its result: "users can now restart."
 
 ## UX Content Section
 

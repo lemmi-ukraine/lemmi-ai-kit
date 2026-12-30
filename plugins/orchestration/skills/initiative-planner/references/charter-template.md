@@ -22,8 +22,8 @@ the Goal section, it is not yet a goal.
 
 ## §A — Shared charter block (BOTH shapes, none optional)
 
-`/lemmi-ai-kit-planning:product-brief` does **not** emit three of these — its template is Problem · Behavior · UX Content ·
-Out of Scope · Implementation Notes. On the PDR path, run that skill first, then append this block.
+`/lemmi-ai-kit-planning:product-brief` does **not** emit three of these — its template is Decisions · Problem · Behavior ·
+Result · UX Content · Out of Scope · Implementation Notes. On the PDR path, run that skill first, then append this block.
 
 ```markdown
 ## Goal
@@ -75,8 +75,8 @@ A legitimate stopping point, not a degraded one.}
 
 ## §B — PDR-only
 
-Owned by `/lemmi-ai-kit-planning:product-brief` — Problem · Behavior · **UX Content** · Out of Scope · Implementation
-Notes, plus its mandatory 2–3 assumption challenges. Do not re-author those sections here; run the
+Owned by `/lemmi-ai-kit-planning:product-brief` — Decisions · Problem · Behavior · Result · **UX Content** · Out of
+Scope · Implementation Notes, plus its mandatory 2–3 assumption challenges. Do not re-author those sections here; run the
 skill and append §A.
 
 ## §C — ADR-only
