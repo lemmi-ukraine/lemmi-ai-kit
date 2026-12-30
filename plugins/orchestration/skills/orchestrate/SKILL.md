@@ -204,17 +204,17 @@ Every delegation gets a written brief. A good brief has exactly:
    Step 4 writes a file: a sub-agent whose harness refuses the write returns the handoff content as
    text (item 8).
 
-   Plus three operator-interface rules, for **every turn addressed to a human**, not just briefs:
+   Plus four operator-interface rules, for **every turn addressed to a human**, not just briefs:
 
-   - **Answer your own question first.** Escalate only what you genuinely cannot settle. One measured
-     window recorded 284 clarifying calls across 62 sessions, the largest cluster being "scope / what
-     next"; two sessions dispatched into work a peer already owned while holding the tool that would
-     have told them. Asking is free to you and expensive to the reader, and that asymmetry is
-     invisible from inside a session. A question that hinges on a helper still running is asked after it reports. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
-   - **Expand every internal id, board code, metric name and acronym on first use.** A term of art
-     needs one defining clause, and a decision question states your recommendation first, then the
-     options (both from one recorded case). Tie each decision question to a user-visible example or to
-     the work a yes sets off; for the process's own documents (design, tasks, test plan), say what each does for the operator's goal.
+   - **Answer your own question first.** Escalate only what you genuinely cannot settle: asking is free to you and expensive to the
+     reader (284 clarifying calls in 62 sessions of one window, most on scope or on what comes next). A question that hinges on a
+     helper still running is asked after it reports. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
+   - **One question holds one thing, shows a case where the answer changes what somebody sees, and leaves room for not knowing.** The form: "Does a month close on its last day or on the 25th?
+     I advise the last day. With the 25th, a sale of 28 March stands in April's figures. If you do not know, say so: who can tell us, and by when? I go on with the
+     rest." Whatever else you need is a question of its own or a look of yours, never a second half: a yes to a double question fits one half.
+   - **Expand every internal id, board code, metric name and acronym on first use.** A term of art needs one defining clause, and the
+     recommendation comes first, then the options. Where nothing visible hangs on the answer, say what work a yes sets off; for the
+     process's own documents (design, tasks, test plan), say what each does for the operator's goal.
      Unparsed questions recurred in four consecutive measured windows: *any* turn must be readable.
    - **The human-facing summary is the hand-off's `## Orchestrator summary`, said again as the
      closing message.** The rest is for the next agent; keep this to ≤10 plain-language bullets.

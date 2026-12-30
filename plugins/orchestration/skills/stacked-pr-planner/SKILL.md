@@ -407,12 +407,11 @@ later review pass. **A status cell is a claim with a date, not a memory.**
   from something in git. The topology table is tracked. `.ai/tmp/` has been deleted mid-initiative
   with no copy anywhere; `.ai/handoffs/` is gitignored, so every handoff is a single copy and is a
   *pointer*, never the artifact.
-- **Authorization is scoped to the action it was granted for.** A one-time "go ahead and commit" does
-  not generalize — it once became ~15 commits and 12 pushes across two days, none re-authorized.
-  Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision. A repository of plans
-  and records whose branch a project rule names needs no topology: commit the records there. Before a
-  stack merges, ask for a class of push instead (`.ai/git-stacked-pr-workflow.md` § *Merging a stack*, in
-  Core's packaged copy where an older one lacks it).
+- **Authorization is scoped to the action it was granted for.** A one-time "go ahead and commit" does not generalize — it once
+  became ~15 commits and 12 pushes, none re-authorized. Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision.
+  One yes can name a class: "merge this task's pull requests once the review is through" holds for its later ones too while that condition is met (one
+  session asked seven times more and got seven yeses). "Merge this one" is no such yes, and a fault still open or a text on law or privacy is asked again. A repository of plans and records whose branch a project rule names needs no topology:
+  commit the records there. Before a stack merges, ask for a class of push (`.ai/git-stacked-pr-workflow.md` § *Merging a stack*, in Core's packaged copy where an older one lacks it).
 - **Branch hygiene:** never `git symbolic-ref` to switch branches — it moves HEAD without touching
   the working tree or index and leaves all three inconsistent. Use `/lemmi-ai-kit-core:branch-switch`. Run
   `git status` + `git stash list` before trusting any file; three sessions share this checkout.
