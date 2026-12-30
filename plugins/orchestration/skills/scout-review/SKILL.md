@@ -107,6 +107,11 @@ model). Each investigates only its assigned leads, reading beyond the diff, and
 returns candidate findings with severity, exact `file:line`, a concrete failure
 scenario, and evidence snippets — or discards the lead with a stated reason.
 
+When another open change writes a stored state that this one writes too (a status, a flag, a session), add
+that state as a lead, whatever the scout said, and give its reviewer both diffs: what does each change leave
+there, and what does the other then find? They can share no line, and no diff shows it alone (seen: one
+change ended a session that another was built to take up again, the gravest finding of that review).
+
 ### 3. Disprove-it pass (strong model, parallel, fresh context)
 
 For every candidate finding, one fresh `Agent` call (reviewer model) whose sole job

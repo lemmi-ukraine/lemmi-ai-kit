@@ -296,6 +296,11 @@ anyone in posted text.
 it did not try, and that pressure is what manufactures findings. Post the same block with
 `— 0 blocking, <n> non-blocking`, an empty Findings table, and the coverage lines filled in. **A
 review that posts no inline comments and states its coverage is a complete review**, not a failed one.
+One pass is not enough to call a costly change clean, though: one in the lane `MIGRATION`, or about money, a
+person's data, access or work that a person can lose. Where your pass found nothing in such a change, run
+[scout-review](../scout-review/SKILL.md) on it before you say so (inside another workflow skill, name it as the
+next step instead), or write "one pass, nothing found" and leave the word clean out (seen: after such an empty
+pass the staged review found two defects in the changed lines).
 
 ## Step 7 — Known false positives in this codebase
 
