@@ -821,13 +821,15 @@ def _read_by_gate(ctx: _Ctx, root: Path) -> _Reading:
 
 
 _CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
-_ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {_CURE}"
+_WISH = "The person wants to hear in the first reply when a run is due."
+_ROUTE = f"/lemmi-ai-kit-learning:learning-consolidator, is due {_CURE}. {_WISH}"
 _RETRO_NONE = (
-    "no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective "
-    f"{_CURE}"
+    "No retrospective is recorded, so a first one, "
+    f"/lemmi-ai-kit-learning:session-retrospective, is due {_CURE}. {_WISH}"
 )
 _DRAIN_LINE = re.compile(
-    r"intake at (\d+) entries, last drain \d+ days ago -> " + re.escape(_ROUTE)
+    r"The lessons store holds (\d+) entries, last drain \d+ days ago, so its sorting run, "
+    + re.escape(_ROUTE)
 )
 _NOT_COUNTED = re.compile(r"intake not counted: (\S+) cannot be read")
 

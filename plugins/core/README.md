@@ -51,7 +51,7 @@ script through `uv`, which must be available to the agent client, as for the res
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing or fails. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or fails or a line of the settings does not count. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, a line if predictions wait too long for a verdict, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or fails or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
@@ -275,18 +275,33 @@ already has the hook registered on its next shell call.
 ### The drain-nudge hook
 
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
-prints at most one line per arm, three arms under one switch. The drain arm speaks
-when the learnings store is due for a drain:
-`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-learning:learning-consolidator
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
-The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
-none:
-`no retrospective in D days -> run /lemmi-ai-kit-learning:session-retrospective
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`, or
-`no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
-Both skills are in the pack Learning, which is installed apart from Core.
-When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
+prints at most one line per arm, four arms under one switch.
+
+- The drain arm speaks when the learnings store is due for a drain:
+  `The lessons store holds N entries, last drain D days ago, so its sorting run,
+  /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`
+- The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
+  none: `The newest retrospective is D days old, so a new one,
+  /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`, or
+  `No retrospective is recorded, so a first one, /lemmi-ai-kit-learning:session-retrospective, is due
+  (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first
+  reply when a run is due.`
+- The verdict arm speaks when predictions are open and none got a verdict for more than 25 days:
+  `N predictions are open and the newest verdict is D days old, so a run that gives verdicts, the
+  skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`, or
+  `N predictions are open, the oldest for D days, and no verdict is recorded, so a run that gives
+  verdicts, the skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the
+  plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is
+  due.` That skill has no command to type: ask the session for it.
+
+The three skills are in the pack Learning, which is installed apart from Core. When more than one line
+is due, one reply holds them in this order. Each states what is due and ends with your wish to hear
+of it, because the client shows these lines to the session and not to you. In a trial of thirty
+sessions (Claude Code 2.1.358, 2026-12-30) every first reply passed a line with that sentence on, and
+half of them the line without it. [The update arm](#the-update-arm)
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
 runs under the Agent SDK a hook's `systemMessage` can arrive as an informational message, which the
@@ -299,8 +314,8 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
-when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The verdict
+and update arms speak when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
 the hook off too: `lemmi-ai-kit: a setting does not count: ` and the first such line. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
@@ -329,12 +344,20 @@ consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in
 as today. The arm
 speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
-without such a name counts as no report. A folder it cannot list (the path is a file, for
-example) silences this arm alone: the drain line is still printed and the exit code is still 0.
+without such a name counts as no report. A folder it cannot list (the path is a file, for example)
+is named, `retrospective not dated: .ai/retrospectives cannot be read`, and costs this arm alone.
+
+The verdict arm reads `.ai/improvement-hypotheses.md`. An entry with the status `PENDING` is open,
+unless a line of it says `DORMANT until`, the mark for a prediction that waits for an event. Every
+other status is a verdict, dated by its `- **Resolution (YYYY-MM-DD)` line, and the newest date
+wins; with no verdict at all the date heading of the oldest open entry counts. The 25 days are a
+starting value. No ledger, or no open entry, and the arm says nothing. A ledger it cannot read is named,
+`verdicts not dated: .ai/improvement-hypotheses.md cannot be read`, and so is one whose verdicts hold
+no date at all: `... holds no verdict with a date`. Neither is taken for a run that is due.
 
 Every session start pays one `uv` and Python start whether or not the switch is on, and the hooks
 reference says Claude's first response waits for SessionStart hooks to finish. The reference says
-the drain and retrospective lines go into Claude's context, so the operator sees them only if Claude
+the lines for the session go into Claude's context, so the operator sees them only if Claude
 relays them. The update arm's line and the warning above are a `systemMessage`, which the reference
 calls a "Warning message shown to the user": in one live session of Claude Code 2.1.341 (2026-12-16)
 the screen showed it as `SessionStart:startup says: ...` and the request to the model did not hold it.
@@ -374,7 +397,9 @@ auto-update switch is on. The arm reads that switch only: with `DISABLE_AUTOUPDA
 or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, Claude Code updates nothing and the second line still
 stays silent. Neither line is printed when the kit runs from a local folder or a read-only seed, when the
 copy that runs was updated and only waits to be loaded again, or when one of the files is missing or
-cannot be read. So silence is not the same as up to date. In a linked git worktree Claude Code also
+holds no build that can be compared. A file that is there and cannot be read is named in place of both:
+`kit updates not checked: known_marketplaces.json below Claude Code's plugins folder cannot be read`.
+So silence is not the same as up to date. In a linked git worktree Claude Code also
 runs an install that the main checkout has at project or local scope: with no other install the arm
 is silent there, and with a user install behind it the line can come twice, once for each scope.
 

@@ -345,10 +345,12 @@ def _mode(mode: str, text: str = "") -> bytes:
 # arms are due, and neither line depends on the day, so the registered string can be asked for them
 # on any day.
 _NUDGE_LINES = (
-    "intake at 30 entries, no drain recorded -> run /lemmi-ai-kit-learning:learning-consolidator "
-    "(missing? install the plugin lemmi-ai-kit-learning@lemmi)\n"
-    "no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective "
-    "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
+    "The lessons store holds 30 entries, no drain recorded, so its sorting run, "
+    "/lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin "
+    "lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.\n"
+    "No retrospective is recorded, so a first one, /lemmi-ai-kit-learning:session-retrospective, "
+    "is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in "
+    "the first reply when a run is due."
 )
 
 

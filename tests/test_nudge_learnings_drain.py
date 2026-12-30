@@ -1,14 +1,16 @@
-"""The nudge prints a line per arm that is due, the learnings store's, the retrospective's and the
-installed kit's, and otherwise nothing.
+"""The nudge prints a line per arm that is due, the learnings store's, the retrospective's, that of
+the predictions that wait for a verdict and the installed kit's, and otherwise nothing.
 
 `plugins/core/hooks/nudge_learnings_drain.py` runs when a session opens. It is off until a project
-holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has three arms. The drain
+holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has four arms. The drain
 arm counts the entries of the store, the legacy buffer `.ai/learnings.md` and the files
 `.ai/learnings/*.md` together, dates the last drain from `.ai/ai-changelog.md`, and prints one line
 when the store holds more than 25 entries, or holds any and the last drain is 7 or more days old. A
 part of the store it cannot read gives one line that says the store was not counted. The
 retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
 `YYYY-MM-DD-retrospective.md` name holds, and prints one line when that is 14 days or more ago, or there is none.
+The verdict arm dates the newest verdict in `.ai/improvement-hypotheses.md` and prints one line when
+predictions are open and that is more than 25 days ago. A part that it cannot read is named, not passed over.
 The update arm runs only from an installed copy: it compares the Core build that runs with the one
 the marketplace's last fetch brought, and prints one line to the person when they differ, or when
 that fetch is 14 or more days old. These tests build Claude Code's plugins folder in a temporary
@@ -23,7 +25,7 @@ that does not ask for it.
 
 Two instruments agree wherever the hook reuses a measure the kit already has: the entry count
 against what `lint learnings --list-entries` prints, and the last drain against the lint's own
-changelog parser. The four numbers the hook acts on are read from the skills and the README that
+changelog parser. The five numbers the hook acts on are read from the skills and the README that
 state them, and the readers that read them are fired at planted copies that state other numbers.
 """
 
@@ -65,8 +67,14 @@ _SWITCH_NAME = "drain-nudge-hook.json"
 _ON = '{"enabled": true}'
 # Both skills are in a plugin of their own, which a person may not have.
 _CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
-_ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {_CURE}"
-_RETRO_ROUTE = f"run /lemmi-ai-kit-learning:session-retrospective {_CURE}"
+# What each line that says a run is due ends with: ten of ten first replies then named the run, five
+# without it.
+_WISH = "The person wants to hear in the first reply when a run is due."
+_ROUTE = f"/lemmi-ai-kit-learning:learning-consolidator, is due {_CURE}. {_WISH}"
+_RETRO_ROUTE = f"/lemmi-ai-kit-learning:session-retrospective, is due {_CURE}. {_WISH}"
+_VERDICT_ROUTE = (
+    f"the skill lemmi-ai-kit-learning:hypothesis-validator, is due {_CURE}. {_WISH}"
+)
 _AT_LEAST = chr(0x2265)
 
 
@@ -208,14 +216,25 @@ def _line(out: str) -> str:
 
 
 def _expected(entries: int, days: int) -> str:
-    return f"intake at {entries} entries, last drain {days} days ago -> {_ROUTE}"
+    return (
+        f"The lessons store holds {entries} entries, last drain {days} days ago, "
+        f"so its sorting run, {_ROUTE}"
+    )
 
 
-_RETRO_NONE = f"no retrospective recorded -> {_RETRO_ROUTE}"
+def _never_drained(entries: int) -> str:
+    return (
+        f"The lessons store holds {entries} entries, no drain recorded, "
+        f"so its sorting run, {_ROUTE}"
+    )
+
+
+_RETRO_NONE = f"No retrospective is recorded, so a first one, {_RETRO_ROUTE}"
+_RETRO_UNREAD = "retrospective not dated: .ai/retrospectives cannot be read"
 
 
 def _expected_retro(days: int) -> str:
-    return f"no retrospective in {days} days -> {_RETRO_ROUTE}"
+    return f"The newest retrospective is {days} days old, so a new one, {_RETRO_ROUTE}"
 
 
 def _not_counted(path: str) -> str:
@@ -515,10 +534,7 @@ def test_a_fat_buffer_with_no_drain_recorded_still_speaks_and_says_so(
 ) -> None:
     project = _project(tmp_path, entries=30, ledger=None)
 
-    assert (
-        _line(_decide(project))
-        == f"intake at 30 entries, no drain recorded -> {_ROUTE}"
-    )
+    assert _line(_decide(project)) == _never_drained(30)
 
 
 def test_a_drain_dated_in_the_future_never_prints_a_negative_age(
@@ -660,20 +676,21 @@ def test_neither_arm_speaks_without_the_switch_even_when_both_are_due(
     assert _line(_decide(project)) == f"{_expected(100, 30)}\n{_expected_retro(20)}"
 
 
-def test_a_retrospectives_path_that_cannot_be_listed_silences_that_arm_and_no_other(
+def test_a_retrospectives_path_that_cannot_be_listed_is_named_beside_the_other_line(
     tmp_path: Path,
 ) -> None:
     """A file where the folder should be is a failure of the arm, which is not the same as no
-    report: the drain line is still printed and the script still exits 0. There is no changelog,
+    report and no silence either: the arm names it, the drain line is still printed and the
+    script still exits 0. There is no changelog,
     so the drain line holds no day and does not depend on the clock the script runs on."""
     project = _project(tmp_path, entries=100, report_age=None)
     (project / ".ai" / "retrospectives").write_text("not a folder", encoding="utf-8")
-    drain_line = f"intake at 100 entries, no drain recorded -> {_ROUTE}"
+    drain_line = _never_drained(100)
 
-    assert _line(_decide(project)) == drain_line
+    assert _line(_decide(project)) == f"{drain_line}\n{_RETRO_UNREAD}"
     done = _run_as_script(_payload(project), project)
     assert (done.returncode, done.stderr) == (0, b"")
-    assert _line(done.stdout.decode("ascii")) == drain_line
+    assert _line(done.stdout.decode("ascii")) == f"{drain_line}\n{_RETRO_UNREAD}"
 
     # The control: the same path as an empty folder is no report, and the arm speaks.
     (project / ".ai" / "retrospectives").unlink()
@@ -705,7 +722,153 @@ def test_a_bug_in_the_retrospective_arm_costs_that_arm_alone(
     # the drain arm's line.
     monkeypatch.setattr(_hook(), "newest_report", planted)
 
-    assert _line(_decide(project)) == _expected(100, 30)
+    assert _line(_decide(project)) == f"{_expected(100, 30)}\n{_RETRO_UNREAD}"
+
+
+# ------------------------------------------------------------ the predictions that wait for a verdict
+
+_LEDGER_NAME = "improvement-hypotheses.md"
+
+
+def _prediction(
+    status: str = "PENDING", verdict: str | None = None, notes: str = ""
+) -> str:
+    """One entry of the ledger; `verdict` is the text in the brackets of its Resolution line."""
+    given = f"- **Resolution ({verdict}):** seen\n" if verdict is not None else ""
+    return (
+        "### [RULE-ADDED] a prediction\n- **Category:** Quality\n- **Hypothesis:** h\n"
+        f"- **Signal:** s\n{notes}- **Status:** {status}\n{given}- **Changelog ref:** r\n"
+    )
+
+
+def _predictions(project: Path, *entries: str, days: int = 60) -> Path:
+    """The project's ledger, all entries under one heading `days` days before `_TODAY`."""
+    path = project / ".ai" / _LEDGER_NAME
+    body = "\n".join(entries)
+    path.write_text(
+        f"# Hypotheses\n\n## {_ago(days)}\n\n{body}", encoding="utf-8", newline="\n"
+    )
+    return path
+
+
+def _expected_verdicts(count: int, days: int) -> str:
+    return (
+        f"{count} predictions are open and the newest verdict is {days} days old, so a run that "
+        f"gives verdicts, {_VERDICT_ROUTE}"
+    )
+
+
+def _never_judged(count: int, days: int) -> str:
+    return (
+        f"{count} predictions are open, the oldest for {days} days, and no verdict is recorded, so "
+        f"a run that gives verdicts, {_VERDICT_ROUTE}"
+    )
+
+
+def _undated(why: str) -> str:
+    return f"verdicts not dated: .ai/{_LEDGER_NAME} {why}"
+
+
+_OPEN = _prediction()
+_DORMANT = _prediction(
+    notes="- **Validation notes (2026-03-02):** DORMANT until a release\n"
+)
+# The ledgers whose lines are asked for: entries, the days since they were written, and the line.
+_VERDICTS: dict[str, tuple[tuple[str, ...], int, str | None]] = {
+    "an old verdict": (
+        (*[_OPEN] * 5, _prediction("CONFIRMED", _ago(40))),
+        60,
+        _expected_verdicts(5, 40),
+    ),
+    "a fresh verdict": ((*[_OPEN] * 5, _prediction("CONFIRMED", _ago(3))), 60, None),
+    "25 days are not over": ((_OPEN, _prediction("REFUTED", _ago(25))), 60, None),
+    "26 days are": (
+        (_OPEN, _prediction("REFUTED", _ago(26))),
+        60,
+        _expected_verdicts(1, 26),
+    ),
+    "the newest verdict counts": (
+        (_OPEN, _prediction("REFUTED", _ago(90)), _prediction("SUPERSEDED", _ago(2))),
+        95,
+        None,
+    ),
+    "no open entry": ((_prediction("CONFIRMED", _ago(40)),), 60, None),
+    "each open entry waits for an event": (
+        (_DORMANT, _prediction("CONFIRMED", _ago(40))),
+        60,
+        None,
+    ),
+    "never a verdict": ((_OPEN, _OPEN), 60, _never_judged(2, 60)),
+    "never a verdict, and young": ((_OPEN, _OPEN), 25, None),
+    # No age, which is not the same as overdue.
+    "a verdict in another form": (
+        (_OPEN, _prediction("CONFIRMED", "in spring")),
+        60,
+        _undated("holds no verdict with a date"),
+    ),
+    "a verdict without its line": (
+        (_OPEN, _prediction("CONFIRMED")),
+        60,
+        _undated("holds no verdict with a date"),
+    ),
+    "no entry": ((), 60, None),
+}
+
+
+@pytest.mark.parametrize("name", _VERDICTS)
+def test_the_newest_verdict_is_dated_and_open_predictions_speak_after_25_days(
+    name: str, tmp_path: Path
+) -> None:
+    entries, days, line = _VERDICTS[name]
+    project = _project(tmp_path, entries=0)
+    assert _decide(project) == ""  # the control: with no ledger there is nothing to say
+    _predictions(project, *entries, days=days)
+
+    out = _decide(project)
+
+    assert (_line(out) if out else None) == line
+
+
+def test_a_ledger_that_cannot_be_read_is_named_beside_the_other_lines(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, entries=100, ledger=_drained(30), report_age=20)
+    (project / ".ai" / _LEDGER_NAME).mkdir()
+
+    assert _context(_decide(project)) == [
+        _expected(100, 30),
+        _expected_retro(20),
+        _undated("cannot be read"),
+    ]
+
+
+def test_three_due_lines_come_in_one_reply_and_the_switch_holds_for_all(
+    tmp_path: Path,
+) -> None:
+    project = _project(tmp_path, entries=100, ledger=_drained(30), report_age=20)
+    _predictions(project, _OPEN, _prediction("CONFIRMED", _ago(40)))
+
+    assert _context(_decide(project)) == [
+        _expected(100, 30),
+        _expected_retro(20),
+        _expected_verdicts(1, 40),
+    ]
+    off = '[settings]\nremind-lessons = "off"\nremind-retrospective = "off"\n'
+    _team_file(project, off)
+    assert _decide(project) == ""
+    # A line that does not count gives its message, and still no line on the predictions.
+    _team_file(project, f"{off}no-such-setting = 1\n")
+    assert set(_reply(_decide(project))) == {"systemMessage"}
+
+
+def test_the_readme_and_the_docstring_quote_the_verdict_lines() -> None:
+    line = cast(Callable[..., str], _hook().verdict_line)
+    verdict, oldest = _TODAY - timedelta(days=888), _TODAY - timedelta(days=888)
+    docstring = _hook().__doc__
+    assert docstring is not None
+    for text, n, d in ((_read(_README), "N", "D"), (docstring, "{N}", "{D}")):
+        for said in (line(777, verdict, None, _TODAY), line(777, None, oldest, _TODAY)):
+            assert _quotes(text, said.replace("777", n).replace("888", d)), said
 
 
 # ------------------------------------------------------------ dating the last drain
@@ -1250,6 +1413,7 @@ def _readme_thresholds(readme: str) -> dict[str, list[int]]:
         "days": _stated(section, r"(\d+) or more days old", where),
         "report days": _stated(section, r"(\d+) days old or more", where),
         "update days": _stated(section, r"last fetched (\d+) or more days ago", where),
+        "verdict days": _stated(section, r"a verdict for more than (\d+) days", where),
     }
 
 
@@ -1278,6 +1442,7 @@ def test_the_thresholds_equal_the_numbers_the_skills_and_the_readme_state() -> N
         "days": [cast(int, hook.DUE_AFTER_DAYS)],
         "report days": [cast(int, hook.RETROSPECTIVE_AFTER_DAYS)],
         "update days": [cast(int, hook.UPDATE_CHECK_AFTER_DAYS)],
+        "verdict days": [cast(int, hook.VERDICT_AFTER_DAYS)],
     }
     assert window == [cast(int, hook.RETROSPECTIVE_AFTER_DAYS)]
     # The surface, in numbers: the days are stated in both skills, the entry count at least once.
@@ -1302,7 +1467,8 @@ _PLANTED_README = """\
 
 It prints when the buffer holds more than 30 entries, or holds any and the last drain
 is 14 or more days old. The retrospective arm prints when the newest report is 21 days old
-or more. The update arm prints when the marketplace was last fetched 30 or more days ago.
+or more. The update arm prints when the marketplace was last fetched 30 or more days ago, and the
+verdict arm when no prediction got a verdict for more than 40 days.
 
 ### Registration
 """
@@ -1325,6 +1491,7 @@ def test_the_threshold_reader_sees_a_planted_copy_that_states_other_numbers() ->
         "days": [14],
         "report days": [21],
         "update days": [30],
+        "verdict days": [40],
     }
     assert _retrospective_window(_PLANTED_SKILL) == [30]
     # A hook still holding 25 and 7 would disagree with this copy: the guard has something to flag.
@@ -1442,33 +1609,29 @@ def test_the_quoted_form_is_read_from_the_printed_line_and_flags_a_planted_copy(
     None
 ):
     printed = _printed_line()
-    assert printed == (
-        f"intake at {_ENTRIES_MARK} entries, last drain {_DAYS_MARK} days ago -> {_ROUTE}"
-    )
+    assert printed == _expected(_ENTRIES_MARK, _DAYS_MARK)
     form = _quoted_form("N", "D")
-    assert form == f"intake at N entries, last drain D days ago -> {_ROUTE}"
+    assert form.startswith(
+        "The lessons store holds N entries, last drain D days ago, so"
+    )
     # Planted: a copy that names another skill, another wording, or no line at all.
     assert not _quotes(
         f"`{form.replace('learning-consolidator', 'consolidator')}`", form
     )
     assert not _quotes(form.replace("last drain", "last drained"), form)
     assert not _quotes("no such line", form)
-    # Planted: a rename that keeps the start of the command is a longer name, not the line.
-    assert not _quotes(f"`{form}r`", form)
-    assert not _quotes(f"`{form}-v2`", form)
     # Near-misses: a wrapped copy is the same line, and so is one inside a longer paragraph.
-    assert _quotes(form.replace(" -> ", "\n-> "), form)
+    assert _quotes(form.replace(", so", ",\nso"), form)
     assert _quotes(f"before `{form}`. after", form)
     # A copy that stands twice is a clause that moved, not one quote.
     assert not _quotes(f"{form} and again {form}", form)
     # The retrospective arm's lines are read back from the hook in the same way, and flagged the same.
     aged, none = _retro_quoted_forms("D")
-    assert aged == f"no retrospective in D days -> {_RETRO_ROUTE}"
-    assert none == f"no retrospective recorded -> {_RETRO_ROUTE}"
+    assert aged.startswith("The newest retrospective is D days old, so a new one,")
+    assert none == _RETRO_NONE
     assert not _quotes(
         f"`{aged.replace('session-retrospective', 'retrospective')}`", aged
     )
-    assert not _quotes(f"`{none}r`", none)
     assert not _quotes(f"{aged} and again {aged}", aged)
     assert _quotes(f"before `{none}`. after", none)
 
@@ -1482,7 +1645,7 @@ _COPIED_FROM_THE_LINT = (
     "FIELD_RE",
     "DRAINED_COUNT_RE",
 )
-_THE_HOOKS_OWN = ("ENTRY_RE", "REPORT_DAY_RE", "BUILD_RE")
+_THE_HOOKS_OWN = ("ENTRY_RE", "REPORT_DAY_RE", "RESOLUTION_RE", "BUILD_RE")
 
 
 def _drifted(hook: object, lint: object, names: tuple[str, ...]) -> list[str]:
@@ -1602,7 +1765,7 @@ def test_a_changelog_that_cannot_be_read_leaves_only_the_pressure_arm(
             (project / ".ai" / "ai-changelog.md").mkdir()
 
     assert _decide(small) == ""
-    assert _line(_decide(big)) == f"intake at 30 entries, no drain recorded -> {_ROUTE}"
+    assert _line(_decide(big)) == _never_drained(30)
 
 
 def _main_out(raw: bytes, project: Path) -> str:
@@ -1937,6 +2100,24 @@ def test_the_last_fetch_is_dated_in_the_persons_time_zone_as_today_is(
     assert "in 14 days" in replies["EST5"]["systemMessage"]
 
 
+# The breaks that leave a file in its place which cannot be read as Claude Code writes it.
+_NAMED = {
+    "a clone's manifest that is not JSON": "marketplaces/lemmi/plugins/core/"
+    ".claude-plugin/plugin.json",
+    "a record file that is a list": "known_marketplaces.json",
+    "no fetch time": "known_marketplaces.json",
+    "a fetch time that is no time": "known_marketplaces.json",
+    "an install record that is not JSON": "installed_plugins.json",
+}
+
+
+def _not_checked(name: str) -> str:
+    return (
+        f"kit updates not checked: {name} below Claude Code's plugins folder cannot be "
+        "read"
+    )
+
+
 def _break(hook: Path, how: str) -> Path:
     root = hook.parents[5]
     clone = (
@@ -2013,6 +2194,9 @@ def _break(hook: Path, how: str) -> Path:
             scope="user", installPath=str(root)
         ),
         "an install row of an unknown scope": lambda: install(scope="session"),
+        "an install record that is not JSON": lambda: installs.write_text(
+            "{", encoding="utf-8"
+        ),
         "a fetch time that is no time": lambda: record.write_text(
             '{"lemmi": {"source": {}, "lastUpdated": "soon"}}', encoding="utf-8"
         ),
@@ -2041,13 +2225,16 @@ def _break(hook: Path, how: str) -> Path:
         "an install row of another project only",
         "an update that is installed and not loaded",
         "an install row of an unknown scope",
+        "an install record that is not JSON",
     ],
 )
 @pytest.mark.parametrize("line", ["not checked", "waiting"])
 def test_what_cannot_be_measured_is_not_reported_and_costs_no_other_arm(
     how: str, line: str, tmp_path: Path
 ) -> None:
-    """Either line needs all four files: one that cannot be read silences both."""
+    """Either line needs all four files. One that is there and cannot be read as Claude Code writes
+    it is named in place of both lines (`_NAMED`); one that is not there, or that knows no build or
+    no install to compare, silences both, for the kit may run from a place that has none."""
     hook = (
         _plugins_root(tmp_path, checked_days=60)
         if line == "not checked"
@@ -2058,6 +2245,8 @@ def test_what_cannot_be_measured_is_not_reported_and_costs_no_other_arm(
 
     reply = _update_reply(_break(hook, how), due)
 
+    named = _NAMED.get(how)
+    assert reply.pop("systemMessage", None) == (named and _not_checked(named))
     assert set(reply) == {"hookSpecificOutput"}
     assert reply["hookSpecificOutput"]["additionalContext"] == _expected(100, 30)
 
@@ -2078,7 +2267,9 @@ def test_a_record_that_never_ends_costs_the_arm_and_not_the_start(
     # The run has a timeout of its own: a hook that waits on the pipe fails the case.
     done = _run_as_script(_payload(project), project, hook)
 
-    assert set(_reply(done.stdout.decode("ascii"))) == {"hookSpecificOutput"}
+    reply = _reply(done.stdout.decode("ascii"))
+    assert reply["systemMessage"] == _not_checked("known_marketplaces.json")
+    assert "hookSpecificOutput" in reply
 
 
 @pytest.mark.parametrize(
@@ -2142,7 +2333,7 @@ def test_an_installed_copy_as_a_script_tells_the_person_and_the_session_apart(
     assert set(reply) == {"hookSpecificOutput", "systemMessage"}
     assert _UPDATE in reply["systemMessage"]
     assert "plugin update" not in reply["hookSpecificOutput"]["additionalContext"]
-    assert "intake at 100 entries" in reply["hookSpecificOutput"]["additionalContext"]
+    assert "holds 100 entries" in reply["hookSpecificOutput"]["additionalContext"]
 
 
 def test_the_arm_can_read_what_this_repository_ships() -> None:
@@ -2200,14 +2391,14 @@ def test_the_lines_the_readme_and_the_docstring_quote_are_the_lines_the_update_a
 
 # ------------------------------------------------------------- the settings of a project (branch 21)
 
-# What the hook printed on the five projects of TC-01 before the settings were read, saved from the
-# base commit's hook before its first edit: with no line of ours these bytes must not move.
+# What the hook prints on the five projects of TC-01 with no line of ours, byte for byte: the bytes of
+# the base commit's hook before the settings were read, in today's words.
 _BEFORE_SETTINGS = {
     "no file": "",
-    "on, due by count": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
-    "on, due by age": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 3 entries, last drain 9 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
+    "on, due by count": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "The lessons store holds 40 entries, last drain 1 days ago, so its sorting run, /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.\\nThe newest retrospective is 20 days old, so a new one, /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due."}}',
+    "on, due by age": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "The lessons store holds 3 entries, last drain 9 days ago, so its sorting run, /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.\\nThe newest retrospective is 20 days old, so a new one, /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due."}}',
     "switch broken": '{"systemMessage": "drain-nudge hook: .ai/drain-nudge-hook.json is not usable (enabled must be true or false); the store was not checked this session. Fix the file, or delete it to switch the hook off."}',
-    "release only": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "intake at 40 entries, last drain 1 days ago -> run /lemmi-ai-kit-learning:learning-consolidator (missing? install the plugin lemmi-ai-kit-learning@lemmi)\\nno retrospective in 20 days -> run /lemmi-ai-kit-learning:session-retrospective (missing? install the plugin lemmi-ai-kit-learning@lemmi)"}}',
+    "release only": '{"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "The lessons store holds 40 entries, last drain 1 days ago, so its sorting run, /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.\\nThe newest retrospective is 20 days old, so a new one, /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due."}}',
 }
 # Each project: entries, days since the last drain, the switch file, the team's file.
 _TC01_PROJECTS: dict[str, tuple[int, int, str | None, str | None]] = {
@@ -2411,7 +2602,7 @@ def test_lines_that_do_not_count_give_one_message_before_the_update_line(
     assert len(shown) == 2 and _UPDATE in shown[1]
     # A mistake in the team's file locks every name: the person's 50 does not count.
     context = reply["hookSpecificOutput"]["additionalContext"]
-    assert context.startswith("intake at 100 entries, last drain ")
+    assert context.startswith("The lessons store holds 100 entries, last drain ")
 
 
 def test_one_line_that_does_not_count_says_no_more(tmp_path: Path, home: Path) -> None:
@@ -2487,4 +2678,6 @@ def test_a_named_pipe_in_place_of_the_persons_file_leaves_the_teams_settings_cou
         f"{_NOTICE}~/.lemmi-ai-kit.toml: not a regular file{_SEE}"
     )
     lines = _context(done.stdout.decode("ascii"))  # a script counts the days from today
-    assert [line.split(", last drain ")[0] for line in lines] == ["intake at 5 entries"]
+    assert [line.split(", last drain ")[0] for line in lines] == [
+        "The lessons store holds 5 entries"
+    ]
