@@ -118,8 +118,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
-  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
-  see `cite_check.py`.
+  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file.
+  With `--links`, follow the relative links of a page or a folder instead; see `cite_check.py`.
 - `board` — how far along a plan is, read from its `tasks.md` files: each file's closed, ready
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times that names its basis, and a `may be stale` note when a newer hand-off
@@ -1051,7 +1051,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "(in JSON, within one string), where they are not read. With --tasks it writes one reading task per claim that "
             "cites something, the cited lines quoted as they are: a line that holds a credential "
             "is quoted too, so keep the task file out of git. It writes nothing else. "
-            "Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
+            "With --links it reads the relative links of a page, or of a folder's pages, and no "
+            "citation. Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
             "2 could not measure."
         ),
     )
@@ -1059,8 +1060,20 @@ def _build_parser() -> argparse.ArgumentParser:
         "file",
         metavar="FILE",
         help=(
-            "the document: Markdown, or JSON when it is named *.json. A relative path "
+            "the document: Markdown, or JSON when it is named *.json; with --links a Markdown "
+            "page or a folder of them. A relative path "
             "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--links",
+        action="store_true",
+        help=(
+            "follow the relative links of FILE, or of each Markdown page of the folder FILE that "
+            "git does not ignore, and the headings they name, and read no citation. A link that only "
+            "its host can judge is listed with the reason and is no finding. Exit 0 every link it can "
+            "judge leads somewhere and there was at least one, 1 a dead one, 2 a page or a target it "
+            "could not look at, or no link to judge"
         ),
     )
     cite_check_p.add_argument(
@@ -3906,6 +3919,17 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     project root when they are relative, as `lint handoffs FILE` reads its file."""
     root = _project_root(cast("str | None", args.project))
     tasks = cast("str | None", args.tasks)
+    if cast(bool, args.links):
+        given = {"--at": args.at, "--clone": args.clone, "--tasks": tasks}
+        for flag, value in given.items():
+            if value:
+                raise _UsageError(
+                    f"--links reads links and no citation, so it takes no {flag}"
+                )
+        found = cite_check.check_links(Path(cast(str, args.file)), root)
+        for line in cite_check.render_links(found):
+            print(line)
+        return found.exit_code
     try:
         clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
         report = cite_check.check(

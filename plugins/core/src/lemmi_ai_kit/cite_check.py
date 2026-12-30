@@ -44,6 +44,10 @@ The run writes nothing but the `--tasks` file, never over one that exists, and l
 or says so when the system will not let it take back a partial one. A `--tasks` file it cannot write
 hides nothing the run found: the refusal is the first line printed, the report follows, and the exit is 2.
 
+`--links` is a run of its own: it reads the relative links of a page, or of every Markdown page of a
+folder, and no citation (the section on links below says how). What it cannot judge it lists, and
+that fails nothing; what it could not look at makes the exit 2.
+
 Standard library only.
 """
 
@@ -53,6 +57,7 @@ import bisect
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -74,7 +79,10 @@ from lemmi_ai_kit.spec_tables import (
     CouldNotMeasure,
     Document,
     Fence,
+    HeadingAddresses,
+    code_spans,
     fences,
+    heading_addresses,
     parse_document,
     read_document,
     shown,
@@ -341,33 +349,6 @@ def _blocks(lines: Sequence[str]) -> list[_Block]:
     return blocks
 
 
-def _code_spans(text: str) -> list[tuple[int, int]]:
-    """The inline code spans of `text` as (start, end): a run of backticks and the next run of
-    as many. A run with no closing run of its length is literal text."""
-    spans: list[tuple[int, int]] = []
-    index = 0
-    while (start := text.find("`", index)) != -1:
-        run_end = start
-        while run_end < len(text) and text[run_end] == "`":
-            run_end += 1
-        size = run_end - start
-        search, close = run_end, -1
-        while (found := text.find("`" * size, search)) != -1:
-            end = found
-            while end < len(text) and text[end] == "`":
-                end += 1
-            if end - found == size:
-                close = end
-                break
-            search = end
-        if close == -1:
-            index = run_end
-        else:
-            spans.append((start, close))
-            index = close
-    return spans
-
-
 def _sentences(text: str) -> list[tuple[int, str]]:
     """`text` cut into sentences, each with its offset in `text`.
 
@@ -375,7 +356,7 @@ def _sentences(text: str) -> list[tuple[int, str]]:
     backtick or `(`, and never inside an inline code span. A URL holds no space, so it is
     never cut.
     """
-    spans = _code_spans(text)
+    spans = code_spans(text)
     starts = [start for start, _ in spans]
     cuts: list[int] = []
     for match in _SENTENCE_END_RE.finditer(text):
@@ -1494,7 +1475,7 @@ class _Run:
                 "a path from a root or a drive letter leaves the project; not opened",
             )
         if place.repository is None:
-            left = self._guard(path).left
+            left = self.guarded(path).left
             if left is not None:
                 return Problem(
                     "outside-root",
@@ -1507,7 +1488,7 @@ class _Run:
             )
         return None
 
-    def _guard(self, path: str) -> workspace.GuardedPath:
+    def guarded(self, path: str) -> workspace.GuardedPath:
         guarded = self._guards.get(path)
         if guarded is None:
             guarded = self._guards[path] = workspace.guard(self.root, path)
@@ -1541,14 +1522,14 @@ class _Run:
         per commit and path, whatever length the id was written in: it is read at the commit's
         full id."""
         if place.repository is None or place.commit is None:
-            target = self._guard(path).path
+            target = self.guarded(path).path
             if target is None:  # the root check has refused such a path before this
                 return _Unread("outside-root", "the path leaves the project root")
             key = ("disk", str(target))
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
             read = self._reads[key]
-            written = self._in_other_case(path) if isinstance(read, _FileText) else None
+            written = self.in_other_case(path) if isinstance(read, _FileText) else None
             if written is None:
                 return read
             return _Unread(
@@ -1576,7 +1557,7 @@ class _Run:
             return _Unread(None, f"the file could not be read ({type(error).__name__})")
         return _decode(data)
 
-    def _in_other_case(self, path: str) -> str | None:
+    def in_other_case(self, path: str) -> str | None:
         """The path as the folders below the root spell it, when `path`, which the system opens,
         differs from that in letter case; `None` when it does not, or when a folder cannot say.
         Each folder is listed once, and only as the guard returns it. Two paths in the wrong case
@@ -1588,7 +1569,7 @@ class _Run:
         for part in os.path.normpath(path).split(os.sep):
             folder = "/".join(written) or "."
             if folder not in self._names:
-                listed = self._guard(folder).path
+                listed = self.guarded(folder).path
                 try:
                     held = [] if listed is None else os.listdir(listed)
                 except OSError:
@@ -1658,11 +1639,11 @@ class _Run:
     def _on_disk(self, path: str) -> bool:
         """Whether the working tree holds a file at `path`: the hint a citation read at `--at`
         gets when the commit lacks the file."""
-        target = self._guard(path).path
+        target = self.guarded(path).path
         if target is None:
             return False
         try:
-            return workspace.is_file(target) and self._in_other_case(path) is None
+            return workspace.is_file(target) and self.in_other_case(path) is None
         except CouldNotMeasure:
             return False
 
@@ -1802,6 +1783,369 @@ def _report(
     )
 
 
+# --- links ----------------------------------------------------------------------------------
+#
+# `--links` reads the links of a page, or of every page of a folder, and no citation. A relative link
+# holds when its file is there, in the letter case written, and the heading it names is on the page.
+# What another host answers, or each host answers in its own way, is listed and fails nothing; what
+# could not be looked at is not checked, and a run with one of those never passes. Not seen: that a
+# file is only on this disk, and a link that a tool writes when it builds the page.
+
+_PAGE_SUFFIXES = (".md", ".markdown")
+# The place a link leads to: in angle brackets, or up to a blank or the closing parenthesis, with one
+# pair of parentheses and any pair of braces in it. A run is taken whole, so a link that does not
+# close costs its own length once.
+_TARGET = (
+    r"(?P<target><[^<>\n]*>"
+    r"|(?:[^\s(){}\\<]|<[^<>\n]*>|\\.|\{[^{}\n]*\}|\((?:[^\s()\\]|\\.)*+\)|[{}<])*+)"
+)
+_LINK_TITLE = r"""(?:\s++(?:"[^"]*"|'[^']*'|\((?:[^()\\]|\\.)*+\)))?"""
+_INLINE_LINK_RE = re.compile(rf"(?<!\\)\]\(\s*+{_TARGET}{_LINK_TITLE}\s*+\)")
+_LINK_DEFINITION_RE = re.compile(
+    rf"(?m)^[ \t>]*+\[(?!\^)[^\[\]\n]++\]:[ \t]*+{_TARGET}{_LINK_TITLE}[ \t]*+$"
+)
+_HTML_LINK_RE = re.compile(
+    r"""<(?:a|img)\s(?:[^<>]*?\s)?(?:href|src)=["'](?P<target>[^"'<>\n]*)["']"""
+)
+_OTHER_SITE_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:|//")
+_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}|<[^<>]*>")
+_MARKDOWN_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
+_LINE_FRAGMENT_RE = re.compile(r"L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?")
+_PERCENT_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+
+
+def _percent_decoded(text: str) -> str:
+    """`text` with each `%20` as the letter it stands for. The standard library's own function lies in
+    a package that also opens addresses, and no module of the payload imports one of those."""
+    return _PERCENT_RE.sub(
+        lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8", "replace"),
+        text,
+    )
+
+
+_ANOTHER_SITE = "another site"
+_PLACEHOLDER = "a placeholder"
+_HOST_BUILT = "a page with a heading whose address each host builds in its own way"
+_NO_PAGE = "a place in a file that is no Markdown page"
+_LINE_OF_A_PAGE = "a line of a Markdown page"
+_OTHER_CASE = "a heading's address in other letter case"
+_HOST_ROOT = "a path from the host's own root"
+
+
+@dataclass(frozen=True)
+class LinkResult:
+    """One link as written, the line it is on and what the run made of it: a finding, a reason it
+    could not be looked at, a reason nobody can judge it here, or none of them when it holds."""
+
+    page: str
+    line: int
+    target: str
+    problem: Problem | None = None
+    not_checked: str | None = None
+    left: str | None = None
+
+
+@dataclass(frozen=True)
+class LinkReport:
+    """What a `--links` run found. `unread` are the pages that gave no text, each with its reason."""
+
+    name: str
+    listed_by: str
+    pages: int
+    results: tuple[LinkResult, ...]
+    unread: tuple[tuple[str, str], ...]
+    unmeasured: str | None = None
+
+    @property
+    def dead(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.problem is not None)
+
+    @property
+    def not_checked(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.not_checked is not None)
+
+    @property
+    def left(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.left is not None)
+
+    @property
+    def relative(self) -> int:
+        """The links the run judged, those that hold and those that are dead."""
+        return len(self.results) - len(self.not_checked) - len(self.left)
+
+    @property
+    def exit_code(self) -> int:
+        """0 only for a run that judged at least one link, found each of them good and could look at
+        all; 1 for a dead link, which decides over what was not checked; 2 for the rest."""
+        if self.dead:
+            return 1
+        clean = self.relative and not self.not_checked and not self.unread
+        return 0 if clean and self.unmeasured is None else 2
+
+    def verdict(self) -> str:
+        if self.unmeasured is not None:
+            return f"CITE-CHECK NOT MEASURED ({self.unmeasured})"
+        if self.dead:
+            return (
+                f"CITE-CHECK FAILED ({len(self.dead)} of {self.relative} relative link(s) "
+                f"lead nowhere; {len(self.left)} not judged)"
+            )
+        if self.not_checked or self.unread:
+            count = len(self.not_checked) + len(self.unread)
+            return f"CITE-CHECK NOT MEASURED ({count} link(s) or file(s) not checked)"
+        if not self.relative:
+            return (
+                "CITE-CHECK NOT MEASURED (no relative link it can judge in "
+                f"{self.pages} Markdown file(s); {len(self.left)} not judged)"
+            )
+        return (
+            f"CITE-CHECK PASSED ({self.relative} relative link(s) lead somewhere; "
+            f"{len(self.left)} not judged)"
+        )
+
+
+def _links_of(document: Document) -> list[tuple[int, str]]:
+    """Each link of a page with the line its target stands on, in the order written. A link in a
+    fenced block, in inline code or in a comment is an example and is none; one in a block that is
+    code only by its four blanks is read, because a list item holds its own text as deep."""
+    lines = _content_lines(document)[0]
+    text = "\n".join(lines)
+    breaks = [match.start() for match in re.finditer("\n", text)]
+    found: list[tuple[int, str]] = []
+    begin = 0
+    for stretch in _stretches(lines):
+        piece = text[begin : stretch.end]
+        parts: list[str] = []
+        place = 0
+        for start, end in code_spans(piece):
+            parts += [piece[place:start], re.sub(r"[^\n]", "x", piece[start:end])]
+            place = end
+        piece = "".join(parts) + piece[place:]
+        opener = piece.find("[")
+        matches = [
+            match
+            for match in _INLINE_LINK_RE.finditer(piece)
+            if 0 <= opener < match.start()
+        ]
+        matches += _LINK_DEFINITION_RE.finditer(piece)
+        matches += _HTML_LINK_RE.finditer(piece)
+        for match in sorted(matches, key=lambda each: each.start("target")):
+            place = begin + match.start("target")
+            found.append((bisect.bisect_left(breaks, place) + 1, match["target"]))
+        begin = stretch.end
+    return found
+
+
+class _LinkRun:
+    """The pages one `--links` run opens, each read once, whatever number of links lead to it."""
+
+    def __init__(self, root: Path) -> None:
+        self.run = _Run(root, None, {})
+        self.root = root
+        self._addresses: dict[str, HeadingAddresses | str] = {}
+
+    def judge(self, page: str, line: int, written: str) -> LinkResult:
+        target = written[1:-1] if written[:1] == "<" else written
+        result = LinkResult(page, line, target)
+        if _OTHER_SITE_RE.match(target):
+            return replace(result, left=_ANOTHER_SITE)
+        if _PLACEHOLDER_RE.search(target):
+            return replace(result, left=_PLACEHOLDER)
+        path, _, fragment = _MARKDOWN_ESCAPE_RE.sub(r"\1", target).partition("#")
+        path = _percent_decoded(path.partition("?")[0])
+        if path.startswith("/"):
+            return replace(result, left=_HOST_ROOT)
+        if not target:
+            return replace(
+                result, problem=Problem("dead-link", "the link names no place")
+            )
+        if "\\" in path:
+            return replace(result, problem=Problem("dead-link", _BACKSLASH_REASON))
+        folder = posixpath.dirname(page)
+        at = posixpath.normpath(posixpath.join(folder, path)) if path else page
+        faulty = self._file(at)
+        if faulty is not None:
+            return replace(
+                result, problem=faulty.problem, not_checked=faulty.not_checked
+            )
+        return self._place(result, at, _percent_decoded(fragment))
+
+    def _file(self, at: str) -> LinkResult | None:
+        """Why the file a link leads to is not good, or `None`."""
+        guarded = self.run.guarded(at)
+        if guarded.path is None:
+            why = f"it leaves the project root ({guarded.left}); not opened"
+            return LinkResult(at, 0, "", not_checked=why)
+        try:
+            os.stat(guarded.path)
+        except (FileNotFoundError, NotADirectoryError):
+            return LinkResult(at, 0, "", Problem("dead-link", f"there is no {at}"))
+        except OSError as error:
+            why = f"the file could not be looked at ({type(error).__name__})"
+            return LinkResult(at, 0, "", not_checked=why)
+        spelled = self.run.in_other_case(at)
+        if spelled is None:
+            return None
+        why = f"no such file in this letter case: write {spelled}"
+        return LinkResult(at, 0, "", Problem("dead-link", why))
+
+    def _place(self, result: LinkResult, at: str, fragment: str) -> LinkResult:
+        """The heading a link names, on the page at `at`, which is there."""
+        if not fragment or fragment.lower() == "top":
+            return result
+        if not at.lower().endswith(_PAGE_SUFFIXES):
+            return replace(result, left=_NO_PAGE)
+        addresses = self.addresses(at)
+        if isinstance(addresses, str):
+            return replace(result, not_checked=f"{at} could not be read: {addresses}")
+        if fragment in addresses.known:
+            return result
+        if _LINE_FRAGMENT_RE.fullmatch(fragment):
+            return replace(result, left=_LINE_OF_A_PAGE)
+        if fragment.lower() in {each.lower() for each in addresses.known}:
+            return replace(result, left=_OTHER_CASE)
+        if addresses.unsure:
+            return replace(result, left=_HOST_BUILT)
+        why = f"{at} has no heading with that address"
+        return replace(result, problem=Problem("dead-heading", why))
+
+    def addresses(self, at: str) -> HeadingAddresses | str:
+        """The addresses of the page at `at`, or the reason it gave none."""
+        if at not in self._addresses:
+            document = self.page(at)
+            try:
+                self._addresses[at] = (
+                    document
+                    if isinstance(document, str)
+                    else heading_addresses(document)
+                )
+            except CouldNotMeasure as error:
+                self._addresses[at] = _line_and_what(error)
+        return self._addresses[at]
+
+    def page(self, at: str) -> Document | str:
+        """The page at `at`, or the reason it could not be read."""
+        guarded = self.run.guarded(at)
+        if guarded.path is None:
+            return f"it leaves the project root ({guarded.left}); not opened"
+        try:
+            return read_document(self.root / at, guarded.path)
+        except CouldNotMeasure as error:
+            return _line_and_what(error)
+
+
+def _line_and_what(error: CouldNotMeasure) -> str:
+    return error.what if error.line is None else f"line {error.line}: {error.what}"
+
+
+def _pages_of(folder: Path, root: Path) -> tuple[list[str], str]:
+    """The Markdown pages below `folder`, each from the root, and who listed them: git, which leaves
+    out what it ignores, or the disk where git knows no repository. A page that is a link is left
+    out: what it leads to is a page of its own."""
+    names: list[str] | None = None
+    try:
+        answer = _git(
+            folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
+        )
+        if answer.code == 0:
+            names = answer.out.decode("utf-8", "surrogateescape").split("\0")
+    except _GitUnavailable:
+        names = None
+    listed_by = "that git does not ignore"
+    if names is None:
+        listed_by = "on the disk"
+        names = []
+        for here, folders, files in os.walk(folder):
+            folders[:] = sorted(each for each in folders if each != ".git")
+            below = Path(here).relative_to(folder)
+            names += [(below / each).as_posix() for each in files]
+    prefix = Path(os.path.relpath(folder, root)).as_posix()
+    pages = {
+        posixpath.normpath(posixpath.join(prefix, name))
+        for name in names
+        if name.lower().endswith(_PAGE_SUFFIXES)
+        and os.path.lexists(folder / name)
+        and not (folder / name).is_symlink()
+    }
+    return sorted(pages), listed_by
+
+
+def check_links(path: Path, root: Path) -> LinkReport:
+    """Follow the links of the page at `path` (relative to `root`, or absolute), or of every page of
+    the folder there, and the headings they name. Nothing outside `root` is opened."""
+    named = shown(path if path.is_absolute() else root / path, root) or "."
+    try:
+        below = os.path.relpath(path if path.is_absolute() else root / path, root)
+    except ValueError:  # Windows has no relative path from one drive to another
+        why = f"{named}: it leaves the project root (another drive); not opened"
+        return LinkReport(named, "", 0, (), (), why)
+    guarded = workspace.guard(root, below)
+    if guarded.path is None:
+        why = f"{named}: it leaves the project root ({guarded.left}); not opened"
+        return LinkReport(named, "", 0, (), (), why)
+    if guarded.path.is_dir():
+        pages, listed_by = _pages_of(guarded.path, root.resolve())
+    else:
+        pages, listed_by = [Path(below).as_posix()], "asked for"
+    run = _LinkRun(root)
+    results: list[LinkResult] = []
+    unread: list[tuple[str, str]] = []
+    for page in pages:
+        document = run.page(page)
+        if isinstance(document, str):
+            unread.append((page, document))
+            continue
+        results += [run.judge(page, line, each) for line, each in _links_of(document)]
+    return LinkReport(named, listed_by, len(pages), tuple(results), tuple(unread))
+
+
+def _left_lines(report: LinkReport) -> list[str]:
+    """One line for each reason a link was not judged, with each address once: how often it is
+    written, and where first."""
+    lines: list[str] = []
+    for reason in dict.fromkeys(each.left for each in report.left):
+        places: dict[str, list[LinkResult]] = {}
+        for each in report.left:
+            if each.left == reason:
+                places.setdefault(each.target, []).append(each)
+        named = ", ".join(
+            f"{target} ({found[0].page}:{found[0].line}"
+            + (f", {len(found)} times)" if len(found) > 1 else ")")
+            for target, found in places.items()
+        )
+        count = sum(len(found) for found in places.values())
+        lines.append(
+            f"not judged, {reason}: {len(places)} address(es), {count} link(s): {named}"
+        )
+    return lines
+
+
+def render_links(report: LinkReport) -> list[str]:
+    """The lines of a `--links` run: what was read, the dead links, what could not be looked at,
+    what nobody can judge here, and the verdict."""
+    if report.unmeasured is not None:
+        return [_printable(report.verdict())]
+    lines = [
+        f"cite-check: links of {report.name}: {report.pages} Markdown file(s) "
+        f"{report.listed_by}, {report.relative} relative link(s), "
+        f"{len(report.left)} not judged"
+    ]
+    lines += [
+        f"{each.page}:{each.line}: ERROR {each.problem.kind}: {each.target} -- "
+        f"{each.problem.reason}"
+        for each in report.dead
+        if each.problem is not None
+    ]
+    lines += [f"{page}: not checked: {why}" for page, why in report.unread]
+    lines += [
+        f"{each.page}:{each.line}: not checked: {each.target} -- {each.not_checked}"
+        for each in report.not_checked
+    ]
+    lines += _left_lines(report)
+    lines.append(report.verdict())
+    return [_printable(line) for line in lines]
+
+
 # --- reading tasks --------------------------------------------------------------------------
 #
 # What cannot be computed is handed to a reader: whether the cited lines say what the claim says.
@@ -1887,7 +2231,7 @@ def _identifiers(unit: ClaimUnit) -> list[str]:
     at least three characters. A span that is part of a citation holds a `:` or a `#`, which no
     name does, so the name rule already leaves it out."""
     found: list[str] = []
-    for start, end in _code_spans(unit.text):
+    for start, end in code_spans(unit.text):
         name = unit.text[start:end].strip("`").strip().removesuffix("()")
         if len(name) < _MIN_IDENTIFIER_LENGTH or _IDENTIFIER_RE.fullmatch(name) is None:
             continue

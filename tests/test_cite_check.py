@@ -5027,3 +5027,377 @@ def test_a_folder_whose_name_starts_with_an_at_sign_is_cited_with_a_dot_slash(
     assert [(f.kind, f.citation) for f in report.findings] == [
         ("missing-file", "types/x.d.ts:2")
     ]
+
+
+# --- the links of a file or of a folder (`--links`) -----------------------------------------
+
+
+def _links(
+    capsys: pytest.CaptureFixture[str], root: Path, name: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, name, "--links", "--project", str(root))
+
+
+def _marked(lines: list[str], mark: str) -> list[str]:
+    """`<place> <target>` of each printed line that holds `mark` right after its place."""
+    return [
+        f"{line.split(': ', 1)[0]} {line.split(f'{mark}: ', 1)[1].split(' -- ')[0]}"
+        for line in lines
+        if f": {mark}: " in line
+    ]
+
+
+def test_the_dead_relative_links_of_a_folder_are_named_and_the_good_ones_are_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each dead form stands beside a good one of the same form, so neither verdict is the form's."""
+    _write(
+        tmp_path / "docs" / "a.md",
+        "# A\n\n"
+        "[good](b.md) and [dead](gone.md)\n\n"
+        '![good](img/x.png "a title") and ![dead](img/y.png)\n\n'
+        "[good](<with space.md>), [good](with%20space.md) and [dead](<no space.md>)\n\n"
+        "[good][one] and [dead][two]\n\n"
+        "[one]: ../README.md\n[two]: ../READYOU.md\n\n"
+        "| [good](b.md) | [dead](head.md) |\n|---|---|\n| [good](sub/) | [dead](row.md) |\n\n"
+        '<a href="b.md">good</a> <a href="html.md">dead</a>\n\n'
+        "[good, wrapped\nover two lines](b.md) and [dead, wrapped\nover two](wrapped.md)\n",
+    )
+    _write(tmp_path / "docs" / "b.md", "# B\n")
+    _write(tmp_path / "docs" / "with space.md", "# S\n")
+    _write(tmp_path / "docs" / "img" / "x.png", "x")
+    _write(tmp_path / "docs" / "sub" / "c.md", "[good](../b.md) [dead](b.md)\n")
+    _write(tmp_path / "README.md", "[outside the folder asked for](gone-too.md)\n")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == [
+        "docs/a.md:3 gone.md",
+        "docs/a.md:5 img/y.png",
+        "docs/a.md:7 no space.md",
+        "docs/a.md:12 ../READYOU.md",
+        "docs/a.md:14 head.md",
+        "docs/a.md:16 row.md",
+        "docs/a.md:18 html.md",
+        "docs/a.md:22 wrapped.md",
+        "docs/sub/c.md:1 b.md",
+    ]
+    assert lines[-1] == (
+        "CITE-CHECK FAILED (9 of 19 relative link(s) lead nowhere; 0 not judged)"
+    )
+
+
+def test_a_folder_whose_links_all_lead_somewhere_passes_with_its_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path / "docs" / "a.md", "# A\n\n[b](b.md) [here](#a) [top](#top)\n")
+    _write(tmp_path / "docs" / "b.md", "[a](a.md#a)\n")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+
+    assert code == 0
+    assert lines[-1] == (
+        "CITE-CHECK PASSED (4 relative link(s) lead somewhere; 0 not judged)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("heading", "address"),
+    [
+        ("## 5. The seam — where it attaches", "5-the-seam--where-it-attaches"),
+        ("### The `--links` option of `cite_check.py`", "the---links-option-of-cite_checkpy"),
+        ("## [A page](b.md) and **bold**", "a-page-and-bold"),
+        ("## Was ist Größe?", "was-ist-größe"),
+        ("## Что нового", "что-нового"),
+        ("## Gr\u00f6\u00dfe 100%", "gr%C3%B6%c3%9fe-100"),
+        ("## Closed ##", "closed"),
+        ("  ## Indented", "indented"),
+        ("Underlined\n===", "underlined"),
+        ("> ## In a quote", "in-a-quote"),
+        ('<a id="by-hand"></a>', "by-hand"),
+        ("## Twice\n\n## Twice", "twice-1"),
+    ],
+)  # fmt: skip
+def test_a_link_to_a_heading_holds_as_the_host_builds_its_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str, address: str
+) -> None:
+    """The control is one letter away in the same run, so a heading that is not read shows."""
+    _write(tmp_path / "b.md", f"# B\n\n{heading}\n")
+    _write(tmp_path / "a.md", f"[good](b.md#{address})\n\n[dead](b.md#{address}x)\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [
+        checks.ascii_safe(f"a.md:3 b.md#{address}x")
+    ]
+
+
+def test_a_heading_in_a_fence_or_a_comment_has_no_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        tmp_path / "a.md",
+        "# A\n\n```sh\n# fenced\n```\n\n<!--\n# hidden\n-->\n\n"
+        "[x](#fenced) [y](#hidden) [z](#a)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [
+        "a.md:11 #fenced",
+        "a.md:11 #hidden",
+    ]
+
+
+def test_what_the_links_cannot_judge_is_listed_with_its_reason_and_fails_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path / "code.py", "x = 1\n")
+    _write(tmp_path / "plain.md", "# Plain\n")
+    _write(tmp_path / "own.md", "# Plain\n\n## The _slanted_ word\n\n## Go :rocket:\n")
+    _write(tmp_path / "badge.md", "# Named [![a badge](b.svg)](https://example.com)\n")
+    _write(tmp_path / "label.md", "## From [Here][h]\n\n[h]: https://example.com\n")
+    _write(
+        tmp_path / "a.md",
+        "[ok](plain.md#plain)\n"
+        "[site](https://example.com/x) [mail](mailto:a@example.com) [again](https://example.com/x)\n"
+        "[brace]({document}.md) [brace](docs/<slug>.md) [brace]({its path}/a.md)\n"
+        "[own](own.md#the-slanted-word) [own](badge.md#named) [own](label.md#from-here)\n"
+        "[line](code.py#L1)\n"
+        "[case](plain.md#Plain)\n"
+        "[root](/docs/a.md)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 0, lines
+    left = [line for line in lines if line.startswith("not judged")]
+    assert left == [
+        "not judged, another site: 2 address(es), 3 link(s): "
+        "https://example.com/x (a.md:2, 2 times), mailto:a@example.com (a.md:2)",
+        "not judged, a placeholder: 3 address(es), 3 link(s): "
+        "{document}.md (a.md:3), docs/<slug>.md (a.md:3), {its path}/a.md (a.md:3)",
+        "not judged, a page with a heading whose address each host builds in its own way: "
+        "3 address(es), 3 link(s): own.md#the-slanted-word (a.md:4), badge.md#named (a.md:4), "
+        "label.md#from-here (a.md:4)",
+        "not judged, a place in a file that is no Markdown page: 1 address(es), 1 link(s): "
+        "code.py#L1 (a.md:5)",
+        "not judged, a heading's address in other letter case: 1 address(es), 1 link(s): "
+        "plain.md#Plain (a.md:6)",
+        "not judged, a path from the host's own root: 1 address(es), 1 link(s): "
+        "/docs/a.md (a.md:7)",
+    ]
+    assert lines[-1] == (
+        "CITE-CHECK PASSED (1 relative link(s) lead somewhere; 12 not judged)"
+    )
+
+
+def test_a_link_shown_as_code_is_no_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        tmp_path / "a.md",
+        "[ok](a.md)\n\n`[x](gone.md)` and ``[`x`](gone.md)`` and \\[x\\](gone.md)\n\n"
+        "```\n[x](gone.md)\n```\n\n<!-- [x](gone.md) -->\n\n"
+        "- item\n\n    [`code` in its text](gone.md)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:13 gone.md"]
+
+
+@pytest.mark.parametrize(
+    ("heading", "address"),
+    [
+        ("## Go :rocket:", "go-rocket"),
+        ("## The _slanted_ word", "the-slanted-word"),
+        ("## Salt &amp; pepper", "salt--pepper"),
+        ("## Press <kbd>x</kbd>", "press-x"),
+        ("<h2>By tag</h2>", "by-tag"),
+    ],
+    ids=["emoji", "underscore", "reference", "html", "html-heading"],
+)
+def test_each_heading_that_hosts_address_in_their_own_way_is_left_alone_on_its_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str, address: str
+) -> None:
+    """One page for each kind, so that none hides behind another. The same address on a page of
+    plain headings is dead in the same run."""
+    _write(tmp_path / "own.md", f"# Page\n\n{heading}\n")
+    _write(tmp_path / "plain.md", "# Page\n\n## Else\n")
+    _write(tmp_path / "a.md", f"[x](own.md#{address})\n[x](plain.md#{address})\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [f"a.md:2 plain.md#{address}"]
+    assert any(
+        line.startswith("not judged, a page with a heading") and "own.md#" in line
+        for line in lines
+    )
+
+
+def test_a_link_to_a_line_of_a_page_is_listed_when_the_page_is_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """github.com documents `?plain=1#L3` for a page it renders. Whether the line is there is not
+    judged; that the file is, is."""
+    _write(tmp_path / "b.md", "# B\n\none\ntwo\n")
+    _write(
+        tmp_path / "a.md",
+        "[line](b.md?plain=1#L3) [range](b.md#L3-L4) [part](b.md#L3C1-L4C2)\n"
+        "[no file](gone.md#L3)\n[no line](b.md#L3-end)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:2 gone.md#L3"]
+    assert _marked(lines, "ERROR dead-heading") == ["a.md:3 b.md#L3-end"]
+    assert (
+        "not judged, a line of a Markdown page: 3 address(es), 3 link(s): "
+        "b.md?plain=1#L3 (a.md:1), b.md#L3-L4 (a.md:1), b.md#L3C1-L4C2 (a.md:1)"
+    ) in lines
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has drives")
+def test_a_page_on_another_drive_leaves_the_project_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = "Y" if tmp_path.drive.upper() == "Z:" else "Z"
+
+    code, lines = _links(capsys, tmp_path, f"{other}:/pages/a.md")
+
+    assert code == 2
+    assert len(lines) == 1
+    assert lines[0].startswith("CITE-CHECK NOT MEASURED (")
+    assert "it leaves the project root (another drive); not opened" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        (None, "a.md: not checked: the file is absent"),
+        (b"", "no relative link it can judge in 1 Markdown file(s)"),
+        (b"[a](https://example.com)\n", "no relative link it can judge"),
+        (b"caf\xe9 [ok](a.md)\n", "not UTF-8"),
+        (b"[ok](a.md)\0", "NUL"),
+        (b"[ok](a.md)\n\n```\n[x](gone.md)\n", "never closed"),
+        (b"[ok](a.md) [out](../secret.md)\n", "it leaves the project root"),
+    ],
+    ids=["absent", "empty", "no-link", "latin-1", "binary", "open-fence", "outside"],
+)  # fmt: skip
+def test_links_that_could_not_be_looked_at_are_not_measured(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    written: bytes | None,
+    reason: str,
+) -> None:
+    _write(tmp_path / "secret.md", "# S\n")
+    root = tmp_path / "project"
+    root.mkdir()
+    if written is not None:
+        (root / "a.md").write_bytes(written)
+
+    code, lines = _links(capsys, root, "a.md")
+
+    assert code == 2, lines
+    assert lines[-1].startswith("CITE-CHECK NOT MEASURED (")
+    assert any(reason in line for line in lines), lines
+
+
+def test_a_page_of_a_folder_that_cannot_be_read_is_named_and_never_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One bad page hides neither the findings of the others nor itself."""
+    _write(
+        tmp_path / "docs" / "a.md",
+        "[ok](b.md)\n[to a page that is no text](bad.md#x)\n",
+    )
+    _write(tmp_path / "docs" / "b.md", "[ok](a.md)\n")
+    (tmp_path / "docs" / "bad.md").write_bytes(b"\xff\xfe[\0x\0")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+    _write(tmp_path / "docs" / "b.md", "[dead](gone.md)\n")
+    with_a_finding, found = _links(capsys, tmp_path, "docs")
+
+    assert code == 2 and with_a_finding == 1
+    assert any(line.startswith("docs/bad.md: not checked:") for line in lines)
+    assert any(
+        line.startswith("docs/a.md:2: not checked: bad.md#x --") for line in lines
+    )
+    assert lines[-1] == "CITE-CHECK NOT MEASURED (2 link(s) or file(s) not checked)"
+    assert _marked(found, "ERROR dead-link") == ["docs/b.md:1 gone.md"]
+
+
+def test_a_folder_in_git_is_read_without_its_ignored_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new page git does not know yet is read; an ignored one, such as an installed package's,
+    is not. Without git every page is read, and the first line says which it was."""
+    repo = _Fixture(tmp_path / "repo").root
+    _write(repo / ".gitignore", "vendor/\n")
+    _write(repo / "vendor" / "v.md", "[x](gone.md)\n")
+    _write(repo / "new.md", "[x](docs/a.md)\n")
+    plain = tmp_path / "plain"
+    _write(plain / "vendor" / "v.md", "[x](gone.md)\n")
+
+    code, lines = _links(capsys, repo, ".")
+    other, listed = _links(capsys, plain, ".")
+
+    assert code == 0, lines
+    assert lines[0] == (
+        "cite-check: links of .: 3 Markdown file(s) that git does not ignore, "
+        "1 relative link(s), 0 not judged"
+    )
+    assert other == 1
+    assert "1 Markdown file(s) on the disk, " in listed[0]
+
+
+def test_a_link_in_other_letter_case_is_dead_on_every_system(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path / "Guide.md", "# G\n")
+    _write(tmp_path / "a.md", "[x](guide.md) [y](Guide.md)\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:1 guide.md"]
+
+
+@pytest.mark.parametrize("flag", ["--at", "--clone", "--tasks"])
+def test_links_take_no_option_of_the_citations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    _write(tmp_path / "a.md", "[x](a.md)\n")
+
+    code, lines = _cli(
+        capsys, "a.md", "--links", flag, "o/r=x", "--project", str(tmp_path)
+    )
+
+    assert code == 2
+    assert lines == [
+        f"error: --links reads links and no citation, so it takes no {flag}"
+    ]
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["[", "](", "](a ", '](a "', "](a (", "](<", "](a(", "]({", "](\\", "`[", "<a ", "[x]: a ("],
+)  # fmt: skip
+def test_the_links_of_a_hostile_line_are_read_in_linear_time(
+    tmp_path: Path, piece: str
+) -> None:
+    """The bound is seconds, against the minutes that a reader takes which tries every opener anew."""
+    page = _write(tmp_path / "a.md", piece * 60_000 + "\n\n[ok](a.md)\n")
+
+    started = time.perf_counter()
+    report = cite_check.check_links(page, tmp_path)
+
+    assert time.perf_counter() - started < 15
+    assert report.relative == 1
