@@ -99,6 +99,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -476,11 +477,11 @@ def _fields(value: object, what: str) -> dict[str, object]:
     return fields
 
 
-def _folder(value: object, what: str) -> Path:
+def _folder(value: object, what: str, exists: bool = True) -> Path:
     if (
         not isinstance(value, str)
         or not os.path.isabs(value)
-        or not os.path.isdir(value)
+        or (exists and not os.path.isdir(value))
     ):
         raise Unmeasured(
             f"the record's {what} is not an absolute existing folder: {value!r}"
@@ -494,7 +495,9 @@ def _object_id(value: object, what: str) -> str:
     return value
 
 
-def load(path: Path, slug: str) -> Start:
+def load(path: Path, slug: str, *, folders_exist: bool = True) -> Start:
+    """The record at `path`. With `folders_exist` off, as the size reads it, a folder the record names
+    need not exist any more: another session may have removed its worktree since the start."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -520,14 +523,14 @@ def load(path: Path, slug: str) -> Start:
     result = Start(slug, started, float(epoch))
     for item in _items(body.get("repos"), "repos"):
         repo = _fields(item, "repo")
-        common = _folder(repo.get("common_dir"), "repo folder")
+        common = _folder(repo.get("common_dir"), "repo folder", folders_exist)
         found: list[tuple[Path, str | None]] = []
         for entry in _items(repo.get("worktrees"), "worktrees"):
             fields = _fields(entry, "worktree")
             head = fields.get("head")
             found.append(
                 (
-                    _folder(fields.get("path"), "worktree"),
+                    _folder(fields.get("path"), "worktree", folders_exist),
                     None if head is None else _object_id(head, "worktree HEAD"),
                 )
             )
@@ -549,7 +552,7 @@ def load(path: Path, slug: str) -> Start:
             str(name) for name in _items(fields.get("entries"), "workspace entries")
         ]
         result.workspaces.append(
-            (_folder(fields.get("path"), "workspace folder"), names)
+            (_folder(fields.get("path"), "workspace folder", folders_exist), names)
         )
     if not result.repos:
         raise Unmeasured("the record holds no repository")
@@ -808,6 +811,299 @@ def check(args: argparse.Namespace) -> int:
         return 1
     print("Close weight: light")
     return 0
+
+
+# --- the size at the close -----------------------------------------------------------------------
+# `close_state.py --finished` measures here how many lines a finished task changed outside its tests,
+# so that the size stands in one place. `start` and `check` above do not use it.
+
+SIZE_LIMIT = 300  # lines outside tests from which a task is more than a small one (effort-weights.md)
+NOT_COUNTED = re.compile(
+    r"^(\.ai|\.specs|tasks)/|(^|/)CHANGELOG\.md$"
+    r"|(^|/)(uv|poetry|Pipfile|Cargo|composer)\.lock$"
+    r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$",
+    re.I,
+)
+TEST_FILE = re.compile(
+    r"(^|/)(test_[^/]*|[^/]*_test)\.\w+$|(^|/)[^/]*\.(test|spec)\.\w+$"
+    r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
+    r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
+)
+SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
+BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
+GIVE_BASE = "give --base <commit before the work>"
+
+
+class Size:
+    """The lines a task changed outside its tests, and the file that holds most of them."""
+
+    def __init__(
+        self, changed: bool, lines: int, top: str, top_lines: int, touched: bool = False
+    ) -> None:
+        self.changed = changed  # a file whose lines count differs
+        self.lines = lines
+        self.top = top
+        self.top_lines = top_lines
+        self.touched = touched  # anything at all differs, tests and uncounted files too
+
+
+def counted(path: str) -> bool:
+    """Whether the lines of `path` count: not a test or its data, and not `.ai/`, `.specs/`,
+    `tasks/`, a changelog or a lock file. A text file and a tool in a test folder count."""
+    return not TEST_FILE.search(path) and not NOT_COUNTED.search(path)
+
+
+def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
+    """Whether every changed line of a settings file is a version line."""
+    if not SETTINGS_FILE.search(path):
+        return False
+    revisions = [base] if tip is None else [base, tip]
+    raw = git(  # the user's colours, external diff and text filters would change the lines
+        folder,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        *revisions,
+        "--",
+        f":(literal){path}",
+    )
+    body = [
+        line
+        for line in text(raw).split("\n")  # splitlines() also cuts at a lone CR
+        if line[:1] in ("+", "-") and line[:3] not in ("+++", "---")
+    ]
+    old = [line[1:] for line in body if line[0] == "-"]
+    new = [line[1:] for line in body if line[0] == "+"]
+    return len(old) == len(new) > 0 and all(
+        '"version"' in line or line.lstrip().startswith("version")
+        for line in (*old, *new)
+    )
+
+
+def named_uncounted(folder: Path, paths: Sequence[str]) -> bool:
+    """Whether no file the task paths can name ever counts, by the names alone: each a file that
+    `counted` leaves out, or a folder all of whose files it leaves out (`.specs/x`, `tasks`); true
+    for no path. A folder named `tests` is not one: a tool in it counts. `os.path.isdir`, because
+    `Path.is_dir` raises before Python 3.14 for a path behind a folder that cannot be entered."""
+    return all(
+        not counted(f"{path.rstrip('/')}/x" if os.path.isdir(folder / path) else path)
+        for path in paths
+    )
+
+
+def committed_since(folder: Path, base: str, pathspecs: list[str]) -> bool:
+    """Whether a file in the pathspecs differs between `base` and HEAD: something of the task there
+    is committed since the base, so the base is the task's and not one its work already left."""
+    return bool(
+        git(
+            folder,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            base,
+            "HEAD",
+            "--",
+            *pathspecs,
+        )
+    )
+
+
+def new_file_lines(folder: Path, name: str) -> int:
+    """The lines of a file git does not hold yet, as `git diff --numstat` would count it: a link is
+    its target, one line."""
+    path = folder / name
+    try:
+        if path.is_symlink():
+            return 1
+        data = path.read_bytes()
+    except OSError as exc:
+        raise Unmeasured(f"{name} cannot be read: {exc.strerror}") from exc
+    if b"\0" in data[:BINARY_PROBE]:
+        return 0
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def measure(
+    folder: Path, base: str, pathspecs: list[str], tip: str | None = None
+) -> Size:
+    """The counted lines (added plus removed, renames as a removal and an addition) between `base`
+    and `tip`, or, without `tip`, the working tree with its untracked files that git does not
+    ignore. Only the `pathspecs` are measured; none means the whole repository."""
+    revisions = [base] if tip is None else [base, tip]
+    rows = nul_fields(
+        git(
+            folder,
+            "diff",
+            "--numstat",
+            "-z",
+            "--no-renames",
+            *revisions,
+            "--",
+            *pathspecs,
+        )
+    )
+    found: dict[str, int] = {}
+    for row in rows:
+        added, removed, path = row.split("\t", 2)
+        if not counted(path) or only_version(folder, base, tip, path):
+            continue
+        found[path] = 0 if added == "-" else int(added) + int(removed)
+    new: list[str] = []
+    if tip is None:
+        new = nul_fields(
+            git(
+                folder,
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--",
+                *pathspecs,
+            )
+        )
+        for path in new:
+            if not counted(path):
+                continue
+            if path.endswith(
+                "/"
+            ):  # git lists a repository inside this one so, and not its files
+                raise Unmeasured(
+                    f"{path.rstrip('/')} is another repository: give it its own --repo"
+                )
+            found[path] = new_file_lines(folder, path)
+    top = min(found, key=lambda path: (-found[path], path), default="")
+    return Size(
+        bool(found), sum(found.values()), top, found.get(top, 0), bool(rows or new)
+    )
+
+
+def default_branch_ref(folder: Path) -> str:
+    """The remote-tracking ref that `refs/remotes/origin/HEAD` names, never guessed."""
+    named = text(
+        git(folder, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+    ).strip()
+    if not named.startswith("refs/remotes/origin/"):
+        raise Unmeasured(f"the default branch of origin is not known; {GIVE_BASE}")
+    return named
+
+
+def commit_of(folder: Path, word: str) -> str:
+    """The commit `word` names; a word that starts with `-` would be read as an option."""
+    try:
+        if word.startswith("-"):
+            raise Unmeasured(word)
+        return text(
+            git(folder, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
+        ).strip()
+    except Unmeasured as exc:
+        raise Unmeasured(f"git knows no commit {word}") from exc
+
+
+def main_worktree(folder: Path) -> Path | None:
+    """The main worktree of the repository `folder` is in; None for a folder git does not read, a
+    bare repository and a submodule, whose git folder is not named `.git`."""
+    try:
+        common = Path(common_dir(folder))
+    except Unmeasured:
+        return None
+    return common.parent if common.name == ".git" else None
+
+
+def record_places(folder: Path, slug: str, elsewhere: Sequence[Path]) -> list[Path]:
+    """Where section 3 of effort-weights.md puts the task's start record for `folder`: the main
+    worktree of its repository; else that of each folder in `elsewhere` (another repository of
+    the task, where `start --repo` ran, and the kit project, where a listed service with no `.ai/`
+    keeps it), there also in a folder named for this repository."""
+    own = main_worktree(folder)
+    names = list(dict.fromkeys(each.name for each in (folder, own) if each is not None))
+    places = [] if own is None else [own.joinpath(*RECORD_DIR, f"{slug}.json")]
+    for other in elsewhere:
+        for top in dict.fromkeys(
+            each for each in (main_worktree(other), other) if each is not None
+        ):
+            places.append(top.joinpath(*RECORD_DIR, f"{slug}.json"))
+            places += [
+                top.joinpath(*RECORD_DIR, name, f"{slug}.json") for name in names
+            ]
+    return list(dict.fromkeys(places))
+
+
+def started_at(
+    folder: Path, slug: str, elsewhere: Sequence[Path] = (), fork: str = ""
+) -> str | None:
+    """The HEAD of this worktree in the first start record of the task that names it, looked for
+    where `record_places` says; None where no record names it. Raises Unmeasured for a record that
+    is there and cannot be read, and for one that holds this repository but not this worktree (one
+    added since the start) when work can be missing: `fork`, where the branch left the default
+    branch, is neither a commit the record holds nor an ancestor of one, so the start it holds would
+    be dropped without a word. Other folders a record names need not exist any more."""
+    here = real(folder)
+    common: str | None = None
+    held = False
+    without: Path | None = None
+    for place in record_places(folder, slug, elsewhere):
+        try:
+            place.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise Unmeasured(
+                f"the record {place} cannot be read ({exc.strerror})"
+            ) from exc
+        for repo in load(place, slug, folders_exist=False).repos:
+            for path, head in repo.trees:
+                if real(path) != here:
+                    continue
+                if head is not None:
+                    return head
+                held = True  # this worktree had no commit at the start
+            if without is None and not held:
+                common = common if common is not None else real(common_dir(folder))
+                if repo.common == common and not any(
+                    holds(folder, fork, each)
+                    for each in {*repo.refs.values(), *(h for _, h in repo.trees if h)}
+                ):
+                    without = place
+    if without is not None and not held:
+        raise Unmeasured(
+            f"the start record {without} does not hold this worktree; {GIVE_BASE}"
+        )
+    return None
+
+
+def holds(folder: Path, older: str, newer: str) -> bool:
+    """Whether `newer` holds the commit `older`; false for a commit that is gone."""
+    try:
+        return text(git(folder, "merge-base", older, newer)).strip() == older
+    except Unmeasured:
+        return False
+
+
+def size_base(
+    folder: Path, given: str | None, slug: str, elsewhere: Sequence[Path] = ()
+) -> tuple[str, str]:
+    """The commit the size is measured from, and the name of what it is compared with: `--base`;
+    else where HEAD left the default branch, or the commit of the task's start record (looked for
+    in `folder` and `elsewhere`, see `record_places`) when that is older on the same line (an
+    ancestor), so that the task's work already on the default branch counts, and so do others'
+    changes in the same paths since the start."""
+    if given is not None:
+        return commit_of(folder, given), "given by hand"
+    branch = default_branch_ref(folder)
+    fork = text(git(folder, "merge-base", "HEAD", branch)).strip()
+    start = started_at(folder, slug, elsewhere, fork)
+    if start is not None and start != fork:
+        try:
+            older = text(git(folder, "merge-base", start, fork)).strip() == start
+        except (
+            Unmeasured
+        ):  # the recorded commit is gone, or shares no history with the branch
+            older = False
+        fork = start if older else fork
+    return fork, branch.removeprefix("refs/remotes/")
 
 
 class _Parser(argparse.ArgumentParser):

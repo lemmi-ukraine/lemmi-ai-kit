@@ -169,7 +169,7 @@ Decide from the table and from where the task's files to modify lie:
 | none, and nothing describes them | two or more git repositories | stop before the design and report the missing team map |
 
 **With a team map**, the presented classification gains one line, shown here in general and for
-the example change. It adds no score: the size still comes from the six dimensions.
+the example change. It adds no score: it does not change the size.
 
 ```text
 Services touched: N (<names>); parties to changed contracts: <names or none>; multi-service sections apply

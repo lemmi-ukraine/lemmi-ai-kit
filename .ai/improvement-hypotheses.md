@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [SKILL-MODIFIED] four questions size a task, and the close measures its lines
+- **Category:** Quality
+- **Hypothesis:** By sizing a task with four questions (area, blast radius, uncertainty, risk) in place of a count of files, and having `close_state.py --finished` measure its lines at the close, we expect few tasks that went the small way, with no spec, to end as more than a small task, because the questions ask before the first edit what a count of files cannot see.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose line reads `Size: ... more than a small task`. There is no baseline, because no close measured before. Confirmed: over at least 20 such closes, at most 1 in 10 more than a small task. Refuted: more than 1 in 4. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** An agent that answers the questions carelessly starts too early; the person sees the plan with its list of what depends on the change, but may see it late, and the size line comes only at the close.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — four questions size a task, and the close measures its lines
+
 ### [INFRA-ADDED] Core counts each Claude Code session by itself, after it ended
 - **Category:** Coverage
 - **Hypothesis:** By counting each Claude Code session at the next start in its project, we expect at least nine in ten of the sessions a `usage sweep` reads to have a record before the sweep runs, where one maintainer's project had 24 of 191 before this change.
