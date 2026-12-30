@@ -189,10 +189,10 @@ spelling to use instead:
   Write `"${ref}:tests/x"`;
 - in every shell, `$?` read straight after a pipeline whose last command only passes text on (`tail`,
   `head`, `cat`, `cut`, `sed`, `tr`, `sort`, `uniq`, `tee`, `wc`). It is the result of that last
-  command, so a failed command before the pipe reads as 0. Write `<command> > <file> 2>&1; rc=$?`, or
-  begin with `set -o pipefail;`. After `head` or `sed 1q` a 141 then means only that the pipe was closed
-  early, and the form with the file gives the true result. A pipeline of only such commands and ones
-  that print, such as `echo x | tee f`, passes;
+  command, so a failed command before the pipe reads as 0. Write
+  `<command> > <file> 2>&1; rc=$?; echo "exit $rc"`, or begin with `set -o pipefail;`. After `head` or
+  `sed 1q` a 141 then means only that the pipe was closed early, and the form with the file gives the true
+  result. A pipeline of only such commands and ones that print, such as `echo x | tee f`, passes;
 - in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
 
 A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
@@ -229,9 +229,9 @@ argument, a commit message, a comment, a heredoc that no interpreter reads.
   call is cut off or ends with 0 and has run nothing.
 - **A piped check.** Refused: a listed command whose output goes into `tail`, `head`, `grep`, `tee`,
   `Select-Object` or another command that passes text on or chooses lines, options between its words or
-  not. Write `<command> > <file> 2>&1; rc=$?` and look into the file. A call that names `pipefail`, or in
-  PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version of a command, a
-  list of its tests (`--collect-only`, `--listTests`) and a dry run.
+  not. Write `<command> > <file> 2>&1; rc=$?; echo "exit $rc"` and look into the file. A call that names
+  `pipefail`, or in PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version
+  of a command, a list of its tests (`--collect-only`, `--listTests`) and a dry run.
 
 A command that holds a `case` is not read by the three.
 

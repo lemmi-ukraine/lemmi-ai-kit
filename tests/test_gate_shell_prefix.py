@@ -4775,7 +4775,7 @@ def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:
         "make | tail; echo $?": ("<command> > <file> 2>&1; rc=$?", "set -o pipefail;"),
         "make | tail; echo $PIPESTATUS": (
             "${pipestatus[1]}",
-            "<command> > <file> 2>&1; rc=$?",
+            '<command> > <file> 2>&1; rc=$?; echo "exit $rc"',
         ),
     }
     for command, forms in remedies.items():
@@ -5784,6 +5784,27 @@ def test_a_denial_of_the_three_options_names_the_way_left(
     _write_config(tmp_path, json.dumps(_COMMANDS_ON))
     reason = _reason(_decide_in(tmp_path, "Bash", command))
     assert not [phrase for phrase in phrases if phrase not in reason], reason
+
+
+def test_a_printed_line_that_keeps_a_result_also_prints_it() -> None:
+    """`<command> > <file> 2>&1; rc=$?` sent as one call prints nothing and ends with 0, whatever the
+    command said. So each place that prints it goes on to print the result."""
+    texts = cast(dict[str, str], _hook()._TEXTS)
+    pages = {
+        **texts,
+        "header": _header(),
+        "README": _README.read_text(encoding="utf-8"),
+    }
+    kept = {
+        name: re.findall(r"; rc=\$\?(.{0,17})", " ".join(page.split()))
+        for name, page in pages.items()
+    }
+    assert {name for name, found in kept.items() if found} == {
+        *("status", "pipestatus", "piped", "header", "README")
+    }
+    for name, found in kept.items():
+        for after in found:
+            assert after.startswith(('; echo "exit $rc"', " and then print")), name
 
 
 def test_the_way_left_for_a_piped_check_passes(tmp_path: Path) -> None:

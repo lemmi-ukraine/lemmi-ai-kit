@@ -94,9 +94,9 @@ MISREAD SHELL. What `deny_misread_shell` refuses, each with a text of its own:
 The shell is the one that the environment variable SHELL of the hook's own process names. Another
 shell set for the Bash tool is not seen. A command that names `pipefail` may read `$?`, and so may
 one that reads the pipeline's own list. Both can give 141 when the last command stops reading early, as
-`head` and `sed 1q` do: that means only that the pipe was closed, and `<command> > <file> 2>&1; rc=$?`
-gives the true result. The PowerShell tool is not judged by this option, and a call that one of the
-three families refuses gets that text.
+`head` and `sed 1q` do: that means only that the pipe was closed, and
+`<command> > <file> 2>&1; rc=$?; echo "exit $rc"` gives the true result. The PowerShell tool is not judged
+by this option, and a call that one of the three families refuses gets that text.
 
 THREE OPTIONS ON COMMANDS. They read the command words of the call in both tools, at any depth: in a
 pipe, in parentheses, in a substitution inside double quotes. A text that only names such a command
@@ -434,7 +434,7 @@ _TEXTS = {
         "zsh has no PIPESTATUS: the shell here is zsh, where ${PIPESTATUS[0]} is empty, so a "
         "failure reads as no answer. Its own name is in lower case and counts from 1: "
         '"${pipestatus[1]}" is the result of the first command of the pipeline that just ran. Or '
-        "read the result with no pipeline: <command> > <file> 2>&1; rc=$?"
+        'read the result with no pipeline: <command> > <file> 2>&1; rc=$?; echo "exit $rc"'
     ),
     LOGIN: (
         "Do not read a stored sign-in. This command takes a login, a token or a password out of a "
@@ -463,8 +463,8 @@ _TEXTS = {
         "Do not pipe this check into a filter. The project lists it as a command whose result counts. "
         "In Bash the call ends with the filter's result, and in every shell the filter drops lines, so "
         "a failed run can read as a pass. Keep the whole output, read the result, then look into the "
-        "file: <command> > <file> 2>&1; rc=$? in Bash, <command> > <file>; $LASTEXITCODE in "
-        "PowerShell."
+        'file: <command> > <file> 2>&1; rc=$?; echo "exit $rc" in Bash, <command> > <file>; '
+        "$LASTEXITCODE in PowerShell."
     ),
 }
 
