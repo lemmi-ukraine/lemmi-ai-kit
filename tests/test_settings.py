@@ -1000,6 +1000,7 @@ def test_without_a_known_default_branch_a_change_of_the_teams_file_that_is_not_c
     git(root, "restore", "--staged", "--worktree", ".ai/team-kit.toml")
     team(root / "apps" / "web", "[settings]\n")  # new, in a folder below
     assert close(root, "--paths", "CHANGELOG.md") == [
+        UNREAD,  # those of the root, for the new file in the folder
         owed("the team's settings: apps/web/.ai/team-kit.toml"),
         "no",
     ]
@@ -1009,6 +1010,78 @@ def test_without_a_known_default_branch_a_change_of_the_teams_file_that_is_not_c
     assert close(root, "--paths", "CHANGELOG.md") == ["yes"]
     found = close(root, "--paths", "CHANGELOG.md", "--base", "main")
     assert found[-2:] == [reader, "no"]
+
+
+def test_a_teams_file_not_committed_counts_where_the_size_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = seeded(tmp_path, team_text='[settings]\nrisk-paths = ["app/session"]\n')
+    git(root, "remote", "set-head", "origin", "--delete")
+    changed(root, "harmless")
+    found = close(root, "--paths", "src")
+    assert found[0].startswith("Size: could not measure: "), found
+    assert found[1:] == [owed("not measured"), "no"]
+    passed_before(root / REPORT, root / "src" / "app.py")
+    assert close(root, "--paths", "src")[-2:] == [f"Reader: pass ({REPORT})", "yes"]
+    team(root, "[settings]\n")  # a path taken away after the pass, not committed
+    assert close(root, "--paths", "src")[-2:] == [
+        "Reader: the report is older than the last change (.ai/team-kit.toml)",
+        "no",
+    ]
+    (root / REPORT).unlink()
+    assert close(root, "--paths", "src")[-2:] == [
+        owed("the team's settings: .ai/team-kit.toml"),
+        "no",
+    ]
+
+
+def test_a_folder_given_as_a_repository_takes_no_change_of_the_repository_around_it(
+    tmp_path: Path,
+) -> None:
+    """Git run in a folder that is no repository answers for the one around it."""
+    root = seeded(tmp_path)
+    team(root / "apps" / "web", "[settings]\n")  # not committed
+    found = close(root, "--repo", "apps/web", "--paths", ".")
+    assert found[-2].startswith("Reader: owed (not measured) by a fresh agent"), found
+    assert found[-1] == "no"
+
+
+@pytest.mark.parametrize("path", ["src", "CHANGELOG.md"])
+def test_a_git_status_that_fails_for_the_teams_file_keeps_the_closing_line(
+    tmp_path: Path, path: str
+) -> None:
+    """Replaced to prove the guard bites: the call that asks for the uncommitted team's file."""
+    root = seeded(tmp_path)
+    git(root, "remote", "set-head", "origin", "--delete")
+    changed(root, "harmless")
+    write(root / "CHANGELOG.md", "# Changes\n")
+    commit(root)
+    script = write(
+        tmp_path / "failing.py",
+        f"""import sys
+sys.path.insert(0, {str(CLOSE_STATE.parent)!r})
+import close_state, review_weight
+def fail(folder):
+    raise review_weight.Unmeasured("git status failed: planted")
+review_weight.uncommitted_team_file_changes = fail
+sys.exit(close_state.main(sys.argv[1:]))
+""",
+    )
+    asked = ["--slug", SLUG, "--no-fetch", "--finished", "--paths", path]
+    done = subprocess.run(
+        [sys.executable, "-B", str(script), *asked],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=120,
+    )
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    size, reader, last = done.stdout.splitlines()
+    assert size.startswith("Size: could not measure: ")
+    assert reader == owed("not measured")
+    assert last.startswith("Safe to close: no - "), done.stdout
 
 
 def with_origin(root: Path, outside: Path) -> None:
@@ -1283,6 +1356,10 @@ def test_a_change_of_the_team_projects_file_counts_where_its_branch_shares_no_co
 FULL_WEB = f"Setting (web): small-tasks = full (the team's). {OWED}"
 FULL_ROOT = f"Setting (repo): small-tasks = full (the team's). {OWED}"
 FULL_READER = owed("small-tasks = full, the team's")
+UNREAD = (
+    "Setting (web): the settings of repo do not count here, because web has an .ai/ folder of "
+    "its own"
+)
 
 
 def one_repository(tmp_path: Path, *full: str) -> Path:
@@ -1304,13 +1381,13 @@ def one_repository(tmp_path: Path, *full: str) -> Path:
         (["apps/web"], ["apps/web/src/a.py"], [FULL_WEB, FULL_READER, "no"]),
         (["apps/web"], ["src/a.py"], ["yes"]),
         (["apps/web"], ["apps/api/a.py"], ["yes"]),
-        (["."], ["apps/web/src/a.py"], ["yes"]),
+        (["."], ["apps/web/src/a.py", "apps/web/b.py"], [UNREAD, "yes"]),
         (["."], ["apps/api/a.py"], [FULL_ROOT, FULL_READER, "no"]),
-        (["."], ["apps/web/a.py", "a.py"], [FULL_ROOT, FULL_READER, "no"]),
+        (["."], ["apps/web/a.py", "a.py"], [FULL_ROOT, UNREAD, FULL_READER, "no"]),
         (
             [".", "apps/web"],
             ["a.py", "apps/web/a.py"],
-            [FULL_ROOT, FULL_WEB, FULL_READER, "no"],
+            [FULL_ROOT, UNREAD, FULL_WEB, FULL_READER, "no"],
         ),
     ],
 )
@@ -1337,6 +1414,31 @@ def test_where_nothing_differs_the_task_paths_say_which_settings_count(
     assert close(root, "--paths", "CHANGELOG.md") == ["yes"]
     strict = [FULL_WEB, FULL_READER, "no"]
     assert close(root, "--paths", "apps/web/CHANGELOG.md") == strict
+
+
+def test_settings_at_the_top_that_a_folder_leaves_unread_are_named_once_and_by_their_project(
+    tmp_path: Path,
+) -> None:
+    root = one_repository(tmp_path)
+    team(root, '[settings]\nsmall-tasks = "light"\n')  # its wish is not known
+    write(root / "apps" / "web" / "CHANGELOG.md", "# Changes\n")
+    commit(root)
+    git(root, "push", "-q", "origin", "work:main")
+    # Nothing differs: the task path lies in the folder.
+    assert close(root, "--paths", "apps/web/CHANGELOG.md") == [UNREAD, "yes"]
+    ws = specs_team_layout(tmp_path / "team")
+    specs, orders = ws / "specs", ws / "orders"
+    team(specs, '[settings]\nsmall-tasks = "full"\n')
+    write(orders / "apps" / "web" / ".ai" / "README.md", "kit files\n")
+    for repository in (specs, orders):
+        with_origin(repository, tmp_path)
+    lines_into(orders, "apps/web/a.py", 2)
+    commit(orders)
+    assert close(orders, "--paths", "apps") == [
+        "Setting (web): the settings of the team project specs do not count here, because web has "
+        "an .ai/ folder of its own",
+        "yes",
+    ]
 
 
 def test_risk_paths_of_a_folder_with_its_own_ai_start_at_the_top_of_the_repository(

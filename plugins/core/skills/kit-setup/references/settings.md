@@ -12,8 +12,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 `${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; it holds `src/`. When the shell does
 not know the name, write the path itself. Show what the command prints, as it is. In a service of a team the settings are those of the team
 project: the second line then names it, `kit project: <path> (team project of service <name>)`. Inside one repository, a folder with an
-`.ai/` of its own is a project of its own: for the files in it its settings count, not those at the top of the repository. An `.ai/` that holds
-only `tmp`, `handoffs`, `retrospectives` or `tasks` is none.
+`.ai/` of its own is a project of its own: for the files in it its settings count, not those at the top of the repository, a lock among them.
+When there are some at the top, the close of a task that changed a file in the folder says so in a line `Setting (<folder>): …`. An `.ai/` that
+holds only `tmp`, `handoffs`, `retrospectives` or `tasks` is none.
 
 ## Change one
 
