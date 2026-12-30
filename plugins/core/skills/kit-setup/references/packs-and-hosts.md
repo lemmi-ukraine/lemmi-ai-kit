@@ -161,6 +161,53 @@ ships the skill is on for everyone who works in the project:
 5. **Then delete the copy,** once the person has seen the list of steps 3 and 4 and said yes, in a commit of its
    own. Run the search again, and in a new session check that only the full name is offered.
 
+## A `CLAUDE.md` the scaffold kept
+
+The steps named here are those of [kit-setup](../SKILL.md).
+
+**CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
+them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer the kit's
+skill index as a marked `skills-index` block instead, unless that `CLAUDE.md` is the
+same file as `AGENTS.md` (a symlink or a hard link, which Step 0 accepts): then offer
+nothing and say why, since the block would land in `AGENTS.md`, which Codex reads too.
+Print the block, never type it:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "$(pwd)" --print-skills-index
+```
+
+Take the first case that fits the kept file (a section runs from its heading to the
+next heading of the same or a higher level):
+
+- **It already has a `skills-index` block:** Step 5 refreshes it; offer nothing here.
+- **Its `## Skills` section is the kit's own rendering**, which its first paragraph
+  shows by opening with the printed block's first sentence, *This is a catalog, not an
+  installation record.* Offer the block in its place, but first show each list item
+  there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
+  table in `${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
+  Core ships that file whole but prints only the packs its payload holds, so a line
+  for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
+  is the kit's and is replaced, not carried), because a project adds its own skills to this
+  section, and `audit-skills` reports a project-local skill missing from it as MAJOR
+  registration drift. Compare names as `audit-skills` reads them (an item's first word,
+  backticks and a leading `/` removed, the part after its last colon), not whole lines:
+  an older kit catalog words a line differently for a skill the kit still ships, and
+  that line is replaced, not carried. Carry the shown items over, unless the user drops
+  one, directly below the block's end marker under a heading of their own,
+  `### Project skills`, written only when an item is carried: there they stay inside the
+  section, before any heading that ends it, and a skill the user invokes does not read
+  as one of the block's hidden internal skills. `audit-skills` reads the section on to
+  the next level-1 or level-2 heading outside a code block, so it still counts them, and
+  Step 5 regenerates only the text between the markers, so it never removes them. Show
+  the replacement and the carried items as one diff.
+- **It has any other `## Skills` section:** show that section beside the block and let
+  the user pick: keep it and write nothing, replace it with the block, or add the block
+  after it. Nothing of theirs is deleted unless they pick replace.
+- **It has no `## Skills` section:** offer to append the block at the end of the file.
+
+Show every write as a diff and make it only on a yes, keeping the file's own line
+endings: the printed block has LF line endings only.
+
 ## Verify
 
 Read the native plugin inventory after installation. Claude's component inventory

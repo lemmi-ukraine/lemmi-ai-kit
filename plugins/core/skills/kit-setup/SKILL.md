@@ -88,8 +88,8 @@ reason in the last block, `skipped N file(s) the scaffold would have written thr
 Report each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
 Before any run with `--force` or `--reseed`, run the same command with `--dry-run --diff`
-added, show the user the files it lists as overwritten and their diffs, and write only on
-their yes. A diff is never cut: when it is long, save the output to a file under `.ai/tmp/`
+added, show the user the files it lists as overwritten and their diffs and each `.kit-new` file it
+is replacing, and write only on their yes. A diff is never cut: when it is long, save the output to a file under `.ai/tmp/`
 (before the first scaffold, to the system's temporary folder) and give the user its path.
 
 The scaffold writes five local-only folders, `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/`,
@@ -283,12 +283,8 @@ type-check, test, run): `TODO(project): lint not found`, or, for a candidate Ste
 found but could not verify, `TODO(project): test not verified: make test`, so a reader
 and a later refresh both see the gap.
 
-In the `commands` block, give the test command a line of its own, `Test command: <command>`,
-with the command exactly as Step 1 found it. A `package.json` test script, written `npm test`
-(or the lockfile's manager), or a Makefile `test` target, written `make test`, counts as found
-only under Step 1's rule: it succeeded here, or CI runs it verbatim. `service-index` reads that line to fill a workspace's team map. Where Step 1 established no test command, write no such line: the map then takes the next source in [references/workspace-mode.md](references/workspace-mode.md).
-Below it write whether CI runs these tests, judged as [does CI run the rest?](../post-task-review/references/tests-by-area.md#3-does-ci-run-the-rest) says, in one of these forms. `<files>` are the CI file and each script or template that decides which tests run; where CI starts only for some paths or branches, name them after the files and end the line with `For any other change run the whole suite once here.` No file found, or one you cannot read: ask the user once whether a CI runs all tests before a merge, and write `, told by <role>` or `, no file found` in place of ` in <files>`. A refresh keeps the date while the answer and the files are the same:
-`Tests in CI: all, by <check> in <files> (looked <YYYY-MM-DD>). Here run only the tests a change can reach.` or `Tests in CI: part, <what runs> by <check> in <files> (looked <YYYY-MM-DD>). Run the rest once here before a change is done, unless only text changed that nothing reads.` or `Tests in CI: none in <files> (looked <YYYY-MM-DD>). Run the whole suite once here before a change is done, unless only text changed that nothing reads.`
+In the `commands` block, write the test command and the line on tests in CI as
+[The test command and CI](references/project-facts.md#the-test-command-and-ci) says.
 
 On the line above every other command that only checks, write what it is, as in
 `# lint`, `# format check` or `# type check`: `post-task-review`'s Step 6 runs only
@@ -296,48 +292,9 @@ the commands this section marks as checks and lists the rest as not run. When th
 test suite starts containers or reaches a network or a paid service, ask the user
 whether it is safe to run unattended, and write the answer on the line above it.
 
-**CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
-them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer the kit's
-skill index as a marked `skills-index` block instead, unless that `CLAUDE.md` is the
-same file as `AGENTS.md` (a symlink or a hard link, which Step 0 accepts): then offer
-nothing and say why, since the block would land in `AGENTS.md`, which Codex reads too.
-Print the block, never type it:
-
-```bash
-uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "$(pwd)" --print-skills-index
-```
-
-Take the first case that fits the kept file (a section runs from its heading to the
-next heading of the same or a higher level):
-
-- **It already has a `skills-index` block:** Step 5 refreshes it; offer nothing here.
-- **Its `## Skills` section is the kit's own rendering**, which its first paragraph
-  shows by opening with the printed block's first sentence, *This is a catalog, not an
-  installation record.* Offer the block in its place, but first show each list item
-  there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
-  table in `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
-  Core ships that file whole but prints only itself and the packs that come with it, so a
-  line for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
-  is the kit's and is replaced, not carried), because a project adds its own skills to this
-  section, and `audit-skills` reports a project-local skill missing from it as MAJOR
-  registration drift. Compare names as `audit-skills` reads them (an item's first word,
-  backticks and a leading `/` removed, the part after its last colon), not whole lines:
-  an older kit catalog words a line differently for a skill the kit still ships, and
-  that line is replaced, not carried. Carry the shown items over, unless the user drops
-  one, directly below the block's end marker under a heading of their own,
-  `### Project skills`, written only when an item is carried: there they stay inside the
-  section, before any heading that ends it, and a skill the user invokes does not read
-  as one of the block's hidden internal skills. `audit-skills` reads the section on to
-  the next level-1 or level-2 heading outside a code block, so it still counts them, and
-  Step 5 regenerates only the text between the markers, so it never removes them. Show
-  the replacement and the carried items as one diff.
-- **It has any other `## Skills` section:** show that section beside the block and let
-  the user pick: keep it and write nothing, replace it with the block, or add the block
-  after it. Nothing of theirs is deleted unless they pick replace.
-- **It has no `## Skills` section:** offer to append the block at the end of the file.
-
-Show every write as a diff and make it only on a yes, keeping the file's own line
-endings: the printed block has LF line endings only.
+**CLAUDE.md** and **`.ai/`** need no filling: the scaffold rendered them. For a `CLAUDE.md` that the
+scaffold kept, print the kit's skill index with `scaffold --print-skills-index` and offer it as
+[A `CLAUDE.md` the scaffold kept](references/packs-and-hosts.md#a-claudemd-the-scaffold-kept) says.
 
 ## Step 4 — Write safely
 
