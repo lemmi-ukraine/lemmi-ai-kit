@@ -323,6 +323,7 @@ note = [
     "Local override, 2026-12-27: Step 3 cuts a new branch with git switch -c <branch> --no-track origin/<base>, pushes it by name, and has git config --show-origin push.default read before anyone states what git push alone would do. Re-apply on the next sync.",
     "Local override, 2026-12-30 (unsaved files of others): scripts/pre_switch_backup.py runs before every switch with unsaved files and takes --mine; it prints the repository and branch it looked at, the unsaved files the session did not name (NOT NAMED AS YOURS) and the hook files that no commit holds (RUNS AS A HOOK), writes into the git folder that all worktrees share, never writes the index, and leaves git's pathspec settings out. SKILL.md: the question before another session's file is touched, once for the way there and back; nothing stashed in advance, a file moved aside under its path and put back, `git checkout --no-overwrite-ignore <branch> --`, a look into a stash and a trial merge before it is applied; an append-log entry that both sides changed is asked about. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a sign-in that nobody sees): Step 3 prints its fetch and its push with -c credential.interactive=false, so git fails where it would open a sign-in window and wait; tests/test_printed_commands.py holds the option. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): the printed command that drops the stash has quotes round its revision, which Windows PowerShell needs. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -638,6 +639,7 @@ note = [
     "Local override, 2026-12-30: section 4 gives a command that rewrites the repository's top files one writer in a wave, and tells its example shorter; references/shared-index-protocol.md 12e runs no stash and pop in the folder of a team project. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the subject read back): references/shared-index-protocol.md 12n reads a commit's subject back by its id in a later call and repairs it with git commit --amend --only -F <file>, only while HEAD is still that commit. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the bullet on work that nobody seems to own says which searches reach `.ai/handoffs/` and which rule of AGENTS.md it resembles, and section 12 asks for the yes to a backup commit when the run starts. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): three printed revisions in references/landing-queue.md and references/shared-index-protocol.md have quotes, which Windows PowerShell needs. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -689,6 +691,7 @@ note = [
     "Local override, 2026-12-30 (citations over several repositories): SKILL.md, Step 2.9, reads a document over several repositories in one run with `--tree`, in place of one run for each and a person who joins them, and names `--quotes` and `--links`; the bullet Reading cite-check in references/review-dimensions.md says the same. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md has the review saved before the plan is shown, one file a run for the documents of one spec or initiative folder under a set name and none elsewhere unless the calling skill names a place, takes the document's hash with the copy made before the first fix, sends a person who asks whether a plan is right at all to the new references/premise-attack.md (its description names that request), and tells three cases of Step 3's questions 4, 5 and 6 in a sentence each; references/finding-format.md gains the form of the saved review, and a record line for a document that is not approved; references/review-dimensions.md asks in Dimension 4, report-only, about a number that stands for a place in a list; references/spec-folder.md's example of a review's name carries the run. Re-apply on the next sync.",
     "Local override, 2026-12-30 (switched defaults, lock waits, lowered findings): references/review-dimensions.md asks who takes a switched default or can still set a removed settings key, and what bounds the wait for a table's lock; references/finding-format.md says that a finding a project's rule lowered is in none of the record line's three counts and is listed at the top. SKILL.md unchanged. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): Step 3 points at claim-boundaries.md of post-task-review for a claim that something cannot be, for \"nothing else\" and for a figure with a limit. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -774,6 +777,7 @@ note = [
     "Local override, 2026-12-30 (lessons store and look back): references/full-review.md, Step 8, logs the task's own change of a rule, a skill, a convention file or another AI infrastructure file, and not only the review's. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a sub-agent drafts its lessons): item 6 of SKILL.md and Step 8 of references/full-review.md say that a sub-agent runs no task-learnings and hands its drafts back, whatever its brief says, which replaces the override of 2026-12-29 (a helper's lesson drafts); references/fresh-context-review.md, section 2, has the brief name the project's page of host rules. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/full-review.md puts the reply's status lines, `Needed from you:` first, above the close line, and references/reading-gate-output.md states the two rules on a gate's verdict and on the snapshot of changed files itself, because the seeded AGENTS.md does not hold them. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): references/reading-gate-output.md reads a check by its exit code and the closing summary of its log together, where the entry of this day on the rules file had the log alone, and gains ten rows in section 7 and section 9 on results that are none; the lessons on figures move from references/claim-boundaries.md to the new references/figures-in-a-record.md, with three points more, and claim-boundaries.md gains three on limits, on \"nothing else\" and on \"it cannot\"; references/fixture-design.md gains fifteen additions on what a checker says of its own reach and on scripted edits, whose section 11a now reads bytes as well as writing them; references/fix-rounds.md, references/full-review.md and references/review-checklist.md point at these pages; scripts/review_core.py counts the letter pairs of a wrong encoding in section 4. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -824,6 +828,7 @@ note = [
     "Local override, 2026-12-30 (what a test may replace): row 5 of Step 7 measures a fake by the project's testing rules, with the Python pack's as the example, and by the neighbouring tests where no rule is written. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): six rows of Areas in references/reviewing-test-code.md moved to references/tests-that-can-fail.md in post-task-review, which the page names. Re-apply on the next sync.",
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): row 1 of Step 7 reads a check by its exit code and the closing summary of its log together, in place of the log alone. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1002,6 +1007,7 @@ note = [
     "Local override, 2026-12-30 (quotes by command): SKILL.md, Phase 5, checks the quotes of the draft with Core's `cite-check --quotes --texts` in place of a script of the session's own, asks for a session's id beside each quote, and says that a quote listed with no source is not checked. Re-apply on the next sync.",
     "Local override, 2026-12-30 (lessons store and look back): references/extractor-output-schema.md is at version 17 (the end of an error, a dialog's questions, short notes, the host's own stops, one count for each reset, flowDocs, a private key with one end missing); references/kit-report.md gives each item an outcome line and sends none twice; references/report-template.md names the clients that no longer send one stale-edit error; SKILL.md writes a cut digest again with a larger cap; references/run-design.md no longer calls a note a bare length; scripts/check_report.py names the checks that ran and calls no report complete. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the question whether the run may commit its three files falls away where a line under Project rules lets a closing session commit its records. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): Phase 1 lists the transcripts by their last write before it takes the default window. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1166,6 +1172,7 @@ note = [
     "Local override, 2026-12-27: Step 3 also asks backwards whether a layer builds without the ones above it (git grep each member a task removes or renames, keep the tasks that rewrite its readers in that layer, give each layer a compile gate that reaches them) and bases shared work on the stack's merge base with trunk when git merge-tree shows a conflict; Step 4 tries the other open pull requests once the branches exist and keeps files they share with the plan in top layers; the secrets rule no longer logs in with a pasted credential but asks the operator once to revoke it and run gh auth login themselves; a stack merge asks for a class of push. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): a repository of plans and records whose branch a project rule names needs no topology. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (what a claim and a check prove): the cross-cutting rule on a gate's verdict asks for the exit code and the closing summary of the log together, in place of the log alone. Re-apply on the next sync.",
 ]
 
 [[skills]]
