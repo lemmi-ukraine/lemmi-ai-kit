@@ -349,6 +349,10 @@ Each learnings category requires different verification approaches during the Ac
 - Read `pyproject.toml` for the SDK version (e.g., `openai` package version)
 - If the quirk is version-specific, check if we've upgraded past it
 - If the quirk describes API behavior, assume CURRENT unless SDK major version changed
+- A claim about a tool, a service or a client from outside, a refusal included, keeps a mark in its
+  home: `check at the next use: <what to try>`, with the version it was seen on. `Scope: until:next use`
+  asks for that mark and is no expired scope: archive the entry only when a try shows that it no
+  longer holds
 
 ### Performance Insights
 **Verify by:** confirming the optimization is still in place.
@@ -961,7 +965,8 @@ only a post-promotion symbol sweep caught it.
 **A refusal by the client is a claim about tool behavior too, and it goes with the client's version.**
 Never promote "the harness refuses X" into a rule, and before any text says so, try the call on the
 build in use: 15 long sleeps had been refused, yet later that month all 41 of one window ran, and a later
-build took a file name that an earlier one had refused 3 times out of 3.
+build took a file name that an earlier one had refused 3 times out of 3. Its mark is in
+[§ External Service Quirks](#external-service-quirks).
 
 **An empty search proves an absence only for the files it read.** The Grep tool (ripgrep) leaves out
 what `.gitignore` and `.ignore` files list, and an explicit `glob` overrides them only for the paths it

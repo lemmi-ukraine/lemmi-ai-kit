@@ -296,28 +296,22 @@ classifier, at the moment of discovery:
   **Memory rule:** a project lesson goes to the learnings store, never to your private memory alone:
   memory stays on one operator's machine, where no drain reads it and no teammate's session sees
   it. `Home: memory` is only for a pointer or an operator's preference, never a project lesson.
-- `Enforce-via:` — name a mechanical seam (`lint`/`test`/`template`/`script`) whenever one exists;
-  `prose` is the honest default, not the reflex.
+- `Enforce-via:` — a machine's check comes before any text: look whether the project's linter, type
+  check or a test can catch it. Write `lint`, `test`, `template` or `script`, with the rule and the
+  file; `prose` is for what none of them can hold.
 - `Verify-at:` — one live path/symbol anchoring the claim (write the CURRENT branch's name for it).
 - `Scope:` — `durable` unless the finding is tied to a branch, freeze, or in-flight refactor —
-  then say which (`branch:<name>` / `until:<event>`).
+  then say which (`branch:<name>` / `until:<event>`). What a tool, service or client from outside
+  did is never `durable`: `until:next use`, with the version you saw and, in Impact, what to try then.
 
 These are hints for the consolidator's gate, not decisions — when unsure, leave a field out
 rather than guessing.
 
 #### Extract by COST, not by how interesting it was
 
-Extraction is driven by narrative salience, and that systematically inverts its value. Measured
-across one 303-session window, joining each observed error class against the entries written about
-it:
-
-| Error class | occurrences | entries written | ratio |
-|---|---:|---:|---|
-| a shell-prefix rule the guard denies | 359 | 2 | 180 : 1 |
-| a second prefix rule, same guard | 92 | **0** | **UNCAPTURED** |
-| stale-read edit | 50 | 3 | 17 : 1 |
-| dispatch collided with live peer work | 15 | **0** | **UNCAPTURED** |
-| unprobed self-written checker | 4 | **26** | **0.15 : 1** |
+Extraction is driven by narrative salience, and that systematically inverts its value. One
+303-session window, each error class beside the entries written about it
+([the table](references/learnings-format.md#errors-beside-the-entries-they-got)):
 
 **The two most frequent failures produced 2 and 0 entries; the rarest produced 26.** The cause is
 that a confidently-wrong instrument is a *story* — surprising, diagnosable, worth writing up — while
@@ -458,6 +452,7 @@ If a finding reveals a gap in existing project rules:
 
 | What Changed | Where to Update | How |
 |-------------|-----------------|-----|
+| Something a linter, a type check or a test can catch | That check, before any row below | Switch it on where your task may; else name it in the entry |
 | New anti-pattern discovered | `AGENTS.md` "Do not" section | Append a new bullet |
 | Convention ambiguity resolved | Relevant project rule files (`.claude/skills/`, AGENTS.md, or equivalent) | Add clarification |
 | Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an entry in your Step 5 file, and the next drain proposes it to the kit) | Extend instructions |

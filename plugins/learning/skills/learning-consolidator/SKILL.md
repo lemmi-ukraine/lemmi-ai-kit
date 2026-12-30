@@ -165,8 +165,8 @@ still exist and behave as described?
 
 Use the entry's routing fields when present: `Verify-at:` names the anchor to grep first;
 a `Scope: branch:<x>` / `Scope: until:<event>` whose boundary has passed makes the entry an
-ARCHIVE candidate (expired) without further analysis — confirm the boundary passed, don't
-re-litigate the content.
+ARCHIVE candidate (expired) without further analysis: confirm that it passed, no more.
+`until:next use` never passes by itself, only by a try.
 
 Parked patterns rot mechanism-first, and a grep alone does not prove one is still true -- see
 [references/consolidation-actions.md](references/consolidation-actions.md) § Verifying Parked Patterns.
