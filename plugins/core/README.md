@@ -50,7 +50,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -147,7 +147,7 @@ optional:
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
 | `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
 | `deny_stored_login` | Also refuse a command that puts a stored sign-in out (see [Three options on commands](#three-options-on-commands)). | `false` |
-| `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern. | `false` |
+| `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern, and `python -` with nothing to read. | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
 | `deny_piped_check` | A list of the project's build, test and publish commands, such as `["uv run pytest"]`: also refuse one of them piped into a filter. | none |
 
@@ -224,7 +224,9 @@ argument, a commit message, a comment, a heredoc that no interpreter reads.
 - **An inline script.** Refused: `python -c`, `node -e`, `bash -c`, `powershell -Command` and a heredoc
   or here-string that such an interpreter runs, once the script holds a quote, a backslash or a pattern
   (`.*`, `.+`, `[^`, `(?`), also where the shell would have passed it on whole. Put it in a file and
-  run that, in PowerShell with `-File`. `perl`, `awk` and `sed` are not judged.
+  run that, in PowerShell with `-File`. `perl`, `awk` and `sed` are not judged. Refused too, with a text
+  of its own: `python -` where no pipe, no file and no heredoc with a text stands, for it hangs until the
+  call is cut off or ends with 0 and has run nothing.
 - **A piped check.** Refused: a listed command whose output goes into `tail`, `head`, `grep`, `tee`,
   `Select-Object` or another command that passes text on or chooses lines, options between its words or
   not. Write `<command> > <file> 2>&1; rc=$?` and look into the file. A call that names `pipefail`, or in
