@@ -112,14 +112,22 @@ def _without_note(
 ) -> subprocess.CompletedProcess[str]:
     """A call without `--finished` prints one line more, `Not checked: …`, above what it printed
     before. It is checked here, whole, and taken off, so that every test
-    still compares the rest byte for byte; nothing is printed with exit 2, and so nothing is taken."""
+    still compares the rest byte for byte; nothing is printed with exit 2, and so nothing is taken.
+    With `--finished` the one line `Faults: …` is taken off the same way: its cases stand in
+    test_close_state_faults.py."""
     done.stdout = _without_note_text(done.stdout, flags)
     return done
 
 
 def _without_note_text(stdout: str, flags: tuple[str, ...] | list[str]) -> str:
     """`_without_note` for output read some other way."""
-    if "--finished" in flags or not stdout:
+    if "--finished" in flags and stdout:
+        lines = stdout.splitlines(keepends=True)
+        faults = [line for line in lines if line.startswith("Faults: ")]
+        assert len(faults) == 1, stdout
+        lines.remove(faults[0])
+        return "".join(lines)
+    if not stdout:
         return stdout
     assert stdout.startswith(_NOT_CHECKED), stdout
     return stdout.removeprefix(_NOT_CHECKED)

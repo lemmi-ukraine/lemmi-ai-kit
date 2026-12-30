@@ -87,7 +87,7 @@ Rules:
   on the settings class) both in the layer that owns it and in the lowest one that deploys it: a flag missing at two layers
   came in with the deploy files one layer up, and a verdict that named no ref nearly added a needless validator.
 - **A comment you cannot reproduce is `OPERATOR-DECISION`, not `INVALID`.** Report UNKNOWN and name
-  what would settle it.
+  what would settle it. A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault: a thread answered with a promise, or marked `OUT-OF-SCOPE` though the change brought it, is still open.
 - **Fix by CLASS, not by instance.** A reviewer names the instance they happened to see; the defect
   usually has siblings. Before closing a `VALID`, grep the *category* across the tracked tree and
   fix every hit — or say explicitly which ones you left and why. A redaction verified against its
@@ -421,7 +421,7 @@ gh api graphql -f query='mutation($t:ID!){ resolveReviewThread(input:{threadId:$
 |---|---|
 | `VALID`, fixed and replied | Yes |
 | `INVALID`, replied with the evidence | **No** — resolving your own disagreement removes the reviewer's ability to push back. Leave it for them |
-| `OUT-OF-SCOPE`, tracked elsewhere and replied | Yes |
+| `OUT-OF-SCOPE`, tracked elsewhere and replied | Yes for older code's fault; one of this change stays open |
 | `OPERATOR-DECISION` | No — it is not settled |
 | `STALE-ANCHOR` | No — re-verdict first |
 

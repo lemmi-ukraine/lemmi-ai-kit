@@ -56,7 +56,7 @@ invisible to anyone working from it.
 - [ ] "Is this the simplest solution that works?"
 
 ### Step 5: Fixes
-- [ ] All identified issues fixed or explicitly justified
+- [ ] Every identified issue ended or named as open, on the change's list ([open-faults.md](open-faults.md)). A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault
 - [ ] Each fix has clear reasoning documented
 
 ### Step 6: Linting
@@ -119,6 +119,7 @@ were modified). Checks 1 to 3 are in full-review.md and cover a feature removed 
 - [ ] `pushed` in the `close_state.py` line was taken only from a run in the checkout whose HEAD is the task's tip, with the branch named beside it, and the lesson count from where the lessons were written. In a clone of a local checkout `pushed` speaks of that checkout: `origin`'s address was read (masked, because an address can hold a token), and the server asked with `git ls-remote --heads <server URL> <branch>`
 - [ ] A task that changed several repositories (a team project and its services) printed one line over all of them, each repository its own group: `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --repo "<absolute team project folder>" --paths <its task paths> [--base <commit before the work>] --repo "<absolute service folder>" --paths <its task paths> [--base <commit before the work>] --finished [--running "<what still runs>"] [--scratch "<your scratch folder>"]`, `--finished` at the task's own close only, never at a stop before it. Each `--paths` takes plain file or folder names, no patterns, relative to the `--repo` before it, and none stands before the first `--repo` (exit 2). The line names each repository by its folder name, or by its path from the working folder where two share a name; no fetch runs, so each push note reads `(cached, not fetched)`; a repository git cannot read is `state unknown` and makes the line `no`; the lesson count is the store of the working folder's kit project
 - [ ] A `Reader:` line of the `--finished` close was acted on, also where a `Size:` line asked for this full review: the reader's verdict, or a person's waiver, stands in the report beside the line
+- [ ] The `Faults:` line of the `--finished` close was acted on: with `no list`, the list was drawn ([open-faults.md](open-faults.md)) and the command run again; each open row stands in the report
 - [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it
 - [ ] A coordinator ran this review as the last step of its per-task loop, after the commit; a review deferred to a phase's end is named in the progress note with the events it covers
 - [ ] A page the operator decides from got a claim check at the coordinator's close: for each claim a command that could show it false, one planted false claim, every number a peer sent recounted, and each count behind a recommendation made to cover everything the recommendation names. Eleven builds had passed their reviews while the page and its hand-off note held six errors, two of them Major

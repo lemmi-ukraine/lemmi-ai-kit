@@ -190,6 +190,9 @@ the three commands above are the minimum.
    WAS the result, and was nearly missed because the reply was read against the question list instead of read
    whole. Read a delegated answer for what it volunteers, not only for what you asked.
 5. **Document Findings and Implement Fixes** — Fix each issue found with clear reasoning.
+   A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault.
+   What an earlier reader, test or walk wrote down counts too, also what was set aside as small or old: draw the change's list by
+   [open-faults.md](open-faults.md), and name each open row in the report.
    **The fix pass is not safer than the original work, and the review that produced the fixes does
    not certify them.** Measured three times independently: a stacked-PR research round where *each*
    verification pass found defects introduced by the previous pass's fixes (2026-08-04); a prompt

@@ -41,7 +41,8 @@ A batch is the patches one piece of work delivers together. Check and close it i
    alone, with no coordinator, needs one for its fix rounds only): print
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
    batch's one cold read is not one), have a commit that lacks one read first, and freeze only on a clean
-   return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
+   return: one that leaves open no Blocker or Major the operator has not ruled on. What it leaves open below that goes on the
+   change's list ([open-faults.md](open-faults.md)). A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault. A commit that only
    fixes the Minors of such a return needs no further reader, in a large patch and for an agent that
    built its own change too: check each claim it changed again by command, and write that beside the
    commit. When the reader of a patch's second or a later fix round still finds a Major or worse, stop:
@@ -210,7 +211,9 @@ session picks for itself becomes the default.
    file and every file that `--paths` names. A task file or hand-off that git ignores and that is written
    after the pass makes the pass old when `--paths` names it: leave it out of `--paths`, or set its status
    before the reader. Any `Reader:` line but a pass or a waiver makes the last line
-   `no`, and a task with a `spec.md` gets neither line. Name a file the task deleted or moved away even
+   `no`, and a task with a `spec.md` gets neither line. Every finished task gets a line `Faults: …`: whether
+   the change's list of open faults exists, and what stands open on it ([open-faults.md](open-faults.md)); it
+   changes the last line only in a project that chose so. Name a file the task deleted or moved away even
    once its removal is committed: with `--finished` a name that the commit the size is measured from
    holds is taken. Inside a named folder only the files that differ are aged: name a file there that
    went back to its base after the report itself; a new file added and deleted again after the report is
