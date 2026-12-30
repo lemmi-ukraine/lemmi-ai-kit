@@ -193,7 +193,8 @@ result. Four corollaries:
 
 ## 7. Concrete command traps — each one ran, exited 0, and answered a different question
 
-Measured instances. Every row below produced a confident wrong answer that drove a decision. What the shells of
+Measured instances. Every row below produced a confident wrong answer, most of them one that drove a decision,
+a few when the command was tried on purpose for this table. What the shells of
 a Windows computer do besides stands in `references/windows-host-traps.md` of the `agent-delegate`
 skill (Orchestration pack).
 
@@ -220,6 +221,11 @@ skill (Orchestration pack).
 | `gh pr list --json number --jq length` | the number of open pull requests | it stops at **30** and says nothing: it read 30 while 41 were open. Pass a bound above any likely count (`--limit 1000`) wherever you count or list them, and print the lowest and highest number beside the count |
 | `git rev-parse --verify "<short>^{commit}"` as the check before `git tag --contains <short>` or `git branch --contains <short>` | the second command reads the same commit | `^{commit}` picks the commit among the objects that share a short id, and the second command refuses the bare id: it exits 129 with nothing on stdout, which reads as "no tag holds it". Give every git command that takes a cited commit `<id>^{commit}`, or the full id the first one printed, and read each command's own exit code. Test such a path with a built collision: hash blob bodies until the first 4 digits match, then write that one with `git hash-object -w --stdin` |
 | `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?; echo "exit $rc"` in one call: without the `echo` the call itself ends with 0 and prints nothing. In a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
+| `grep -c '^FAILED' run.log`, or a search for the closing line, in a log written with colours | the failed tests | colour codes stand at the line's start and between its words, so both searches printed 0 beside exit 1 and one failed test. Switch the runner's colours off for a log (`pytest --color=no`) |
+| a report option (`node --test --test-reporter=junit --test-reporter-destination=out.xml`) | the report comes on top of the usual output | it takes its place: with a failed test the screen stayed empty, and behind `\| tail -3` the exit code was 0. Name the usual reporter beside it (`--test-reporter=spec --test-reporter-destination=stdout`), and read a command's help before the first use of an option |
+| `command not found` (exit 127) | the tool is not installed | it is not on this shell's path: `pytest` was not found where `python -m pytest --version` of the project's environment answered. Look behind the project's runner and in the install folder first |
+| a second start of a service that runs already | the new code answers | both may run: on Windows a second Python web server took the same port without an error, and the first one answered three requests of three with the old page. Read which processes listen on the port and since when, or ask for something that only the new code can answer |
+| an edit tool, a phrase at a line's end replaced by nothing | the phrase goes | the line break went with it, the next line was joined on, and the tool reported success. Replace the phrase together with the words before it, by those words |
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |
 | `ls <path> 2>&1 \| grep <pat>` in a DoD | proves presence | the *error text* contains the path, so absence reports as success |
@@ -253,6 +259,16 @@ findings of their own. So "the suite is green" and "the gate is clean" could not
 > two tips, match those ids, or the finding texts once you strip line numbers, ages and commit ids;
 > report `pre-existing: N, new: M`. The criterion a change can meet is: no finding that its base did not
 > show.
+
+---
+
+## 9. A result can be none
+
+- **A check that is red within seconds, with no step and no log, was probably never started:** the host
+  refused it, or the workflow file itself is broken. Read the annotations, and when the change touches the
+  workflow file, take it for a failure until they say otherwise. Else report it as "not run", and run the
+  same job here, on the base as well. In one project the code host refused every job for a while, and twelve
+  or more pull requests were merged meanwhile.
 
 ---
 
