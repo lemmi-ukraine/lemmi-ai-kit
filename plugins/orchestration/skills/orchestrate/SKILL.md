@@ -237,8 +237,8 @@ keep for yourself — before dispatching (run the plan-critic self-review first,
 Put coupled, load-bearing work on a single worker and fan out only bounded, independent work.
 **Deliver first what the operator is waiting on:** polishing, a second reading and later-run work come
 after it, listed in a single line as still open (in 4 sessions, 6 waits sat behind work that left the
-result unchanged). A result they have looked at and want is put in place without delay, its known faults
-in one line, and fixed there; withhold it only for a fault that would harm whoever uses it, and then say so, with the minutes the fix needs and any quicker check.
+result unchanged). Once they have looked at a result and asked for it, put it in place without delay, its
+known faults in one line, and fix it there; withhold it only if using it would do damage, and then say so, with the minutes the fix needs and any quicker check.
 
 **First, is this an initiative rather than a task?** If the work has more than one deliverable, AND
 will outlive this session, AND has an operator gate before it is done — **stop and run

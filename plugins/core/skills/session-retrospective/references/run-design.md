@@ -26,9 +26,9 @@ after about 10.2M tokens.
   and keep the total under the starting value in `orchestrate`'s `references/limit-recovery.md`,
   which is a starting value and not a safe cap (a 6-agent wave of about 1.27 M tokens also died
   that window; one window is shared with every live session on the account). With wave one, day or
-  night, schedule one wake-up some minutes past five hours from the session's first call after the latest
-  reset; put it in the checkpoint, remove it at the close: once stopped, a session sets nothing, and the
-  run sits until a person types. Each one covers one stop, and a printed reset
+  night, schedule a wake-up that fires once, some minutes past five hours from the session's first call
+  after the latest reset; put it in the checkpoint, remove it at the close: once stopped, a session sets
+  nothing, and the run sits until a person types. Each one covers one stop, and a printed reset
   goes first (the same file, "Set a wake-up with the first wave"). In a project whose rules say the
   usage window is not a gate, the width comes from the project's own wave rule. Either way the
   report states which rule sized each wave, with the usage reading and its age, or that there was

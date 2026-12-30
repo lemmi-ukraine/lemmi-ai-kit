@@ -38,9 +38,9 @@ method on a class a flow document describes, grep the document for the class nam
 or number word near it, re-run each derivation the claim quotes (the same walk or count that
 produced it), and correct the claim in the same change.
 
-**A verdict change leaves false sentences that no table holds.** After one, grep all of the text for the
-earlier verdict word, for `only` and `used once`, and for the former distribution, then reread each step
-text that a "re-verified" note covers. One edit cut the findings on a dead name from 20 to 0, yet a
+**A verdict change leaves false sentences that no table holds.** After one, grep the entire document for
+the earlier verdict word, for `only` and `used once`, and for the former distribution, then reread each
+step text that a "re-verified" note covers. One edit cut the findings on a dead name from 20 to 0, yet a
 sentence on provenance ("the document's only UNKNOWN"), a count ("is used once") and a step already
 wrong before the edit all survived.
 

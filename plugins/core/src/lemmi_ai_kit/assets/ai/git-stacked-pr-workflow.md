@@ -384,8 +384,8 @@ nothing about either. Compose the exact combination the operator will release.
 **When a fix and a feature conflict, look in the feature's tests for the value or behaviour the fix
 removes, and only then pick a side.** They may assert just that (in one run that held for both
 conflicting fixes); if the feature's side wins, those tests stay green and the fix is gone. Invert those
-rows within that merge. Build it at the top of the feature stack and point the fix's PR at it,
-so that no head a reviewer has seen moves. Only the pair's merge commit then stays unreviewed, and a
+rows within that merge. Build it at the top of the feature stack and give the fix's PR that top as its
+base, so that no head a reviewer has seen moves. Only the pair's merge commit then stays unreviewed, and a
 `merge-tree` run that reports no conflict says nothing about it: tell the reviewer, inspect it with
 `git show --remerge-diff --format= <merge>`, and run lint, the type check and the tests on it.
 
@@ -406,9 +406,9 @@ four things with the operator before the first one:
   is accepted for the bottom-most unmerged PR alone, and `gh stack merge` has none, so N layers
   without approvals are N merges in a row: 6 to 12 minutes each in one run, where each waited for
   the trunk's build. Say so before they choose between that and one approval per layer.
-- **A class of push, not a list of branches:** "fast-forward merge commits, on whatever layer needs them,
-  that settle conflicts born of the merging, each shown by an identical tree; N or so, maybe
-  more". A permission for seven named branches did not cover the eighth, which broke
+- **A class of push, not a list of branches:** "pushes without force, on whatever layer needs them, of
+  merge commits that settle only conflicts the stack's own merging brings up, each shown by an identical
+  tree; N or so, maybe more". A permission for seven named branches did not cover the eighth, which broke
   hours later: the permission check refused the same kind of push, the operator was away, and the
   rest of the stack waited. Dry-run each push and print its tree first; the `dirty` bullet below
   says which tree is right.

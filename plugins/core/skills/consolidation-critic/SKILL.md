@@ -233,9 +233,9 @@ its siblings. Grep the *old* claim, not the new one — the stale copy is what y
 A rule against a practice makes the practice's own instructions the old claim: grep the
 intake buffer, the always-loaded files and the skills for lines that still prescribe it, and check the cause the rule
 states against the commits and briefs the practice came from. A section the batch moves or renames is
-an old claim as well. First search each installed plugin's skills for the section's heading or file,
-since one may read or edit it in place; leave a pointer that serves both, and log the plugin's outdated wording
-as a change the plugin needs (a moved pipeline diagram left two skills naming the old file).
+an old claim as well. First search each installed plugin's skills for the section's heading and also for
+its file name, since one may read or edit it in place; leave a pointer that serves both, and log the plugin's
+outdated wording as a change the plugin needs (a moved pipeline diagram left two skills naming the old file).
 
 Turn each rule the batch promotes on the batch's own output, because promoting a rule primes its
 author to see the pattern in the corpus under review and not in the text just written. A rule that

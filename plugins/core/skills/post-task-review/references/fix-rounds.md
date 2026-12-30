@@ -242,7 +242,7 @@ odd shape before each run lets the run's numbers be used.
 
 An order that nobody can carry out, a word that closes a matter the operator never heard of and a case
 that no rule covers are not false claims, so a claim reader does not see them. A text that sessions
-follow (rules, a skill, a brief) gets a second reader, with a planted claim of its own, who plays such
+follow (rules, a skill, a brief) gets one reader more, with a planted claim of its own, who plays such
 a session. It walks the text on paper through commit, push, a stack, merge,
 release and the time after the merge, runs the quoted read-only commands on real history, and returns
 each place where it would slip as a scenario with a replacement text (observed once: it rated 23 holes

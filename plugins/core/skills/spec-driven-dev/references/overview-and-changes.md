@@ -183,7 +183,7 @@ Agreed cell records the reviewer's answer as an event:
 
 **Refute a row's facts before a person reads it,** because a person approves the words, not any
 check behind them. Before a change row, the answer to a question or a request to approve a change goes
-to them, let a new reader attack its facts (taste aside) and list what it omits, such
+to them, have a fresh reader attack its facts (taste aside) and list what it omits, such
 as a commit no review has read; cite the file or command beside each precedent, lifetime and
 mechanism it rests on; and read the repository that holds an "unknown" before you write the word. In
 one round of six rows and a question, such readers corrected a fact in five of the seven: a
@@ -216,9 +216,9 @@ Each of these left an approved spec saying something false while every checker p
   applying, change the condition table that owns a changed case in the same edit, and rebuild each
   CH row's Updated cell from a grep of `Changed after approval: CH-nn` across the documents, not from
   the apply's list.
-- **When a row alters a rule, a default or a term's meaning,** sweep the whole spec folder before you
-  write the markers, not only the documents the decision names: for the symbol and the term itself,
-  for every old wording (tasks and test cases put design text in words of their own), and for each
+- **When a row alters a rule, a default, or the name or meaning of a term,** sweep the whole spec folder
+  before you write the markers, not only the documents the decision names: for the symbol and the term
+  itself, for every old wording (tasks and test cases put design text in words of their own), and for each
   requirement that speaks of all, both or any of the term (In Scope lines, ACs, NFRs). The row's Updated cell
   lists each marked document, and each such requirement as revisited or as unchanged with the reason:
   a document named for one passage hides its others. Walk a new trigger to its end state on success,

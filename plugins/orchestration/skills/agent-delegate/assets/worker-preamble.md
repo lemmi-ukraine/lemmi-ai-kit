@@ -78,8 +78,9 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   the count in the last field, after the tree and the path: read the last field. A hash of a
   whole-tree `git diff` moves when a peer edits another file: hash `git diff -- <your paths>`
   instead. An IDE's diagnostics tool may read open files only, so its empty list is no type check
-  (it came back empty for a planted type error): plant an error it has to report, then confirm by hash
-  that the file is restored; otherwise report the type check UNKNOWN with the command that decides it.
+  (it came back empty for a planted type error): plant an error and watch the tool report it, then
+  confirm by hash that the file is restored; if the tool stays silent, or you cannot try, call the type
+  check UNKNOWN and name the command that decides it.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.

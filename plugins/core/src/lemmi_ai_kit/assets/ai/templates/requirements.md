@@ -246,7 +246,7 @@ Feature: {Feature title — one capability area}
 - Prior art: {past specs, reports and tools that took on this question, each with its definitions, whether anyone measured its effect, and the definition this work takes over or drops | "none found: searched {where}"}
 - {External service dependency and version/contract assumptions}
 - {Known technical constraint that limits implementation choices}
-- Data change rollback: {"none, fix forward" (the default when the user trusts the change) | "prepared, at a price the user accepted" | "N/A"}
+- Rollback for changed data: {"none, fix forward" (the default when the user trusts the change) | "prepared, at a price the user accepted" | "N/A"}
 
 <!-- A prepared data rollback costs a migration, a runbook section, a rehearsal at production size, its
      limits in writing and a review of all that. Before a requirement demands one, name this price and ask

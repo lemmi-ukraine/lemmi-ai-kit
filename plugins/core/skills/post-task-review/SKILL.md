@@ -401,9 +401,9 @@ Present the review results using this structure. Fill in section 0 last and keep
 - **Section 0 exists, and comes first, because prose did not work.** Four surfaces were told on one
   day that this review is mandatory, and the operator's rate of *demanding* it did not move — 27
   sessions before, 27 after. In a later window, with the inventory ninth and the close line last, people
-  still typed requests for the review, the lessons or the close 29 times, across 23 of 92 sessions. Where a
-  workflow skill governs the task, take that skill's own list of steps for both progress and close, and
-  hold each step to its record before you call the task finished. Three rules keep it honest:
+  still typed requests for the review, the lessons or the close 29 times, across 23 of 92 sessions. When a
+  task runs under a workflow skill, report both progress and close by that skill's own list of steps, and
+  hold each step to its record before calling the task finished. Three rules keep it honest:
   **a "no" row with a reason is a valid result** and far better than a missing table; **"attempted,
   could not run" is its own state** — an environmental failure is neither a pass nor an open
   finding, so record it as blocked with the error, never silently omit the row; and **an informal

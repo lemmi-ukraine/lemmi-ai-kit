@@ -327,9 +327,9 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   its name, its docstring or the design says. One plan relied on an earlier run's two checkers to
   prove a contract on every new file, and three author passes and a fresh reader let it stand, though
   one compared with a fixed list of ten statements and the other ran one fixed set of statements over
-  four tables it seeds itself, so neither could take the new shape. Before a plan relies on one, grep
-  those constants and try it on a file in the new shape; list any shape it cannot handle. An exact count
-  on a list that each wave extends needs a list for each wave. Read a query that an
+  four tables it seeds itself, so neither could take the new shape. A plan may rely on one only after a grep
+  of its constants, plus either one trial on a file in the new shape or a list of any shape it cannot handle.
+  An exact count on a list that each wave extends needs a list for each wave. Read a query that an
   exploring agent proposed against the approved definitions and limits before a design names it: of 28
   named unrun, one paired records by a rule of its own, one held another threshold and two broke the
   approved query limits. State the rule once in the design, list what the query lacks as additions,

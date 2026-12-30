@@ -277,7 +277,7 @@ that has a reviewer check it against the code, and cite that document in the cas
 Put to the owner, as one list, only what code cannot decide: a unit, a cut-off moment, a window, a
 denominator. In one plan with 22 ungrounded cases, five readings came from the code this way, and two
 readers recomputed one case's six seeds from the cited function. Give each seed one reason for its
-result: one of the six blurred which half it tested, so a mutant dropping a half can pass.
+result: one of the six blurred which half of that rule it was testing, so a mutant dropping a half can pass.
 
 ### Can this case pass without proving anything?
 
