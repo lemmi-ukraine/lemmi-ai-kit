@@ -92,17 +92,9 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 - Periodically (~weekly) run `/lemmi-ai-kit-learning:learning-consolidator` (plugin `lemmi-ai-kit-learning@lemmi`) to drain accumulated intake entries into rules, skills, READMEs, and comments, then remove the promoted source entries.
 - See the `task-learnings` skill for the full extraction process.
 
-### Product brief (pre-planning)
-Uses: product-brief (task)
-- For new product ideas that need shaping before implementation, run `/lemmi-ai-kit-planning:product-brief` first.
-- The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
-- Hand off to `/lemmi-ai-kit-planning:spec-driven-dev` when the brief is approved and the team is ready to implement.
-
-### Reviews of requirements, test cases and a release
-- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-qa:requirements-review`; it writes a report and copy-ready questions.
-- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-qa:test-case-review`; it writes a report and copy-ready text, and changes no case.
-- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-qa:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
-- Each stops so a person decides every finding, or every follow-up and the release; each writes to `.specs/{name}/reviews/` and posts nothing.
+### Before a spec, and before a release
+- A product idea that needs shaping: `/lemmi-ai-kit-planning:product-brief`. Requirements others wrote, before design or test design: `/lemmi-ai-kit-qa:requirements-review`. Test cases someone wrote, before they are reused or judged complete: `/lemmi-ai-kit-qa:test-case-review`. A release candidate: `/lemmi-ai-kit-qa:release-readiness`.
+- Each stops for a person's decision and posts nothing.
 
 ### Team tasks and docs
 - Only in a team project (a repository with a team map): change a task's status with `/lemmi-ai-kit-team:team-progress`, and a doc about several services with `/lemmi-ai-kit-team:team-docs`. Each change is one pull request, opened only after a yes to the table that shows it. Never edit `PROGRESS.md` by hand.
