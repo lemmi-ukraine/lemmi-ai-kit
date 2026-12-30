@@ -103,7 +103,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
-  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
+  `git clone -c core.longpaths=true -- <url> <folder>` for each missing one whose values pass the
+  checks, and says
   whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
   the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the
   files a first commit would hold (on a later push with `--branch` it only counts them) and
@@ -969,7 +970,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "then lists each service of the team map as present, present in a folder of another "
             "name, present with another remote, "
             "present without its files, present but not a repository, missing, refused or with no clone URL, and prints "
-            "git clone -- <url> <folder> for each missing service whose values pass the checks. "
+            "git clone -c core.longpaths=true -- <url> <folder> for each missing service whose "
+            "values pass the checks. "
             "preflight lists the files a first commit of the team project would hold (on a later "
             "push with --branch it only counts them) and refuses a file under a service folder (one "
             "the map names, or a repository at any depth that the .gitmodules git tracks does not "

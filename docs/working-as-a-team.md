@@ -269,8 +269,8 @@ folder: keep that part. On your yes the agent clones the team project, compares 
 release, and lists each service as present, present in a folder of another name, present with another
 remote, present without its files, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
-`git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
-never cloned. A folder already there is left as it is.
+`git clone -c core.longpaths=true -- <url> <folder>`, whose setting lets git on Windows write long file
+names. A clone URL or a folder name that fails the kit's checks is refused, never cloned. A folder already there is left as it is.
 
 - **Parent layout.** The team project is cloned into your team folder, then the services inside it.
 - **Specs layout.** The specs repository is cloned into its subfolder of the team folder, then the
@@ -283,8 +283,8 @@ never cloned. A folder already there is left as it is.
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
 
-**A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
-checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
+**A clone can stop half-way,** with `Clone succeeded, but checkout failed`, as one that somebody made without
+that setting does on Windows (`Filename too long`): the folder is there, some or all of its files are not. The check names such a service, or
 the team project itself, as present without its files, and prints the commands that finish it. They change
 no file that is there; the last one, `git status`, shows whether a file was cut off, and the line says what
 to do then.

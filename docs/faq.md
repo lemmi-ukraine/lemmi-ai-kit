@@ -636,7 +636,8 @@ The lead publishes it, shares it, and each member joins, all through their agent
 - **Join.** A member asks their agent to use lemmi-ai-kit's kit-setup to join the team project
   at its address. The agent clones it, then the kit's `team-project status` command checks the
   member's kit release against the team's, lists each service as present or missing, and prints a
-  `git clone -- <url> <folder>` line for each missing one. On the member's yes, the agent
+  `git clone -c core.longpaths=true -- <url> <folder>` line for each missing one; the setting is
+  for the long file names that git on Windows refuses without it. On the member's yes, the agent
   clones those.
 
 Each of these steps runs only after a yes to a table that names the action and its target.

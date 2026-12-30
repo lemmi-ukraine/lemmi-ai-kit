@@ -16173,7 +16173,8 @@ def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_l
     status = team_project_run(capsys, "status", root)
     assert status.code == 1, status.out
     assert ("orders: missing" in status.lines) is not lead_list, status.out
-    assert (f"git clone -- {address} orders" in status.lines) is not lead_list
+    clone = f"git clone -c core.longpaths=true -- {address} orders"
+    assert (clone in status.lines) is not lead_list
     assert f"team block: not current in {root / 'CLAUDE.md'}" in status.out, status.out
 
 

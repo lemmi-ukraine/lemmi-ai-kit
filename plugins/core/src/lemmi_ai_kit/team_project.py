@@ -10,7 +10,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   `present, without its files` (a clone that git did not finish: `_unfinished`; the team
   project's own clone gets a line of its own),
   `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
-  missing service it prints the clone command `git clone -- <url> <folder>`, built only after
+  missing service it prints the clone command `git clone <setting> -- <url> <folder>`, whose
+  setting (`LONG_PATHS`) lets git on Windows write a long path, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
   repository, by whatever scheme or user (`_one_repository`), and a folder in a `present, ...`
@@ -233,6 +234,11 @@ COMPOSE_FIRST = (
     "first look there for a Compose file that sets no project name, because its data volume "
     "hangs on the old folder name (the steps: moving-a-repository.md of kit-setup)"
 )
+
+# git's setting for a path of more than 259 characters, which Windows refuses without it. After
+# `clone` it goes into the new clone's own settings, so every later command there has it too. Other
+# systems take it and do nothing with it.
+LONG_PATHS = "-c core.longpaths=true"
 
 # Where the kit is published, and the marketplace name its packs install from.
 KIT_REPOSITORY = "lemmi-ukraine/lemmi-ai-kit"
@@ -614,7 +620,7 @@ def _folder_refusal(folder: str, taken: Collection[str]) -> str | None:
 
 
 def check_clone_value(url: str, folder: str, taken: Collection[str]) -> str | None:
-    """Why the pair must not reach a printed `git clone -- <url> <folder>`, or None when both
+    """Why the pair must not reach a printed `git clone ... -- <url> <folder>`, or None when both
     pass. Every clone command the kit prints is built only after this returned None.
 
     The URL takes one of three forms, `https://host[:port]/path`, `ssh://[user@]host[:port]/path`
@@ -1416,7 +1422,8 @@ def judge_service(
         return Service(
             name, ServiceState.NO_CLONE_URL, "ask the team lead to fill its Clone URL"
         )
-    return Service(name, ServiceState.MISSING, command=f"git clone -- {url} {name}")
+    command = f"git clone {LONG_PATHS} -- {url} {name}"
+    return Service(name, ServiceState.MISSING, command=command)
 
 
 def _named(entry: str) -> str:

@@ -242,6 +242,11 @@ def snapshot(folder: Path) -> dict[str, bytes | None]:
     }
 
 
+# A printed clone command up to its two values: with git's setting for a long path, which other
+# systems than Windows take and do not use.
+CLONE = ("git", "clone", "-c", "core.longpaths=true", "--")
+
+
 def clone_commands(run: Run) -> list[list[str]]:
     return [shlex.split(line) for line in run.lines if line.startswith("git clone ")]
 
@@ -344,7 +349,7 @@ def test_status_lists_a_present_service_and_a_missing_one_with_its_command(
     assert run.code == 1, run.out
     assert "orders: present" in run.lines
     assert "billing: missing" in run.lines
-    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]]
+    assert clone_commands(run) == [[*CLONE, url("billing"), "billing"]]
 
 
 def test_a_folder_with_another_remote_is_reported_and_left_alone(
@@ -382,9 +387,7 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     git(outside, "worktree", "add", "-q", "-b", "beside", str(project / "a-worktree"))
     control = cli(capsys, "status", project)
     assert "billing: missing" in control.lines, control.out
-    assert clone_commands(control) == [
-        ["git", "clone", "--", url("billing"), "billing"]
-    ]
+    assert clone_commands(control) == [[*CLONE, url("billing"), "billing"]]
     held = repository(
         project / "billing-work", "git@example.test:team/billing.git", True
     )
@@ -2962,7 +2965,7 @@ def network_git_words(source: str) -> tuple[list[tuple[int, str]], int]:
     starts were read: a string constant that is one such word, or such a word inside a string
     constant among the arguments of a call that starts a program or of `_git`, where the words of
     `NETWORK_REMOTE` count too when `remote` is among them. A printed command
-    line, the clone plan's `git clone -- <url> <folder>`, is text in an f-string outside any
+    line, the clone plan's `git clone ... -- <url> <folder>`, is text in an f-string outside any
     such call, and is not read."""
     found: set[tuple[int, str]] = set()
     starts = 0
@@ -2989,7 +2992,8 @@ def test_the_module_runs_no_network_git_command_and_the_scan_catches_a_planted_f
     """team-project-collaboration#TC-157 and team-progress-and-docs#TC-130"""
     package = Path(lemmi_ai_kit.__file__).parent
     sources = {name: (package / name).read_text(encoding="utf-8") for name in SCANNED}
-    assert "git clone -- " in sources["team_project.py"], (
+    printed = "git clone {LONG_PATHS} -- "
+    assert printed in sources["team_project.py"], (
         "the printed clone line the scan must not read is gone"
     )
     for name, source in sources.items():
@@ -3069,7 +3073,7 @@ def test_the_join_clones_every_missing_service_and_ends_ready(
     first = cli(capsys, "status", project)
     assert first.code == 1, first.out
     commands = clone_commands(first)
-    assert commands == [["git", "clone", "--", url(name), name] for name in SERVICES]
+    assert commands == [[*CLONE, url(name), name] for name in SERVICES]
     for words in commands:
         done = run_printed(project, words)
         assert done.returncode == 0, done.stderr
@@ -3084,6 +3088,32 @@ def test_the_join_clones_every_missing_service_and_ends_ready(
     ], second.out
     assert clone_commands(second) == []
     assert second.code == 0, second.out
+
+
+def test_the_printed_command_clones_a_path_that_windows_refuses_by_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """The team-clones task: a file of `orders` whose path alone passes 259 characters. The control:
+    a clone without the setting ends in `Filename too long` on Windows and is whole elsewhere. The
+    file is looked for by git, since not every Python on Windows opens such a path."""
+    project = join_world(tmp_path, own_git_config)
+    seed = tmp_path / "seed" / "orders"
+    blob = git(seed, "rev-parse", "HEAD:README.md").strip()
+    # Through git's list, since the seed's own folder could not hold the file on Windows.
+    entry = f"100644,{blob},{'/'.join(['d' * 50] * 5)}/file.txt"
+    long_paths = ("-c", "core.longpaths=true")
+    git(seed, *long_paths, "update-index", "--add", "--cacheinfo", entry)
+    git(seed, "commit", "-q", "-m", "a long path")
+    git(seed, "push", "-q", str(tmp_path / "remotes" / "orders.git"), "main")
+    plain = run_printed(tmp_path, ["git", "clone", "--", url("orders"), "plain"])
+    assert (plain.returncode == 0) is (os.name != "nt"), plain.stderr
+    if os.name == "nt":
+        assert "Filename too long" in plain.stderr, plain.stderr
+    (printed, _) = clone_commands(cli(capsys, "status", project))
+    done = run_printed(project, printed)
+    assert done.returncode == 0, done.stderr
+    # Without the setting on the call: the clone kept it for every later command in the folder.
+    assert git(project / "orders", "status", "--porcelain") == ""
 
 
 def test_a_failed_clone_leaves_no_folder_and_the_service_stays_missing(
@@ -3422,9 +3452,7 @@ def test_shell_characters_and_a_leading_dash_are_refused(
     run = cli(capsys, "status", project)
     for folder, _, reason in SHELL_AND_DASH:
         assert f"{folder}: refused: {reason}" in run.lines, (folder, run.out)
-    assert clone_commands(run) == [
-        ["git", "clone", "--", clone, folder] for folder, clone in good
-    ]
+    assert clone_commands(run) == [[*CLONE, clone, folder] for folder, clone in good]
     assert run.code == 1, run.out
 
 
@@ -3594,7 +3622,7 @@ def test_status_in_the_specs_layout_reads_the_services_beside_the_specs_reposito
     assert f"services in {workspace_folder}:" in run.lines, run.out
     assert "orders: present" in run.lines, run.out
     assert "billing: missing" in run.lines, run.out
-    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]]
+    assert clone_commands(run) == [[*CLONE, url("billing"), "billing"]]
     assert run.code == 1, run.out
 
 
@@ -3929,8 +3957,8 @@ def test_status_reads_the_map_the_writer_wrote_in_a_fresh_clone(
     assert "billing: missing" in run.lines, run.out
     assert sorted(clone_commands(run)) == sorted(
         [
-            ["git", "clone", "--", ORDERS_REMOTE, "orders"],
-            ["git", "clone", "--", BILLING_REMOTE, "billing"],
+            [*CLONE, ORDERS_REMOTE, "orders"],
+            [*CLONE, BILLING_REMOTE, "billing"],
         ]
     ), run.out
     assert run.code == 1, run.out
@@ -5149,7 +5177,8 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
         assert control.code == 1, control.out
         assert f"services in {project}:" in control.lines, control.out
         assert "orders: missing" in control.lines, control.out
-        assert f"git clone -- {url('orders')} orders" in control.lines, control.out
+        clone = shlex.join([*CLONE, url("orders"), "orders"])
+        assert clone in control.lines, control.out
 
 
 @pytest.mark.parametrize("folders", ["at the top", "below apps"])
@@ -5236,7 +5265,7 @@ def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_on
         *release,
         "legacy: missing",
         f"clone plan, to run in {shop}:",
-        f"git clone -- {url('legacy')} legacy",
+        shlex.join([*CLONE, url("legacy"), "legacy"]),
         block,
         "status: 1 left",
     ], run.out

@@ -488,12 +488,14 @@ that name. Then show one approval table and wait for the member's yes before the
 |---|---|---|
 | `<address>` | `<folder>`, or `<folder>/<specs folder>` in the specs layout | the exact `git clone` line below |
 
-The clone puts `--` before the address, so no value is read as an option. A clone never writes
-into a folder that holds files: git refuses it.
+The clone puts `--` before the address, so no value is read as an option. The setting before it lets
+git on Windows write a path of more than 259 characters, in this one clone; other systems do nothing
+with it, so the line is the same everywhere. A clone never writes into a folder that holds files: git
+refuses it.
 
 ```sh
-git clone -- "<address>" "<folder>"
-git clone -- "<address>" "<folder>/<specs folder>"
+git clone -c core.longpaths=true -- "<address>" "<folder>"
+git clone -c core.longpaths=true -- "<address>" "<folder>/<specs folder>"
 ```
 
 The first line is for the parent and monorepo layouts, the second for the specs layout.
@@ -524,8 +526,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
   map of a second team project beside the first. The member moves that one out, or repairs the file named.
-- **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
-  for each missing service whose values passed the checks. When that folder is the one above the folder
+- **The clone plan:** `clone plan, to run in <folder>:`, then one
+  `git clone -c core.longpaths=true -- <url> <folder>` for each missing service whose values passed
+  the checks. When that folder is the one above the folder
   the member named, the team project is a specs repository cloned one level too high: stop, clone
   nothing more, and ask the member for the specs repository's folder name. Then start again at step 2 in
   another folder the member names, new or empty. Never clone into the folder the wrong clone made: moving
@@ -657,7 +660,8 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
 - **E8, a clone without its files** (`present, without its files: <repair>`, for a service or, on a line of
   its own, for the team project). git did not finish the clone and kept its folder. Mostly it said `Clone
   succeeded, but checkout failed`: it wrote some of the files or none, and `git status` there names the others as
-  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`).
+  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`);
+  the clone lines above carry the setting against that, a clone made another way may not.
   A clone that was killed, as by a closed window, leaves such a folder too, and one somebody made with
   `--no-checkout` reads the same: ask before you run anything there.
   1. Show the member the line that `status` prints. When it says that files are not there and the member
@@ -673,8 +677,7 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   4. Run `status` again. The clone is done when it says `present`, or for the team project itself when its line
      is gone, and step 3 found nothing more.
 
-  The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
-  `git restore` with `--staged` and `--worktree` finished one such clone.
+  The commands were run on macOS, and on Windows for a clone that had stopped at `Filename too long`.
 
 The kit writes nothing inside a service repository in any of these steps.
 
