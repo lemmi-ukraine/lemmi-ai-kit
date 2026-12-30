@@ -19,6 +19,14 @@
 
 ## 2026-12-30
 
+### [SKILL-MODIFIED] a saved plan review says what it read and what it left out, and whoever asks whether a plan is right at all gets an answer to that
+- **Category:** Observability
+- **Hypothesis:** By opening each saved plan review with the version that was read and the parts that were left out, we expect a later reader to see from the file alone what a review did not look at, because a list of findings looks the same for a part that found nothing and for one that nobody went through. On record before the change: neither was asked for; of three trial reviews on the old page one saved a file, which named a commit and no part left out.
+- **Signal:** The look back over sessions due by 2027-01-22, or the tenth saved plan review on a build whose `finding-format.md` holds the heading "The saved review" if that comes later: the next ten such files, trial runs left out, each with or without the version of every document it read and a line on what was left out. Read by the session that runs that look back. Confirmed by eight or more of the ten with both; refuted by fewer than eight; fewer than ten files by then leaves it open until the tenth. Counted beside it and deciding nothing: how many of the files hold one run and how many both, and the findings of the question on numbers that stand for a place in a list (trial from 2026-12-30), each judged a real gap or noise.
+- **Risk:** The lines are filled in from memory and say "walked" of a page that nobody opened; for two of the ten, the session's record of the pages it read is held against that line.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-30 — a saved plan review says what it read and what it left out, and whoever asks whether a plan is right at all gets an answer to that
+
 ### [SKILL-MODIFIED] another default model is at least a medium task, the provider look-up names addresses that answer, a research report lists what nobody read, and the Python page of patterns gets opened
 - **Category:** Quality
 - **Hypothesis:** By saying that a helper which stopped has not "found nothing", by resuming or starting it once more, and by giving the report a list of what was not read, we expect each helper that failed to stand in its run's report, because a helper that stopped and one that found nothing hand back the same silence. On record before the change: four research runs whose chats are kept, 4 of 4 reports read; two of the runs lost helpers to a usage limit, seven owners and four checkers, all were resumed or started again, and both reports name the stop. So a good count later shows that the rule holds, not that it changed anything.
