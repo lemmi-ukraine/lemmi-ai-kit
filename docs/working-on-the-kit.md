@@ -900,7 +900,8 @@ Windows. The suite still carries Windows branches.
   `python.exe` exists and is not empty before and after every long run, checking before any later
   touch, which would create an empty file in place of a deleted one, and read an exit 127 or a
   trampoline error as a broken venv, never as a result.
-- `Path.write_text` and `git apply` outside a repository wrote CRLF: write bytes, put
+- `Path.write_text` and `git apply` outside a repository wrote CRLF, and `Path.read_text` drops the CR
+  of each line it reads: read bytes and write bytes, put
   `-c core.autocrlf=false` into the patch-check command itself, make a code tree with
   `git archive <commit>` (it writes LF), and count CR bytes after a scripted edit. `git checkout --`
   does not repair such a working copy; delete the file and check it out again.

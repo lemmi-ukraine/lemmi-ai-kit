@@ -181,9 +181,9 @@ Assume this checkout is shared and that other sessions are writing to it right n
   (`File has not been read yet`). Of a file that shows keys read the one line only (section 1). Change
   a note with Edit: after a compaction it was the full Write that was refused. Write a script in one
   message and run it in the next: twice a write was refused and the stale script ran.
-- **In a script, write a repository file as bytes** (`write_bytes`, or `newline="\n"`), or change it
-  with the Edit or Write tool instead: on Windows, Python's `Path.write_text` and `open(path, "w")`
-  silently rewrite every LF ending of the file as CRLF. After a scripted edit count the CR bytes in
+- **In a script, read and write a repository file as bytes** (`read_bytes`, `write_bytes`), or change it
+  with the Edit tool: on Windows, Python's `Path.write_text` and `open(path, "w")` silently rewrite every
+  LF ending as CRLF, and `read_text` turns CRLF into LF. After a scripted edit count the CR bytes in
   Python, not with `grep`, and compare a new file with a neighbour's `git ls-files --eol`: the
   review's line-ending check asks of a new file only what git would store, so one that git converts passes it.
 - **Sort a refusal before you act on it.** In doubt it is a decision.

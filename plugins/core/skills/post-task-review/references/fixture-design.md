@@ -25,7 +25,7 @@ Take the sections that match your situation, more than one if more than one fits
 | a test sets inputs by hand, counts sum suspiciously exactly, or a hand run and the probe disagree | [§9](#9-a-fixture-must-model-the-real-confounder-not-a-stub-of-it) |
 | your guard runs `grep` or `git` and reads its exit code or count, or the shell may rewrite an argument | [§10](#10-a-shell-tool-that-cannot-parse-its-pattern-exits-2-and-rc--0-reads-as-no-match) |
 | a script replaces text in a file (CRLF, a second run, hand-wrapped prose) | [§11](#11-a-scripted-replacement-spliced-into-a-crlf-file-silently-makes-it-mixed-ending) |
-| on Windows, `git apply` outside a repository or Python's `write_text` writes files | [§11a](#11a-two-windows-writers-turn-an-lf-file-into-crlf-without-a-sign) |
+| on Windows, `git apply` outside a repository, a Python script or an agent's edit tool writes files | [§11a](#11a-two-windows-writers-turn-an-lf-file-into-crlf-without-a-sign) |
 | your checker scans one span of a file (a block, a section, a command's lines) | [§12](#12-a-probe-certifies-the-matcher-never-the-region) |
 | your pattern can hit text that only mentions the thing (a documented absence, a comment) | [§13](#13-a-checker-keyed-on-text-cannot-tell-a-mention-from-a-use) |
 | you compare names between two sets and are about to act on the first count | [§14](#14-a-probe-tests-detection-not-normalisation) |
@@ -394,9 +394,15 @@ print nothing to say so. Two of them:
   `-c core.autocrlf=false -c core.safecrlf=false` on every `git apply` outside a repository.
 - **Python's `write_text`** in text mode writes each newline as `os.linesep`, and `read_text` turns
   CRLF into LF, so scripted edits rewrote 11 LF files as CRLF, found only when a diff against a
-  backup showed every line changed (`1,316c1,339`). In a script that edits repository files on
-  Windows, write bytes (`write_bytes(text.encode("utf-8"))`) or pass `newline="\n"`; the Edit and
-  Write tools wrote LF throughout.
+  backup showed every line changed (`1,316c1,339`). In a script that edits repository files, read
+  bytes as well as write them: `p.write_bytes(p.read_bytes().replace(old, new))`, with `old` and `new`
+  in the file's own line ends. After `read_text` there is nothing left to keep: a file with 3 carriage
+  returns had 0 once `write_bytes` or `newline="\n"` had written it, and 3 when both sides were bytes.
+
+An agent's edit tools have ways of their own (Claude Code 2.1.358, 2026-12-30). Edit keeps a file's
+CRLF. Write takes the line ends of its call, so a CRLF file written over with LF text is LF afterwards.
+Both strip spaces and tabs at line ends, except in `.md` and `.mdx`, and say only that the file was
+updated: write a patch or a tab-separated table with a script.
 
 Where such a script writes matters on every system. Opening the target for writing empties it before a
 character is encoded: `write_text` with one character that the encoding lacks raised its error and left
