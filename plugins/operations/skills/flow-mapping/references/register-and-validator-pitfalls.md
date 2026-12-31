@@ -53,7 +53,8 @@ rows git had merged already. After a bad attempt, `git checkout --merge -- <file
 line-level conflict back. Then count again what the merge alters (verdict distribution, flow index
 cells and total), rebuild the generated indexes in their own commit, pinned at the merge commit, run
 the documentation validators over the result, and count only findings that neither parent
-had. Other ways to try a merge: `.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it*.
+had. Other ways to try a merge: `.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it*, in
+Core's packaged copy where an older one lacks it.
 
 **A register pass on a bullet that cites several scenarios proves one of them.** The `observed`
 check passes an Observed bullet when at least one scenario id it names resolves in the entry's flow
