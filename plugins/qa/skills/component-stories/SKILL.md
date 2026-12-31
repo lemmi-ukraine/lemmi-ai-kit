@@ -126,6 +126,12 @@ Run the tests of the whole library after a change to a part, to the examples or 
 contain the one you changed, and every example is drawn with those styles. Build the catalogue as well when its
 settings or its packages changed: tests that draw the examples by themselves say nothing about that build.
 
+**Read [The runner](references/runner.md) before you start these tests** or change the script that does: they belong in
+one fixed container, which is looked at before anything is written. The project has no such script: use its own test
+command, unless its rules forbid a browser there; then report the tests as not run. Writing the script is a task of
+its own. **Before you write or change the pipeline's job** for them, read
+[the library's check in the pipeline](references/pipeline-check.md).
+
 When an example fails, find out first which side is wrong. The part stopped doing what the steps expect: repair the
 part. The steps wait for a fixed time, or check what a browser cannot show: repair the steps. What an example
 *checks* changes only where the order changes the behavior.
