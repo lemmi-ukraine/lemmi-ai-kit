@@ -114,7 +114,7 @@ No library: `No library of screen parts: searched <where>.`
 - **Afterwards a row changes only with the person's agreement,** in a spec with a `CH-` row in the overview.
 
 **On trial, for the first five changes with a list:** one picture of the finished screen for each row, made as the project allows and read by somebody
-who did not build it. When none of the pictures has shown a fault, the pictures go again.
+who did not build it; `lemmi-ai-kit-qa:change-walk` says how, where that pack is installed. When none of the pictures has shown a fault, the pictures go again.
 
 ## Two short lists
 
