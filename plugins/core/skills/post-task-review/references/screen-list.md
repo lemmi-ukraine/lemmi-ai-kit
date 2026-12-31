@@ -78,7 +78,9 @@ Four things are searched for, because memory leaves them out. Write the search b
 - **The ways here:** the screen's address and the code that opens it, menus, mails and redirects included.
 - **What comes up unasked:** the calls that open a window or a message, in the whole product and not only in this screen's folder.
 - **Other screens with the same part:** the part's name, then each page that places it.
-- **A drawing:** go down it from its first line to its last. No text and no control of it is without a row.
+- **A drawing:** go down it from its first line to its last. No text and no control of it is without a row. How its parts
+  are matched with the library, and the finished page with the drawing: `references/screens.md` in the `spec-driven-dev` skill (Planning pack;
+  without it, name each part that the library cannot draw, and lay the finished page beside the drawing yourself).
 
 Then hold the list against the plan. A line of the plan that a person should notice and that no row shows is a gap in the plan: a reason that
 only a program receives has told the person nothing. A row without anybody behind it is a `guess`.

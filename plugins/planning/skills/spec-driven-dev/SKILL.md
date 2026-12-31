@@ -118,6 +118,9 @@ Where its words allow another reading that would build something else, write dow
 first document's Problem Statement, and show these lines at the first stop, for the person to correct. No such words, no line. Form and
 example: "How the Request Was Read" in `references/requirements-guide.md` of the `plan-critic` skill.
 
+The request comes with a drawing (a wireframe, a mock-up, a page of a design file)? Read [references/screens.md](references/screens.md) now: each of its
+parts is matched with the project's library before a file is planned, and a drawing you cannot open is reported as unread.
+
 Ask at most **2 clarifying questions** to the user when **any** of these triggers apply:
 
 | Trigger | Example |
@@ -358,6 +361,7 @@ When implementing from a spec (phased or non-phased):
 - No record of the review's start yet (Present Classification, above)? Make it before the first code edit: one made later can print `light` over code committed before it
 - Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end (which tests, `references/tests-by-area.md` in the `post-task-review` skill, "2. When")
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed (`references/human-docs.md` in the `post-task-review` skill)
+- A screen built from a drawing is laid beside it, part by part, before its task is marked complete ([references/screens.md](references/screens.md), sections 7 and 8)
 - If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional: a task may run in two execution lanes, development and tests, joined by a red-then-green gate, also over a stack of layers; see [references/execution-lanes.md](references/execution-lanes.md)
