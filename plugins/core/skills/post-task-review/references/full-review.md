@@ -265,17 +265,14 @@ For each potentially affected documentation file:
      one function 314→435 and another 526→663, different deltas in the same file.
 3. If no issues found, move on
 
-#### 7c-extra. Prompt Cross-Reference Sweep (when prompt files were modified)
+#### 7c-extra. Prompt Cross-Reference Sweep (prompt text was modified, in a file of its own or in code, or a plan, spec or review holds a draft of it)
 
-When a behavioral feature is removed from or added to a prompt template:
+Is it text that a product sends to a model? Open [prompt-review.md](prompt-review.md) first and answer its questions one by one. Then, for every prompt:
 
-1. Grep the entire prompt file (and all injected partials and sub-prompt files) for every phrase
-   that implies or enables the removed/added feature.
-2. A single stale reference in a downstream partial is enough for the model to revert to
-   old behavior — treat every mention as load-bearing.
-3. Check newly written sample phrases against the prompt's Prohibited Language and Variety
-   sections to avoid introducing contradictions.
-4. Also when a rule is added or strengthened: re-read its exceptions and examples; a pointer between prompt parts must contain the rule it names ([checks 4 and 5](review-checklist.md#7c-extra-checks-4-and-5))
+1. When a behavioral feature is removed or added, search the whole prompt, with its injected partials and sub-prompt files, for every phrase that implies or enables it, the passages on errors and fallbacks first.
+2. A single stale reference in a downstream partial is enough for the model to revert to old behavior — treat every mention as load-bearing.
+3. Check newly written sample phrases against the prompt's Prohibited Language and Variety sections to avoid introducing contradictions.
+4. Also when a rule is added or strengthened: re-read its exceptions and examples, and find every other rule on the same decision; a pointer between prompt parts must contain the rule it names ([checks 4 and 5](review-checklist.md#7c-extra-checks-4-and-5), and [five more for a product's prompt](review-checklist.md#7c-extra-checks-of-a-products-prompt))
 
 #### 7d. Update Documentation
 

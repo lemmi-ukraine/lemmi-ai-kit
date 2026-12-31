@@ -92,10 +92,20 @@ invisible to anyone working from it.
 ### 7c-extra: checks 4 and 5
 
 Checks 4 and 5 of the prompt cross-reference sweep (full-review.md, step 7c-extra, run when prompt files
-were modified). Checks 1 to 3 are in full-review.md and cover a feature removed or added.
+or prompt text in code were modified, or prompt text was drafted). Checks 1 to 3 are in full-review.md and cover a feature removed or added.
 
-4. When a rule is added or strengthened, re-read its own exceptions and every example that speaks its phrasing: sharpening a rule can turn a tolerated exception into a contradiction, and examples outweigh instructions.
+4. When a rule is added or strengthened, re-read its own exceptions and every example that speaks its phrasing: sharpening a rule can turn a tolerated exception into a contradiction, and examples outweigh instructions. Then name the decision that the rule governs (what comes first, when to stop), search the whole prompt and its parts for every other rule on that decision, and have the prompt say which one wins: in August 2026 a new order of steps passed two readers while a rule 130 lines away put the same items in another order.
 5. A pointer from one prompt part to another must contain the rule it names, not only resolve to a heading, and that rule must have the scope of the text the pointer replaces, exceptions included. `AGENTS.md` and skill text are prompt files, so before a rule's text in either becomes a pointer, compare the scope of the two texts word by word: a pointer to a narrower rule is a rule change, not a trim, and a byte budget never justifies one.
+
+### 7c-extra: checks of a product's prompt
+
+Checks 6 to 10 are for text that a product sends to a model; [prompt-review.md](prompt-review.md) says how to read it. One that cannot be run is named in the report with the reason.
+
+6. A rule that has to stand in a second place: open that place and compare what it says, because a search for the words also finds a text that says the opposite. The descriptions of the answer's fields and of the tools, which ship with the code, are such places: the model reads them too.
+7. Fill the template through the code that really builds it, with made-up values, and search the result for a name that was never filled and for a part that came in twice. This needs no call to a model. Run the same search on the prompt as it was before the change, to learn what it says of text that works.
+8. A prompt made from a copy of another: hold every term of the subject and every sentence on the answer's form against the new use. A comparison of the two files shows nothing here, because the wrong word was right where it came from.
+9. An example obeys the prompt it stands in: its banned words, the lengths stated beside it (count them), the order and the names of the fields, and the values that the parser accepts. One that shows what is wrong says so beside it, and breaks only the rule that it is there to show.
+10. The line that tells the model which passages are data names every tag that stands around a user's text: list the tags of the template and compare. It says nothing about a tag that it leaves out.
 
 ## Step 8: Learnings Extraction
 
