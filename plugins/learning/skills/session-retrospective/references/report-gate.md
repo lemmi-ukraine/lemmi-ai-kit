@@ -92,6 +92,25 @@ exists, or a peer has just stashed your files, stage the ledger blocks under
 completion-state section. Note that this check asserts *reachability*, not correct branch placement —
 committing the ledger onto whichever branch happens to be checked out satisfies it and is still wrong.
 
+## By hand: read the report for names
+
+No check above sees a person. The extractor hides keys and e-mail addresses, because they have a shape; a
+name has none, and `--check-file` passes it. So before the report or a part of it goes to anybody else (a
+pull request, a message, a file that git holds), read it once from the first line to the last for that
+alone: a person, a customer's company, a street, a phone number, a quote that gives its speaker away. Write
+the role instead ("a guest", "the reviewer"), and say in the Method note that it was read and how many
+places were changed. A report that stays on this machine says "not read for names" there, so that nobody
+sends it on by mistake.
+
+## Last step: delete the extracts
+
+The folder that Phase 1 wrote into (`.ai/tmp/retro/`, or `.ai/tmp/retro/<service folder name>/`) holds what
+people typed over weeks, and no later step opens it. Once every quote has been found (Phase 5) and this gate
+has ended with 0, or with only the finding that the exception above allows, delete it, all but a service's
+folder inside it, which is another run's, and write into the Method note that it is gone. A question that
+comes later is answered from a new run, for as long as the host keeps the transcripts. A run that ends before
+its report is done deletes its folder in the same way, or names it in the hand-off with the session that will.
+
 ## Probing the gate
 
 The probe caught this checker **blind on first write**: a date guard made `--check sections` exit 2

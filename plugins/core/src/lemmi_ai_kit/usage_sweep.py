@@ -23,7 +23,10 @@ After each folder's run, swept, skipped or failed alike, the sweep writes that f
 `status.json` beside its extractor output, in `.ai/tmp/usage-sweep/` of its kit project (under
 `folders/<folder name>/` there when the kit project is another folder): the window, the state
 and a reason from `StatusReason`.
-`usage table` reads it to tell a day the sweep covered from one it did not.
+`usage table` reads it to tell a day the sweep covered from one it did not. What the extractor took
+out of the sessions has no other reader, so it goes with the folder's run, also when that run is
+interrupted (`_forget_words`): the text is deleted, and the aggregate, which quotes people too, is cut
+to its window and the start of each session, all that `usage table` reads of it.
 
 After its last folder, the sweep shares every ledger its folders' records went to, each into its
 folder's team repository when one opts in (`usage_share`); its `usage share:`
@@ -47,6 +50,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -55,9 +59,10 @@ from enum import Enum
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit import checks
+from lemmi_ai_kit import checks, whole_file
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_commands import (
+    _START_TIME,  # pyright: ignore[reportPrivateUsage]
     HANDOFFS_RELATIVE_PATH,
     NOT_RECORDED,
     _Candidate,  # pyright: ignore[reportPrivateUsage]
@@ -106,6 +111,8 @@ EXTRACTOR_TIMEOUT_SECONDS = 600.0
 SWEEP_OUTPUT = ".ai/tmp/usage-sweep/"
 AGGREGATE_NAME = "aggregate.json"
 STATUS_NAME = "status.json"
+# The extractor's folder of extracted text, beside the aggregate: every session's own words.
+EXTRACTS_NAME = "sessions"
 # What the extractor says when the folder has no session store of its own (`_derive_session_dir`
 # raises SystemExit with it): the one refusal that is a skip, not a failure. The marker decides,
 # whatever the non-zero exit code.
@@ -371,6 +378,42 @@ def write_status(
         with contextlib.suppress(OSError):
             temporary.unlink(missing_ok=True)
     return None
+
+
+def _dates_of(aggregate: dict[str, object]) -> dict[str, object]:
+    """The three fields of an aggregate that `usage table` reads: the two days of its window and
+    the start of each session."""
+    generated = aggregate.get(_GENERATED_FOR)
+    window = cast(dict[str, object], generated) if isinstance(generated, dict) else {}
+    return {
+        _GENERATED_FOR: {key: window.get(key) for key in (_SINCE, _UNTIL)},
+        _SESSIONS: [
+            {_START_TIME: cast(dict[str, object], entry).get(_START_TIME)}
+            for entry in _items(aggregate, _SESSIONS)
+            if isinstance(entry, dict)
+        ],
+    }
+
+
+def _forget_words(output: Path) -> list[str]:
+    """Leave no word of a session in a folder's sweep output, and name what could not be taken out.
+
+    The extracted text goes. The aggregate stays with its dates alone, because its titles, commands,
+    questions and errors are people's words too; one that cannot be read goes whole."""
+    extracts, aggregate = output / EXTRACTS_NAME, output / AGGREGATE_NAME
+    shutil.rmtree(extracts, ignore_errors=True)
+    left = [f"{EXTRACTS_NAME}/"] if os.path.lexists(extracts) else []
+    try:
+        data, _ = _read_aggregate(aggregate)
+        if data is None:
+            aggregate.unlink(missing_ok=True)
+        else:
+            dates = json.dumps(_dates_of(data)) + "\n"
+            whole_file.write_whole(aggregate, dates.encode())
+    except OSError:
+        if os.path.lexists(aggregate):
+            left.append(AGGREGATE_NAME)
+    return left
 
 
 # --- the records --------------------------------------------------------------------------------
@@ -743,7 +786,17 @@ def _swept_and_stated(
         reason = "its output folder is another folder's"
         return _failed(label, reason, StatusReason.NOT_RUN), None
     taken.add(place.output)
-    outcome = _sweep_folder(folder, place, label, attribution, window)
+    try:
+        outcome = _sweep_folder(folder, place, label, attribution, window)
+    finally:
+        # Whatever the outcome, Ctrl-C too: an extractor that fails or is stopped can have written
+        # some of its output.
+        left = _forget_words(place.output)
+    if left:
+        outcome.lines.append(
+            f"{PREFIX}{label}: the extracted text of its sessions could not be deleted: "
+            f"delete {' and '.join(left)} in the folder's sweep output by hand"
+        )
     problem = write_status(
         place.output, window.since, window.until, outcome.state, outcome.cause
     )

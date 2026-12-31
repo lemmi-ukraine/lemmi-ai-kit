@@ -922,6 +922,7 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   PuTTY key files, Google/AWS key prefixes, GitHub tokens
   (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
+  So are e-mail addresses → `[REDACTED_EMAIL_<n>]`.
 - Such a value is masked in quotes too, as in `password="…"` or JSON's `"password": "…"`. The quote
   after the name and its sign always opens the value, and the next same quote that is not escaped (`\"`,
   `""`) ends it, whatever other signs stand between and whatever quotes stand before the name. In a
@@ -957,11 +958,32 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   backslash, or behind two, ends no value while another single quote follows on the line: from `'…\'` or
   `'…\\'` the mask goes on to that one. With more than 31 backslashes before the quote that opens a value,
   all the rest of the line is masked.
+- One address has one number in all files of a run, so two calls about two people stay two. The same
+  sessions and dates give the same numbers again; between two other runs a number says nothing. Three
+  kinds stay, because a check that stopped at them would stop every run, and they nearly always name who
+  works on the project: an address behind a word git writes about a commit (`Author:`, `Commit:`,
+  `Co-Authored-By:`, `Signed-off-by:`), the user name of a remote (`https://dana@…`, `git@…`), and a
+  mailbox that takes no answer (`noreply@…`). A login at a server (`ssh dana@…`) and a service
+  account are masked like a person's address. The addresses stand in `PERSONAL_REDACTIONS`, a list
+  apart from `LEAK_PATTERNS`, which the check before a push reads too.
+- **A customer's address can stay too, and the gate passes it.** A guest's own `Author: Maria <maria@…>`
+  reads like a line of git's, what stands behind `mailto://` or `http://` like a remote's user name, and
+  `noreplymaria@…` like a mailbox without an answer. Forms the pattern does not know: the sign written
+  as `&#64;` or `\u0040`, a name in quotes (`"dana voss"@…`), a host without a dot (`dana@localhost`).
+- **Names, phone numbers, street addresses and all else a text says about a person stay.** The script
+  knows shapes, no meaning. Whoever quotes a digest in a file that others get reads the quote for them first.
+- **What was extracted is deleted once its last reader is done.** The script clears only what an earlier run
+  left in the same output folder; the rest is up to its callers. A retrospective deletes the folder it
+  wrote into after its gate ([report-gate.md](report-gate.md)), `task-learnings` its session's folder at
+  the end of its Step 0, and the usage sweep each `sessions/` folder at the end of its run. The sweep also
+  cuts `aggregate.json`, whose titles, commands, questions and error texts are people's words too, to the
+  dates that the usage table reads.
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
 - Emitted sub-agent transcripts (`sessions/sub/<id>/*.md`) are redacted by the SAME `redact()` and
   `--self-check` scans them too (it rglobs `sessions/`), so they cannot leak either.
-- `--self-check` greps the artifacts for high-confidence secret shapes; exit code 3 on any hit. It and
+- `--self-check` greps the artifacts for high-confidence secret shapes and for e-mail addresses that
+  the redaction would mask; exit code 3 on any hit, and an address is told by its line only. It and
   the redaction also find a key whose `_` is written `\_`, as Markdown can write it. It does not report
   a value that is secret only for the name before it, such as a password.
 - `interaction-digest.md` (see § Session scoping) quotes **user messages verbatim** and is therefore
@@ -969,8 +991,6 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
   digest is **deleted** before exit 3 — a consumed artifact must not remain readable after failing
   the gate. **Any new emitted file must be added to that list**; omission is silent, because the run
   still prints `SELF-CHECK PASSED`.
-- Redaction is **secret shapes only** — there are no email or PII patterns. Anything quoting user
-  text into a *tracked* file must be written knowing that.
 
 ## Invocation
 
@@ -987,6 +1007,10 @@ not sync or rebuild one, which a bare `uv run` may.
 `--since`/`--until` filter on date **overlap** (a session straddling a boundary is included), not
 strict containment. With neither flag, ALL history is processed (the 14-day default is applied by
 the calling skill, not the extractor).
+
+`--digest-cap <KB>` cuts the digests of sessions and sub-agents at that size instead of 120 KB, for a
+reader who needs what lies behind the cut. What it adds is masked like the rest. Give the first run's
+arguments again and add the option: the folder is written anew, and a quote taken before is still found.
 
 ### Session scoping (`--session`, `--sessions-from`, `--digest`) — consumed by `task-learnings`
 
@@ -1136,8 +1160,8 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
 - **Output hygiene:** stale `sessions/**/*.md` transcripts from previous runs are cleared at
   startup **with a stderr notice** (never silently), so Phase-5 grep verification cannot hit
   files from an earlier window.
-- **`--check-file <path>`:** standalone leak gate — runs the same `LEAK_PATTERNS` over ONE file
-  (exit 3 on a hit, 0 clean). Used by the SKILL's Phase 6 to gate the draft report; no other
+- **`--check-file <path>`:** standalone leak gate — runs the same `LEAK_PATTERNS`, and the search for
+  e-mail addresses, over ONE file (exit 3 on a hit, 0 clean). Used by the SKILL's Phase 6 to gate the draft report; no other
   arguments required in this mode.
 - **Replayed events:** a session that was resumed or compacted can write earlier events into its
   transcript a second time (the same top-level `uuid` and message, a re-stamped `slug`). The
@@ -1153,9 +1177,9 @@ session's `.ai/tmp/task-learnings/<SESSION-ID>/`; the digest's header names the 
 - **Porting this script elsewhere** — three facts none of the docs state, each verified from code:
   (a) `from datetime import UTC` pins the extractor to **Python 3.11+**; a consumer repo on 3.10
   fails at import, so any distribution must state the floor from code evidence, not assumption.
-  (b) The redaction is **SECRET-shapes only** (keys/GitHub tokens/JWTs/bearer/PEM/hex/home-paths) —
-  there are **no email or PII patterns**. For transcripts carrying customer or research content,
-  re-evaluate that scope and state it honestly rather than claiming "redacted" generically.
+  (b) The redaction is by **shape only** (keys/GitHub tokens/JWTs/bearer/PEM/hex/home-paths/e-mail
+  addresses): names, phone numbers and free text stay. For transcripts carrying customer or research
+  content, re-evaluate that scope and state it honestly rather than claiming "redacted" generically.
   (c) Root detection
   differs per script: this extractor reads the working directory, which must be the project root
   with a session folder of its own under `~/.claude/projects/`, while the kit's `lint` command

@@ -57,11 +57,10 @@ The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither
 A session that delegated, or that closes a chain of sessions, never skips: what its sub-agents and
 earlier sessions hit is in no count it can see from its own calls.
 
-When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to
-Step 1; run items 1 to 5 and the counts first only where the paragraph above asks for them. A close with
-no spec and no hand-off, and a finding mid-task, append no counts: with the gate holding they skip
-Step 0, and otherwise they run items 1 to 8.
-**A clean session is a valid result, not a skipped step.**
+When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to Step 1; run
+items 1 to 5, the counts and item 9 first only where the paragraph above asks for them. A close with no spec and no
+hand-off, and a finding mid-task, append no counts: with the gate holding they skip Step 0, and otherwise they
+run items 1 to 9. **A clean session is a valid result, not a skipped step.**
 
 > **Do not read the gate off the extractor's first-user-message field.** When a session opens with a
 > slash command only, that field comes back **blank** — the command invocation is not captured as a
@@ -137,9 +136,8 @@ Step 0, and otherwise they run items 1 to 8.
    routine progress and the replaced digest carries no marker. The danger is specific — step 6's rule 3 requires every
    count you write to be locatable in the digest, so a session re-reading it to confirm a figure can read
    **another session's numbers and attribute them to itself**. The session id is already mandatory above (item 1), so
-   scoping costs nothing. A task digest goes there too: the folder is the running session's, never one per task.
-
-   Also **never `.ai/tmp/retro/`**, which a running retrospective owns.
+   scoping costs nothing. A task digest goes there too: the folder is the running session's, never one per task. And
+   **never `.ai/tmp/retro/`**, which a running retrospective owns.
 
 3. **Verify the pick before trusting the digest.** A one-session run prints the resolved id and the session's
    `first user message` on stderr. If that message is not one YOU received, you measured someone else's session — stop
@@ -187,7 +185,7 @@ Step 0, and otherwise they run items 1 to 8.
    ("usage not recorded: <reason>") or how many sessions it appended, found already recorded (a close's
    newer record supersedes a hand-off's, so a session counts once for its slug) and could not measure:
    put that line in your report. Its failure never stops this step: run it as its own command, never
-   joined to another with &&, and go on whatever it prints (to item 6, or to Step 1 when the gate held).
+   joined to another with &&, and go on whatever it prints (to item 6, or to item 9 and then Step 1 when the gate held).
 
 6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** (under the kit project the extractor named, else the project root) and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the
@@ -211,15 +209,17 @@ Step 0, and otherwise they run items 1 to 8.
    it is not there, discard the claim rather than softening it.
 
 8. **Describe the signal; do not paste the transcript.** The digest lives in gitignored
-   `.ai/tmp/`, but the learnings store is **tracked and shared**, and the extractor's redaction is
-   **secret-shapes only — it has no email or PII patterns**. So an entry must characterise what was
+   `.ai/tmp/`, but the learnings store is **tracked and shared**, and the extractor masks secrets and
+   e-mail addresses **by their shape: names and free text stay**. So an entry must characterise what was
    measured rather than quote it at length: **no verbatim user quote longer than ~15 words**, no
    transcript path, and nothing whose safety depends on redaction that was never written to catch
    it. "The same request was restated twice before it landed" is the finding; the user's two
-   messages are the evidence, and they stay in the digest. A scan of these outputs for a leaked
+   messages are the evidence, and they go with the digest. A scan of these outputs for a leaked
    session id finds this session's own id in every path it prints, because the id names the output
    folder: match ids in file content, not in printed paths, and plant a synthetic id in content
    first, so a scan that cannot see one is caught.
+
+9. **Last, whatever the gate decided: delete the folder that item 2 made, `.ai/tmp/task-learnings/<SESSION-ID>/`**, once the counts are appended and each number of an entry was found in the digest. It holds this session's own words, and nobody reads it again.
 
 **Division of labor — do not duplicate `session-retrospective`:**
 

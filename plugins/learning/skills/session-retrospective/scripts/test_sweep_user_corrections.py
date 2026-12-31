@@ -370,7 +370,7 @@ def test_the_sweep_reads_the_operator_section_after_the_cap(tmp_path, monkeypatc
     sessions.mkdir(parents=True)
     sess = ex.process_session(source, sessions)[0]
     digest = Path(sess["transcriptPath"]).read_bytes()
-    assert b"truncated at 120 KB" in digest, (
+    assert b"transcript truncated at" in digest, (
         "the cap must bite for this test to mean anything"
     )
 
