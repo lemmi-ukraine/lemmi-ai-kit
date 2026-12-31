@@ -129,6 +129,9 @@ the project's testing conventions. Requirements that fall into a banned category
       from its own records, and no other status line still shows one of those cases as pending
 - [ ] Every `NFR-` has its method satisfied (test green, metric emitting, or checklist signed)
 - [ ] Non-coverage rows are unchanged, or changes are approved
+- [ ] {only for a change that users will see} Somebody who did not build it walked through it in the running app: the
+      record names the commit and the rows that nobody saw, or says "not run" and why (`lemmi-ai-kit-qa:change-walk`;
+      without the QA pack a second person looks, row by row). It is no case and has no level
 - [ ] {any project-specific gate — lint, type check, coverage floor}
 
 <!-- Only when a model decides an outcome; else delete both tables. Settle the bars before the first
