@@ -86,7 +86,8 @@ record says `walked by its author only`, which does not count as a walk by someb
 
 `.ai/screen-walk.md` says what differs from project to project. No such page: draft it from the project's own build
 files, scripts and rules, mark what you did not find, and show it to the person before you write it. A line that is
-missing is asked for, never guessed.
+missing is asked for, never guessed. A line `Browser for agents:` in the project's `AGENTS.md` answers the one on the
+browser, unless it names the person's own: that one is no place for a walk.
 
 ```markdown
 # Screen walk
@@ -106,7 +107,9 @@ missing is asked for, never guessed.
 
 Take the list of screens that was agreed before the code, word for word. There is none: write the rows now, from the
 request and the ticket, **before you open the app**. Rows written from the finished screen repeat its faults. The
-record says that they came after the code.
+record says that they came after the code. How a row is written, and the questions that find the forgotten ones, are in
+`references/screen-list.md` in the `post-task-review` skill. What its list names under "Stays odd" was accepted and is
+no new finding; what it names under "On no screen" is not walked.
 
 Then add what the list may not know. Read the diff and write one line for each thing that can differ when the page
 opens:

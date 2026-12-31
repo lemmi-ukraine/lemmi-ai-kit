@@ -10,8 +10,9 @@ that the project page names, in the same order and with the same outcomes.
 ## 1. What it runs with
 
 - A browser library in the project's own language. Has the team one in use, take that one.
-- The container image that belongs to exactly that version of the library. A library and a browser from different
-  versions fail in ways that look like faults of the app.
+- A container, by sections 1 to 3 of [The runner](../../component-stories/references/runner.md): what the script looks
+  at before it writes anything, the one fixed image with the browser that the library's version expects, and the exit
+  codes. Its row on stored pictures does not concern a walk, which compares with none.
 - One commit as its input. It builds from a clean checkout of it, reads the commit back from the running app, and
   stops when the two differ.
 
