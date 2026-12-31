@@ -328,6 +328,14 @@ note = [
 ]
 
 [[skills]]
+name = "change-walk"
+upstream = ""
+direction = "kit-origin"
+note = [
+    "Authored in this repo 2026-12-31, never extracted. No upstream counterpart has ever existed; nothing to sync.",
+]
+
+[[skills]]
 name = "commit-message"
 upstream = "commit-message"
 direction = "upstream-origin"

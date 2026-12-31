@@ -81,6 +81,19 @@ An outcome computed against your written release standard from results on the ca
 
 </details>
 
+### Have somebody else look at a visible change
+
+- **When:** Users will see a change, and it is about to be merged or released
+- **Skill:** QA · [change-walk](../plugins/qa/skills/change-walk/SKILL.md)
+- **You type:** `/lemmi-ai-kit-qa:change-walk <branch, pull request or commit>`
+- **You get:** A record that says who looked, at which commit, what each row showed, and what nobody saw
+
+<details><summary>What it needs and what it produces</summary>
+
+It needs a page of your project, `.ai/screen-walk.md`: how one commit is built and started, where a browser may run, the window sizes, the switches and the servers. The first walk drafts it with you. The browser starts with an empty profile, on invented data and never on a production server; where that cannot be kept, the walk ends as "not run". The kit ships no program that drives a browser: your project's own script does it, or the walker by hand. The faults found go to the change's list of open faults, and a person decides about the merge
+
+</details>
+
 ### Agree what to build before coding
 
 - **Skill:** Planning · [spec-driven-dev](../plugins/planning/skills/spec-driven-dev/SKILL.md)

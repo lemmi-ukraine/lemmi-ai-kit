@@ -7,6 +7,7 @@ For whoever has to say what is tested and what is not.
 | `test-planner` | a test plan from a spec, or a checklist from one ticket, each case with its source |
 | `requirements-review` | the gaps and contradictions in requirements somebody else wrote, with questions ready to send |
 | `test-case-review` | which requirements have no test case, and which cases cannot fail |
+| `change-walk` | what somebody who did not build a visible change saw in the running app, at which commit, and what nobody looked at |
 | `release-readiness` | go, go with actions, or no-go for one candidate, computed from your own release standard |
 | `component-stories` | one example for each state of a shared screen part, tested in a real browser, and the states that have none |
 

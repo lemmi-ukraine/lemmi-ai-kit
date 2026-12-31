@@ -31,7 +31,7 @@ flowchart TB
     shape["<b>1 SHAPE</b><br/><i>Is this the right thing to build?</i><br/>parallel-deep-research<br/>5 skills"]
     plan["<b>2 PLAN</b><br/><i>What exactly, and how will we know that it works?</i><br/>spec-driven-dev<br/>6 skills, 2 steps missing"]
     build["<b>3 BUILD</b><br/><i>Write the code and its tests.</i><br/>orchestrate<br/>7 skills, 1 step missing"]
-    review["<b>4 REVIEW</b><br/><i>What do other eyes see in a branch or pull request?</i><br/>scout-review<br/>4 skills, 1 step missing"]
+    review["<b>4 REVIEW</b><br/><i>What do other eyes see in a branch or pull request?</i><br/>scout-review<br/>5 skills, 1 step missing"]
     close["<b>5 CLOSE</b><br/><i>Is the task done, and what did it teach us?</i><br/>post-task-review, initiative-cleanup<br/>6 skills"]
     release["<b>6 RELEASE</b><br/><i>May this version go out?</i><br/>1 skill, 3 steps missing"]
     operate["<b>7 OPERATE</b><br/><i>Does it work for real users?</i><br/>2 skills, 4 steps missing"]
@@ -69,6 +69,7 @@ flowchart TB
 ┌─ 4 REVIEW: What do other eyes see in a branch or pull request? ──────────────┐
 │ orchestration   scout-review*, branch-diff-review, pr-comment-resolver,      │
 │                 pr-review-concise                                            │
+│ qa              change-walk                                                  │
 │ MISSING         code-security                                                │
 └──────────────────────────────────────────────────────────────────────────────┘
                                        ▼
@@ -153,6 +154,7 @@ kit-setup                ─▶ no other skill of the kit
 | review | [branch-diff-review](../plugins/orchestration/skills/branch-diff-review/SKILL.md) | review | orchestration | Review a branch's committed diff against its base and emit a findings report: gates with exit codes and scope, explicit not-reviewed section, and per-finding verification that bans re-rating from judgment |
 | review | [pr-comment-resolver](../plugins/orchestration/skills/pr-comment-resolver/SKILL.md) | task | orchestration | Resolve reviewer comments in the layer that owns the code: per-thread verdict, owning-layer lookup by introducing commit, backup tags and preflight before any authorized cascade |
 | review | [pr-review-concise](../plugins/orchestration/skills/pr-review-concise/SKILL.md) | review | orchestration | Adversarially review a pull request under an enforced comment-length budget: severity-labelled inline findings routed to the PR that owns the code, posted in one atomic call |
+| review | [change-walk](../plugins/qa/skills/change-walk/SKILL.md) | task | qa | Have somebody who did not build a visible change walk through it in the running app before the merge: row by row on a build proved to be of that commit, on invented data, with a second reader for the pictures and a record of what nobody saw |
 | close | [commit-message](../plugins/core/skills/commit-message/SKILL.md) | task | core | Generate conventional commit messages from the working diff |
 | close | [post-task-review](../plugins/core/skills/post-task-review/SKILL.md) | workflow | core | Post-task review pipeline: blast radius, code review, documentation impact, learnings extraction, and a mandatory close self-challenge |
 | close | [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) | task | core | Extract and record project learnings after task completion |

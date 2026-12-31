@@ -46,6 +46,10 @@ A shared library of screen parts adds one level: the test of an example in its c
 elements are called is proven there. A unit test takes only the logic that runs without the screen. How these tests
 are made: the `component-stories` skill.
 
+A walk through a visible change (the `change-walk` skill) is **no level**, and no case is assigned to it. It looks for
+what no case names, and it leaves nothing behind that runs again. A fault that it finds gets a case at the lowest level
+that can prove it.
+
 ## The default-downward rule
 
 Assign the **lowest** level that can actually prove the assertion.

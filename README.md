@@ -8,7 +8,7 @@
 
 A coding agent writes code when you ask for it. This kit adds the work around the code: agreeing what to
 build, checking what came out, and remembering what went wrong last time. It gives **Claude Code** and
-**Codex** 51 skills in optional packs. A *skill* is a page of instructions that your agent follows, not
+**Codex** 52 skills in optional packs. A *skill* is a page of instructions that your agent follows, not
 code your project depends on. A *pack* is a plugin, an add-on for your agent, that holds some of the skills.
 
 **Who it is for:** developers and teams who use Claude Code or Codex and want to see a plan before the code.
@@ -207,7 +207,7 @@ flowchart LR
 | Shape | Turn an idea into a team task, or check requirements someone else wrote | `product-brief`, `requirements-review` |
 | Plan | Size the change, write the spec, tasks and test plan, have them challenged, and stop for your approval; or check test cases someone else wrote | `spec-driven-dev`, `test-planner`, `plan-critic`, `test-case-review` |
 | Build | Code with your packs' conventions, which load by themselves in Claude Code | the coding-convention skills of the Python pack; `component-stories` for a shared library of screen parts |
-| Review | Check a branch or a pull request | `branch-diff-review` and `pr-review-concise` with Orchestration |
+| Review | Check a branch or a pull request; have somebody else look at a visible change in the running app | `branch-diff-review` and `pr-review-concise` with Orchestration; `change-walk` |
 | Close | Check your own finished work, update the docs it affects and save its lessons | `post-task-review`, `task-learnings` |
 | Learn | Turn saved lessons into project rules, with your approval | `learning-consolidator` |
 | Release | Decide whether a release candidate may go out | `release-readiness` |
@@ -230,6 +230,7 @@ for one session, its parts are *slices*, and *dependent PRs* are pull requests t
 | <a id="check-requirements-others-wrote-before-building-on-them"></a>[Check requirements others wrote before building on them](docs/workflows.md#check-requirements-others-wrote-before-building-on-them) | `requirements-review` | QA |
 | <a id="check-test-cases-others-wrote-against-their-requirements"></a>[Check test cases others wrote against their requirements](docs/workflows.md#check-test-cases-others-wrote-against-their-requirements) | `test-case-review` | QA |
 | <a id="decide-whether-a-release-candidate-may-go-out"></a>[Decide whether a release candidate may go out](docs/workflows.md#decide-whether-a-release-candidate-may-go-out) | `release-readiness` | QA |
+| <a id="have-somebody-else-look-at-a-visible-change"></a>[Have somebody else look at a visible change](docs/workflows.md#have-somebody-else-look-at-a-visible-change) | `change-walk` | QA |
 | <a id="agree-what-to-build-before-coding"></a>[Agree what to build before coding](docs/workflows.md#agree-what-to-build-before-coding) | `spec-driven-dev` | Planning |
 | <a id="keep-every-state-of-a-shared-screen-part-in-its-catalogue"></a>[Keep every state of a shared screen part in its catalogue](docs/workflows.md#keep-every-state-of-a-shared-screen-part-in-its-catalogue) | `component-stories` | QA |
 | <a id="keep-an-api-request-collection-beside-the-code"></a>[Keep an API request collection beside the code](docs/workflows.md#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Planning |

@@ -518,6 +518,15 @@ phase = "build"
 invocation = "user"
 summary = "Add, change or review a part of a shared library of screen parts: its states first, one example for each that is catalogue entry, documentation and browser test at once, and a report of every state without one"
 
+[[skills]]
+name = "change-walk"
+id = "LAK-S052"
+aliases = []
+profile = "qa"
+phase = "review"
+invocation = "user"
+summary = "Have somebody who did not build a visible change walk through it in the running app before the merge: row by row on a build proved to be of that commit, on invented data, with a second reader for the pictures and a record of what nobody saw"
+
 [[gaps]]
 id = "ui-design"
 phase = "plan"

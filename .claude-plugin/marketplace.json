@@ -54,7 +54,8 @@
         "test-cases",
         "requirements-review",
         "release-readiness",
-        "component-stories"
+        "component-stories",
+        "change-walk"
       ]
     },
     {

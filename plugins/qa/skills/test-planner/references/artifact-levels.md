@@ -206,6 +206,8 @@ the register: a register many hands edit stops being anyone's.
   changed: the second has to list each of them, because a mistyped path is silent in the third. The third
   has to print nothing: the build holds them as they were just before the fix. No such build: take the
   change back in a scratch copy and run that.
+- **A visible fix with more than one row to look at:** walk the same rows on both builds, as the `change-walk` skill says
+  under "For a fix, the same rows on two builds". It also says what a row means that passes on both.
 - **Confirm** the outcome the problem describes, the downstream effect the fix exists for, not only
   the screen or step that was edited (the seventh shape in Step 4).
 - **Regression next to the fix**: a few checks (three to five is a starting value, not calibrated),
