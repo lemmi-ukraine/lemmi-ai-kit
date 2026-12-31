@@ -86,8 +86,16 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   everyone who reads it. The plan sends the name, or a map from name to number that a test pins. Asked of a plan that
   adds or changes such a field. Minor, report-only (trial from 2026-12-30).
 - Does the plan answer the affected-area questions on the screens and roles that show or
-  use the changed data and on backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
+  use the changed data, on the other screens that place a changed part and the ways to each, and on
+  backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
   questions 4, 5 and 7)? Minor, report-only.
+- Does a plan that shows somebody a screen say for each element which part of the project's library it is built from,
+  which addition the library needs, or that it is page layout? Asked of `spec.md`, of `design.md` (table "Elements of
+  the Screen") and of a short plan (one line), not of `requirements.md` or `tasks.md`. Open the library's catalogue and
+  look each named part up; where it is silent, the library's code decides. Major: no such table or line, a part that
+  neither holds, or one whose inputs cannot show a piece that is asked for. A part that only the code holds is Minor:
+  the plan says that the catalogue lacks it. `No library of screen parts: searched <where>.` answers the question, when
+  the search holds. Neither can be opened from here: `not checked: <the catalogue> not available`, and no finding.
 
 **Who Reads What Changes**
 - Who reads this type? For every call from one task's code into another's, a dialog's close handler
