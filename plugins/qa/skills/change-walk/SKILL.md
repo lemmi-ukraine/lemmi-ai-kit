@@ -154,7 +154,9 @@ closes by itself or opens over the page is not there at the first look.
 
 **Look past the rows.** On each screen ask what somebody would do next, and do it. Read each sentence and ask
 whether it is true right now, for this user. In one project the walks of four repairs found five faults this way,
-after tests and a reviewer had passed them; an earlier walk there, of one large change, found two faults of seven.
+after tests and a reviewer had passed them; an earlier walk there, of one large change, found two faults of seven. After
+the rows of the first changed screen read [Free probes](references/probes.md), and try them there and on every other
+changed screen.
 
 An error in the browser's console is a finding even when the page looks right. One that only says that the lock
 refused an address is none: it is listed with that address. A row that changes with a switch is walked once more with
