@@ -459,6 +459,7 @@ note = [
     "Local override, 2026-12-26 (a clone of a fork): Step 8 and references/execution-plan-template.md read `dev` as branch-diff-review step 1 does. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): SKILL.md and references/charter-template.md name product-brief as lemmi-ai-kit-planning:product-brief. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md and references/roadmap-template.md count work done after the last review among the completion events. Re-apply on the next sync.",
+    "Local override, 2026-12-31: SKILL.md and references/dispatch-economics.md name Bash(git switch *) beside Bash(git checkout *) among the commands that an unattended session is not given, because branch-switch now switches with git switch (line-neutral at 499). Re-apply on the next sync.",
 ]
 
 [[skills]]
