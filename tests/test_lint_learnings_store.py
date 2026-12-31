@@ -326,7 +326,8 @@ def test_a_task_part_or_dated_topic_name_draws_no_name_note(name: str) -> None:
 def test_a_name_outside_the_rule_draws_a_name_note_and_never_fails_the_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
-    """TC-112: the rule names the path, and through the command it is a NOTE with exit 0."""
+    """TC-112: the rule names the path, and through the command it is a NOTE with exit 0, in a run
+    over the store and in one over this file alone."""
     assert len(_FORTY_ONE) == 41
     relative = f".ai/learnings/{name}"
     assert checks.learnings_file_name_problems(relative), relative
@@ -334,13 +335,14 @@ def test_a_name_outside_the_rule_draws_a_name_note_and_never_fails_the_run(
     root = write_files(
         tmp_path, {relative: _PITFALLS + _entry("A lesson", "a conforming entry")}
     )
-    code, out = _run(capsys, root, "learnings")
+    for named in ((), (relative,)):
+        code, out = _run(capsys, root, "learnings", *named)
 
-    assert code == 0, out
-    notes = [line for line in out if line.startswith(f"{relative}:1: ")]
-    assert notes, out
-    assert not [line for line in notes if ": ERROR " in line]
-    assert "LINT PASSED (0 finding(s))" in out
+        assert code == 0, out
+        notes = [line for line in out if line.startswith(f"{relative}:1: ")]
+        assert notes, out
+        assert not [line for line in notes if ": ERROR " in line]
+        assert "LINT PASSED (0 finding(s))" in out
 
 
 def test_the_path_length_rule_holds_at_100_characters_and_fires_at_101() -> None:
@@ -952,6 +954,16 @@ def test_a_named_store_file_is_linted_alone_and_says_how_much_was_read(
     assert [line.split(":")[0] for line in _errors(out)] == [_BETA]
     assert "LINT FAILED (1 finding(s))" in out
 
+    # `--since` passes over the older entries of the one file too.
+    code, out = _run(capsys, root, "learnings", _BETA, "--since", "2026-12-02")
+    assert code == 0 and _errors(out) == [], out
+    assert f"2 entries read in {_BETA}," in _count_line(out), out
+
+    # It passes over nothing that is newer than its date.
+    code, out = _run(capsys, root, "learnings", _BETA, "--since", "2026-11-30")
+    assert code == 1, out
+    assert [line.split(":")[0] for line in _errors(out)] == [_BETA]
+
     code, out = _run(capsys, root, "learnings", _LEGACY)
     assert code == 0 and f"3 entries read in {_LEGACY}," in _count_line(out), out
 
@@ -959,18 +971,31 @@ def test_a_named_store_file_is_linted_alone_and_says_how_much_was_read(
 def test_a_run_over_one_store_file_leaves_out_the_notes_on_the_store(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A lesson below the top level is a note on the store, not on the file that a session wrote."""
+    """A lesson below the top level is a note on the store, not on the file that a session wrote, a
+    store file or the legacy buffer."""
     texts = s10_texts()
     texts[".ai/learnings/sub/x.md"] = _PITFALLS + _entry("Nested lesson", "below")
     root = commit_all(write_files(tmp_path, texts))
     noted = "below the store's top level"
 
     _, whole = _run(capsys, root, "learnings")
-    code, alone = _run(capsys, root, "learnings", _ALPHA)
-
     assert len([line for line in whole if noted in line]) == 1, whole
-    assert not [line for line in alone if noted in line], alone
-    assert code == 0 and f"4 entries read in {_ALPHA}," in _count_line(alone), alone
+
+    for named, entries in ((_ALPHA, 4), (_LEGACY, 3)):
+        code, alone = _run(capsys, root, "learnings", named)
+        assert not [line for line in alone if noted in line], alone
+        assert code == 0, alone
+        assert f"{entries} entries read in {named}," in _count_line(alone), alone
+
+
+def test_a_named_store_file_without_an_entry_says_that_none_was_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A lesson written without a heading of its own is read by nobody, and nothing else says so."""
+    root = write_files(tmp_path, {_ALPHA: _PITFALLS + "Warm the cup first.\n"})
+    code, out = _run(capsys, root, "learnings", _ALPHA)
+    assert code == 0 and _errors(out) == [], out
+    assert f"0 entries read in {_ALPHA}," in _count_line(out), out
 
 
 def test_a_named_store_files_repeats_are_looked_up_in_the_whole_store(
@@ -997,7 +1022,8 @@ def test_a_named_store_file_is_found_from_any_folder(
 ) -> None:
     """The printed command runs inside the plugin, so a relative FILE is read from the project, as
     a hand-off's is. For a service whose lessons go to its team project it is read from there, and
-    the absolute path that `learnings-file` prints for one works too."""
+    the absolute path that `learnings-file` prints for one works too, and so does a path that
+    goes up and down again."""
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)
@@ -1005,7 +1031,11 @@ def test_a_named_store_file_is_found_from_any_folder(
     write_files(team, {_ALPHA: s10_texts()[_ALPHA]})
     orders = team / "orders"
     for project in (team, orders):
-        for named in (_ALPHA, str(team.joinpath(*_ALPHA.split("/")))):
+        for named in (
+            _ALPHA,
+            str(team.joinpath(*_ALPHA.split("/"))),
+            _ALPHA.replace("learnings/", "learnings/../learnings/"),
+        ):
             code, out = _run(capsys, project, "learnings", named)
             assert code == 0, (project, named, out)
             assert f"4 entries read in {_ALPHA}," in _count_line(out)
@@ -1046,10 +1076,31 @@ def test_a_part_of_the_store_that_cannot_be_read_is_named_beside_one_file_too(
     assert out[-1].startswith("LINT NOT CHECKED (0 finding(s)): ") and _HELD in out[-1]
 
 
+@pytest.mark.parametrize("named", [_HELD, _LEGACY])
+def test_the_inventory_of_a_named_file_that_cannot_be_read_is_not_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], named: str
+) -> None:
+    """An answer of "0 entries" alone would read as an empty file. The inventory of another file needs
+    no word of it, because an inventory looks up no `Repeats` field."""
+    root = s10_project(tmp_path, commit=False)
+    place = root.joinpath(*named.split("/"))
+    place.unlink(missing_ok=True)
+    place.mkdir()
+    code, out = _run(capsys, root, "learnings", named, "--list-entries")
+    assert code == 2, out
+    (line,) = [line for line in out if line.startswith("NOT CHECKED: ")]
+    assert line.startswith(f"NOT CHECKED: {named} cannot be read ("), line
+    assert out[-1].startswith("INVENTORY NOT CHECKED: ") and named in out[-1]
+
+    code, out = _run(capsys, root, "learnings", _ALPHA, "--list-entries")
+    assert code == 0 and not [line for line in out if "NOT CHECKED" in line], out
+
+
 def test_the_inventory_of_a_named_store_file_lists_its_entries_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    root = s10_project(tmp_path)
+    """A heading inside a code block is no entry, in the list and in the count."""
+    root = write_files(tmp_path, s10_shapes_texts())
     code, out = _run(capsys, root, "learnings", _ALPHA, "--list-entries")
     assert code == 0, out
     assert _listed(out) == [(_ALPHA, title) for title in s10_titles(_ALPHA)]
