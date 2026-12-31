@@ -719,6 +719,7 @@ note = [
     "Local override, 2026-12-31 (specs, briefs and charters): references/requirements-guide.md says how a spec writes down the way it read the request, and keeps an actor who only feels the change; references/spec-folder.md says where the name of a private folder goes. Re-apply on the next sync.",
     "Local override, 2026-12-31 (a spec's lists): a new Step 2.10, List Check, runs spec-lists over a spec whose tasks.md is written, and the completeness-only pass on tasks.md includes it; Step 5 and references/finding-format.md name spec-lists beside spec-check and cite-check for a Major shown unfixed. Re-apply on the next sync.",
     "Local override, 2026-12-31 (the screens of a change): Dimension 4 of references/review-dimensions.md asks which part of the project's library each element of a screen is built from and looks it up in the catalogue, then in the code, and its question on the affected area names other screens with a changed part; references/dor-tables.md has a row on trial for a state of a screen without a row; references/requirements-guide.md says that a row of screens replaces no scenario. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (a walk through a visible change): the table in references/spec-folder.md has a row that keeps the pictures of a walk out of the spec folder, and the row on research and evidence points to it. Re-apply on the next sync.",
 ]
 
 [[skills]]

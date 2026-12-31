@@ -33,6 +33,13 @@
 - **Risk:** A long list is approved unread, and "no row was corrected" then reads as a good list. The verdict therefore gives the number of rows and of guesses of each list beside the count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — the screens of a change are listed before its code, a page says how one is built from a drawing, and the plan review looks up each part of the library
+### [SKILL-ADDED] somebody who did not build a visible change walks through it in the running app before the merge
+- **Category:** Quality
+- **Hypothesis:** With a walk by somebody who did not build the change, we expect faults that a user can meet to be found before the merge although neither the tests nor a reader named them, because a walk looks at what no case asks for. On record before the change: no walk with this skill, in any project.
+- **Signal:** The first ten walks with `change-walk` in projects other than the kit, read from their records by somebody who walked none of them, at the tenth walk or in the look back over sessions due by 2027-01-22, whichever is later: faults that a user can meet and that neither the tests nor a reader had named before. Confirmed by at least one such fault in the ten; refuted when all ten find none, or when three of them end as "not run"; with fewer than ten walks by 2027-03-31 and neither yet settled, inconclusive.
+- **Risk:** A walk by somebody who does not look reads as proof. The verdict therefore names for each walk whether the reader caught the planted claim, and who walked.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — somebody who did not build a visible change walks through it in the running app before the merge
 
 ### [SKILL-ADDED] a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
 - **Category:** Quality
