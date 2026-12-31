@@ -443,11 +443,10 @@ nodes (C2 here):
   the services it deploys (`no-migration-steps`): expand adds the new version beside the old one,
   migrate moves the consumers, and contract removes the old version. Otherwise it is `-`.
 - **Contract test,** filled on every row:
-  `<what> at <path>; written by <services>; run by <service>`. The cell takes one path, with no
-  space in it, and a second one makes the run "could not measure": for tests in two folders write
-  their common parent and name each folder in a paragraph under the table. Put
-  `(published by <stream>)` after the path when the contract-first stream will create the test or
-  mock, naming a row of `tasks.md`'s Streams table: once `tasks.md` exists, a stream that is no row
+  `<what> at <path>; written by <services>; run by <service>`. A path holds no space. For tests in
+  two folders write both, with a comma between them (`at <path>, <path>`): each is read, and
+  whether the folder is there is not checked. Put `(published by <stream>)` after the last path when
+  the contract-first stream will create the test or mock, naming a row of `tasks.md`'s Streams table: once `tasks.md` exists, a stream that is no row
   there makes the run "could not measure", naming the contract's row and the stream. Write
   `none: <reason>` when no test is possible. A changed contract with no test, no mock and no reason
   is `no-contract-test`.
@@ -566,9 +565,10 @@ requests are open. `## Streams`, one row per stream:
   value (`<repository>#<n>`), or `none`. Before a pull request exists, write a planned id
   `<repository>#<token>`, unique in the table, and correct it in a new spec commit when the real
   number exists. S3 starts once S1 is done; its pull request merges only after `orders#41`. A pull
-  request this table lacks makes the run "could not measure", so a wait on a different
-  spec's pull request goes in a note below the table and among the merging phase's entry
-  criteria.
+  request this table lacks makes the run "could not measure", which is how a typing error shows. One
+  that another spec merges is marked, `payments#9 (outside)`: the run prints it as declared, not
+  checked, so name it among the merging phase's entry criteria too, where a person looks. The mark on
+  a pull request of this table stops the run.
 - **Merged is not live.** Services that release on days of their own can reach users in another order
   than the one they merged in. Where a step needs another one to be running first, say so in a note
   below the table: `<pull request> is released only once <pull request> has been seen live`, with who
@@ -652,8 +652,9 @@ uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi
   severity is `BLOCKER` or `MAJOR` and the file is relative to the workspace folder. Without
   `--spec`, the line that says a service's freshness could not be measured stands above the
   findings, and the notes stand below them, each `<file>:<line>: note: <service>:` and then the
-  service's freshness. Then comes the scan-surface line, which starts `--- spec-check:` and counts
-  the findings and what the run read; when the scan judged any service's freshness, the line also
+  service's freshness; a run with `--spec` prints one there for each wait marked `(outside)`. Then
+  comes the scan-surface line, which starts `--- spec-check:` and counts the findings and what the
+  run read; when the scan judged any service's freshness, the line also
   counts the services in each state after the repositories, `only your clone differs` and
   `only the shared branch differs` only when a service reads so, and names each service whose shared
   branch is not known, which changes no exit code; the sentence on what freshness cannot see follows

@@ -7371,3 +7371,90 @@ def test_spec_check_takes_a_monorepos_service_folders_as_service_index_writes_th
     )
     control = scan_of(capsys, root)
     assert "repo-unmapped" in control.out and "apps/new" in control.out, control.out
+
+
+# --- spec-check: two folders of contract tests, and a wait on a pull request of another spec ------
+
+TWO_TESTS = (
+    "provider test at billing/tests/contracts/c2/, shipping/tests/contracts/c2/; "
+    "written by shipping; run by billing"
+)
+OUTSIDE = "payments#9 (outside)"
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        TWO_TESTS,
+        TWO_TESTS.replace(", shipping", " , shipping"),
+        TWO_TESTS.replace("c2/;", "c2/ (published by S1);"),
+    ],
+    ids=["comma", "space-before-the-comma", "published-by"],
+)
+def test_a_contract_tested_in_two_folders_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cell: str
+) -> None:
+    ws = copy_three_service(tmp_path)
+    edit_row(design_of(ws), "C2", {CONTRACT_TEST: cell})
+    # C2 is published by S1 in the third cell, and each stream that uses it comes after S1.
+    assert_clean(run_b0(capsys, ws))
+    design = spec_tables.read_design(spec_tables.read_document(design_of(ws)))
+    test = next(row for row in design.contracts or () if row.id == "C2").contract_test
+    assert isinstance(test, spec_tables.ContractTestAt)
+    assert test.paths == ("billing/tests/contracts/c2/", "shipping/tests/contracts/c2/")
+
+
+@pytest.mark.parametrize(
+    "joined",
+    [" and ", ", ,", ", the folder "],
+    ids=["and", "empty-between-two-commas", "words-in-the-second"],
+)
+def test_a_second_test_path_that_is_no_path_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], joined: str
+) -> None:
+    ws = copy_three_service(tmp_path)
+    cell = TWO_TESTS.replace(", ", joined, 1)
+    line = edit_row(design_of(ws), "C2", {CONTRACT_TEST: cell})
+    assert_unmeasured_at(run_b0(capsys, ws), f"{DESIGN}:{line}", CONTRACT_TEST)
+
+
+def test_a_wait_marked_as_outside_is_printed_as_declared_and_sets_no_exit_code(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "3", {"Waits for": f"orders#41, {OUTSIDE}"})
+    run = run_b0(capsys, ws)
+    said = f"step 3 waits for {OUTSIDE}, a pull request of another spec: declared, not checked"
+    note = f"{TASKS}:{line}: note: {said}"
+    assert (run.code, run.lines) == (0, [note, CLEAN_SCAN, PARTICIPANTS]), run.out
+
+
+def test_a_wait_marked_as_outside_stands_for_no_wait_inside_the_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "3", {"Waits for": OUTSIDE})
+    run = run_b0(capsys, ws)
+    assert run.code == 1, run.out
+    assert run.findings == [
+        blocker(TASKS, line, "merge-before-producer", MOVE_BEFORE_ADD)
+    ]
+    assert f"step 3 waits for {OUTSIDE}, a pull request of another spec" in run.out
+
+
+@pytest.mark.parametrize(
+    ("wait", "named"),
+    [
+        ("payments#9", "which is no pull request of the table"),
+        ("orders#41 (outside)", "which is a pull request of the table"),
+        ("payments#9 (elsewhere)", "which is no pull request of the table"),
+        ("(outside)", "which is no pull request of the table"),
+    ],
+    ids=["unmarked", "marked-but-in-the-table", "another-mark", "the-mark-alone"],
+)
+def test_a_wait_that_is_not_marked_right_still_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], wait: str, named: str
+) -> None:
+    ws = copy_three_service(tmp_path)
+    line = edit_row(tasks_of(ws), "3", {"Waits for": wait})
+    assert_unmeasured_at(run_b0(capsys, ws), f"{TASKS}:{line}", "step 3", named)

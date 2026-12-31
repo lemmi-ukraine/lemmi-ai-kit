@@ -949,8 +949,9 @@ VERSION_TO_RE = re.compile(rf"{VERSION}|{REMOVED}")
 CONTRACT_REF_RE = re.compile(rf"(?P<id>[A-Za-z][A-Za-z0-9-]*)@(?P<version>{VERSION})")
 CONSUMER_RE = re.compile(r"(?P<service>[^\s(),]+)(?P<new>\s+\(new\))?")
 MIGRATION_STEP_RE = re.compile(r"(?P<name>[^:]+):(?P<services>.*)")
+# One path or several with commas between them, each without a space.
 TEST_AT_RE = re.compile(
-    r"(?P<what>.+?)\s+at\s+(?P<path>\S+)(?:\s+\(published by\s+(?P<stream>[^()]+?)\s*\))?"
+    r"(?P<what>.+?)\s+at\s+(?P<paths>[^\s,]+(?:\s*,\s*[^\s,]+)*)(?:\s+\(published by\s+(?P<stream>[^()]+?)\s*\))?"
 )
 WRITTEN_BY_RE = re.compile(r"written by\s+(?P<services>.+)")
 RUN_BY_RE = re.compile(r"run by\s+(?P<service>[^\s,]+)")
@@ -988,10 +989,11 @@ class MigrationStep:
 
 @dataclass(frozen=True)
 class ContractTestAt:
-    """`<what> at <path>[ (published by <stream>)]; written by <services>; run by <service>`."""
+    """`<what> at <path>[, <path>][ (published by <stream>)]; written by <services>; run by
+    <service>`."""
 
     what: str
-    path: str
+    paths: tuple[str, ...]  # one or more
     published_by: str | None  # the contract-first stream that creates it
     written_by: tuple[str, ...]
     run_by: str
@@ -1221,7 +1223,8 @@ def _contract_test(
         return NoContractTest(reason["reason"].strip())
     parts = [part.strip() for part in text.split(";")]
     grammar = (
-        "does not read `<what> at <path>; written by <services>; run by <service>`"
+        "does not read `<what> at <path>[, <path>]; written by <services>; "
+        "run by <service>`"
     )
     if len(parts) != 3:
         raise cells.broken("Contract test", grammar)
@@ -1235,7 +1238,8 @@ def _contract_test(
     writers = split_values(written["services"], "-")
     if not writers or "" in writers:
         raise cells.broken("Contract test", grammar)
-    return ContractTestAt(at["what"], at["path"], at["stream"], writers, run["service"])
+    paths = split_values(at["paths"], "-")
+    return ContractTestAt(at["what"], paths, at["stream"], writers, run["service"])
 
 
 def _one_fence(
@@ -1362,6 +1366,8 @@ TASK_CONTRACTS_RE = re.compile(
 SCOPE_RE = re.compile(r"(?P<path>.+?)(?P<scratch>\s+\(scratch\))?")
 STATE_RE = re.compile("|".join(STATES))
 ACTION_RE = re.compile(r"(?P<verb>add|move|remove)\s+(?P<ref>\S+)")
+OUTSIDE = "(outside)"  # after a pull request that another spec merges
+OUTSIDE_RE = re.compile(rf"(?P<pull_request>\S+)\s+{re.escape(OUTSIDE)}")
 
 
 @dataclass(frozen=True)
@@ -1421,6 +1427,7 @@ class MergeStep:
     stream: str
     action: ContractAction | None  # None: `none`
     waits_for: tuple[str, ...]
+    waits_outside: tuple[str, ...]  # those marked `(outside)`, the mark left out
 
 
 @dataclass(frozen=True)
@@ -1605,6 +1612,14 @@ def _merge_step(cells: _Cells) -> MergeStep:
             problem = "is not `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or `none`"
             raise cells.broken("Contract action", problem)
         action = ContractAction(verb["verb"], ContractRef(ref["id"], ref["version"]))
+    waits: list[str] = []
+    outside: list[str] = []
+    for value in cells.values("Waits for", "none"):
+        marked = OUTSIDE_RE.fullmatch(value)
+        if marked is None:
+            waits.append(value)
+        else:
+            outside.append(marked["pull_request"])
     return MergeStep(
         cells.row.line,
         int(step),
@@ -1612,7 +1627,8 @@ def _merge_step(cells: _Cells) -> MergeStep:
         cells.single("Repository"),
         cells.single("Stream"),
         action,
-        cells.values("Waits for", "none"),
+        tuple(waits),
+        tuple(outside),
     )
 
 

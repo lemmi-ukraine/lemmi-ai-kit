@@ -105,6 +105,7 @@ from lemmi_ai_kit.spec_tables import (
     CONTRACT_ID_RE,
     FLOWS_HEADING,
     MERGE_HEADING,
+    OUTSIDE,
     STREAMS_HEADING,
     UNPRINTABLE_RE,
     VERSION,
@@ -374,6 +375,8 @@ class Report:
     baseline: accepted_findings.Outcome | None = None  # what the run did with the file
     freshness: Freshness | None = None  # None: a spec named, or no service judged
     place: str = ""  # where the services are, when not in the workspace folder
+    # The plan whose merge order waits for a pull request of another spec: printed, not judged.
+    waits_outside: TaskPlan | None = None
 
     @property
     def exit_code(self) -> int:
@@ -458,6 +461,7 @@ def check(
         scope=scope,
         freshness=context.freshness,
         place="" if context.found is None else context.found.note,
+        waits_outside=None if spec_read is None else spec_read.tasks,
     )
     return report if baseline is None else _baselined(report, context, scope, baseline)
 
@@ -905,7 +909,8 @@ def _resolve_references(
     plan: TaskPlan, streams: Collection[str], pull_requests: Collection[str]
 ) -> None:
     """Could not measure at the first task or row that names a stream or a pull request
-    that the plan's tables do not hold."""
+    that the plan's tables do not hold, or that marks one of their pull requests as outside:
+    the mark says that nothing here is held to that wait."""
     table = f"## {STREAMS_HEADING}"
     for task in plan.tasks:
         if task.stream not in streams:
@@ -939,6 +944,14 @@ def _resolve_references(
                     step.line,
                     f"## {MERGE_HEADING}: step {step.step} waits for {pull_request}, "
                     "which is no pull request of the table",
+                )
+        for pull_request in step.waits_outside:
+            if pull_request in pull_requests:
+                raise CouldNotMeasure(
+                    plan.path,
+                    step.line,
+                    f"## {MERGE_HEADING}: step {step.step} waits for {pull_request} "
+                    f"{OUTSIDE}, which is a pull request of the table",
                 )
 
 
@@ -1780,15 +1793,26 @@ def _one_sided(freshness: Freshness, root: Path) -> list[str]:
     return notes
 
 
+def _declared_waits(plan: TaskPlan, root: Path) -> list[str]:
+    """A note for each wait on a pull request of another spec: this run read no table that holds
+    it, so it says so instead of passing over it."""
+    return [
+        f"{shown(plan.path, root)}:{step.line}: note: step {step.step} waits for "
+        f"{pull_request} {OUTSIDE}, a pull request of another spec: declared, not checked"
+        for step in plan.merge_order
+        for pull_request in step.waits_outside
+    ]
+
+
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line; then, when a
     service's freshness could not be measured, the line that names it and why; then one line
     per finding, its note indented on the next line when it has one, then each finding the
     accepted-findings file accepts after the word `pre-existing:`, with its note too and the
     reason the file gives for it, then a note
-    per service of which one side alone differs (`_one_sided`), then the file's stale or dropped
-    entries; then the scan surface, on every run, with the freshness counts in a run that judged
-    a service, and below it that run's blind-spot sentence; then, only when the run could measure
+    per service of which one side alone differs (`_one_sided`) and per wait on another spec's
+    pull request (`_declared_waits`), then the file's stale or dropped entries; then the scan
+    surface, on every run, with the freshness counts in a run that judged a service, and below it that run's blind-spot sentence; then, only when the run could measure
     and reached a verdict, the line below it: that the workspace scan ran alone when no spec was
     given, else the flows' non-service participants. A run that judged no service prints no freshness line, count or
     sentence, and neither does a run that names a spec."""
@@ -1809,6 +1833,8 @@ def render(report: Report) -> list[str]:
         lines += accepted_findings.because(reason)
     if freshness is not None and report.unmeasured is None:
         lines += _one_sided(freshness, report.workspace)
+    if report.waits_outside is not None and report.unmeasured is None:
+        lines += _declared_waits(report.waits_outside, report.workspace)
     if report.baseline is not None and report.unmeasured is None:
         lines += report.baseline.lines
     lines.append(_scan_line(report))
