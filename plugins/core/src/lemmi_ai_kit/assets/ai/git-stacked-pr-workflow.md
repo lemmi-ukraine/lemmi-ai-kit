@@ -46,6 +46,11 @@ shows `gh-stack`. Missing → use the manual workflow below and say which path y
 (interactive, user-run): `winget install GitHub.cli`, `gh auth login`,
 `gh extension install github/gh-stack`.
 
+**Run `gh auth status` when a task that will end in a pull request begins,** not at its first push:
+finished branches have waited for a pull request made by hand, because the missing sign-in showed only
+at the end, with nobody there to sign in. Ask for `gh auth login` then, and do not wait for it: finish
+the work, push with git where a push is approved, and hand over the whole `gh pr create` command.
+
 | Intent | Command |
 |---|---|
 | Start a stack (`<trunk>` is the project's integration branch) | `gh stack init --base <trunk> [branches...]` |
@@ -234,6 +239,14 @@ observed setup opening their PRs started none. Read the CI trigger filters befor
 stack, name the expected builds in the hand-off, and never name a stack branch like the trunk (a
 deploy condition may be keyed on that name). To prove that a push deployed nothing, list the newest
 deploy revisions with the project's own read-only command and look for one created at the push time.
+
+**Push a stack in batches of one to three branches, the lowest first.** The host can refuse a push for
+the number of branches it moves, and then none of them arrives: a push of four branches and one of six
+were refused whole, the six with `GH013` (`Pushes can not update more than 3 branches or tags`), a limit
+that the list of rulesets in the API did not show. Name the batches when you ask for the push. After
+each one, compare `git ls-remote origin <its branches>` with your local heads before you send the next.
+`gh stack submit`, `sync` and a `link` by branch names push all layers themselves: for more than three,
+push the batches with git first.
 
 ## Cascading a stack after fixes land at the bottom
 
@@ -606,9 +619,11 @@ the two staged files were committed and merged, and `<trunk>` had moved.
   PR. Cite the live body in any brief or review, and put those notes in the commit message as well,
   since that is the text the compare page took. When you post a body yourself, keep one order:
   write it to a file, read the file with `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src"
-  python -B -m lemmi_ai_kit lint body "<absolute body file>" --project "<absolute project root>"`
-  (report-only: it names each finding's line and class and never quotes the text, and reads the
-  clone's own list of names from `info/pr-body-deny-list` in its git folder when there is one),
+  python -B -m lemmi_ai_kit lint body "<absolute body file>" --no-attribution --project "<absolute project root>"`
+  (it names each finding's line and class and never quotes the text, and reads the
+  clone's own list of names from `info/pr-body-deny-list` in its git folder when there is one;
+  it exits 0 with findings too, so read its `result:` line; leave `--no-attribution` out only where
+  the project allows a line that credits an AI, which a tool may add to the text by itself),
   post it with `gh pr create --body-file <file>` or `gh pr edit <n> --body-file <file>` (which refuses a
   token that lacks `read:org`: use `gh api -X PATCH repos/{owner}/{repo}/pulls/{n} -F body=@<file>`),
   then read it back with `gh pr view <n> --json body --jq .body`.
