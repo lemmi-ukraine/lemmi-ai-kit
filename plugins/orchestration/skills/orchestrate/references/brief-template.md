@@ -86,7 +86,7 @@ where you can run the kit's commands; the row is the copy you can always read.
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
 - Team-map lookup: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
-- Skills: <the paths of the repository's own skills that fit this work, or `none`; `git -C '<repository folder>' ls-tree -r --name-only <commit> -- .claude/skills .agents/skills` lists them at the spec revision> (read them before your first edit: a session that started above the repository has not loaded them)
+- Skills: <the paths of the repository's own skills that fit this work, or `none`; `git -C '<repository folder>' ls-tree -r --name-only <commit> -- .claude/skills .agents/skills` lists them at the commit the stream starts from, without the service in front> (read them before your first edit: a session that started above the repository has not loaded them)
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
 - Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
 - Write scope: <path>, <path>, <path> (scratch) <every path starts with the service as `Repository` names it; one is the scratch folder>
@@ -231,8 +231,8 @@ the brief: apply each one to the brief you are about to send.
   Windows).
 - **Stop on ANY `<...>` placeholder.** A delegate told to stop on two named spellings walks past the
   third. A `<...>` in a command template means "fill it from the command that names it", and one the
-  delegate cannot fill is a stop: nothing more is written, and its one-sentence report names the
-  placeholder.
+  delegate cannot fill is a stop that ends as the paste line's does (the stub set to `blocked`, the
+  note moved aside), and its one-sentence report names the placeholder.
 - **The return note is the first write.** The note and the session's scratch folder come before any
   other file, each made by an operation that fails if it exists (the create collision,
   [12k](../../parallel-session-safety/references/shared-index-protocol.md)). One that exists means

@@ -106,8 +106,8 @@ out of both. The script edits no other ignore file: the root `.gitignore` stays 
 - A folder with people's data is shut to a search without such a pattern by two lines at the end
   of `.ai/.ignore`: `<folder>/` and `**/<folder>/**`.
 - An older project gets both files from a re-run. Never add one to a service's `.ai/` that holds only
-  working folders, or the kit takes the service for a project of its own: there the lines belong in
-  a `.ignore` at the service's top, each folder with `.ai/` in front.
+  working folders, or the kit takes the service for a project of its own: there the lines go into a
+  `.ignore` at its top, `.ai/` before each folder. A bare key name hides the service's own files.
 - To keep a file in one of the five tracked, put `!README.md`, say, below the `*` of the folder's own
   `.gitignore`, which wins over a root rule. A re-run leaves that line alone; `--force` resets it.
 - Notes committed before the seed stay tracked: tell the user to run `git rm --cached <file>` for

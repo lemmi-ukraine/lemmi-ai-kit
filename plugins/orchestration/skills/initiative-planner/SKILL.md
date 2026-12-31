@@ -355,7 +355,7 @@ no, ask the person once and offer to note the answer there, or, with nobody to a
 2. **Enforce constraints by tool grant, not instruction.** A withheld tool cannot be used; an
    instruction can be forgotten (measured base rate: **5 of 6** audited sub-agents violated a stated
    rule in one window). Disallow (`--disallowedTools`) `Agent` and `Workflow` where nothing should
-   fan out; in every unattended session `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git stash *)`.
+   fan out; in every unattended session `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git switch *)`, `Bash(git stash *)`.
 3. **Nesting only where fan-out earns it.** The binding limit is **verification distance**, not the
    platform's 3 layers / 20 concurrent: a summary of a summary cannot be checked against its sources.
 4. **Per-launch context cost is a planning input.** A spawned session pays its whole startup context

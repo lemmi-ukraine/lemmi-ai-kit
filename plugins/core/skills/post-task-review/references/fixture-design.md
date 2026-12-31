@@ -443,8 +443,9 @@ updated: write a patch or a tab-separated table with a script.
 Where such a script writes matters on every system. Opening the target for writing empties it before a
 character is encoded: `write_text` with one character that the encoding lacks raised its error and left
 0 of 90 bytes (Python 3.13, 2026-12-29), and a full disk can end the same way. So encode the whole text
-first, write the bytes to a new file beside the target, and swap that in with `os.replace`; when the
-disk is full, stop and leave every original as it is.
+first, write the bytes to a new file beside the target, copy the target's mode to it (`shutil.copymode`)
+and swap it in with `os.replace`, all at the target's real path, else a link is lost and a hook no longer
+starts; when the disk is full, stop and leave every original as it is.
 
 After a scripted write on Windows, count the file's CR bytes with a byte read, as §11 does, before
 diffing or gating, and for a patch print each file's added and removed lines next to the change you

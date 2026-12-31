@@ -257,9 +257,9 @@ name core skills. Keep a standalone Research or Python skill independent of
 Core unless you deliberately add and document a Core dependency.
 
 **Outside Core, a pack's root holds `.claude-plugin/`, `.codex-plugin/`, `README.md` and
-`skills/`, and nothing else.** `tests/test_pack_isolation.py` refuses hooks (but for those of
-Orchestration, which it names), agent definitions, `src/` and an MCP configuration there,
-although a plugin can carry them, as
+`skills/`, beside them at most `evals/` with the trigger tests of its skills, and nothing else.**
+`tests/test_pack_isolation.py` refuses hooks (but for those of Orchestration, which it names), agent
+definitions, `src/` and an MCP configuration there, although a plugin can carry them, as
 [CONTRIBUTING.md](../CONTRIBUTING.md#contributing-a-pack) warns. So a workflow pack starts
 general-purpose sub-agents and gives each one its `SKILL.md`, pasted or pointed at. Read this
 limit before you approve the pack's design. A pack declares at most one dependency, Core. Give
@@ -275,7 +275,8 @@ A script a skill ships is printed in the form `tests/script_form.py` holds,
 ### The `SKILL.md` frontmatter contract
 
 `audit-skills` checks these, and §3's `--fail-on major` is what turns them into a
-gate. The template's skeleton already satisfies every one; this is the list so a
+gate, except that a pack of two or more skills that all lack a type passes with one
+NOTE. The template's skeleton already satisfies every one; this is the list so a
 failure is readable rather than a surprise.
 
 | Rule | Failure if broken |

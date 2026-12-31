@@ -16,8 +16,9 @@ passed over here.
 the others already, and an example that a project keeps on purpose would stop every later commit to its
 file. The lines are all that the key takes: both of a field whose value stands on the next one, and those of
 a key block down to its END line, since every key of a kind begins with the same line (`secret_forms.Lines`).
-A renamed file is compared with the one it was, and a merge with each of its parents. A file that is no text
-has no lines to compare, so its whole content counts each time it changes.
+A renamed file is compared with the one it was, and a merge with each of its parents, also while it is in
+progress: what the other branch holds is not new. A file that is no text has no lines to compare, so its whole
+content counts each time it changes.
 
 **What it could not look at** is named and is never part of a clean word: exit 2, or 1 beside a finding.
 No line shows a value: `leak_check.masked` goes over each of them, git's own error and what somebody
@@ -30,7 +31,7 @@ import codecs
 import os
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from lemmi_ai_kit import leak_check
@@ -222,9 +223,10 @@ def _changes(out: bytes) -> dict[str, list[_Change]]:
     return found
 
 
-def _staged(top: Path) -> list[_Change]:
-    """What is staged, in the index that git gave to a hook when it gave one: `git commit -a` and `git commit
-    -- <path>` make a commit from an index of their own."""
+def _staged(top: Path) -> list[list[_Change]]:
+    """What is staged, compared with each parent of the commit to be made: with `HEAD`, and while a merge is in
+    progress with each commit that it brings in. It is read in the index that git gave to a hook when it gave
+    one: `git commit -a` and `git commit -- <path>` make a commit from an index of their own."""
     index = os.environ.get("GIT_INDEX_FILE", "")
     if index and not (top / index).is_file():
         # git takes it for an empty one. A hook that looks at another repository hands on such a name.
@@ -234,13 +236,41 @@ def _staged(top: Path) -> list[_Change]:
     except _GitFailed:
         # No commit yet: all is new, compared with a tree that holds nothing.
         base = _git(top, "hash-object", "-t", "tree", "--stdin")
-    out = _git(
-        top,
-        *("diff-index", "--cached", "--ita-invisible-in-index", *_RAW),
-        *(base.decode("ascii").strip(), "--"),
-        index=index,
-    )
-    return _changes(out).get("", [])
+    asked = ("diff-index", "--cached", "--ita-invisible-in-index", *_RAW)
+    return [
+        _changes(_git(top, *asked, parent, "--", index=index)).get("", [])
+        for parent in (base.decode("ascii").strip(), *_merged(top))
+    ]
+
+
+def _merged(top: Path) -> list[str]:
+    """The commits that a merge in progress brings in: git keeps a file with the id of each, or of the tag that
+    named it. There is none for `git merge --squash`, whose commit has one parent, and none yet while a
+    `pre-merge-commit` hook runs: there what the other branch holds still counts as new."""
+    name = _git(top, "rev-parse", "--git-path", "MERGE_HEAD").removesuffix(b"\n")
+    try:
+        held = (top / os.fsdecode(name)).read_bytes()
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        why = f"git's file MERGE_HEAD could not be read ({type(error).__name__})"
+        raise CouldNotMeasure(top, None, why) from None
+    return held.decode("ascii", "replace").split()
+
+
+def _own(against: Sequence[Sequence[_Change]]) -> list[_Change]:
+    """The files that differ from every parent, with a letter of the status and the older version for each: what
+    `git diff-tree -c` lists of a merge once it is made. A file that one of them holds as it is came from there."""
+    lists = [{change.path: change for change in each} for each in against]
+    return [
+        replace(
+            change,
+            status="".join(each[path].status[0] for each in lists),
+            old=tuple(name for each in lists for name in each[path].old),
+        )
+        for path, change in lists[0].items()
+        if all(path in each for each in lists)
+    ]
 
 
 def _contents(top: Path, ids: Iterable[str]) -> dict[str, _Content]:
@@ -294,7 +324,7 @@ class _Report:
         """Judge the files of `changes`, and say how many hold something to read."""
         files: list[_Change] = []
         for change in changes:
-            if change.status == "U":
+            if "U" in change.status:
                 self.unread.append(f"{change.place}: {_IN_CONFLICT}")
             elif change.mode == _GITLINK:
                 self.beside.append(
@@ -363,15 +393,23 @@ def look(top: Path, commits: str | None = None) -> Look:
 
 
 def _look_at_the_index(top: Path) -> Look:
-    changes = _staged(top)
-    if not changes:
+    against = _staged(top)
+    merging = len(against) > 1
+    if not against[0] and not merging:
         why = f"nothing is staged in {top.name}: stage the files of the commit by name, then look again"
         return _look((f"no verdict: {why}",), 2)
+    changes = _own(against)
     report = _Report()
     read = f"{_count(report.files(top, changes), 'staged file')} of {top.name}"
-    gone = sum(change.status == "D" for change in changes)
+    beside: list[str] = []
+    gone = sum("D" in change.status for change in changes)
+    if gone:
+        beside.append(f"{gone} more deleted")
+    if merging:
+        came = len(against[0]) - len(changes)
+        beside.append(f"a merge is in progress: {came} more came with a merged commit")
     return report.look(
-        f"{read}{f' ({gone} more deleted)' if gone else ''}", _BEFORE_THE_COMMIT
+        f"{read} ({'; '.join(beside)})" if beside else read, _BEFORE_THE_COMMIT
     )
 
 

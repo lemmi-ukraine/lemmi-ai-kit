@@ -13,20 +13,21 @@ of fixes. This module reads them from the kit's own forms and compares them:
 - **trace-row**: a row of the matrix that misses a case whose Source names its id, or a
   requirement that has no row and does not stand under Non-Coverage either.
 - **case-without-task**: a case that no task's Test requirements cite, and that the spec neither
-  retires, nor lists under Non-Coverage or Unowned cases, nor gives to a named owner.
+  retires, nor lists under Non-Coverage or Unowned cases, nor leaves to an owner outside it.
 - **case-not-defined**: a case that a task or the matrix cites and no case table defines.
 
-Four more things are only a **note**, which sets no exit code, because each is often right as it
+Five more things are only a **note**, which sets no exit code, because each is often right as it
 stands: a row of the matrix that lists a case whose Source does not name its id, a task that a
 change row names and whose text carries no such id (its Status aside), a matrix written by
-condition (rule 3), and, in one line for the whole spec, the files that a task's criteria or tests
-name and no task's Files lines cover.
+condition (rule 3), the cases of an owner whom no task serves (rule 4), and, in one line for the
+whole spec, the files that a task's criteria or tests name and no task's Files lines cover.
 
-Three rules hold:
+Four rules hold:
 
 1. **A form it cannot read is could not measure, never clean**: a table without its columns, a
-   change of an unknown kind, cases that name no Source, a line that opens with a requirement's id
-   and defines none. The other checks still run and print what they find, and the exit code is 2.
+   change of an unknown kind, cases that name no Source, a line that opens with the id of a
+   requirement or a case and defines none, whether anything cites it or not. The other checks still
+   run and print what they find, and the exit code is 2.
 2. **A document that is not there yet is named with the checks it leaves out**, and changes no exit
    code while another check ran. A Medium spec keeps its cases in `test-plan.md`, which is read when
    there is no `test-cases.md`, and its requirements in `spec.md`.
@@ -35,6 +36,11 @@ Three rules hold:
    case is a table row or a block that opens with its id, an id behind `<slug>#` is another spec's,
    and a part of an Updated cell that says "not edited" edits nothing. A matrix with a column
    Condition lists each case once, so there a case is missed only when no row lists it.
+4. **An id leaves its list only where the forms say so**. No list says which owner is outside the
+   spec, so one whose cases a task cites is not, and the cases of any other are named in the note.
+   A row of Non-Coverage counts by what stands in front of its reason, where the form names the
+   case that covers it instead, and an item of a list by the ids it opens with. A mark such as
+   `retired 2026-01-13` or `(dropped, CH-<n>)` counts beside its id: in a title it is only a word.
 
 Exit codes: 0 no finding (notes or not), 1 findings, 2 could not measure or nothing to compare. It
 prints ids, line numbers and the names of documents and files, and no other text of the spec.
@@ -98,10 +104,13 @@ def _ids_of(prefix: str) -> re.Pattern[str]:
     )
 
 
+# What joins two ids or numbers of one list.
+_AND = r"\s*(?:,\s*(?:and\s+)?|and\s+|[/&]\s*)"
+AND_RE = re.compile(_AND)
 # The next number of a short list, `03, 04, 07 to 09 and 11`, behind an id. What follows it must end
 # a list's item, so that `14 days` is no case.
 NEXT_RE = re.compile(
-    r"\s*(?:,\s*(?:and\s+)?|and\s+|[/&]\s*)(?P<low>[0-9]{2,6})"
+    rf"{_AND}(?P<low>[0-9]{{2,6}})"
     rf"(?:{_RANGE}(?P<high>{_NUMBER}))?(?=\s*(?:[,;:)/&|]|\.(?![0-9])|and\b|$))"
 )
 
@@ -122,20 +131,45 @@ ONE_TASK_RE = re.compile(r"[0-9]+(?:\.[0-9]+)*[a-z]?")
 ENTRY_RE = re.compile(rf"\s*(?:[-*+]\s+|\|\s*)[*`]*CH-(?P<id>{_NUMBER})")
 # A case written as a block: a heading, or a line at the margin in bold, that opens with its id.
 CASE_BLOCK_RE = re.compile(r"(?:#{2,6}[ \t]+[*`]*|\*\*`?)(?=TC-[0-9])")
-# A line that opens with a case's or a requirement's id in any form.
+# What may stand in front of the id that opens a line: marks of a list, a table, a heading.
 _OPENS = r"[\s|*`#>+-]*(?:[0-9]{1,9}[.)]\s+)?[*`]*"
-CASE_OPENS_RE = re.compile(rf"{_OPENS}(?=TC-[0-9])")
+OPENS_RE = re.compile(_OPENS)
 REQUIREMENT_OPENS_RE = re.compile(rf"{_OPENS}(?=(?:AC|UC|NFR)-[0-9])")
+# An id and a title that opens with a number, `<id> — 14 days overdue`: no range.
+NUMBERED_TITLE_RE = re.compile(r"\s[\u2013\u2014]\s*[0-9]")
 # What a block names after `Source:`, up to the end of its sentence, item or paragraph.
 SOURCE_RE = re.compile(
     r"\bSource[*`]*\s*:(?P<ids>(?:(?!\.\s|\n\s*(?:[-*+]\s|\n|$)).)*)", re.DOTALL
 )
-DROPPED_RE = re.compile(r"\b(?:dropped|retired|withdrawn)\b", re.IGNORECASE)
-NOT_ASKED_RE = re.compile(r"\bN/A\b|\b(?:dropped|retired|withdrawn)\b", re.IGNORECASE)
-DROPPED_BLOCK_RE = re.compile(
-    r"[\s*`:\u2013\u2014-]*(?:dropped|retired|withdrawn)\b", re.I
+# A mark that takes an id off its list: one of three words, alone or with the day or the change that
+# ended it (`retired 2026-01-13`, `(dropped, CH-<n>)`). In front of other text it opens a title.
+_ENDED = (
+    r"[\s*`~:,(\[\u2013\u2014-]*(?:(?:was|is|has been)\s+)?"
+    r"(?:dropped|retired|withdrawn)\b"
 )
-UNOWNED_RE = re.compile(r"\s*\*\*Unowned cases")
+_SINCE = (
+    r"[\s*`:,(\[\u2013\u2014-]*(?:(?:on|by|in|with|since|per|see)\s+)?[*`]*"
+    r"(?:[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?|CH-[0-9]{1,6})"
+)
+RETIRED_RE = re.compile(
+    rf"{_ENDED}(?:{_SINCE}|(?=[\s*`~]*(?:[.;)\]|]|$)))", re.IGNORECASE
+)
+# The same mark in front of the id, with no other word between the two.
+RETIRED_BEFORE_RE = re.compile(
+    rf"{_ENDED}(?:{_SINCE})?[\s*`~:,)\]\u2013\u2014-]*", re.IGNORECASE
+)
+# That mark or `N/A` where a requirement's text would begin: right behind its id, or behind a name.
+NOT_ASKED_RE = re.compile(
+    r"(?:[^:|\u2013\u2014]*[:|\u2013\u2014]){0,2}"
+    rf"(?:[\s*`\"(]*N/A\b|{RETIRED_RE.pattern})",
+    re.IGNORECASE,
+)
+# The paragraph that lists the cases without a task. After `None` a case in it is only spoken of.
+UNOWNED_RE = re.compile(r"\s*\*\*Unowned cases(?![\s*:`\"]*(?i:none)\b)")
+# The column of Non-Coverage that gives the reason or names what covers a condition instead.
+REASON_RE = re.compile(r"\W*(?:why|reason|rationale|cover)", re.IGNORECASE)
+# An item of a list at the margin: one below another may speak of the cover too.
+ITEM_RE = re.compile(r"(?:[-*+]|[0-9]{1,9}[.)])\s")
 # A Cases cell that names cases by a word instead of their ids: "every manual case".
 IN_WORDS_RE = re.compile(r"\b(?:every|all)\b", re.IGNORECASE)
 # A part of an Updated cell that says a document stays as it was, and one that says so of them all.
@@ -204,8 +238,8 @@ class Plan:
 class Case:
     line: int
     source: frozenset[_Id] | None  # None: its table or its block names no Source
-    owned: bool = False  # its table has an Owner column, and the cell is filled
-    dropped: bool = False  # its own first cell says so
+    owner: str = ""  # who its table's Owner column names
+    dropped: bool = False  # its own first cell or its heading says so
     condition: frozenset[_Id] = frozenset()  # what the heading above it names
 
 
@@ -269,6 +303,41 @@ def _ids(pattern: re.Pattern[str], text: str) -> set[_Id]:
                 found |= {(kind, number, "") for number in range(low, high + 1)}
             one = NEXT_RE.match(text, one.end())
     return found
+
+
+@dataclass(frozen=True)
+class Group:
+    """Ids of this spec that stand together in a line or a cell: one, a range or a list."""
+
+    ids: frozenset[_Id]
+    opens: bool  # nothing but marks stands in front of them
+    ended: bool  # a mark beside them takes them off their list
+
+
+def _groups(pattern: re.Pattern[str], text: str) -> list[Group]:
+    text = re.sub(r"[*`~]", "", text).lstrip("#|>+ \t")
+    found: list[tuple[int, int, set[_Id]]] = []
+    for one in pattern.finditer(text):
+        if one["other"]:
+            continue
+        title = NUMBERED_TITLE_RE.search(one[0])
+        start, end = one.start(), one.end()
+        end = end if title is None else start + title.start()
+        ids = _ids(pattern, text[start:end])
+        if found and AND_RE.fullmatch(text, found[-1][1], start):
+            start, _, before = found.pop()
+            before |= ids
+            ids = before
+        found.append((start, end, ids))
+    return [
+        Group(
+            frozenset(ids),
+            OPENS_RE.fullmatch(text, 0, start) is not None,
+            RETIRED_RE.match(text, end) is not None
+            or RETIRED_BEFORE_RE.fullmatch(text, 0, start) is not None,
+        )
+        for start, end, ids in found
+    ]
 
 
 def _tasks_named(text: str) -> set[str]:
@@ -468,12 +537,18 @@ def _retires(table: Table) -> bool:
     return any(column.lower().startswith("retired") for column in table.columns)
 
 
+def _owner(cell: str) -> str:
+    """An Owner cell as two rows can write it alike: no marks, no letter case, no remark in brackets."""
+    return re.sub(r"[*`]|\([^()]*\)", "", cell).strip(" -\u2013\u2014").lower()
+
+
 def _cases_of(table: Table) -> Iterable[tuple[_Id, Case]]:
     """The cases of one table: each row whose first cell names one case."""
     first, source = table.columns[0], _named(table.columns, (SOURCE,))
     owner = _named(table.columns, OWNER_COLUMNS)
     for row in table.rows:
-        ids = _ids(CASE_RE, row.cells[first])
+        cell = row.cells[first]
+        ids = _ids(CASE_RE, cell)
         if len(ids) == 1:
             named = None if source is None else row.cells[source]
             yield (
@@ -481,8 +556,8 @@ def _cases_of(table: Table) -> Iterable[tuple[_Id, Case]]:
                 Case(
                     row.line,
                     None if named is None else frozenset(_ids(REQUIREMENT_RE, named)),
-                    owner is not None and row.cells[owner] not in ("", "-", "\u2014"),
-                    DROPPED_RE.search(row.cells[first]) is not None,
+                    "" if owner is None else _owner(row.cells[owner]),
+                    any(group.ended for group in _groups(CASE_RE, cell)),
                 ),
             )
 
@@ -504,7 +579,7 @@ def _case_blocks(lines: Sequence[SourceLine]) -> Iterable[tuple[_Id, Case]]:
             continue
         said = SOURCE_RE.search("\n".join(line.text for line in lines[at + 1 : end]))
         source = None if said is None else frozenset(_ids(REQUIREMENT_RE, said["ids"]))
-        dropped = DROPPED_BLOCK_RE.match(lines[at].text, opened.end()) is not None
+        dropped = _groups(CASE_RE, lines[at].text)[0].ended
         number = ("TC", int(opened["low"]), str(opened["letter"]))
         yield number, Case(lines[at].number, source, dropped=dropped)
 
@@ -562,8 +637,9 @@ def _matrix(path: Path, lines: Sequence[SourceLine]) -> tuple[TraceRow, ...]:
 
 
 def _requirements(path: Path, lines: Sequence[SourceLine]) -> dict[_Id, int]:
-    """Each id the requirements define, with its line; a target that reads N/A is left out. An id
-    that opens a line and is defined nowhere stands in another form, so it is could not measure."""
+    """Each id the requirements define, with its line; a target that reads N/A is left out, and so is
+    an id marked as ended. An id that opens a line and is defined nowhere stands in another form, so
+    it is could not measure."""
     found: dict[_Id, int] = {}
     opening: dict[_Id, int] = {}
     for line in lines:
@@ -572,7 +648,7 @@ def _requirements(path: Path, lines: Sequence[SourceLine]) -> dict[_Id, int]:
                 found.setdefault(one, line.number)
         lead = REQUIREMENT_OPENS_RE.match(line.text)
         opened = lead and REQUIREMENT_RE.match(line.text, lead.end())
-        if opened and not NOT_ASKED_RE.search(line.text):
+        if opened and not NOT_ASKED_RE.match(line.text, opened.end()):
             one = (str(opened["kind"]), int(opened["low"]), str(opened["letter"]))
             known = USE_CASE_RE.match(line.text) or TARGET_RE.match(line.text)
             (found if known else opening).setdefault(one, line.number)
@@ -586,6 +662,25 @@ def _requirements(path: Path, lines: Sequence[SourceLine]) -> dict[_Id, int]:
     return found
 
 
+def _left_out(pattern: re.Pattern[str], lines: Sequence[SourceLine]) -> set[_Id]:
+    """The ids that a Non-Coverage section is about: those in a row in front of the column that gives
+    the reason, and those that an item of a list opens with. An id in the reason is the cover,
+    `covered elsewhere by <id>`, and a sentence about an id leaves nothing out."""
+    found: set[_Id] = set()
+    for header, *rows in spec_tables.shown_tables(lines):
+        reasons = (at for at, cell in enumerate(header.cells) if REASON_RE.match(cell))
+        reason = next(reasons, 1)
+        for row in rows:
+            # A line without a cell for the reason only goes on with the row above it.
+            if len(row.cells) > reason:
+                found |= _ids(pattern, " | ".join(row.cells[:reason]))
+    for line in lines:
+        if not line.fenced and ITEM_RE.match(line.text):
+            for group in _groups(pattern, line.text):
+                found |= group.ids if group.opens else set()
+    return found
+
+
 def _not_covered(
     pattern: re.Pattern[str], documents: Mapping[str, Sequence[SourceLine]]
 ) -> set[_Id]:
@@ -595,7 +690,7 @@ def _not_covered(
         for name in (CASES, PLAN)
         for section in spec_tables.sections(documents.get(name, ()), 2)
         if section.heading.text.startswith("Non-Coverage")
-        for one in _ids(pattern, "\n".join(line.text for line in section.lines))
+        for one in _left_out(pattern, section.lines)
     }
 
 
@@ -750,28 +845,51 @@ def _unknown(
     }
 
 
-def _case_tasks(
-    path: Path, plan: Plan, cases: CaseList, declared: Collection[_Id], names: Names
-) -> Iterable[Remark]:
-    cited: set[_Id] = set()
-    for task in plan.tasks:
-        named = _ids(CASE_RE, task.fields[TESTS_FIELD])
-        cited |= named
-        if unknown := _unknown(named, cases, declared):
-            subject = f"task {task.id} cites {names.all(unknown)}, which no case table defines"
-            yield Remark(path, task.line, "case-not-defined", subject)
+def _uncited(
+    plan: Plan, cases: CaseList, declared: Collection[_Id]
+) -> tuple[set[_Id], set[_Id]]:
+    """The cases that no task cites and the spec does not give up: those that need a task, and those
+    of an owner of whose cases no task cites one. Only such an owner can be outside the spec, where
+    a case needs no task: no list says who is."""
+    cited = {
+        one for task in plan.tasks for one in _ids(CASE_RE, task.fields[TESTS_FIELD])
+    }
     left = {
         number
         for number, case in cases.cases.items()
-        if number not in cited
-        and number not in declared
-        and not case.owned
-        and not case.dropped
+        if number not in cited and number not in declared and not case.dropped
     }
+    here = {cases.cases[one].owner for one in cited if one in cases.cases} | {""}
+    theirs = {one for one in left if cases.cases[one].owner not in here}
+    return left - theirs, theirs
+
+
+def _case_tasks(
+    path: Path, plan: Plan, cases: CaseList, declared: Collection[_Id], names: Names
+) -> Iterable[Remark]:
+    for task in plan.tasks:
+        named = _ids(CASE_RE, task.fields[TESTS_FIELD])
+        if unknown := _unknown(named, cases, declared):
+            subject = f"task {task.id} cites {names.all(unknown)}, which no case table defines"
+            yield Remark(path, task.line, "case-not-defined", subject)
+    left, _ = _uncited(plan, cases, declared)
     if left:
         subject = f"no task's {TESTS_FIELD} cite {names.all(left)}"
         first = cases.cases[min(left)].line
         yield Remark(cases.path, first, "case-without-task", subject)
+
+
+def _left_to_owners(
+    plan: Plan, cases: CaseList, declared: Collection[_Id], names: Names
+) -> Iterable[Remark]:
+    _, theirs = _uncited(plan, cases, declared)
+    if theirs:
+        subject = (
+            f"no task cites any case of the owners of {names.all(theirs)}: right only when they "
+            "are outside this spec"
+        )
+        first = cases.cases[min(theirs)].line
+        yield Remark(cases.path, first, "left-to-owners", subject)
 
 
 def _undefined_rows(
@@ -851,21 +969,29 @@ def _unlisted(path: Path, plan: Plan) -> Iterable[Remark]:
 
 
 def _unread_case(
-    lines: Sequence[SourceLine], cases: CaseList, cited: Collection[_Id], names: Names
+    lines: Sequence[SourceLine],
+    cases: CaseList,
+    declared: Collection[_Id],
+    names: Names,
 ) -> None:
-    """Could not measure when one of `cited`, the cited cases that nothing defines, opens a line
-    of the case document or stands in a heading there: it stands there in a form that this module
-    does not read, so it is not missing."""
+    """Could not measure when a line of the case document opens with a case that nothing defines and
+    the spec does not give up, or a heading there names one: it stands in a form that this module
+    does not read. Whether anything cites it does not count: a case that no task and no row knows
+    is the gap to find."""
     for line in lines:
         if line.fenced:
             continue
-        lead = CASE_OPENS_RE.match(line.text)
-        opened = lead and CASE_RE.match(line.text, lead.end())
-        named = _ids(CASE_RE, opened[0]) if opened else set[_Id]()
-        if spec_tables.HEADING_RE.fullmatch(line.text):
-            named = _ids(CASE_RE, line.text)
-        if found := named & set(cited):
-            what = f"{names.all(found)} stands in a line that is neither a case's row nor its block"
+        # The title of a case's own block may speak of another case.
+        block = CASE_BLOCK_RE.match(line.text)
+        heading = not block and spec_tables.HEADING_RE.fullmatch(line.text)
+        live = {
+            one
+            for group in _groups(CASE_RE, line.text)
+            if (heading or group.opens) and not group.ended
+            for one in group.ids
+        }
+        if unread := _unknown(live, cases, declared):
+            what = f"{names.all(unread)} stands in a line that is neither a case's row nor its block"
             raise CouldNotMeasure(cases.path, line.number, what)
 
 
@@ -928,6 +1054,7 @@ def check(spec: Path) -> Report:
     written = CASE_RE.search("\n".join(x.text for x in documents.get(case_home, ())))
     names = Names(2 if written is None else len(written["low"]))
     findings: list[Remark] = []
+    notes: list[Remark] = []
     ran: set[str] = set()
 
     def run(name: str, check: Callable[[], Iterable[Remark]]) -> None:
@@ -950,14 +1077,10 @@ def check(spec: Path) -> Report:
             lambda: _untraced(spec / wanted, required, matrix, left_out, names),
         )
     if cases is not None:
-        cited = {one for row in matrix or () for one in row.cases}
-        for task in () if plan is None else plan.tasks:
-            cited |= _ids(CASE_RE, task.fields[TESTS_FIELD])
 
         def spoken_for() -> set[_Id]:
             found = _declared(documents)
-            unknown = _unknown(cited, cases, found)
-            _unread_case(documents[case_home], cases, unknown, names)
+            _unread_case(documents[case_home], cases, found, names)
             return found
 
         declared = try_read(spoken_for)
@@ -975,7 +1098,7 @@ def check(spec: Path) -> Report:
                 CASE_TASKS,
                 lambda: _case_tasks(spec / TASKS, plan, cases, declared, names),
             )
-    notes: list[Remark] = []
+            notes += _left_to_owners(plan, cases, declared, names)
     if matrix and matrix[0].by_condition:
         subject = (
             "the matrix has a column Condition: a case is looked for in all its rows, "
