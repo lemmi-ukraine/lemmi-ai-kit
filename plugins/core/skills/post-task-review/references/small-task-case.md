@@ -3,6 +3,9 @@
 For the session that check 4 of the `post-task-review` page sent here. You need no other page and no other skill. Ask nobody and wait for nobody: the person
 reads the case together with the change.
 
+**Find the cases first,** by each name you changed and in the person's words: `grep -rlF --include="test-*.md" --include=checklist.md -- "<it>" .specs` in
+the main checkout (git may ignore that folder), then wherever `AGENTS.md` says cases are kept. None there: say so, and add one only under point 2.
+
 1. **Correct before you add.** A case whose result the request makes untrue gets the new one. A case beside this behaviour that lacks one value or one
    line gets it. The plan of a finished task (merged, or its tasks all ticked) stays as it is and takes no new case: say how many there are.
 2. **One new case, at most three,** and only where cases for this part are kept: the person's own example first, then what you tried in check 2 and

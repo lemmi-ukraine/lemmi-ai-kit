@@ -236,13 +236,14 @@ flowchart TB
     c --> d["learnings into .ai/learnings/"]
     d --> e["close self-challenge"]
     e --> g["Safe to close line from git"]
-    g --> f["report, close state first (a Small task: last)"]
+    g --> f["report, close state first"]
 ```
 
 It runs through without stopping for your approval, with one exception: when a second or later round of
 fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
 on your word. The report opens with a line printed by a script that reads git, pasted as printed, and
-the step inventory under it. A Small task's report has its plan lines and its six answers first, and that line last.
+the step inventory under it. A Small task's report opens with what you have to do and
+that line; its plan lines and its six answers follow.
 
 </details>
 
