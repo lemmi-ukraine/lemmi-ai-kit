@@ -10,7 +10,9 @@ say what the reader's brief adds (2a), when a peer's landing calls for the revie
 each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test (2d)
 and when rounds over a parser stop and how to close a class of its misses (2e). Section 4 is a fourth
 rule of another kind: it says how a text that goes outward is written and read, so that it needs few
-rounds.
+rounds. A Small task closed by the first page of SKILL.md owes none of this: its fresh reader writes a
+new verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes
+no review and so no round.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 

@@ -3,7 +3,9 @@
 
 WHY THIS EXISTS
 ---------------
-The post-task review runs at every completion event. A stop before the task's close that changed
+The post-task review runs at every completion event. A tiny change (a typo, a comment, formatting,
+as the first page of `post-task-review` defines it) is none, and nothing here tells it apart: it
+runs no command of this script. A stop before the task's close that changed
 nothing outside `.ai/`, `.specs/` and `tasks/` (a hand-off, a gate report, a precondition stop) can
 close with Step 9, a checkpoint and the close line, and leave Steps 0 to 8 for the task's close. A
 light mode the session chooses for itself becomes the default, so the weight is computed here, from
@@ -99,7 +101,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
@@ -829,22 +831,41 @@ TEST_FILE = re.compile(
     r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
     r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
 )
+# A test file in a test folder is tried on nothing; one outside such a folder still is (`reader_kind`).
+TEST_FOLDER = re.compile(r"(^|/)(tests?|__tests__|spec)/")
 SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
 BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
 GIVE_BASE = "give --base <commit before the work>"
 
 
 class Size:
-    """The lines a task changed outside its tests, and the file that holds most of them."""
+    """The lines a task changed outside its tests, and the file that holds most of them; and, for
+    the fresh reader, the paths it changed."""
 
     def __init__(
-        self, changed: bool, lines: int, top: str, top_lines: int, touched: bool = False
+        self,
+        changed: bool,
+        lines: int,
+        top: str,
+        top_lines: int,
+        touched: bool = False,
+        paths: Sequence[str] = (),
+        tried: Sequence[str] = (),
+        tests: bool = False,
+        ignored: Sequence[str] = (),
     ) -> None:
         self.changed = changed  # a file whose lines count differs
         self.lines = lines
         self.top = top
         self.top_lines = top_lines
         self.touched = touched  # anything at all differs, tests and uncounted files too
+        # Every path that differs, tests and uncounted files too; those the reader's list is
+        # tried on (`reader_kinds`); whether a test or its data differs; and what git ignores in
+        # the task paths, a folder as `dir/`.
+        self.paths = list(paths)
+        self.tried = list(tried)
+        self.tests = tests
+        self.ignored = list(ignored)
 
 
 def counted(path: str) -> bool:
@@ -926,6 +947,18 @@ def new_file_lines(folder: Path, name: str) -> int:
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
+def ignored_paths(folder: Path, pathspecs: list[str]) -> list[str]:
+    """What git ignores in the task paths: a whole ignored folder as `dir/`, so that a folder such
+    as `.venv` is not listed file by file. When every task path lies deeper inside an ignored
+    folder than its top, git 2.54 stops with an internal error at `--directory`; then the files are
+    listed, which the task paths bound."""
+    listing = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]
+    try:
+        return nul_fields(git(folder, *listing, "--directory", "--", *pathspecs))
+    except Unmeasured:
+        return nul_fields(git(folder, *listing, "--", *pathspecs))
+
+
 def measure(
     folder: Path, base: str, pathspecs: list[str], tip: str | None = None
 ) -> Size:
@@ -946,12 +979,24 @@ def measure(
         )
     )
     found: dict[str, int] = {}
+    paths: list[str] = []
+    tried: list[str] = []
+    tests = False
     for row in rows:
         added, removed, path = row.split("\t", 2)
-        if not counted(path) or only_version(folder, base, tip, path):
+        paths.append(path)
+        if TEST_FILE.search(path):
+            tests = True
+            if not TEST_FOLDER.search(path):
+                tried.append(path)
             continue
-        found[path] = 0 if added == "-" else int(added) + int(removed)
+        if only_version(folder, base, tip, path):  # neither counted nor tried
+            continue
+        tried.append(path)
+        if counted(path):
+            found[path] = 0 if added == "-" else int(added) + int(removed)
     new: list[str] = []
+    ignored: list[str] = []
     if tip is None:
         new = nul_fields(
             git(
@@ -965,6 +1010,12 @@ def measure(
             )
         )
         for path in new:
+            if not path.endswith("/"):
+                paths.append(path)
+                if TEST_FILE.search(path):
+                    tests = True
+                if not TEST_FILE.search(path) or not TEST_FOLDER.search(path):
+                    tried.append(path)
             if not counted(path):
                 continue
             if path.endswith(
@@ -974,10 +1025,249 @@ def measure(
                     f"{path.rstrip('/')} is another repository: give it its own --repo"
                 )
             found[path] = new_file_lines(folder, path)
+        if pathspecs:  # a prompt that git ignores still counts (`reader_kinds`)
+            ignored = ignored_paths(folder, pathspecs)
     top = min(found, key=lambda path: (-found[path], path), default="")
     return Size(
-        bool(found), sum(found.values()), top, found.get(top, 0), bool(rows or new)
+        bool(found),
+        sum(found.values()),
+        top,
+        found.get(top, 0),
+        bool(rows or new),
+        paths,
+        tried,
+        tests,
+        ignored,
     )
+
+
+# --- who gets a second reader -------------------------------------------------------------------
+# The one list of "The fresh reader" on the first page of `post-task-review`, as far as a name or the
+# size shows it. What a change does outranks it there and only adds: a reader this list asks for stays
+# owed, and the page asks for one that no name shows (personal data has no name at all).
+
+READER_LINES = 100  # lines outside tests above which a small task owes a reader (effort-weights.md)
+OWED_FULL = "Owed: the full closing review"
+AGENT_TEXT = "text that agents follow"
+_SCRIPT_FILE = r"\.(py|sh|bash|ps1|js|mjs|ts|rb|go|sql)$"
+# Each kind with its pattern, in the order of the list: the first kind found is the one printed.
+# A word also ends where a small letter meets a capital (`word_ends`), and starts after a dot.
+READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "sign-in or permissions",
+        re.compile(
+            r"(^|[/_.-])(o?auth2?|authn|authz|authenticat(e|ion|or)|authori[sz](e|ation|er)|log[-_]?in|logout"
+            r"|sign[-_]?(in|up|out|on)|passwords?|passkeys?|jwt|sso|permissions?|roles?)([/_.-]|$)",
+            re.I,
+        ),
+    ),
+    ("secrets", re.compile(r"(^|/)\.env|secret|credential", re.I)),
+    (
+        "money",
+        re.compile(
+            r"(^|[/_.-])(payments?|billing|invoices?|checkout|pricing)([/_.-]|$)", re.I
+        ),
+    ),
+    ("deletion", re.compile(r"(^|[/_-])(delete|purge)[^/]*" + _SCRIPT_FILE, re.I)),
+    (
+        "a change of already stored data",
+        re.compile(
+            r"(^|/)(migrations?|alembic/versions|db/migrate)/|(^|[/_-])migrate[^/]*"
+            + _SCRIPT_FILE,
+            re.I,
+        ),
+    ),
+    (
+        AGENT_TEXT,
+        re.compile(
+            r"(^|/)(AGENTS|CLAUDE)(\.[^/]+)?\.md$|(^|/)SKILL\.md$|(^|/)skills/.*\.md$"
+            r"|(^|/)\.claude/.*\.md$"
+            r"|(^|/)\.ai/(review-rules\.md$|templates/)"
+        ),
+    ),
+    (
+        "hooks",
+        re.compile(
+            r"(^|/)\.?(git)?hooks?/|(^|/)\.husky/|(^|/)(hooks\.json|\.pre-commit-config\.ya?ml)$"
+            r"|(^|/)\.claude/settings[^/]*\.json$"
+        ),
+    ),
+    (
+        "pipeline and deploy",
+        re.compile(
+            r"^\.(github|circleci)/|(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile|docker-compose[^/]*"
+            r"|compose(\.[^/]+)?\.ya?ml|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.yml|azure-pipelines[^/]*\.ya?ml"
+            r"|Jenkinsfile|[^/]*\.tf(vars)?)$|(^|/)(deploy|infra|terraform|k8s|helm)/",
+            re.I,
+        ),
+    ),
+    (
+        "dependency files",
+        re.compile(
+            r"(^|/)(pyproject\.toml|package\.json|requirements[^/]*\.txt|requirements/[^/]*\.txt"
+            r"|go\.mod|Cargo\.toml|[^/]*\.csproj|pom\.xml|(build|settings)\.gradle(\.kts)?"
+            r"|composer\.json|Gemfile|Pipfile|setup\.(py|cfg))$"
+            r"|(^|/)(uv|poetry|Pipfile|Cargo|composer|Gemfile|bun)\.lock$"
+            r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|bun\.lockb)$"
+        ),
+    ),
+)
+# A test file owes nothing for itself, but its place or name can still make it a secrets file, a
+# migration, a hook, a pipeline or a dependency file (`docker-compose.test.yml`,
+# `requirements_test.txt`), or a prompt (`in_prompt_folder`). The words of sign-in, money and
+# deletion, and the names of text that agents follow, are what a test checks or holds: not tried.
+_KIND = dict(READER_KINDS)
+TEST_KINDS: dict[str, re.Pattern[str]] = {
+    "secrets": re.compile(r"(^|/)\.env", re.I),
+    "a change of already stored data": re.compile(
+        r"(^|/)(migrations?|alembic/versions|db/migrate)/", re.I
+    ),
+    "hooks": _KIND["hooks"],
+    "pipeline and deploy": _KIND["pipeline and deploy"],
+    "dependency files": _KIND["dependency files"],
+}
+# A React hook is no hook of git or of a host.
+REACT_HOOK = re.compile(r"(^|/)use[A-Z][^/]*\.(ts|tsx|js|jsx)$")
+PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?(\*\*|__)?Prompt folders:(?(1)\1)(.*)")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+
+
+def word_ends(path: str) -> str:
+    """`path` with a dash where a word ends inside a name: `AuthController` gives
+    `Auth-Controller`, `SSOLogin` gives `SSO-Login`."""
+    path = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", path)
+    return re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1-\2", path)
+
+
+def unfenced_lines(lines: Iterable[str]) -> Iterator[str]:
+    """The lines outside fenced code blocks, the markers left out: a block opens at three or more
+    backquotes or tildes and closes only at a marker of the same sign that is at least as long, so
+    a shorter one or one of the other sign inside it is a line of the block. The reader's report is
+    read by the same rule (`close_state.unfenced`)."""
+    for _, line in unfenced_numbered(lines):
+        yield line
+
+
+def unfenced_numbered(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """`unfenced_lines`, each line with its index in `lines`."""
+    fence = ""
+    for number, line in enumerate(lines):
+        opened = FENCE.match(line)
+        if opened is None:
+            if not fence:
+                yield number, line
+            continue
+        mark = opened[1]
+        if not fence:
+            fence = mark
+        elif mark[0] == fence[0] and len(mark) >= len(fence):
+            fence = ""
+
+
+def prompt_folders(top: Path) -> list[str]:
+    """The folders that the lines `Prompt folders: <folder>/, <folder>/` of the `AGENTS.md` at
+    `top` name, from the top of the repository: anywhere outside a fenced code block, with a list
+    marker, backquotes and a bold label allowed, several lines read together. None without the file; a file
+    that is there and cannot be read cannot be measured."""
+    try:
+        lines = (
+            (top / "AGENTS.md")
+            .read_text(encoding="utf-8", errors="replace")
+            .splitlines()
+        )
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        raise Unmeasured(f"{top / 'AGENTS.md'} cannot be read: {exc.strerror}") from exc
+    folders: list[str] = []
+    for line in unfenced_lines(lines):
+        named = PROMPT_LINE.fullmatch(line.replace("`", ""))
+        if named is None:
+            continue
+        for each in named[2].split(","):
+            folder = each.strip().removeprefix("./").strip("/")
+            if folder and folder != ".":
+                folders.append(folder)
+    return list(dict.fromkeys(folders))
+
+
+def in_prompt_folder(path: str, folders: Sequence[str]) -> bool:
+    """Whether `path` lies in one of `folders`; a folder that git lists as `dir/` lies there
+    when it holds one."""
+    for folder in folders:
+        if path.startswith(f"{folder}/") or path == folder:
+            return True
+        if path.endswith("/") and f"{folder}/".startswith(path):
+            return True
+    return False
+
+
+def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
+    """The first kind of the list that `path` is by its name, or that its prompt folder makes it;
+    None for none. A test file is tried on `TEST_KINDS` only, and a test in a test folder and a
+    version line are left out before (`measure`)."""
+    split = word_ends(path)
+    test = TEST_FILE.search(path) is not None
+    for kind, pattern in READER_KINDS:
+        if kind == "hooks" and REACT_HOOK.search(path):
+            continue
+        tried = TEST_KINDS.get(kind) if test else pattern
+        if tried is not None and (tried.search(split) or tried.search(path)):
+            return kind
+        if kind == AGENT_TEXT and in_prompt_folder(path, prompts):
+            return kind
+    return None
+
+
+def reader_kinds(
+    size: Size, prompts: Sequence[str] = (), named: Sequence[str] = ()
+) -> list[tuple[str, str]]:
+    """Each kind with its path that the paths of `size` show: every changed path but a test in a
+    test folder and a settings file that changed only its version line, counted or not; and what
+    git ignores, which git cannot measure: a path that a task path (`named`) names itself, such as
+    `.env` or `.claude/settings.local.json`, tried on the whole list, and a prompt. Other ignored
+    files in a named folder are tried on the prompt folders only, so that `--paths .` does not owe
+    a reader for every `.env` that lies there untouched."""
+    found = [
+        (kind, path) for path in size.tried if (kind := reader_kind(path, prompts))
+    ]
+    deepest = [  # git can list a folder and one inside it: the inner one says more
+        path
+        for path in size.ignored
+        if not any(other != path and other.startswith(path) for other in size.ignored)
+    ]
+    whole = [path.strip("/") for path in named]
+    order = [kind for kind, _ in READER_KINDS]
+    for path in deepest:
+        # Git lists a folder that it ignores whole as `dir/`; the kind is printed with git's name,
+        # which the age of the report looks up, and found by the task paths it is or holds.
+        inner = [
+            each
+            for each in whole
+            if each == path.rstrip("/")
+            or (path.endswith("/") and each.startswith(path))
+        ]
+        kinds = [kind for each in inner if (kind := reader_kind(each, prompts))]
+        if not kinds and in_prompt_folder(path, prompts):
+            kinds = [AGENT_TEXT]
+        if kinds:
+            found.append((min(kinds, key=order.index), path))
+    return found
+
+
+def owed_reason(
+    kinds: Sequence[tuple[str, str]], lines: int, tests_only: bool
+) -> str | None:
+    """Why a small task owes a reader by names and size, as the brackets of `Reader: owed (…)`
+    give it: the first kind of the list with its first path, the lines from 101 on, or `only
+    tests`; None when nothing on the list is there."""
+    order = [kind for kind, _ in READER_KINDS]
+    if kinds:
+        kind, path = min(kinds, key=lambda each: (order.index(each[0]), each[1]))
+        return f"{kind}: {path}"
+    if lines > READER_LINES:
+        return f"{lines} lines"
+    return "only tests" if tests_only else None
 
 
 def default_branch_ref(folder: Path) -> str:

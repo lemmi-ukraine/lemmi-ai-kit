@@ -73,7 +73,9 @@ def _repo(tmp_path: Path) -> Path:
     return root
 
 
-_NOT_CHECKED = "Not checked: size. Add --finished when the task is finished\n"
+_NOT_CHECKED = (
+    "Not checked: size and reader. Add --finished when the task is finished\n"
+)
 
 
 def _run(
@@ -2745,8 +2747,8 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
     hint = (
-        " (a pattern is not expanded: give the folder, or name each file, a deleted one until its "
-        "removal is committed, then leave it out; "
+        " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
+        "without quotes the shell leaves deleted files out)"
     )
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
@@ -3046,8 +3048,9 @@ def test_a_deleted_file_is_a_no_until_its_removal_is_committed(
     _git(root, "commit", "-q", "-m", "removed")
     done = _close_of(root, form, typed)
     hint = (
-        "check the name, and leave a deleted file out once its removal is committed, or give a "
-        "folder above it"
+        "check the name, or give a folder above it: for a deleted file that works also where "
+        "its own name is refused, in a repository below the folder, written with ./ or as an "
+        "absolute path, or without --base where the size needs one"
     )
     _assert_refused(done, form, f"task path matches nothing: {typed} ({hint})")
     _git(root, "add", "-A")
@@ -4497,13 +4500,31 @@ def _finished(root: Path, *flags: str) -> subprocess.CompletedProcess[str]:
     return _run(root, "--paths", ".", "--no-fetch", "--finished", *flags)
 
 
+_OWED = ". Owed: the full closing review"
+
+
 def _size_line(done: subprocess.CompletedProcess[str]) -> str | None:
-    """The line above the closing one, or None when the closing line stands alone."""
+    """The `Size:` line above the closing one, or None when there is none. A `Reader:` line may
+    stand between them. The words `. Owed: the full closing review` end the line exactly when it
+    says "more than a small task" or "could not measure", which is checked here; the line is given
+    back without them."""
     assert done.returncode == 0, (done.stdout, done.stderr)
     lines = done.stdout.splitlines()
     assert lines and lines[-1].startswith("Safe to close: "), done.stdout
-    assert len(lines) <= 2, done.stdout
-    return lines[0] if len(lines) == 2 else None
+    above = lines[:-1]
+    sizes = [line for line in above if line.startswith("Size: ")]
+    readers = [line for line in above if line.startswith("Reader: ")]
+    assert above == [*sizes, *readers] and len(sizes) <= 1 and len(readers) <= 1, (
+        done.stdout
+    )
+    if not sizes:
+        return None
+    full = sizes[0].endswith(_OWED)
+    line = sizes[0].removesuffix(_OWED)
+    assert full == (
+        line.startswith("Size: could not measure: ") or line.endswith(_SIZE_NOTE)
+    ), sizes[0]
+    return line
 
 
 @pytest.mark.parametrize(("total", "files"), [(299, 1), (300, 1), (299, 12), (300, 12)])
@@ -5463,10 +5484,11 @@ def test_row1_a_task_folder_that_never_counts_gives_the_services_lines(
     )
 
 
-def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
+def test_row5_a_team_folder_git_does_not_see_is_said_with_a_base_too_and_its_names_measure_it(
     tmp_path: Path,
 ) -> None:
-    """With a base: a group in row 4 or 5 given `--base` counts 0 lines."""
+    """A group in row 5 is said with a `--base` too: nothing differs from that base, so it is not
+    the commit before the work. Naming the files puts the group in row 1, 0 lines."""
     team, _ = _team_and_service(tmp_path)
     exclude = team / ".git" / "info" / "exclude"
     exclude.write_text(".ai/tmp/\ntasks/\n.ai/handoffs/\n", encoding="utf-8")
@@ -5478,7 +5500,12 @@ def test_row5_a_team_folder_git_does_not_see_is_said_and_a_base_measures_it(
         "give --base <commit before the work>"
     )
     assert _size_line(_service_close(tmp_path, "--paths", ".", "--base", "HEAD")) == (
-        "Size: 401 lines outside tests in 2 repositories, given by hand, 401 of them in "
+        f"Size: could not measure: team: nothing differs from {_head(team)[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
+    )
+    named = _service_close(tmp_path, "--paths", "tasks", ".ai/handoffs")
+    assert _size_line(named) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in "
         f"svc/src/a.py: {_SIZE_NOTE}"
     )
 
@@ -5501,15 +5528,19 @@ def test_row1_task_paths_that_never_count_are_0_lines_in_one_repository(
     )
 
 
-def test_rows3_to_5_one_repository_with_a_base_is_measured_whatever_it_shows(
+def test_rows3_and_4_with_a_base_are_0_lines_and_row5_says_nothing_differs(
     tmp_path: Path,
 ) -> None:
-    """Tests alone, with the right base given, are measured and are 0."""
+    """Tests alone, with the right base given, are measured and are 0. Nothing at all differing from
+    a base by hand is a wrong base, which cannot be measured, not 0 lines."""
     root = _seeded_origin(tmp_path, "repo")
     base = _head(root, "origin/main")
     measured = f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
     # Row 5: no change.
-    assert _size_line(_finished(root, "--base", base)) == measured
+    assert _size_line(_finished(root, "--base", base)) == (
+        f"Size: could not measure: nothing differs from {base[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
+    )
     # Row 4: a test changed and not committed.
     _lines(root, "tests/test_a.py", 50)
     assert _size_line(_finished(root)) == (
@@ -5755,7 +5786,8 @@ def test_a_groups_task_path_behind_a_folder_that_cannot_be_entered_keeps_the_clo
         closed.chmod(0o700)
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert done.stdout.splitlines()[-1].startswith(
-        "Safe to close: no - team: could not measure: priv is a folder that cannot be listed;"
+        "Safe to close: no - the fresh reader's pass is missing; "
+        "team: could not measure: priv is a folder that cannot be listed;"
     ), done.stdout
 
 
@@ -5798,3 +5830,1310 @@ def test_nfr03_the_script_imports_the_standard_library_and_its_neighbour_only() 
         }
         assert names, script  # the walk sees imports at all
         assert names - allowed == neighbours, (script, names - allowed)
+
+
+# --- the fresh reader at a finished task ---------------------------------------------------------
+# The report `.ai/tmp/readers/<slug>.md` and the list of who gets a second reader (TC-15 to TC-19,
+# TC-21, TC-22, TC-37, TC-40). A report's age is set by its file time, never by a wait.
+
+_REPORT = f".ai/tmp/readers/{_SLUG}.md"
+_NO_PASS = "Safe to close: no - the fresh reader's pass is missing; "
+
+
+def _report(folder: Path, *lines: str, age: int = -100) -> Path:
+    """The reader's report in `folder`, its time `age` seconds from now: before every change made
+    in the test when negative, after it when positive."""
+    path = folder / _REPORT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    when = time.time_ns() + age * 1_000_000_000
+    os.utime(path, ns=(when, when))
+    return path
+
+
+def _reader(done: subprocess.CompletedProcess[str]) -> tuple[str | None, str]:
+    """The `Reader:` line, or None, and the last line; `_size_line` checks the order."""
+    _size_line(done)
+    lines = done.stdout.splitlines()
+    readers = [line for line in lines if line.startswith("Reader: ")]
+    return (readers[0] if readers else None), lines[-1]
+
+
+def _hook_change(tmp_path: Path) -> Path:
+    """A finished Small change of 11 lines to `hooks/hooks.json`, committed."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    return root
+
+
+_OWED_HOOK = (
+    f"Reader: owed (hooks: hooks/hooks.json) by a fresh agent, no report at {_REPORT}"
+)
+
+
+def test_tc15_a_hook_change_without_a_report_is_a_no(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    reader, last = _reader(_finished(root))
+    assert reader == _OWED_HOOK
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+@pytest.mark.parametrize("started", [False, True])
+def test_tc16_a_newer_report_that_passes_is_a_yes(
+    tmp_path: Path, started: bool
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    if started:
+        _weight_start(root)
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    _report(root, "hooks/hooks.json: ran the hook twice.", "Verdict: pass", age=100)
+    done = _finished(root)
+    reader, last = _reader(done)
+    assert len(done.stdout.splitlines()) == 2, done.stdout
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: yes - finished; "), last
+
+
+@pytest.mark.parametrize(
+    ("lines", "age", "expected"),
+    [
+        (
+            ["Verdict: pass"],
+            -100,
+            "Reader: the report is older than the last change (hooks/hooks.json)",
+        ),
+        (["I looked at it."], 100, f"Reader: no verdict in {_REPORT}"),
+        (["Verdict: maybe"], 100, f"Reader: no verdict in {_REPORT}"),
+        (["Verdict: open"], 100, f"Reader: no verdict in {_REPORT}"),
+        (
+            ["Verdict: open - the hook runs twice"],
+            100,
+            f"Reader: open - the hook runs twice ({_REPORT})",
+        ),
+        (
+            ["Verdict: pass", "Verdict: open - a step is missing"],
+            100,
+            f"Reader: open - a step is missing ({_REPORT})",
+        ),
+        (
+            ["Waiting for: the team reviewer"],
+            100,
+            f"Reader: owed (hooks: hooks/hooks.json) by the team reviewer, the review is not written yet ({_REPORT})",
+        ),
+    ],
+)
+def test_tc17_each_report_that_is_no_pass_is_a_no(
+    tmp_path: Path, lines: list[str], age: int, expected: str
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=age)
+    reader, last = _reader(_finished(root))
+    assert reader == expected
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["Verdict: open - a step is missing", "Verdict: pass"],
+        [
+            "Waiting for: the team reviewer",
+            "https://example.invalid/pull/7",
+            "Verdict: pass",
+        ],
+    ],
+)
+def test_tc17_the_last_verdict_counts(tmp_path: Path, lines: list[str]) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: yes - finished; "), last
+
+
+def _age_tree(root: Path, seconds: int) -> None:
+    """Every file and folder of the work tree, `.git` aside, dated `seconds` ago."""
+    when = time.time_ns() - seconds * 1_000_000_000
+    for folder, names, files in os.walk(root):
+        names[:] = [name for name in names if name != ".git"]
+        for name in files:
+            os.utime(Path(folder) / name, ns=(when, when))
+        os.utime(folder, ns=(when, when))
+
+
+def _five_edits(root: Path, edit: str) -> str:
+    """One edit after the report; the path the `Reader:` line names."""
+    if edit == "renamed":
+        _git(root, "mv", "docs/old.md", "docs/new.md")
+        return "docs/old.md"
+    if edit == "deleted":
+        _git(root, "rm", "-q", "docs/old.md")
+        return "docs/old.md"
+    name = {"test": "tests/test_a.py", "lock": "uv.lock", "changelog": "CHANGELOG.md"}[
+        edit
+    ]
+    _lines(root, name, 1, start=100)
+    return name
+
+
+@pytest.mark.parametrize("edit", ["renamed", "deleted", "test", "lock", "changelog"])
+def test_tc17_any_changed_file_after_the_report_makes_it_old(
+    tmp_path: Path, edit: str
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    for name in ("docs/old.md", "tests/test_a.py", "uv.lock", "CHANGELOG.md"):
+        _lines(root, name, 3)
+    _commit_all(root)
+    base = _head(root)
+    _lines(root, "hooks/hooks.json", 11)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    assert _reader(_finished(root, "--base", base))[0] == f"Reader: pass ({_REPORT})"
+    named = _five_edits(root, edit)
+    reader, last = _reader(_finished(root, "--base", base))
+    assert reader == f"Reader: the report is older than the last change ({named})"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_report_where_no_reader_is_owed_counts_all_the_same(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/labels.py", 2)
+    _commit_all(root)
+    _report(root, "Verdict: open - the label is cut off", age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: open - the label is cut off ({_REPORT})"
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc17_a_promised_review_where_no_name_shows_a_risk(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/gate.py", 2)
+    _commit_all(root)
+    _report(root, "Waiting for: the reviewer the person named", age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (what the change does) by the reviewer the person named, the review is not "
+        f"written yet ({_REPORT})"
+    )
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "yes"),
+    [
+        (
+            ['Waived: "ship it, I read it" (2026-12-28)'],
+            'Reader: waived by a person: "ship it, I read it" (2026-12-28)',
+            True,
+        ),
+        (['Waived: "" (2026-12-28)'], f"Reader: no verdict in {_REPORT}", False),
+        (['Waived: "ship it"'], f"Reader: no verdict in {_REPORT}", False),
+        (
+            ['Waived: "ship it" (2026-12-28)', "Verdict: open - x"],
+            f"Reader: open - x ({_REPORT})",
+            False,
+        ),
+    ],
+)
+def test_tc18_a_waiver_needs_words_and_a_date(
+    tmp_path: Path, lines: list[str], expected: str, yes: bool
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=-100)  # a waiver holds whatever its age
+    reader, last = _reader(_finished(root))
+    assert reader == expected
+    start = "Safe to close: yes - finished; " if yes else f"{_NO_PASS}finished; "
+    assert last.startswith(start), last
+
+
+_NONE_OWED = "Safe to close: yes - finished, no reader owed by names and size; "
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"src/login.py": 1}, "sign-in or permissions: src/login.py"),
+        ({"api/AuthController.cs": 1}, "sign-in or permissions: api/AuthController.cs"),
+        ({"config/credentials.py": 1}, "secrets: config/credentials.py"),
+        ({"src/billing/total.py": 1}, "money: src/billing/total.py"),
+        ({"scripts/delete_users.py": 1}, "deletion: scripts/delete_users.py"),
+        ({"db/migrate/1.sql": 1}, "a change of already stored data: db/migrate/1.sql"),
+        ({"AGENTS.md": 1}, "text that agents follow: AGENTS.md"),
+        (
+            {".github/workflows/a.yml": 1},
+            "pipeline and deploy: .github/workflows/a.yml",
+        ),
+        ({"package.json": 1}, "dependency files: package.json"),
+        ({"uv.lock": 1}, "dependency files: uv.lock"),
+        ({"src/labels.py": 101}, "101 lines"),
+        ({"tests/test_a.py": 1}, "only tests"),
+        ({"tests/test_a.py": 1, "CHANGELOG.md": 1}, "only tests"),
+        ({"src/labels.py": 100}, None),
+        ({"src/labels.py": 2}, None),
+        ({"tests/test_a.py": 1, "src/labels.py": 1}, None),
+        ({"authors.md": 1}, None),
+        ({"rolesheet.css": 1}, None),
+        ({"hooks/useCart.ts": 1}, None),
+        ({"token_count.py": 1}, None),
+        ({"CHANGELOG.md": 1}, None),
+    ],
+)
+def test_tc19_tc02_the_reader_line_names_the_kind(
+    tmp_path: Path, changes: dict[str, int], expected: str | None
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    for name, count in changes.items():
+        _lines(root, name, count)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    if expected is None:
+        assert reader is None, reader
+        assert last.startswith(_NONE_OWED), last
+    else:
+        assert (
+            reader
+            == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc19_a_version_line_alone_owes_no_reader(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+def test_tc09_a_size_that_cannot_be_measured_owes_a_reader(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    reader, last = _reader(_finished(root))  # no change against origin/main
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.parametrize("default_known", [True, False], ids=["measured", "by-name"])
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("tests/test_a.py", "only tests"),
+        ("uv.lock", "dependency files: uv.lock"),
+        (".ai/review-rules.md", "text that agents follow: .ai/review-rules.md"),
+    ],
+)
+def test_tc19_a_named_path_that_never_counts_still_shows_its_kind(
+    tmp_path: Path, path: str, expected: str, default_known: bool
+) -> None:
+    """A task path that names only a file that never counts asks git nothing for the size, and so
+    prints no `Size:` line; the reader's list is still tried on it. When git cannot tell what
+    differs (no known default branch), the path as named is tried."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, path, 1)
+    _commit_all(root)
+    if not default_known:
+        _git(root, "remote", "set-head", "origin", "-d")
+    done = _run(root, "--paths", path, "--no-fetch", "--finished")
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    assert (
+        reader == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+@pytest.mark.parametrize(
+    ("path", "named", "expected"),
+    [
+        (
+            ".ai/review-rules.md",
+            ".ai/review-rules.md",
+            "text that agents follow: .ai/review-rules.md",
+        ),
+        ("uv.lock", "uv.lock", "dependency files: uv.lock"),
+        ("tests/test_a.py", "tests/test_a.py", "only tests"),
+        (".ai/handoffs/note.md", ".ai/handoffs/note.md", None),
+        ("tasks/login/note.md", "tasks/login", None),
+    ],
+    ids=["rules", "lock", "test", "hand-off", "folder"],
+)
+def test_tc19_a_push_takes_no_owed_reader_away_from_a_name_that_never_counts(
+    tmp_path: Path, path: str, named: str, expected: str | None
+) -> None:
+    """Once the work is on the default branch nothing differs any more, so the names as given are
+    tried, as where the base is not known, and the reader owed before the push stays owed. A name
+    of no kind stays quiet, and so does a folder: its name says nothing of the files in it."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, path, 1)
+    _commit_all(root)
+    _push_to_main(root)
+    done = _run(root, "--paths", named, "--no-fetch", "--finished")
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    if expected is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert (
+            reader
+            == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc40_a_prompt_git_ignores_stays_seen_where_nothing_else_differs(
+    tmp_path: Path,
+) -> None:
+    """Control: a prompt that git ignores, in a folder that never counts, is no difference for git;
+    trying the names in place of the difference must not lose it."""
+    root = _seeded_origin(tmp_path, "repo")
+    (root / "AGENTS.md").write_text("Prompt folders: .ai/prompts/\n", encoding="utf-8")
+    (root / ".gitignore").write_text(".ai/prompts/\n", encoding="utf-8")
+    _commit_all(root)
+    _push_to_main(root)
+    _lines(root, ".ai/prompts/system.md", 1)
+    _lines(root, ".ai/note.md", 1)
+    _commit_all(root)
+    _push_to_main(root)
+    reader, _ = _reader(_run(root, "--paths", ".ai", "--no-fetch", "--finished"))
+    assert reader is not None and reader.startswith(
+        "Reader: owed (text that agents follow: .ai/prompts/) by a fresh agent"
+    ), reader
+
+
+@pytest.mark.parametrize(
+    "named",
+    [(".ai",), ("uv.lock", ".ai")],
+    ids=["folder", "file-and-folder"],
+)
+def test_tc09_a_folder_that_never_counts_is_not_measured_without_a_known_base(
+    tmp_path: Path, named: tuple[str, ...]
+) -> None:
+    """Where git cannot tell what differs, a folder's name hides which files in it changed: the
+    place cannot be measured, as one with a counted path, and a reader is owed."""
+    root = _seeded_origin(tmp_path, "repo")
+    for path in ("uv.lock", ".ai/review-rules.md"):
+        _lines(root, path, 1)
+    _commit_all(root)
+    _git(root, "remote", "set-head", "origin", "-d")
+    done = _run(root, "--paths", *named, "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        "Size: could not measure: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc09_a_group_with_such_a_folder_is_not_measured_without_a_known_base(
+    tmp_path: Path,
+) -> None:
+    """The same among several places, named; its files named one by one leave the service's lines."""
+    team, _ = _team_and_service(tmp_path)
+    _lines(team, "tasks/FEATURE-x.md", 3)
+    _commit_all(team)
+    _git(team, "remote", "set-head", "origin", "-d")
+    done = _service_close(tmp_path, "--paths", "tasks")
+    assert _size_line(done) == (
+        "Size: could not measure: team: the default branch of origin is not known; "
+        "give --base <commit before the work>"
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed (not measured)")
+    by_name = _service_close(tmp_path, "--paths", "tasks/FEATURE-x.md")
+    assert _size_line(by_name) == (
+        "Size: 401 lines outside tests in 2 repositories, 401 of them in svc/src/a.py: "
+        f"{_SIZE_NOTE}"
+    )
+
+
+def test_tc19_a_named_folder_that_never_counts_owes_nothing_for_an_unlisted_kind(
+    tmp_path: Path,
+) -> None:
+    """Control: `.ai` named whole, where only a hand-off changed, is tried on what changed, not on
+    every file it holds, so its `review-rules.md` from before owes no reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, ".ai/review-rules.md", 1)
+    _commit_all(root, "rules")
+    _git(root, "push", "-q", "origin", "HEAD:main")
+    _git(root, "fetch", "-q", "origin")
+    _lines(root, ".ai/handoffs/note.md", 1)
+    _commit_all(root)
+    reader, last = _reader(_run(root, "--paths", ".ai", "--no-fetch", "--finished"))
+    assert reader is None, reader
+    assert last.startswith(_NONE_OWED), last
+
+
+def test_tc09_a_group_git_cannot_read_owes_a_reader(tmp_path: Path) -> None:
+    """A `--repo` that is a folder inside a repository, not its top, is `state unknown` for the
+    close; its size is not measured as that repository's, so it could not be measured and owes a
+    reader, and no note says that none is owed."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "svc/x.py", 1)
+    _commit_all(root)
+    done = _run(
+        root, "--repo", str(root / "svc"), "--paths", "x.py", "--no-fetch", "--finished"
+    )
+    size = _size_line(done)
+    assert size is not None and size.startswith(
+        "Size: could not measure: state unknown: "
+    ), done.stdout
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (not measured) by a fresh agent, no report at "
+    ), done.stdout
+    assert last.startswith(f"{_NO_PASS}svc: state unknown: "), last
+    assert "no reader owed" not in last, last
+
+
+def _version_bump(root: Path) -> None:
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        pyproject.read_text(encoding="utf-8").replace('"1.0.0"', '"1.0.1"'),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "owed"),
+    [
+        ("CHANGELOG.md", None),
+        ("version", None),
+        (".ai/notes.md", None),
+        ("tests/test_a.py", "only tests"),
+    ],
+)
+def test_tc09_tc19_uncounted_files_committed_alone_give_no_size_line(
+    tmp_path: Path, change: str, owed: str | None
+) -> None:
+    """Once an uncounted file of the task is committed since the base, the size is 0 lines: no
+    `Size:` line, so no "could not measure" stands above a last line that owes no reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    if change == "version":
+        _version_bump(root)
+    else:
+        _lines(root, change, 1)
+    _commit_all(root)
+    done = _finished(root)
+    assert _size_line(done) is None, done.stdout
+    reader, last = _reader(done)
+    if owed is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert (
+            reader == f"Reader: owed ({owed}) by a fresh agent, no report at {_REPORT}"
+        )
+
+
+def test_tc09_uncounted_files_nobody_committed_cannot_be_measured_and_owe_a_reader(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "CHANGELOG.md", 1)  # nothing of the task is committed since the base
+    done = _finished(root)
+    assert _size_line(done) == (
+        "Size: could not measure: only tests or uncounted files changed against origin/main; "
+        "give --base <commit before the work>"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc09_uncounted_files_with_a_base_by_hand_are_0_lines(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root)
+    _version_bump(root)
+    done = _finished(root, "--base", base)
+    assert _size_line(done) == (
+        f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+    reader, _ = _reader(done)
+    assert reader is None, reader
+
+
+@pytest.mark.parametrize(
+    ("path", "kind"),
+    [
+        ("docker-compose.test.yml", "pipeline and deploy"),
+        ("requirements_test.txt", "dependency files"),
+        (".env.test.local", "secrets"),
+        (".github/workflows/unit_test.yml", "pipeline and deploy"),
+        ("cloudbuild.test.yaml", "pipeline and deploy"),
+        ("helm/values.test.yaml", "pipeline and deploy"),
+        ("db/migrate/fixtures/seed.sql", "a change of already stored data"),
+        (".githooks/pre_push_test.sh", "hooks"),
+        ("tests/fixtures/hooks/a.py", None),
+        ("tests/fixtures/skills/a/SKILL.md", None),
+        ("x/skills/y/scripts/fixtures/page.md", None),
+        ("src/auth.test.ts", None),
+        ("src/test_payments.py", None),
+    ],
+)
+def test_tc19_a_test_file_is_tried_by_its_place_and_name_outside_a_test_folder(
+    tmp_path: Path, path: str, kind: str | None
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 4)
+    _lines(root, path, 1)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    if kind is None:
+        assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+    else:
+        assert reader == (
+            f"Reader: owed ({kind}: {path}) by a fresh agent, no report at {_REPORT}"
+        )
+        assert last.startswith(_NO_PASS), last
+
+
+def test_tc40_a_test_file_in_a_prompt_folder_is_text_that_agents_follow(
+    tmp_path: Path,
+) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    _lines(root, "src/app.py", 4)
+    _lines(root, "prompts/test_system.md", 1)
+    _commit_all(root)
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (text that agents follow: prompts/test_system.md) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
+def test_tc21_a_linked_worktree_keeps_the_report_in_the_main_checkout(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    (root / ".ai").mkdir()
+    tree = linked_worktree(root, tmp_path / "tree")
+    _git(tree, "switch", "-q", "-c", "more")
+    done = _finished(tree)
+    report = (root / _REPORT).resolve()
+    reader, _ = _reader(done)
+    assert reader is not None and reader.endswith(f"no report at {report}"), reader
+    _report(root, "Verdict: pass", age=100)
+    assert _reader(_finished(tree))[0] == f"Reader: pass ({report})"
+    status = subprocess.run(
+        ["git", "status", "--porcelain"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert status.stdout == ""
+
+
+def test_tc21_a_service_without_ai_keeps_it_in_the_kit_project(tmp_path: Path) -> None:
+    team = tmp_path / "team"
+    (team / ".ai").mkdir(parents=True)
+    svc = _seeded_origin(team, "svc")
+    _lines(svc, "hooks/hooks.json", 3)
+    _commit_all(svc)
+    report = (team / _REPORT).resolve()
+    alone, _ = _reader(_finished(svc))
+    grouped, _ = _reader(
+        _run(team, "--repo", "svc", "--paths", "hooks", "--no-fetch", "--finished")
+    )
+    assert alone is not None and alone.endswith(f"no report at {report}"), alone
+    assert grouped == (
+        "Reader: owed (hooks: hooks/hooks.json) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
+def test_tc21_a_slug_with_a_slash_is_refused_with_finished_only(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    refused = _run(root, "--paths", ".", "--no-fetch", "--finished", slug="a/b")
+    assert (refused.returncode, refused.stdout) == (2, ""), refused
+    assert "the slug must match [a-z0-9][a-z0-9-]{0,50} in full" in refused.stderr
+    assert _run(root, "--paths", ".", "--no-fetch", slug="a/b").returncode == 0
+
+
+def test_tc22_a_spec_takes_the_reader_away_and_a_draft_does_not(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    folder = root / ".specs" / _SLUG
+    folder.mkdir(parents=True)
+    (folder / "notes.md").write_text("draft\n", encoding="utf-8")
+    assert _reader(_finished(root))[0] == _OWED_HOOK
+    (folder / "spec.md").write_text("# Spec\n", encoding="utf-8")
+    reader, last = _reader(_finished(root))
+    assert reader is None, reader
+    assert "fresh reader" not in last and "; finished; " in last, last
+
+
+def test_tc37_two_repositories_owe_one_reader_and_one_report(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 60)
+    reader, last = _reader(_both(folder, "--no-fetch"))
+    # alpha, the first group, has no `.ai/`: the report stands in the working folder's kit project
+    assert (
+        reader == f"Reader: owed (120 lines) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc37_a_listed_path_in_the_second_repository_owes_the_reader(
+    tmp_path: Path,
+) -> None:
+    folder = _two_repositories(tmp_path, 20)
+    _lines(folder / "beta", ".github/x.yml", 1)
+    _commit_all(folder / "beta")
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        ".github",
+        "--finished",
+        "--no-fetch",
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (pipeline and deploy: beta/.github/x.yml) by a fresh agent"
+    ), reader
+
+
+def _prompt_repo(tmp_path: Path, agents: str | None) -> Path:
+    root = _seeded_origin(tmp_path, "repo")
+    if agents is not None:
+        (root / "AGENTS.md").write_text(agents, encoding="utf-8")
+        _commit_all(root, "agents")
+        _push_to_main(root)
+    return root
+
+
+_PROMPT_OWED = (
+    "Reader: owed (text that agents follow: backend/prompts/hint.txt) by a fresh agent, "
+    f"no report at {_REPORT}"
+)
+
+
+@pytest.mark.parametrize(
+    "agents",
+    [
+        "# A\n\n### Project rules\n\nPrompt folders: backend/prompts/\n",
+        "# A\n\n- `Prompt folders: backend/prompts/`\n",
+    ],
+)
+def test_tc40_a_prompt_in_a_named_folder_owes_a_reader(
+    tmp_path: Path, agents: str
+) -> None:
+    root = _prompt_repo(tmp_path, agents)
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    assert _reader(_finished(root))[0] == _PROMPT_OWED
+
+
+@pytest.mark.parametrize(
+    "agents", [None, "# A\n\n```\nPrompt folders: backend/prompts/\n```\n"]
+)
+def test_tc40_without_a_line_no_reader_is_owed(
+    tmp_path: Path, agents: str | None
+) -> None:
+    root = _prompt_repo(tmp_path, agents)
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    reader, last = _reader(_finished(root))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+def test_tc40_a_prompt_git_does_not_hold_owes_a_reader(tmp_path: Path) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: backend/prompts/\n")
+    _lines(root, "src/labels.py", 1)  # so that something counted changed
+    _commit_all(root)
+    _lines(root, "backend/prompts/hint.txt", 1)  # untracked
+    reader, last = _reader(_finished(root))
+    assert reader == _PROMPT_OWED
+    assert "uncommitted task path(s): backend/prompts/hint.txt" in last, last
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(".ai/tmp/\nbackend/prompts/\n", encoding="utf-8")
+    reader, _ = _reader(_finished(root))
+    assert reader == (
+        "Reader: owed (text that agents follow: backend/prompts/) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+
+
+def test_tc40_each_repository_is_read_by_its_own_line(tmp_path: Path) -> None:
+    folder = _two_repositories(tmp_path, 20)
+    for name in ("alpha", "beta"):
+        root = folder / name
+        if name == "beta":
+            (root / "AGENTS.md").write_text(
+                "Prompt folders: prompts/\n", encoding="utf-8"
+            )
+            _commit_all(root, "agents")
+            _push_to_main(root)
+        _lines(root, "prompts/a.txt", 1)
+        _commit_all(root)
+    done = _run(
+        folder,
+        "--repo",
+        "alpha",
+        "--paths",
+        "src",
+        "prompts",
+        "--repo",
+        "beta",
+        "--paths",
+        "src",
+        "prompts",
+        "--finished",
+        "--no-fetch",
+    )
+    reader, _ = _reader(done)
+    assert reader is not None and reader.startswith(
+        "Reader: owed (text that agents follow: beta/prompts/a.txt)"
+    ), reader
+
+
+def _stale_pass_then_edit(
+    root: Path, edited: str, *paths: str
+) -> tuple[str | None, str | None]:
+    """The `Reader:` line of a report that passed before `edited` changed, and after."""
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", *paths, "--no-fetch", "--finished")
+    before = _reader(_run(root, *flags))[0]
+    _lines(root, edited, 1, start=100)
+    return before, _reader(_run(root, *flags))[0]
+
+
+@pytest.mark.parametrize(
+    ("prompt", "paths"),
+    [
+        ("prompts/hint.txt", ["src/app.py", "prompts/hint.txt"]),
+        ("prompts/hint.txt", ["src/app.py", "prompts"]),
+        ("prompts/hint.txt", ["."]),
+        ("prompts/support/system.md", ["prompts/support/system.md"]),
+    ],
+)
+def test_tc17_an_edit_of_a_prompt_git_ignores_makes_the_report_old(
+    tmp_path: Path, prompt: str, paths: list[str]
+) -> None:
+    # Git lists an ignored folder as `prompts/`, whose time an edit inside does not change.
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    (root / ".gitignore").write_text("prompts/\n", encoding="utf-8")
+    _lines(root, "src/app.py", 1)
+    _commit_all(root)
+    _lines(root, prompt, 1)
+    before, after = _stale_pass_then_edit(root, prompt, *paths)
+    assert before == f"Reader: pass ({_REPORT})"
+    assert after == f"Reader: the report is older than the last change ({prompt})"
+
+
+def test_tc40_a_prompt_deep_in_an_ignored_folder_is_seen(tmp_path: Path) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: prompts/\n")
+    (root / ".gitignore").write_text("prompts/\n", encoding="utf-8")
+    _commit_all(root)
+    _lines(root, "prompts/support/system.md", 1)
+    done = _run(
+        root, "--paths", "prompts/support/system.md", "--no-fetch", "--finished"
+    )
+    reader, last = _reader(done)
+    # Git sees no change in an ignored file, and says so rather than failing.
+    assert _size_line(done) == (
+        "Size: could not measure: no change against origin/main; "
+        "give --base <commit before the work>"
+    ), done.stdout
+    assert reader == (
+        "Reader: owed (text that agents follow: prompts/support/system.md) by a fresh "
+        f"agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_folder_task_path_unmeasured_is_read_by_its_files(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 2)
+    _commit_all(root)
+    _git(root, "remote", "set-head", "origin", "-d")  # the default branch is not known
+    before, after = _stale_pass_then_edit(root, "src/app.py", "src")
+    assert before == f"Reader: pass ({_REPORT})"
+    assert after == "Reader: the report is older than the last change (src/app.py)"
+
+
+def test_tc17_with_no_change_against_the_base_the_task_paths_are_read(
+    tmp_path: Path,
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/app.py", 2)
+    _commit_all(root)
+    _push_to_main(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", "src", "--no-fetch", "--finished")
+    assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
+    _lines(root, "src/app.py", 1, start=100)
+    _commit_all(root)
+    _push_to_main(root)
+    done = _run(root, *flags)
+    assert (_size_line(done) or "").startswith("Size: could not measure: no change"), (
+        done.stdout
+    )
+    reader, _ = _reader(done)
+    assert reader == "Reader: the report is older than the last change (src/app.py)"
+
+
+def test_tc18_a_waiver_with_a_day_that_does_not_exist_is_none(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, 'Waived: "fine" (2026-99-99)', age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_verdict_quoted_in_a_code_block_does_not_count(tmp_path: Path) -> None:
+    """The quoted pass does not count; standing below the open verdict, it makes that one none too,
+    as any verdict below the one that counts does."""
+    root = _hook_change(tmp_path)
+    _report(
+        root,
+        "Verdict: open - the hook deletes data",
+        "The form the brief asks for:",
+        "```",
+        "Verdict: pass",
+        "```",
+        age=100,
+    )
+    reader, last = _reader(_finished(root))
+    assert reader == (
+        f"Reader: no verdict in {_REPORT}: "
+        "write the verdict as the last line, at the start of a line"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+# --- the reader's report: names, ages and forms the close must not let through -------------------
+
+
+def test_tc21_a_lessons_file_stem_is_a_slug_at_the_close(tmp_path: Path) -> None:
+    """A session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, and a topic
+    may hold 40 characters: 51 in all. One more is refused."""
+    root = _hook_change(tmp_path)
+    stem = f"2026-12-28-{'a' * 40}"
+    done = _run(root, "--paths", ".", "--no-fetch", "--finished", slug=stem)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert done.stdout.splitlines()[-1].startswith(_NO_PASS), done.stdout
+    assert f"no report at .ai/tmp/readers/{stem}.md" in done.stdout, done.stdout
+    longer = _run(root, "--paths", ".", "--no-fetch", "--finished", slug=f"{stem}a")
+    assert (longer.returncode, longer.stdout) == (2, ""), longer
+
+
+def test_tc17_a_named_file_changed_back_after_the_report_makes_it_old(
+    tmp_path: Path,
+) -> None:
+    """The reader passed a guard in `src/a.py` and the hook; the author then took the guard out
+    again, so `src/a.py` no longer differs from the base. It is named, so it is aged all the same."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/a.py", 2)
+    _commit_all(root, "a")
+    _push_to_main(root)
+    original = (root / "src/a.py").read_text(encoding="utf-8")
+    _lines(root, "src/a.py", 1, start=50)
+    _lines(root, "hooks/hooks.json", 3)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    flags = ("--paths", "src/a.py", "hooks/hooks.json", "--no-fetch", "--finished")
+    assert _reader(_run(root, *flags))[0] == f"Reader: pass ({_REPORT})"
+    (root / "src/a.py").write_text(original, encoding="utf-8", newline="\n")
+    _commit_all(root, "guard out")
+    reader, last = _reader(_run(root, *flags))
+    assert reader == "Reader: the report is older than the last change (src/a.py)"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_file_in_a_named_folder_is_aged_only_when_it_differs(
+    tmp_path: Path,
+) -> None:
+    """Control for the limit the texts state: inside a named folder only what differs is aged, so a
+    file there that nobody changed keeps an old pass, though its time is new."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/b.py", 2)
+    _commit_all(root, "b")
+    _push_to_main(root)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    _age_tree(root, 200)
+    _report(root, "Verdict: pass", age=-100)
+    os.utime(root / "src/b.py")  # as a branch switch gives an unchanged file a new time
+    reader, _ = _reader(_run(root, "--paths", "src", "--no-fetch", "--finished"))
+    assert reader == f"Reader: pass ({_REPORT})"
+
+
+@pytest.mark.parametrize("given", ["file", "folder"])
+def test_tc19_a_deleted_sign_in_file_committed_still_owes_a_reader(
+    tmp_path: Path, given: str
+) -> None:
+    """A sign-in file deleted and its removal committed: its name matches nothing on disk any more,
+    and with `--finished` it is taken because the base holds it, so the deletion owes a reader."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/auth/guard.py", 3)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root, "guard")
+    _push_to_main(root)
+    _git(root, "rm", "-q", "src/auth/guard.py")
+    _lines(root, "src/a.py", 1, start=50)
+    _commit_all(root)
+    path = "src/auth/guard.py" if given == "file" else "src/auth"
+    done = _run(root, "--paths", path, "src/a.py", "--no-fetch", "--finished")
+    reader, last = _reader(done)
+    assert reader == (
+        "Reader: owed (sign-in or permissions: src/auth/guard.py) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+    assert last.startswith(f"{_NO_PASS}finished; "), last
+
+
+def test_tc19_a_deleted_file_the_base_never_held_is_still_refused(
+    tmp_path: Path,
+) -> None:
+    """Control: a name that neither the disk, git nor the base holds is a mistake, also with
+    `--finished`."""
+    root = _hook_change(tmp_path)
+    done = _run(root, "--paths", "src/typo.py", "--no-fetch", "--finished")
+    assert (done.returncode, done.stdout) == (2, ""), done
+    assert "task path matches nothing: src/typo.py" in done.stderr, done.stderr
+
+
+def test_tc19_a_deleted_file_in_a_group_is_taken_at_the_close(tmp_path: Path) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, "src/auth/guard.py", 3)
+    _commit_all(root, "guard")
+    _push_to_main(root)
+    _git(root, "rm", "-q", "src/auth/guard.py")
+    _commit_all(root)
+    flags = ("--repo", str(root), "--paths", "src/auth/guard.py", "--no-fetch")
+    reader, last = _reader(_run(root, *flags, "--finished"))
+    assert reader is not None and reader.startswith(
+        "Reader: owed (sign-in or permissions: src/auth/guard.py) by a fresh agent"
+    ), reader
+    assert "matches nothing" not in last, last
+    assert "task path matches nothing" in _run(root, *flags).stdout
+
+
+def test_tc09_a_base_by_hand_that_nothing_differs_from_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    """A committed hook change closed with `--base HEAD`, the commit of the work itself: nothing
+    differs, so the size is unknown and a reader is owed, not 0 lines and none."""
+    root = _hook_change(tmp_path)
+    head = _head(root)
+    done = _finished(root, "--base", "HEAD")
+    assert _size_line(done) == (
+        f"Size: could not measure: nothing differs from {head[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
+    )
+    reader, last = _reader(done)
+    assert (
+        reader
+        == f"Reader: owed (not measured) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.parametrize(
+    ("ignored", "expected"),
+    [
+        (".env", "secrets: .env"),
+        (".claude/settings.local.json", "hooks: .claude/settings.local.json"),
+    ],
+)
+def test_tc19_a_named_file_git_ignores_is_tried_on_the_whole_list(
+    tmp_path: Path, ignored: str, expected: str
+) -> None:
+    root = _seeded_origin(tmp_path, "repo")
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(f".ai/tmp/\n{ignored}\n", encoding="utf-8")
+    _lines(root, ignored, 1)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    reader, last = _reader(
+        _run(root, "--paths", ignored, "src/a.py", "--no-fetch", "--finished")
+    )
+    assert (
+        reader == f"Reader: owed ({expected}) by a fresh agent, no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc19_an_ignored_file_in_a_named_folder_is_tried_on_prompts_only(
+    tmp_path: Path,
+) -> None:
+    """Control: an untouched `.env` that lies in a folder given whole owes nothing."""
+    root = _seeded_origin(tmp_path, "repo")
+    exclude = root / ".git" / "info" / "exclude"
+    exclude.write_text(".ai/tmp/\n.env\n", encoding="utf-8")
+    _lines(root, ".env", 1)
+    _lines(root, "src/a.py", 2)
+    _commit_all(root)
+    reader, last = _reader(_run(root, "--paths", ".", "--no-fetch", "--finished"))
+    assert reader is None and last.startswith(_NONE_OWED), (reader, last)
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [
+            "The page prints:",
+            "````markdown",
+            "```",
+            "Verdict: pass",
+            "```",
+            "````",
+            "I stopped.",
+        ],
+        ["Form:", "```", "~~~", "Verdict: pass", "~~~", "```", "I stopped."],
+        ["Form:", "~~~", "Verdict: pass", "~~~", "I stopped."],
+        ["The form to use is", "", "    Verdict: pass", "", "I could not finish."],
+        ["<!--", "Verdict: pass", "-->"],
+        ["<!-- Verdict: pass -->"],
+    ],
+    ids=[
+        "four-backticks",
+        "tildes-in-backticks",
+        "tildes",
+        "indented",
+        "comment",
+        "comment-line",
+    ],
+)
+def test_tc17_a_verdict_a_block_quotes_is_none(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_a_verdict_after_a_block_with_another_marker_counts(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, "```", "~~~", "```", "Verdict: open - broken", age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == f"Reader: open - broken ({_REPORT})"
+
+
+def test_tc18_a_waiver_with_the_form_words_is_none(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, 'Waived: "<their words>" (2026-12-28)', age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_tc17_a_named_pipe_in_the_place_of_the_report_is_no_verdict(
+    tmp_path: Path,
+) -> None:
+    root = _hook_change(tmp_path)
+    report = root / _REPORT
+    report.parent.mkdir(parents=True)
+    os.mkfifo(report)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs file modes that bind"
+)
+def test_tc17_a_report_that_cannot_be_read_is_no_verdict(tmp_path: Path) -> None:
+    root = _hook_change(tmp_path)
+    report = _report(root, "Verdict: pass", age=100)
+    report.chmod(0)
+    try:
+        reader, last = _reader(_finished(root))
+    finally:
+        report.chmod(0o600)
+    assert reader == f"Reader: no verdict in {_REPORT}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs file modes that bind"
+)
+def test_tc40_an_agents_file_that_cannot_be_read_cannot_be_measured(
+    tmp_path: Path,
+) -> None:
+    root = _prompt_repo(tmp_path, "Prompt folders: backend/prompts/\n")
+    _lines(root, "backend/prompts/hint.txt", 1)
+    _commit_all(root)
+    agents = root / "AGENTS.md"
+    agents.chmod(0)
+    try:
+        done = _run(
+            root, "--paths", "backend/prompts/hint.txt", "--no-fetch", "--finished"
+        )
+    finally:
+        agents.chmod(0o600)
+    size = _size_line(done)
+    assert size is not None and size.startswith("Size: could not measure: "), (
+        done.stdout
+    )
+    assert "AGENTS.md cannot be read" in size, size
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed ("), reader
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc17_the_report_is_no_change_of_its_own_where_git_sees_it(
+    tmp_path: Path,
+) -> None:
+    """A project that does not ignore `.ai/tmp/`: the report is an untracked file in `.`, newer than
+    itself never, so a pass can still count."""
+    root = _hook_change(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("", encoding="utf-8")
+    _report(root, "Verdict: pass", age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+    assert last.startswith("Safe to close: no - "), (
+        last
+    )  # the report itself is uncommitted
+
+
+_LAST_LINE = "write the verdict as the last line, at the start of a line"
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        ["", "- the second look", "  Verdict: open - the hook runs twice"],
+        ["   Waiting for: Bo"],
+        ["````", "```", "Verdict: open - the hook runs twice"],
+        ["````", "```", "Waiting for: Bo"],
+        ["<!--", "Verdict: open - the hook runs twice"],
+        ["<!--", "Waiting for: Bo"],
+        ["## Round 2", "**Verdict: open - the hook runs twice**"],
+        ["## Verdict: open - the hook runs twice"],
+        ["- Verdict: open - the hook runs twice"],
+        ["2. __Waiting for:__ Bo"],
+        ["> `Verdict: open - the hook runs twice`"],
+        ["verdict: open - the hook runs twice"],
+        ["**Verdict**: open - the hook runs twice"],
+        ["__Waiting for__: Bo"],
+        ["`Verdict`: open - the hook runs twice"],
+        ["**Verdict** : open - the hook runs twice"],
+        ["1) Verdict: open - the hook runs twice"],
+    ],
+    ids=[
+        "indented-open",
+        "indented-waiting",
+        "block-open",
+        "block-waiting",
+        "comment-open",
+        "comment-waiting",
+        "bold-open",
+        "heading-open",
+        "list-open",
+        "numbered-waiting",
+        "quote-open",
+        "small-letters-open",
+        "bold-word-open",
+        "bold-word-waiting",
+        "code-word-open",
+        "space-before-colon-open",
+        "bracket-number-open",
+    ],
+)
+def test_tc17_a_verdict_below_the_pass_that_does_not_count_makes_it_none(
+    tmp_path: Path, later: list[str]
+) -> None:
+    """A later verdict that does not start at the margin, that a block or an unclosed comment
+    holds, or that stands behind Markdown signs or in small letters may be the reader's last
+    word: the pass above it does not count, and the line says where to write the verdict."""
+    root = _hook_change(tmp_path)
+    _report(root, "The hook read.", "Verdict: pass", *later, age=100)
+    reader, last = _reader(_finished(root))
+    assert reader == f"Reader: no verdict in {_REPORT}: {_LAST_LINE}"
+    assert last.startswith(_NO_PASS), last
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["The hook read.", "Verdict: pass"],
+        ["The hook read.", "Verdict: pass", "", "The form asks for Verdict: open too."],
+        ["The hook read.", "Verdict: pass", "", "**The verdict is above.**"],
+        ["The hook read.", "Verdict: pass", "", "| Verdict: open | the form |"],
+    ],
+    ids=["plain", "words-after", "names-the-verdict", "table-cell"],
+)
+def test_tc17_a_pass_with_no_verdict_below_it_still_counts(
+    tmp_path: Path, lines: list[str]
+) -> None:
+    root = _hook_change(tmp_path)
+    _report(root, *lines, age=100)
+    reader, _ = _reader(_finished(root))
+    assert reader == f"Reader: pass ({_REPORT})"
+
+
+@pytest.mark.parametrize("named", [".ai/review-rules.md", "uv.lock", "tests/test_a.py"])
+def test_tc09_a_base_nothing_differs_from_cannot_be_measured_for_names_that_never_count(
+    tmp_path: Path, named: str
+) -> None:
+    """The commit of the work given as the base, where every task path names a file that never
+    counts: nothing differs, so the size is unknown and a reader is owed, not 0 lines and none."""
+    root = _seeded_origin(tmp_path, "repo")
+    _lines(root, named, 3)
+    _commit_all(root)
+    head = _head(root)
+    done = _run(root, "--paths", named, "--base", "HEAD", "--no-fetch", "--finished")
+    assert _size_line(done) == (
+        f"Size: could not measure: nothing differs from {head[:8]}: "
+        "give an earlier commit, or leave out what the task did not change"
+    )
+    reader, last = _reader(done)
+    assert reader is not None and reader.startswith("Reader: owed ("), reader
+    assert last.startswith(_NO_PASS), last
+
+
+def test_tc09_the_right_base_for_a_name_that_never_counts_still_owes_its_reader(
+    tmp_path: Path,
+) -> None:
+    """Control: the commit before the work, given by hand, measures 0 lines and the rules file
+    still owes a reader by its kind."""
+    root = _seeded_origin(tmp_path, "repo")
+    base = _head(root)
+    _lines(root, ".ai/review-rules.md", 3)
+    _commit_all(root)
+    flags = ("--paths", ".ai/review-rules.md", "--base", base, "--no-fetch")
+    done = _run(root, *flags, "--finished")
+    assert _size_line(done) == (
+        f"Size: 0 lines outside tests, measured from {base[:8]}, given by hand"
+    )
+    reader, last = _reader(done)
+    assert reader == (
+        "Reader: owed (text that agents follow: .ai/review-rules.md) by a fresh agent, "
+        f"no report at {_REPORT}"
+    )
+    assert last.startswith(_NO_PASS), last

@@ -3,9 +3,9 @@ name: post-task-review
 metadata:
   type: workflow
 description: >
-  Comprehensive post-task review including code review, convention compliance, documentation
-  impact analysis, and learnings extraction. Use at every completion event: a finished task of
-  any size, a precondition stop, a gate report, a hand-off, at the weight review_weight.py prints.
+  Post-task review of code, conventions, documentation and learnings. Use before the first edit
+  of a task, and at every completion event but a tiny change's: a finished task, a precondition
+  stop, a gate report, a hand-off.
 ---
 
 # Post-Task Review — Comprehensive Completion Process

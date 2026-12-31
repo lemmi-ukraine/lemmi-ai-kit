@@ -197,6 +197,10 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Use blocking I/O inside async flows.
 - Make real external API calls in tests, or patch application or SDK code in a test (`unittest.mock.patch`, `monkeypatch.setattr`, `dependency_overrides`) — fake an external dependency only at its sanctioned seam (a provider-leaf factory, a mock server at the configured base URL, an emulator).
 
+### Small tasks
+
+**Small tasks.** Load the `post-task-review` skill before the first edit of any task. If its first page has rules for a small task, they replace the sentences above for that task; if it has none, the sentences above hold.
+
 ### Project rules
 
 Everything above this heading came from the kit when this file was seeded, and kit

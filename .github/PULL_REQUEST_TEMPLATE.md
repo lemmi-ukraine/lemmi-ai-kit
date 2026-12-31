@@ -17,6 +17,7 @@ skill audit, the publish check, the ledger lint and the tests on the newest Pyth
 which would go stale.
 
 - [ ] The checks above pass locally
+- [ ] The closing lines are pasted here as printed, and the reader's or reviewer's verdict with them, when one was owed; for a tiny change its one line `Tiny: …`
 - [ ] No absolute paths — no `/Users/…`, `/home/…`, or drive-letter paths in **any** file you touched, not only under `plugins/core/src/lemmi_ai_kit/assets/`
 - [ ] No reference to a private source project or to dated history that does not ship
 - [ ] If this changes files under `plugins/<pack>/`: both host manifests of each such pack carry one new version, or the publish check blocks

@@ -45,7 +45,8 @@ Run this skill **before presenting any plan document to the user**:
   last, gets that diff with the findings it answers before the reviewer is asked: there it found 2 more
   Majors in 78 fixes.
 
-Do NOT run this skill after implementation. The post-task-review skill covers that.
+Do NOT run this skill after implementation, nor on the plan lines of a Small task, which stand in the
+reply and are no plan document. The post-task-review skill covers both: its first page for a Small task.
 
 **Self-challenge is per-ARTIFACT, not per-task.** A second proposal written after the first one was
 challenged needs its own pass — the earlier challenge does not cover it, and treating one
