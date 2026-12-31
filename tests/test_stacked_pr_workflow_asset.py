@@ -8,6 +8,7 @@ What each remaining test asserts:
 * `test_the_citation_scan_reads_every_skill_and_sees_the_known_citations`: the citation scan reads every skill and sees the known citations
 * `test_the_citation_scan_flags_a_planted_citation_and_spares_a_near_miss`: the citation scan flags a planted citation and spares a near miss
 * `test_a_citation_name_wrapped_across_lines_resolves_to_its_heading`: a citation name wrapped across lines resolves to its heading
+* `test_no_page_lists_branches_with_the_form_that_adds_a_detached_checkout`: no page lists branches with the form that adds a detached checkout
 * `test_document_holds_no_project_detail`: document holds no project detail
 * `test_the_scan_flags_the_old_shape_and_spares_the_near_miss`: the scan flags the old shape and spares the near miss
 * `test_each_planted_shape_is_hit_by_its_own_alternative_alone`: each planted shape is hit by its own alternative alone
@@ -116,6 +117,23 @@ def _markdown_files_by_walk() -> set[Path]:
         for name in names
         if name.endswith(".md")
     }
+
+
+# On a detached HEAD `git branch --format` lists the checkout as one more branch, so a list from before
+# and one from after differ with no branch added; `git for-each-ref refs/heads` lists branches alone.
+_BRANCH_FORMAT = re.compile(r"\bgit\s+(?:-C\s+\S+\s+)?branch\b[^|;&\n]*--format")
+_WARNS_OF_IT = "core/skills/post-task-review/references/reading-gate-output.md"
+
+
+def test_no_page_lists_branches_with_the_form_that_adds_a_detached_checkout() -> None:
+    own = _ROOT / ".ai" / "git-stacked-pr-workflow.md"
+    found = {
+        path.relative_to(_ROOT if path == own else _PLUGINS).as_posix()
+        for path in [*sorted(_PLUGINS.rglob("*.md")), own]
+        if _BRANCH_FORMAT.search(path.read_text(encoding="utf-8"))
+    }
+
+    assert found == {_WARNS_OF_IT}, "only the page that warns of the form may show it"
 
 
 def test_every_section_a_skill_cites_is_a_heading_of_the_document() -> None:

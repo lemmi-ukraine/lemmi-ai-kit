@@ -69,7 +69,13 @@ the work, push with git where a push is approved, and hand over the whole `gh pr
 clone's `origin/HEAD` names (`git symbolic-ref --short refs/remotes/origin/HEAD`; read in the source of
 v0.3.0, the help says only "default branch"). In a clone of another checkout that can be whatever was
 checked out there, and `link` then opens the bottom PR against it, or moves an open one that is
-in no stack yet to it.
+in no stack yet to it. `git remote set-head origin <trunk>` sets the clone right, once; name the base
+all the same.
+
+**A stack grows only at its top.** `link` with a layer below the lowest one, or in another order, is
+refused while the stack stands (exit 5, `Cannot update stack`) and changes nothing: tried on a live stack
+of two on 2026-12-30, with v0.1.0. The way in is the sequence of *Base retargeting is a MANUAL step*, the
+new layer named first.
 
 **Drafts are not the default on the interactive path.** `gh stack submit --help`: *"In the
 editor, new PRs default to ready for review; switch any to draft with the CREATE AS toggle.
@@ -168,10 +174,10 @@ git log --oneline origin/<trunk>..<top> | grep -c '<your fix marker>'   # must e
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
+> # In Git Bash on Windows. <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git for-each-ref --format='%(objectname) %(refname:short)' refs/heads | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
+> git for-each-ref --format='%(objectname) %(refname:short)' refs/heads | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static
@@ -407,7 +413,7 @@ base, so that no head a reviewer has seen moves. Only the pair's merge commit th
 ## Merging a stack
 
 Stacks merge from the bottom up, and a merge into `<trunk>` can only be reverted, not undone. Settle
-four things with the operator before the first one:
+five things with the operator before the first one:
 
 - **Merge commits below the top layer, not squashes.** A squash leaves the next layer with its own
   copy of the squashed changes, so a line it rewrites after the layer below touched it conflicts. In
@@ -421,6 +427,12 @@ four things with the operator before the first one:
   is accepted for the bottom-most unmerged PR alone, and `gh stack merge` has none, so N layers
   without approvals are N merges in a row: 6 to 12 minutes each in one run, where each waited for
   the trunk's build. Say so before they choose between that and one approval per layer.
+- **Which builds to wait for, with both prices.** After every layer: a broken build stops the loop
+  before anything lands on top of it. Only after a layer with a migration, the others back to back: nine
+  layers took about 30 minutes, not an estimated 70, and a broken build is found with other layers on
+  top. Where each merge deploys and builds can overtake each other, wait after every layer: users get
+  the build that ended last, not the newest commit. Either way, before you call the change live, check
+  that every build passed and the last layer's ended last, and look for the change in what is served.
 - **A class of push, not a list of branches:** "pushes without force, on whatever layer needs them, of
   merge commits that settle only conflicts the stack's own merging brings up, each shown by an identical
   tree; N or so, maybe more". A permission for seven named branches did not cover the eighth, which broke
@@ -432,7 +444,7 @@ four things with the operator before the first one:
   infrastructure; only report a finding in code that is switched off. An earlier "merge them all"
   does not answer a finding that came after it.
 
-Then merge in a loop that can stop: one layer, the trunk's build, the next layer.
+Then merge in a loop that can stop: one layer, the build you agreed to wait for, the next layer.
 
 - **Ask a reviewer who works beside the merge** for each finding once verified, in a line that
   names PR and layer. Check it in the code yourself (it took two commands), then stop before the
@@ -489,15 +501,16 @@ same trick gave 47 false conflicts.
 GitHub's stacked-PR feature LOCKS base branches: `PATCH /pulls/{n}` returns 422 (`"Cannot change
 the base branch because the pull request is part of a stack."`) and the GraphQL
 `updatePullRequest` mutation silently no-ops (returns null, base unchanged). Closing the PR below
-does NOT release the lock; dissolving the stack does, by the extension's documentation and source
-(v0.3.0; read, not tried on a live stack). So change the base in the web UI, or, after the person's yes, run
-`gh stack unstack <stack number>`, then `gh stack link --base <trunk> <PR numbers, bottom to top>`,
-which corrects each base and makes the stack again. `link` only warns when it could not change one:
-read them back (`gh pr view <n> --json baseRefName`). Without the extension, call
-`stacks/<number>/unstack` as the first section does, then
-`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=<trunk>`. Merged and queued PRs stay in the old
-stack. When planning stack surgery, write base retargeting into the hand-off as an explicit manual
-step. Symptom if skipped: the PR
+does NOT release the lock; dissolving the stack does (both tried on a live stack, 2026-12-30, `gh stack`
+v0.1.0). So change the base in the web UI (not tried), or, after the person's yes, run
+`gh stack unstack <stack number>`, which leaves the PRs open with the bases they had, then
+`gh stack link --base <trunk> <PR numbers, bottom to top>`, which corrects each base and makes the stack
+again. In this order: a `link` while the stack stands meets the same lock. `link` only warns when it
+could not change a base: read them back (`gh pr view <n> --json baseRefName`). Without the extension,
+call `stacks/<number>/unstack` as the first section does, then
+`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=<trunk>` (this pair was not tried). Merged and
+queued PRs stay in the old stack (read in the source of v0.3.0). When planning stack surgery, write base
+retargeting into the hand-off as an explicit manual step. Symptom if skipped: the PR
 shows a huge wrong diff (44 files instead of 1 in the observed case), because GitHub diffs
 against a base that is no longer an ancestor — the branch content is fine, only the PR pointer is
 stale. Related: a platform refusal message names a precondition, not a permanent verdict (the
