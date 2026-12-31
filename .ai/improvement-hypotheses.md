@@ -19,6 +19,14 @@
 
 ## 2026-12-31
 
+### [SKILL-MODIFIED] a fault that somebody wrote down stays on one list until something ends it, each commit names who read it, and a costly change is not called clean after one empty pass
+- **Category:** Quality
+- **Hypothesis:** With a line on the list of open faults at every finished task, we expect fewer changes to be merged with a fault that a review, a test or a walk had written down and that stands in no list, because the close asks for the list by name and a fault set aside in passing had no place where anybody looked. On record before the change: 7 of the last 10 merges of one project (5 without the doubtful ones), and a list in 0 of 10.
+- **Signal:** The first ten changes of one project that are merged after closes with this build, counted at the tenth merge or in the look back over sessions due by 2027-01-22, whichever comes first, by somebody who built none of it: changes with a fault that was written down before the merge, open at it and in no list. Confirmed by 3 or fewer of 10; refuted by 7 or more; otherwise, or with fewer than ten such merges at the look back, inconclusive. Counted beside it and deciding nothing: changes with a list, lists whose `Read by:` names every commit, and rows `no fault` that proved wrong.
+- **Risk:** The list becomes a form that is filled in: an empty one that says what was searched and nothing more, or a fault ended as `no fault` with a proof that nobody reads. Each fault met by a user after the merge that stood on a list as ended is noted in the verdict beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a fault that somebody wrote down stays on one list until something ends it, each commit names who read it, and a costly change is not called clean after one empty pass
+
 ### [SKILL-MODIFIED] what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
 - **Category:** Cognitive Load
 - **Hypothesis:** With the form of a question on the page that a session with helpers loads, and at the stop of the spec skill, we expect fewer answers that say the question was not understood, and no question of one kind put twice in one task, because a question that holds two things, shows no case and leaves no room for "I do not know" can only be answered by asking back. On record before the change: 5 such answers beside 61 dialogs in one look back, after a rule on wording alone had shipped; and one session that asked for a yes of one kind seven times more and got it each time.

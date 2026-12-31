@@ -301,6 +301,7 @@ note = [
     "Local override, 2026-12-30 (the project's gates): references/findings-report-format.md, section 2, takes build, type check, tests and lint from the project's AGENTS.md, section Commands, and reports a gate without a command as one that the project does not name. Re-apply on the next sync.",
     "Local override, 2026-12-30: Step 6 runs `cite-check` with `--quotes` too when the report quotes the lines it cites. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/finding-verification.md says that git's searches never reach `.ai/handoffs/`, and an agent's own search only through set-up's `.ai/.ignore`. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the register's outcome partly taken and the three endings of a fault (references/findings-report-format.md); an old fault that the change shows anew is its own, and a costly one is relabelled only with a second reader (references/finding-verification.md). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -779,6 +780,7 @@ note = [
     "Local override, 2026-12-30 (a sub-agent drafts its lessons): item 6 of SKILL.md and Step 8 of references/full-review.md say that a sub-agent runs no task-learnings and hands its drafts back, whatever its brief says, which replaces the override of 2026-12-29 (a helper's lesson drafts); references/fresh-context-review.md, section 2, has the brief name the project's page of host rules. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/full-review.md puts the reply's status lines, `Needed from you:` first, above the close line, and references/reading-gate-output.md states the two rules on a gate's verdict and on the snapshot of changed files itself, because the seeded AGENTS.md does not hold them. Re-apply on the next sync.",
     "Local override, 2026-12-30 (what a claim and a check prove): references/reading-gate-output.md gains ten rows in section 7 and section 9 on a build that compiled nothing; the lessons on figures move from references/claim-boundaries.md to the new references/figures-in-a-record.md; references/fixture-design.md gains fifteen additions on what a checker says of its own reach and on scripted edits, whose section 11a now reads bytes as well as writing them; references/full-review.md and references/review-checklist.md point at these pages; scripts/review_core.py counts the letter pairs of a wrong encoding in section 4. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the new page references/open-faults.md, and its three endings in full-review.md, review-checklist.md and effort-weights.md; close_state.py --finished prints Faults: and the list's line Read by:, and reads Open faults: hold in AGENTS.md; each commit names a reader before a merge (effort-weights.md, section 1); the full review reads .ai/review-rules.md before Step 1; fix-rounds.md gains the author's part, seven pairs inside a changed document, a list of changes taken from the script, and a clean verdict that names its reader and commit. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -804,6 +806,7 @@ note = [
     "Local override, 2026-12-27: Step 1 names the ref each fact was read at (for a configuration fact, its owning layer and the one that deploys it first) and asks the operator to run gh auth login only when no token they gave for the task works with gh api; the auth note makes gh auth login the operator's own step, never run with a given token, and lists what a token held in GH_TOKEN still serves without read:org, gh pr edit excepted; a ready claim reads, per check name, the check run with the highest id; Step 3 runs the suite once on all layers' fixes merged onto the top of the stack before fixes in several layers are called ready; Step 4's hand-back and Step 7's report list every push and pull request to open with a covered-by cell; Step 6 has a hold reply for a review posted from the operator's own account; some rationale is shortened. Re-apply on the next sync.",
     "Local override, 2026-12-30: Step 3 runs the tests that the joined diff reaches on all layers' fixes merged onto the top of the stack, once, in place of the whole suite that the 2026-12-27 override asked for. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the three endings of a fault stand in the verdict rules, and a thread marked OUT-OF-SCOPE is resolved for older code's fault only. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -830,6 +833,7 @@ note = [
     "Local override, 2026-12-30 (tests that can fail): six rows of Areas in references/reviewing-test-code.md moved to references/tests-that-can-fail.md in post-task-review, which the page names. Re-apply on the next sync.",
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 8: only a yes that names a class of posts with its condition covers the next one. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): a costly change that one pass found clean is read by scout-review too, or the report says one pass, nothing found; open comments that hold a merge are the list of open faults; an old fault goes to the operator report by name (references/reading-the-change.md), and an unsettled finding of scout-review is a question there and in references/reviewing-test-code.md. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1221,6 +1225,7 @@ note = [
     "Local override, 2026-12-30 (a trap of the project's computers): the table of homes in SKILL.md has a row that sends such a trap to .ai/host-rules.md or the file the project names. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 1: the drafts of helpers are also looked for in the file that a report only points to. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): references/learnings-format.md says that a role which one person holds is a name; scripts/extract_sessions.py knows the option --names-from of lint body. Re-apply on the next sync.",
 ]
 
 [[skills]]
