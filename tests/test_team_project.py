@@ -5368,8 +5368,8 @@ def test_what_a_refusal_says_to_write_in_the_place_of_a_value_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], reason: str
 ) -> None:
     """The words are taken from the refusal itself and put in the place of the secret: between the
-    quotes of the field, before the `@` of the URL, whole and for the password alone, and for the home
-    folder of the path."""
+    quotes of the field, before the `@` of the URL, whole and for the password alone. For a home path
+    the refusal names no word to put in: a path relative to the project has to pass, as it says."""
     member = pushed_member(tmp_path)
     value = VALUES[reason]
     write(member / "a.md", f"it is {value}\n")
@@ -5380,7 +5380,11 @@ def test_what_a_refusal_says_to_write_in_the_place_of_a_value_passes(
     elif "URL" in reason:
         secrets = ["u:pw-of-no-use", "pw-of-no-use"]
     elif "home path" in reason:
-        secrets, told = [value.removesuffix("/repo")], re.findall(r" (~) ", said)
+        assert (
+            "; write it relative to the project, or say in words what lies there"
+            in said
+        )
+        told = ["docs/payments.md"]
     assert len(told) == 1, said
     for secret in secrets:
         assert value.count(secret) == 1
