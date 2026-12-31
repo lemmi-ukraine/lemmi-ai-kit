@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-qa",
   "displayName": "Lemmi AI Kit QA",
-  "version": "1.5.0+codex.20261231102613",
+  "version": "1.5.0+codex.20261231105942",
   "description": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, and see what a release has not verified. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
