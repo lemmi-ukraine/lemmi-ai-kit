@@ -33,6 +33,13 @@
 - **Risk:** Two more runs for each new skill cost tokens and are skipped, or a change is made so that the run has a result; the size of each change is noted beside the count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — the guide for skill authors loads where the shell is refused, a new skill is tried beside a run without it, and the review's checklist marks what the audit command reads
+### [INFRA-ADDED] a hook that fails says so, one command tries every hook of Core, the start line names overdue verdicts, and a project can hold its first helper back until the skills are loaded
+- **Category:** Observability
+- **Hypothesis:** By saying at the start of a session how old the newest verdict is, we expect no ledger in a project with the start line on to go more than 25 days with open predictions and no verdict, because the run that gives verdicts was missed only where nothing said that it was due. On record before the change, 2026-12-31: of five ledgers with open predictions on one computer, three had no verdict from the last 25 days (the newest 63 and 31 days old, and in one none at all). None of the five projects had the start line switched on.
+- **Signal:** The look back over sessions due by 2027-01-22, over each project whose start line has been on for seven days or more, on a build whose `nudge_learnings_drain.py` holds "verdicts not dated:". In its folder `grep -c '^- \*\*Status:\*\* PENDING' .ai/improvement-hypotheses.md` counts the open predictions, and `grep -oE '^- \*\*Resolution \([0-9-]{10}' .ai/improvement-hypotheses.md | sort | tail -1` prints the newest verdict. Read by the session that runs that look back. Confirmed when none of three or more such ledgers with open predictions has a newest verdict older than 25 days; refuted when half of them or more have; otherwise inconclusive, and with no such project "not read".
+- **Risk:** The line comes at each start until the run is done and people stop reading it, or verdicts are given in haste to silence it; a verdict that names no evidence is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a hook that fails says so, one command tries every hook of Core, the start line names overdue verdicts, and a project can hold its first helper back until the skills are loaded
 
 ### [SKILL-MODIFIED] what a stopped wave left is written down before anything starts again, a wave has a due time and a line on its cost, and a question to the person holds one thing
 - **Category:** Cognitive Load
