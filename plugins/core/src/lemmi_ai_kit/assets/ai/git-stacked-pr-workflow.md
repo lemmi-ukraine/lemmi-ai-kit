@@ -554,6 +554,13 @@ command's own exit code and denominator:
    `git ls-tree -r --name-only <tip>`, and each file's `git hash-object --path <p> <p>` with
    `git rev-parse <tip>:<p>`.
 2. Id check: the commit's diff holds none of the paths or ids the project keeps out of its history.
+   Then look at every commit that the push will carry, not at the net difference, because the push also
+   sends what a later commit took out. This names each key of a form it knows by commit, file and line,
+   never its value (exit 1: something found; exit 2: not looked at, which is no pass), and says how many
+   commits it read:
+   `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --commits "<remote base>..<tip>" --project "<absolute project root>"`.
+   Read the list of `git log --format=%h --name-status "<remote base>..<tip>"` for files that the project
+   keeps out of git. A small task's commits get no other look.
 3. Checker probe: run that check on a planted positive and a placeholder negative, so that a zero is
    proven.
 4. Build: `<build command>` in the export.
