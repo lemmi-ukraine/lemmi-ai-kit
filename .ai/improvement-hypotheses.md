@@ -26,6 +26,13 @@
 - **Risk:** A run that could not measure is taken for a clean one, or a list is bent to the other until they agree, whichever was right. The verdict therefore names for each spec the exit code of every run, and for each repaired finding which of the two places was changed.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+### [SKILL-ADDED] a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
+- **Category:** Quality
+- **Hypothesis:** With the part's states listed before the first example, we expect a change to a library to add no more states without an example, and no more examples whose steps check nothing a user could see, than the changes before it did, because a list made first shows the gap that a list made afterwards hides. On record before the change: nobody has counted the ten changes before it.
+- **Signal:** The next ten changes to one web app's library whose own skill retires behind this one, against its ten before, both counted from the history by somebody who wrote neither, at the tenth change or in the look back over sessions due by 2027-01-22, whichever is later: states added without an example, and examples whose steps check nothing visible. Confirmed when neither number is higher than in the ten before; refuted when either is higher; with fewer than ten such changes by 2027-03-31, or when none of them used the skill, inconclusive.
+- **Risk:** The table of states is filled in to match the examples that were written anyway. The count therefore reads the states from the part's inputs and never from the table.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a shared library of screen parts has a skill: the states first, one example for each, and an addition that a spec orders before its screen
 
 ### [SKILL-MODIFIED] a request to close the session has its steps on a page, and a session that hands over stops what would wake it
 - **Category:** Quality
