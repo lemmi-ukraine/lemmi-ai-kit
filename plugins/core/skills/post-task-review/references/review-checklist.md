@@ -66,10 +66,22 @@ invisible to anyone working from it.
 - [ ] "What if the external service is unavailable?"
 - [ ] "Did I handle all error cases?"
 - [ ] "Is this the simplest solution that works?"
+- [ ] Each question below was asked where the change holds what stands before the colon, and skipped where it does not:
+  - A guard that reads a stored value standing for another fact: who sets it, and which states leave it standing?
+  - A value computed later than before, or a decision put off: what did the old moment guarantee?
+  - A replaced assertion: does a broken version that failed the old test fail the new one too?
+  - A changed endpoint: which guard do the router, the class and the method give together?
+  - A new kind of row, or a new status: what does each reader that is there already do with it, also outside the diff?
+  - A changed limit, timeout, retry count or status: was its old value searched for?
+  - A changed rule, comment or message: do the lines beside it still hold, and do log fields still name what is in them?
+  - A new comment: is it one or two lines, and only on what the code cannot show?
+  - A new client error: which status is really served, what does the user read, and does it stand where the answers are documented?
+  - Branches that run side by side: has each its own database session?
 
 ### Step 5: Fixes
 - [ ] Every identified issue ended or named as open, on the change's list ([open-faults.md](open-faults.md)). A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault
 - [ ] Each fix has clear reasoning documented
+- [ ] Work put off until something happens names who will bring that about, else it is recorded as dropped. A fault of older code that was met on the way stands where [open-faults.md](open-faults.md), section 2, puts it
 
 ### Step 6: Linting
 - [ ] `read_lints` run on ALL modified files
@@ -92,6 +104,7 @@ invisible to anyone working from it.
 - [ ] When the change alters what a command, a message or a page promises: the docs, help texts and messages searched for the old promise as [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says; each reworded page compared with its base word by word
 - [ ] Each command or example the change adds or edits in a doc run as printed, in a setup like its reader's and not an empty project, with the question what it can lose, switch off or publish; one that cannot be run is marked not run
 - [ ] A file added to a folder put that folder's README under review. A text copied from a neighbour was searched for the original's names, figures and platform. A table rearranged on a page that stays was compared with the committed version row by row
+- [ ] A header that says "generated" is a claim: the generator was looked for before the file was trusted or edited. With none, the file now says so, and its list was compared with the tree
 - [ ] Missing information added
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable

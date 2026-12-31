@@ -46,6 +46,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 - What happens when each external dependency (AI provider, DB, internal service) is unavailable?
 - Is retry logic bounded — max attempts, backoff, timeout defined?
 - Does the feature degrade gracefully, or does it fail completely?
+- A planned wait: which measured intervals does it fall into (a poll, a timeout, the end of a session), and should it?
 
 **Concurrency & Data Integrity**
 - Are there race conditions in the proposed flow (e.g., concurrent events or messages, parallel task creation)?
