@@ -174,6 +174,9 @@ count, a sum, a zero or a claim about what a set holds goes into a record.
   release from its source archive, checksum checked, in a scratch folder: a script that imitates it
   serves only the test suite. An environment made by copying an old release's files over a newer
   install runs the newer install's dependencies: label it so in every result.
+- **A limit loosened only to get one run through stays out of the change,** and the run's result names it
+  ("passed with the time limit at 60 s, the project has 12 s"): a pass under another limit says nothing
+  about the project's own.
 - **A quoted timing names what its clock covered, with the worst state measured beside it.** A
   runbook gave 80 to 87 s for a data fix's seven commands at a million orders; the clock had started
   before the test harness copied its database (27 s), and the commands alone needed 53 to 58 s. Its

@@ -40,6 +40,8 @@ invisible to anyone working from it.
 - [ ] No potential memory leaks or performance issues
 - [ ] Async/await usage correct (no missing awaits)
 - [ ] Every removed or changed assertion in an edited test or shared test helper (the script's test-changes section lists them) has what covers it now and a broken version that passes the old test and fails the new one, or the word "none"; a "none" is a finding (see `claim-boundaries.md`, the paragraph on a mutant that survives)
+- [ ] Each check that the change skips, silences, narrows or loosens stands in the report at its own line: a test, a lint, type or build rule, a limit, an exception for a path. Beside it: the reason, who agreed, and what now covers what it guarded. With nothing in its place it is a finding, and so is an exemption for a whole file. The script's test-changes section prints the added marks that switch a test off; limits, rules and exceptions are read in the diff
+- [ ] A stored expected result that was written anew (a snapshot, a golden file) was opened, called meant, and is named in the report
 - [ ] The test files that changed match the plan's list of test files that may change: each changed test path the plan does not list, and each listed one left alone, is explained
 
 ### Step 3: Convention Compliance

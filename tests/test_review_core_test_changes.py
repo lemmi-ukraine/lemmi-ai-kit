@@ -21,6 +21,9 @@ THE SURFACE, in numbers the tests assert: 10 cases over the planted repository a
 cap (read from a run with `--max-rows 1`), 8 mutations, 1 stub and 1 control. The census case
 compares the printed figures with figures derived from git.
 
+THE MARKS: a mark that switches a test off (skip, xfail, only, Ignore and the like) is printed when the
+change adds it to a test file, tracked or new, and not when the same line only moved between test files.
+
 THE BOUNDARY CASES, in numbers the same test asserts: 5 git settings that must not hide a removed
 assertion; a changed test file that git printed nothing for, which is NOT CHECKED, in 2 kinds of
 file (modified, deleted); 9 token lines over 3 files and 4 comment lines over 2 files;
@@ -484,7 +487,8 @@ def _case_limits(lines: list[str], facts: _Facts) -> list[str]:
     needed = (
         "token",
         "stronger or weaker is not judged",
-        "skip and xfail markers are not read",
+        "a test switched off by a setting, a condition or a file name is not",
+        "nor is a raised limit or a silenced lint rule",
         "built by a helper",
         "case-sensitive",
         "--assertion assert.",
@@ -715,6 +719,135 @@ def test_assertion_adds_the_projects_own_token(tmp_path: Path) -> None:
     assert refused.result.returncode == 2, (
         "an empty token would make every removed line an assertion"
     )
+
+
+_SKIP_LINE = '@pytest.mark.skip(reason="slow")'
+_XFAIL_LINE = "@pytest.mark.xfail"
+_MOVED_SKIP = '@pytest.mark.skip(reason="needs a printer")'
+
+
+def _marks(lines: list[str]) -> list[str]:
+    return [line for line in lines if line.startswith("switched off\t")]
+
+
+def test_an_added_mark_is_printed_and_a_moved_one_is_not(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    head = "import pytest\n\n\n"
+    one, two = "def test_one():\n    assert 1\n", "def test_two():\n    assert 2\n"
+    printer = "def test_printer():\n    assert 3\n"
+    comment = "# @pytest.mark.skip was here once\n"
+    old = f"{_MOVED_SKIP}\n"
+    _write(repo / "tests" / "test_a.py", f"{head}{one}\n\n{two}\n\n{old}{printer}")
+    _write(repo / "tests" / "test_b.py", head)
+    _write(repo / "src" / "app.py", "x = 1\n")
+    _commit(repo)
+    changed = f"{head}{comment}{_SKIP_LINE}\n{one}\n\n{two}"
+    _write(repo / "tests" / "test_a.py", changed)
+    _write(repo / "tests" / "test_b.py", f"{head}{old}{printer}")
+    new = f"{head}{_XFAIL_LINE}\ndef test_new():\n    assert 0\n"
+    _write(repo / "tests" / "test_c.py", new)
+    _write(repo / "src" / "app.py", f"x = 1\n{_SKIP_LINE}\n")
+    lines = _section(_run(repo), 7)
+    assert _marks(lines) == [
+        f"switched off\ttests/test_a.py:{_line_of(changed, _SKIP_LINE)}\t{_SKIP_LINE}",
+        f"switched off\ttests/test_c.py:{_line_of(new, _XFAIL_LINE)}\t{_XFAIL_LINE}",
+    ]
+    assert (
+        "added marks that switch a test off: 2 in 3 changed test file(s) read, "
+        "1 more only moved" in lines
+    )
+
+
+def test_no_added_mark_says_so_with_its_denominator(planted: _Facts) -> None:
+    lines = _section(_run(planted.repo), 7)
+    assert _marks(lines) == []
+    # 4 modified, 1 new; a deleted file has no line left that could hold one.
+    assert (
+        "added marks that switch a test off: 0 in 5 changed test file(s) read, "
+        "0 more only moved" in lines
+    )
+
+
+def test_a_removed_mark_is_no_added_one_and_a_second_copy_is(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    body = f"{_SKIP_LINE}\ndef test_one():\n    assert 1\n"
+    _write(repo / "tests" / "test_a.py", body)
+    _commit(repo)
+    _write(repo / "tests" / "test_a.py", body.replace(f"{_SKIP_LINE}\n", ""))
+    assert _marks(_section(_run(repo), 7)) == []
+    _write(repo / "tests" / "test_a.py", f"{body}\n\n{body.replace('one', 'two')}")
+    assert len(_marks(_section(_run(repo), 7))) == 1
+
+
+def test_a_mark_that_left_a_deleted_test_file_only_moved(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    body = f"{_SKIP_LINE}\ndef test_one():\n    assert 1\n"
+    _write(repo / "tests" / "test_old.py", body)
+    _commit(repo)
+    (repo / "tests" / "test_old.py").unlink()
+    _write(repo / "tests" / "test_new.py", body)
+    assert _marks(_section(_run(repo), 7)) == []
+    _write(repo / "tests" / "test_new.py", f"{body}\n\n{body.replace('one', 'two')}")
+    assert len(_marks(_section(_run(repo), 7))) == 1
+
+
+_MARK_LINES = (
+    "@pytest.mark.skipif(sys.platform == 'win32', reason='x')",
+    '    pytest.skip("later")',
+    '    pytest.importorskip("numpy")',
+    "@unittest.skip('later')",
+    "@unittest.expectedFailure",
+    "        self.skipTest('later')",
+    "it.skip('adds', () => {",
+    "test.describe.only('sums', () => {",
+    "test.todo('adds')",
+    "xit('adds', () => {",
+    "fdescribe('sums', () => {",
+    "fit('adds', () => {",
+    "    this.skip()",
+    '\tt.Skipf("later")',
+    '@Disabled("later")',
+    '    [Fact(Skip = "later")]',
+    "#[ignore]",
+)
+_NEAR_LINES = (
+    "    assert skip_count == 1",
+    "    rows.skip(10)",
+    "    items.Skip(10)",
+    "    // it.skip was used here",
+    "    exit(1)",
+    "    def fit(self, rows):",
+    "    model.fit(rows)",
+    "    only = 3",
+)
+
+
+def test_the_usual_forms_of_a_mark_are_seen_and_their_near_misses_are_not(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(repo / "tests" / "test_a.py", "")
+    _commit(repo)
+    text = "\n".join((*_MARK_LINES, *_NEAR_LINES)) + "\n"
+    _write(repo / "tests" / "test_a.py", text)
+    seen = [line.split("\t", 2)[2] for line in _marks(_section(_run(repo), 7))]
+    assert seen == [line.strip() for line in _MARK_LINES]
+
+
+def test_marks_past_the_cap_are_counted_and_not_checked(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    _init(repo)
+    _write(repo / "tests" / "test_a.py", "")
+    _commit(repo)
+    _write(repo / "tests" / "test_a.py", "\n".join(_MARK_LINES[:3]) + "\n")
+    run = _run(repo, "--max-rows", "1")
+    assert len(_marks(_section(run, 7))) == 1
+    assert "2 more mark(s) not listed (--max-rows 1)" in run.result.stdout
+    assert run.result.returncode == 2
 
 
 def test_max_rows_lists_up_to_the_cap_and_the_rest_are_not_checked(

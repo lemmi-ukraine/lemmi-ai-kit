@@ -197,7 +197,11 @@ claims stands.
   an unlikely Major still stops the rounds, and the operator gets it with both beside it. A project
   that wants fewer such stops writes both values into its stop rule.
 
-### 2b. A ledger commit is reviewed on one base
+### 2b. What a round of fixes stands on: a copy of what git does not hold, and one base
+
+Before each round of fixes, copy every text of the change that git does not hold (a spec, a plan, a page in an
+ignored folder) and write its checksum beside it (`git hash-object --no-filters <file>`): with no copy, nobody can show later what a fix
+changed, or take one back.
 
 A reader's verdict covers the base it read. When a peer's chain of commits lands first on the branch
 a change will land on, re-review the change's ledger commits (the commits that add dated entries to
