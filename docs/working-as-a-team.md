@@ -594,15 +594,16 @@ From 1.5.0 on the lead goes first, because each member's check reads from the `r
 move:
 
 1. **The lead moves first:** their own install, then the `release` line.
-2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
-   team block. In the same change the lead brings the team's copies of kit texts along:
+2. **The lead brings the team's copies of kit texts along,** in the same change:
    - run the scaffold with `--force`, first with `--dry-run --diff` added, and merge each `.kit-new` text
      into the team's copy, then delete it. Never `--reseed`: it writes over the team's rules;
    - copy by hand into `AGENTS.md`, `CONTRIBUTING.md`, `.ai/team-rules.md` and `CODEOWNERS` what the
      changelog's `Adopter action` lines name for them: no command shows what is new there;
    - read again each team rule whose reason is how the kit behaves: the release may have changed that.
 
-   Then the lead commits and pushes the team project, by a pull request once it is on its host.
+   **After that the lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and
+   the team block, and copies the rules into that block as they stand then. Then the lead commits and pushes the
+   team project, by a pull request once it is on its host.
 3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
    move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
    and that the move applies to all their projects. A release it cannot read is reported as unknown,
