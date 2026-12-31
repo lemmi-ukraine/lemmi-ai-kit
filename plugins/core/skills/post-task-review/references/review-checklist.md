@@ -26,6 +26,7 @@ invisible to anyone working from it.
 
 ### Step 1: High-Level Conceptual Review
 - [ ] One list of what was asked: each point of the person's own messages, and each part of an offer or of a table they said yes to. Each line gets one of six words: **met**; **met with something easier**, with what that lacks; **not met**; **added unasked**; **superseded**, by their own later word; **the person's own**, a step that only they can take. What their answer changed in an agreed table stands apart from what the session chose to change
+- [ ] Where a list of screens was approved, each row that shipped otherwise without the person's agreement is a finding
 - [ ] What was left out on purpose, and each rule that was bent, stands in the report with the reason, or the word "none"
 - [ ] Solution aligns with original requirements
 - [ ] Architecture is appropriate for the problem
@@ -137,6 +138,7 @@ Checks 6 to 10 are for text that a product sends to a model; [prompt-review.md](
 - [ ] Asked: is it detailed enough? what was missed? what would a reviewer object to?
 - [ ] Stated what the challenge CHANGED, including "nothing" — silence is not a result
 - [ ] Ran BEFORE the handoff is written, never after
+- [ ] What people should see (a screen, a message, a mail, a printed page) was looked at on the running app, and the report says how many places, at which commit and where the record lies. A "no" is the person's to let pass; with nobody to ask, "nobody looked" is written down and is enough. "Nothing to see" rests on a search of the diff, not on a feeling
 - [ ] What is still open was sorted into the person's and this session's own, and the session's own was done before the report. Only open points of this task: no leave to widen it (a fault ends by the change's list, [open-faults.md](open-faults.md))
 - [ ] What the close would lose was saved, or named with its place: a file that lies only in a scratch folder, text taken out of a file that no commit holds, a lesson that stands only in private notes, knowledge moved from a file that git holds into one that it does not
 - [ ] This session's own texts were searched for each step it left out, since one may say that the step ran. A file was opened before "recorded there" was written of it; a comment copied from a neighbour was read against the code below it; a generated page was built again and looked at under the path that the person opens, and the report names that path

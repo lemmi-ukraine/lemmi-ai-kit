@@ -236,7 +236,10 @@ the kit's repository and move on.
    descriptions and stop matching requests), so recommend only the packs the project
    uses, and raise `skillListingBudgetFraction` if `/doctor` shows the listing over
    budget. `skillOverrides` does not apply to plugin skills.
-5. If the user already asked you to install, run the native commands, verify the
+5. Ask once whether the project has screens that people see. On a yes offer a reminder at the close: a
+   `close-steps` entry for their folders ([settings](references/settings.md)), else a line under `### Project rules`:
+   `- After a change that people see, look at it in the running app, and say in the report where and at which commit.`
+6. If the user already asked you to install, run the native commands, verify the
    inventory, and explain that a fresh session loads the changed skills.
 
 ## Step 3 — Fill the placeholders
