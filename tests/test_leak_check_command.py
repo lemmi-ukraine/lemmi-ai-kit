@@ -598,7 +598,7 @@ def test_a_deleted_file_adds_nothing_and_a_renamed_one_only_its_new_lines(
     huts.git("mv", "old.md", "new.md")
     looked = huts.look()
     assert looked.code == 0
-    assert "nothing found in 1 staged file" in looked.out
+    assert "nothing found in 1 staged file of huts (1 more deleted)" in looked.out
     huts.stage("new.md", f"{text}{_TOKEN}\n{_OTHER}\n")
     looked = huts.look()
     assert looked.code == 1
@@ -738,6 +738,154 @@ def test_files_that_do_not_fit_in_memory_together_are_all_read(
         f"{number}.md" for number in range(4)
     ]
     assert "not looked at" not in looked.out
+
+
+# --- a merge that is not committed yet ------------------------------------------------------------
+
+
+def _places(looked: Looked) -> list[str]:
+    return [line.partition(": holds ")[0] for line in looked.found]
+
+
+def _two_branches(huts: Repository) -> None:
+    """On the branch `side` four things that a project keeps on purpose: an address with a password, a `.env`,
+    an example key and a key for the tests. On that branch and on `main` another line of one page."""
+    huts.write("page.md", "one\ntwo\nthree\n")
+    huts.write("old.md", "an old page\n")
+    huts.commit("two pages")
+    huts.git("switch", "-q", "-c", "side")
+    huts.write("page.md", "one\nof the side\nthree\n")
+    huts.write("compose.yml", f"url: {_address(_PASSWORD)}\n")
+    huts.write("docs/.env", "DOOR=7\n")
+    huts.write("docs/example.md", f"an example: {_TOKEN}\n")
+    huts.write("tests/key.pem", _key(_HELD))
+    huts.commit("kept on purpose")
+    huts.git("switch", "-q", "main")
+    huts.write("page.md", "one\nof main\nthree\n")
+    huts.commit("another line")
+
+
+def test_what_the_other_branch_of_a_merge_holds_is_not_new(huts: Repository) -> None:
+    """The look at the commit that ends the merge names none of it either."""
+    _two_branches(huts)
+    huts.git("merge", "-q", "side", code=1)
+    huts.stage("page.md", "one\nof both\nthree\n")
+    assert len(huts.git("diff", "--staged", "--name-only").splitlines()) == 5
+    looked = huts.look()
+    assert looked.code == 0
+    assert "nothing found in 1 staged file of huts" in looked.out
+    assert "4 more came with a merged commit" in looked.out
+    huts.commit("the merge")
+    assert huts.look("--commits", "HEAD^!").code == 0
+
+
+def test_a_key_that_the_merge_itself_adds_is_found_before_its_commit(
+    huts: Repository,
+) -> None:
+    """In the line of a solved conflict, in a file that one branch has or both, and in a new one, whose name
+    counts too. The look at the commit made of it names the same."""
+    _two_branches(huts)
+    huts.git("merge", "-q", "side", code=1)
+    huts.stage("page.md", f"one\n{_OTHER}\nthree\n")
+    huts.stage("docs/example.md", f"an example: {_TOKEN}\n{_OTHER}\n")
+    huts.stage("docs/.env", "DOOR=8\n")
+    huts.stage("README.md", f"# Huts\n{_OTHER}\n")
+    huts.stage("own/.env", f"DOOR={_OTHER}\n")
+    huts.git("rm", "-q", "old.md")
+    staged = huts.look()
+    assert staged.code == 1
+    own = ["README.md:2", "docs/example.md:2", "own/.env:1", "page.md:2"]
+    assert _places(staged) == own
+    assert "own/.env: a file of this name holds settings" in staged.out
+    assert "docs/.env" not in staged.out
+    assert (
+        "5 found in 5 staged files of huts (1 more deleted; a merge is in progress: 2 more came with a "
+        "merged commit). Do not commit it"
+    ) in staged.out
+    commit = huts.commit("the merge")
+    sent = huts.look("--commits", "HEAD^!")
+    assert sent.found == [f"{commit[:10]} {line}" for line in staged.found]
+
+
+def test_each_commit_that_a_merge_brings_in_counts(
+    huts: Repository, tmp_path: Path
+) -> None:
+    """git writes a line for each of them, for an annotated tag the tag's own id, into a file that a linked
+    worktree has for itself."""
+    for name, value in (("one", _TOKEN), ("two", _OTHER)):
+        huts.git("switch", "-q", "-c", name, "main")
+        huts.write(f"{name}.md", f"{value}\n")
+        huts.commit(name)
+    huts.git("tag", "-a", "-m", "a tag", "v2", "two")
+    beside = tmp_path / "beside"
+    huts.git("worktree", "add", "-q", "-b", "three", str(beside), "main")
+    there = ("-C", str(beside))
+    huts.git(*there, "commit", "-q", "--allow-empty", "-m", "three")
+    huts.git(*there, "merge", "-q", "--no-commit", "one", "v2")
+    looked = huts.look(project=beside)
+    assert looked.code == 0
+    assert "2 more came with a merged commit" in looked.out
+    huts.write("../beside/one.md", f"{_TOKEN}\n{_OTHER}\n")
+    huts.git(*there, "add", "one.md")
+    assert _places(huts.look(project=beside)) == ["one.md:2"]
+
+
+@pytest.mark.parametrize("ours", ["-X", "-s"], ids=["all of the side", "none of it"])
+def test_a_merge_that_adds_nothing_of_its_own_is_a_clean_look(
+    huts: Repository, ours: str
+) -> None:
+    """Its commit is to be made all the same, also where nothing differs from the branch it is made on."""
+    _two_branches(huts)
+    huts.git("merge", "-q", "--no-commit", ours, "ours", "side")
+    looked = huts.look()
+    assert looked.code == 0
+    assert "nothing found in 0 staged files of huts" in looked.out
+    assert "a merge is in progress" in looked.out
+
+
+def test_a_squashed_merge_is_an_ordinary_commit(huts: Repository) -> None:
+    """It gets one parent, so what the other branch holds is new to this one."""
+    _two_branches(huts)
+    huts.git("merge", "-q", "--squash", "-X", "ours", "side")
+    staged = huts.look()
+    assert staged.code == 1
+    assert _places(staged) == ["compose.yml:1", "docs/example.md:1", "tests/key.pem:1"]
+    assert "docs/.env: a file of this name holds settings" in staged.out
+    assert "4 found in 4 staged files of huts. Do not commit it" in staged.out
+    commit = huts.commit("one commit of it all")
+    sent = huts.look("--commits", "HEAD^!")
+    assert sent.found == [f"{commit[:10]} {line}" for line in staged.found]
+
+
+@pytest.mark.parametrize("keeps", ["main", "side"])
+def test_an_unsolved_conflict_over_a_file_that_one_branch_deleted_is_named_too(
+    huts: Repository, keeps: str
+) -> None:
+    huts.git("branch", "side")
+    for branch in ("side", "main"):
+        huts.git("switch", "-q", branch)
+        if branch == keeps:
+            huts.write("README.md", "# Another\n")
+        else:
+            (huts.folder / "README.md").unlink()
+        huts.commit(branch)
+    huts.git("merge", "-q", "side", code=1)
+    looked = huts.look()
+    assert looked.code == 2
+    assert "not looked at: README.md: its merge conflict is not solved" in looked.out
+
+
+def test_a_merge_whose_commits_are_not_known_is_no_clean_look(huts: Repository) -> None:
+    huts.stage("a.md", "one\n")
+    file = huts.write(".git/MERGE_HEAD", "1" * 40 + "\n")
+    looked = huts.look()
+    assert looked.code == 2
+    assert "no verdict: git diff-index" in looked.out
+    file.unlink()
+    file.mkdir()
+    looked = huts.look()
+    assert looked.code == 2
+    assert "MERGE_HEAD could not be read" in looked.out
 
 
 # --- the commits of a range -----------------------------------------------------------------------
