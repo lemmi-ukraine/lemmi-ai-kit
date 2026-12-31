@@ -27,7 +27,7 @@ Every claim is grounded in extractor data or a verifiable transcript quote. A pa
 
 - User says "session retrospective", "analyze sessions", "review past sessions"
 - User wants to know what behavioral patterns emerged across recent AI sessions
-- User invokes `/lemmi-ai-kit-core:session-retrospective`
+- User invokes `/lemmi-ai-kit-learning:session-retrospective`
 
 ## Input
 
@@ -69,11 +69,11 @@ Say which trigger fired and how many days early; the user decides.
 
 ### Phase 1 — Extract Session Data
 
-Run the behavioral extractor. It emits an aggregate JSON **and** per-session readable transcripts,
+Run the behavioral extractor (`KIT_CORE_PLUGIN_ROOT` is Core's installed folder, two levels above its `kit-setup` skill's folder). It emits an aggregate JSON **and** per-session readable transcripts,
 all redacted, into a gitignored temp dir.
 
 ```bash
-uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
 
@@ -295,7 +295,7 @@ preferences. Significantly more → re-check for false positives.
   a qualifier that reads as "not for you" — a model name, a tool name, a role — and does
   `stats.models` show most sessions outside that qualifier? (b) do its description's trigger
   phrases match how the user actually phrased the work this window? (c) is it blocked, or
-  buried under the listing budget (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
+  buried under the listing budget (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "<absolute project root>" --skills-dir "<absolute skill root>"`, run once for each project skill root Phase 2 found, reports that root's total; a relative path resolves inside the plugin, and a run that audits 0 skills measured nothing: report it as not measured)?
   **Worked example — this check exists because the 2026-08-01 run failed it.** That report wrote
   "One session orchestrated 5 delegated sessions by hand while `agent-delegate` and
   `fable-orchestrate` went unused", filed it as a Notable aside, and concluded "P3: none — the
@@ -401,7 +401,7 @@ either: chat is not a reconciliation source.
   analyzed, per-window error counts by category (main + sub-agent), learnings intake added/drained
   since the last window, hypotheses opened/validated. Data sources: `aggregate.json`, git history of
   the `.ai/` data files, and
-  `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"` for intake counts; its exit 2 (a NOT CHECKED line, a store file or folder it cannot read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, no store at all) is a count not known, written "not measured", never 0. One markdown table — not a dashboard, and not a new JSON artifact.
+  `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"` for intake counts; its exit 2 (a NOT CHECKED line, a store file or folder it cannot read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, no store at all) is a count not known, written "not measured", never 0. One markdown table — not a dashboard, and not a new JSON artifact.
   **Caveat the error counts** — inflated by gates whose known-GOOD state is a non-zero exit (`ruff`
   with findings, `grep` finding nothing); name it beside the number. And when crediting a rule for a
   behaviour change, count **"carried the rule and violated it anyway"** separately (a sub-agent whose
@@ -413,7 +413,7 @@ either: chat is not a reconciliation source.
 - **Privacy:** the report contains ONLY synthesized findings + redacted snippets. NEVER
   paste raw transcript dumps or `transcriptPath` values. Before saving, gate the draft with the
   extractor's leak scanner (same code path as the artifact `--self-check`):
-  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
+  `uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
   means a secret shape leaked; redact and re-run until it passes.
 - Be conservative — 5 high-confidence findings beat 20 speculative ones. 1 occurrence is not a
   pattern.
@@ -454,18 +454,18 @@ instead of applying them and step 4 offers the consolidation; steps 2 and 3 run 
    until an explicit end-of-session audit caught all three.
    **Writing the entry is not landing it** — an uncommitted append is one `git checkout` from invisibility; assert reachability with `check_report.py --check durability`, or with `check_report.py --check durability --proposals-only` when step 1 registered instead (then no hypothesis or regression test is due, since nothing was applied; the entry still is). A run that nobody asked for does not commit: when the uncommitted entry is the only finding, present the report, say that the entry waits for a commit, and do not call the run complete. A project whose own rule gives proposals no ledger entry and commits nothing runs `--check sections` and `--check workers` instead, and its report says durability was not checked ([references/report-gate.md](references/report-gate.md)).
 
-2. **Auto-record the P4 items in this run's own store file**, the path `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --topic session-retrospective --project "<absolute project root>"` prints (`--task <slug>` for a run inside a task; its exit 1 or 2 hands out no file: list the P4 items in the report's Priority 4 section as not recorded and say so in your reply), following the `task-learnings` placement
-   rules (non-destructive intake; feeds `/lemmi-ai-kit-core:learning-consolidator`). Behavioral P4s take
+2. **Auto-record the P4 items in this run's own store file**, the path `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --topic session-retrospective --project "<absolute project root>"` prints (`--task <slug>` for a run inside a task; its exit 1 or 2 hands out no file: list the P4 items in the report's Priority 4 section as not recorded and say so in your reply), following the `task-learnings` placement
+   rules (non-destructive intake; feeds `/lemmi-ai-kit-learning:learning-consolidator`). Behavioral P4s take
    `Category: interaction` under `## Interaction & Workflow Friction` so the consolidator can
    cluster them instead of losing them among codebase pitfalls. **Dedup against that section of every store file first** —
    `task-learnings` Step 0 measures one task's sessions and may already hold the in-task form;
    yours is the CROSS-task claim (say how many sessions and tasks): cite it with `- **Repeats**: <file>: <title>`, never edit another task's file, don't near-duplicate.
    Every entry carries `- **Entity**:` (the learnings-format reference of `task-learnings`, Entity section); after the last append, run usage lessons once, as [references/kit-usage.md](references/kit-usage.md) prints it.
 3. **Surface the sibling cadence** (the inverse of this skill's Phase-0 guard): count intake
-   entries (`uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`; its exit 2, with a NOT CHECKED line or, when there is no store at all, an `error:` line, is a count not known: say intake was not counted, never 0)
+   entries (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`; its exit 2, with a NOT CHECKED line or, when there is no store at all, an `error:` line, is a count not known: say intake was not counted, never 0)
    and date the last drain by the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose `**Drained:**`
    count is above 0 (one without the line counts as drained); if intake > 0 and it is ≥7 days old, state
-   "intake has {N} entries, last drain {D} days ago → run `/lemmi-ai-kit-core:learning-consolidator`".
+   "intake has {N} entries, last drain {D} days ago → run `/lemmi-ai-kit-learning:learning-consolidator`".
 4. **If 4g settled a window-elapsed signal,** offer to run `hypothesis-validator` now — under the
    seam, offer `learning-consolidator` instead, whose Phase 2 runs it.
 5. Only then offer discussion of findings and the P3/P5 items.

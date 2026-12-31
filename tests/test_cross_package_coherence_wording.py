@@ -27,7 +27,7 @@ _PLANNER = f"{_SKILLS}/stacked-pr-planner/SKILL.md"
 _INITIATIVE = f"{_SKILLS}/initiative-planner/SKILL.md"
 _TEMPLATE = f"{_SKILLS}/orchestrate/references/brief-template.md"
 _ACTIONS = (
-    "plugins/core/skills/learning-consolidator/references/consolidation-actions.md"
+    "plugins/learning/skills/learning-consolidator/references/consolidation-actions.md"
 )
 _GUARD_PATH = "plugins/core/hooks/gate_learnings_drain.py"
 

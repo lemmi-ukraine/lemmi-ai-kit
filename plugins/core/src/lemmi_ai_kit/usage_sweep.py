@@ -94,7 +94,7 @@ from lemmi_ai_kit.workspace import kit_project, usage_project
 EXTRACTOR = (
     Path(__file__).resolve().parents[2]
     / "skills"
-    / "session-retrospective"
+    / "task-learnings"
     / "scripts"
     / "extract_sessions.py"
 )

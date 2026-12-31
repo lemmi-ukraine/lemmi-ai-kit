@@ -5,7 +5,8 @@ checked for updates lately.
 It is OFF until a project turns it on. When it is on it prints at most one line per arm, and it has
 three arms. The drain arm prints into the session
 
-  intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-core:learning-consolidator
+  intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-learning:learning-consolidator
+      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
 
 and only when the store is due: it holds MORE than 25 entries, or it holds any and the last drain is
 7 or more days old. When a part of the store cannot be read it prints instead
@@ -14,8 +15,10 @@ and only when the store is due: it holds MORE than 25 entries, or it holds any a
 
 The retrospective arm prints one of
 
-  no retrospective in {D} days -> run /lemmi-ai-kit-core:session-retrospective
-  no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective
+  no retrospective in {D} days -> run /lemmi-ai-kit-learning:session-retrospective
+      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
+  no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
+      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
 
 the first when the newest report is 14 days old or more, the second when there is none. The update
 arm prints to the person, not into the session, one of
@@ -164,8 +167,10 @@ DUE_AFTER_DAYS = 7  # the last drain is at least this many days old
 RETROSPECTIVE_AFTER_DAYS = 14  # the newest report is at least this many days old
 UPDATE_CHECK_AFTER_DAYS = 14  # the last fetch is at least this many days old
 
-ROUTE = "run /lemmi-ai-kit-core:learning-consolidator"
-RETROSPECTIVE_ROUTE = "run /lemmi-ai-kit-core:session-retrospective"
+# Both skills are in a plugin of their own, which a person may not have.
+CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
+ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {CURE}"
+RETROSPECTIVE_ROUTE = f"run /lemmi-ai-kit-learning:session-retrospective {CURE}"
 DRAIN_ENTRY_TYPE = "CONSOLIDATION"
 DRAINED_FIELD = "Drained"
 

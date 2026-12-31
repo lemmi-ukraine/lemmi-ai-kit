@@ -8,7 +8,7 @@
 
 A coding agent writes code when you ask for it. This kit adds the work around the code: agreeing what to
 build, checking what came out, and remembering what went wrong last time. It gives **Claude Code** and
-**Codex** 50 skills in six optional packs. A *skill* is a page of instructions that your agent follows, not
+**Codex** 50 skills in optional packs. A *skill* is a page of instructions that your agent follows, not
 code your project depends on. A *pack* is a plugin, an add-on for your agent, that holds some of the skills.
 
 **Who it is for:** developers and teams who use Claude Code or Codex and want to see a plan before the code.
@@ -134,7 +134,7 @@ new tools. Do not commit, push or deploy.
 <!-- agent-install-prompt:end -->
 
 `--reseed`, which the prompt forbids, would replace your `AGENTS.md`, `CLAUDE.md` and logs with fresh templates.
-For [more packs](#what-you-get), add a line such as **"Also install Orchestration."** or **"Install all six kit
+For [more packs](#what-you-get), add a line such as **"Also install Orchestration."** or **"Install all kit
 packs."**
 
 #### One repository, several people
@@ -239,9 +239,9 @@ for one session, its parts are *slices*, and *dependent PRs* are pull requests t
 | <a id="find-out-why-something-failed"></a>[Find out why something failed](docs/workflows.md#find-out-why-something-failed) | `analyze-logs` | Core |
 | <a id="test-whether-a-metric-tracks-what-users-see"></a>[Test whether a metric tracks what users see](docs/workflows.md#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Core |
 | <a id="check-what-an-ai-api-supports-today"></a>[Check what an AI API supports today](docs/workflows.md#check-what-an-ai-api-supports-today) | `ai-docs-lookup` | Core |
-| <a id="understand-recurring-agent-mistakes"></a>[Understand recurring agent mistakes](docs/workflows.md#understand-recurring-agent-mistakes) | `session-retrospective` | Core |
-| <a id="see-which-kit-skills-your-sessions-use"></a>[See which kit skills your sessions use](docs/workflows.md#see-which-kit-skills-your-sessions-use) | `session-retrospective` | Core |
-| <a id="turn-accumulated-lessons-into-durable-rules"></a>[Turn accumulated lessons into durable rules](docs/workflows.md#turn-accumulated-lessons-into-durable-rules) | `learning-consolidator` | Core |
+| <a id="understand-recurring-agent-mistakes"></a>[Understand recurring agent mistakes](docs/workflows.md#understand-recurring-agent-mistakes) | `session-retrospective` | Learning |
+| <a id="see-which-kit-skills-your-sessions-use"></a>[See which kit skills your sessions use](docs/workflows.md#see-which-kit-skills-your-sessions-use) | `session-retrospective` | Learning |
+| <a id="turn-accumulated-lessons-into-durable-rules"></a>[Turn accumulated lessons into durable rules](docs/workflows.md#turn-accumulated-lessons-into-durable-rules) | `learning-consolidator` | Learning |
 | <a id="build-a-skill-from-domain-research"></a>[Build a skill from domain research](docs/workflows.md#build-a-skill-from-domain-research) | `skill-creation-workflow` | Skill Authoring |
 | <a id="create-a-scoped-skill-or-audit-an-existing-one"></a>[Create a scoped skill or audit an existing one](docs/workflows.md#create-a-scoped-skill-or-audit-an-existing-one) | `skill-creator` | Skill Authoring |
 
@@ -293,6 +293,7 @@ Start with Core, then add the packs your work needs.
 | Pack | Use it for | Requires |
 |---|---|---|
 | [Core](plugins/core/README.md) | Project and team setup, product briefs, specs, reviews of finished work, tests, diagnosis and lessons | — |
+| [Learning](plugins/learning/README.md) | Reading past sessions for repeated mistakes, turning saved lessons into rules | Core ≥ 1.5.0 |
 | [Orchestration](plugins/orchestration/README.md) | Splitting work among several agents, large initiatives, pull requests that build on each other, deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | A question researched by several agents, each with its own sources | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and checking skills of your own | Core ≥ 0.2.0 |
@@ -300,7 +301,8 @@ Start with Core, then add the packs your work needs.
 | [Prior Art](plugins/prior-art/README.md) | Studying another project, agent setup or article, and planning what to take from it | Core ≥ 1.4.0 |
 
 [Every skill, in one line each](CLAUDE.md). In a new installation, Claude Code adds Core by itself when a pack
-requires it; in Codex, add it first. If you have an older Core, update it first. Core also brings a
+requires it; in Codex, add it first. If you have an older Core, update it first. On Claude
+Code 2.1.331 or newer, Learning comes with Core. Core also brings a
 [file search](plugins/core/README.md#fff-file-search) for Claude Code (Codex: unverified).
 
 ## Install
@@ -313,6 +315,7 @@ lines for the packs you want.
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-learning@lemmi
 claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
@@ -332,6 +335,7 @@ them, or another skill calls them.
 ```sh
 codex plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 codex plugin add lemmi-ai-kit-core@lemmi
+codex plugin add lemmi-ai-kit-learning@lemmi
 codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
@@ -339,7 +343,7 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Codex does not add Core by itself, so add it before Orchestration, Skill Authoring or Prior Art. You can also pick
+Codex does not add Core by itself, so add it before a pack that requires it. You can also pick
 the packs from the **Lemmi** marketplace in Codex's plugin directory. Then start a new session in your project and
 ask: *"Use lemmi-ai-kit-core:kit-setup to set up this project."*
 
@@ -390,8 +394,8 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 
 | What | Tried |
 |---|---|
-| The Claude Code lines above | all of them on 2026-12-27, on macOS with Claude Code 2.1.357 and an empty configuration: the installed files matched the repository, and Prior Art alone brought Core with it. On 2026-09-21, with 2.1.278, the lines of the other five packs ran too |
-| The Codex lines above | on 2026-09-21, with Codex 0.155.1. The Prior Art line is newer and has not been run |
+| The Claude Code lines above | all but Learning's on 2026-12-27, on macOS with Claude Code 2.1.357 and an empty configuration: the installed files matched the repository, and Prior Art alone brought Core with it. On 2026-09-21, with 2.1.278, the lines of the other five packs ran too |
+| The Codex lines above | on 2026-09-21, with Codex 0.155.1. The Prior Art and Learning lines are newer and have not been run |
 | The project prompt | an earlier version, in four timed sessions ([record](docs/research/2026-09-14-agent-installation.md)) |
 | The team prompt | not tried yet |
 

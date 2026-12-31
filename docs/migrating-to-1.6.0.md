@@ -81,6 +81,8 @@ for the ten steps in the report.
   A pull request review by somebody else counts once it is written.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
+- **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331
+  update Core, then install it once. [What else to change](faq.md#where-did-the-retrospective-and-the-consolidation-go-after-an-update)
 
 **If the short way is too light for your project,** you need no new version of the kit: `small-tasks = "reader"` below `[settings]` in
 `.ai/team-kit.toml` gives every small task a second reader, `"full"` the full closing review as well. `risk-paths` names files of yours that always need

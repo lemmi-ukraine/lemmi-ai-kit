@@ -1013,7 +1013,7 @@ def test_tc10_the_session_extractors_lookup_gives_registry_lookups_answers() -> 
         / "plugins"
         / "core"
         / "skills"
-        / "session-retrospective"
+        / "task-learnings"
         / "scripts"
         / "extract_sessions.py"
     )

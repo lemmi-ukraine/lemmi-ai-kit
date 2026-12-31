@@ -244,11 +244,15 @@ already has the hook registered on its next shell call.
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
 prints at most one line per arm, three arms under one switch. The drain arm speaks
 when the learnings store is due for a drain:
-`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-core:learning-consolidator`.
+`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-learning:learning-consolidator
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
 The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
 none:
-`no retrospective in D days -> run /lemmi-ai-kit-core:session-retrospective`, or
-`no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective`.
+`no retrospective in D days -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`, or
+`no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
+Both skills are in the pack Learning, which is installed apart from Core.
 When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
@@ -399,7 +403,7 @@ To check that it fires: after a session saves a memory note, its transcript hold
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
 debug log (`--debug-file`) shows a `Hooks: PostToolUse:<Tool>` line for each launcher start. Both
 were seen in the live trial, for a Write and for an Edit of a note. Over many sessions,
-`session-retrospective` ships `skills/session-retrospective/scripts/memory_routing_join.py`, which
+`session-retrospective`, in the pack Learning, ships `scripts/memory_routing_join.py`, which
 counts a project's memory-note writes in its transcripts and how many of them got the line. Not
 established: whether a session acts on the line, which is one sentence in its context.
 

@@ -28,7 +28,7 @@ from test_printed_commands import (
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILL_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "session-retrospective"
+_SKILL_DIR = _REPO_ROOT / "plugins" / "learning" / "skills" / "session-retrospective"
 
 
 # --- reading a section of a skill ------------------------------------------------------------
@@ -36,7 +36,15 @@ _SKILL_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "session-retrospective
 _TASK_LEARNINGS_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "task-learnings"
 _RETRO = _SKILL_DIR / "SKILL.md"
 _SCHEMA = _SKILL_DIR / "references" / "extractor-output-schema.md"
-_EXTRACTOR = _SKILL_DIR / "scripts" / "extract_sessions.py"
+_EXTRACTOR = (
+    _REPO_ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "task-learnings"
+    / "scripts"
+    / "extract_sessions.py"
+)
 _TASK_LEARNINGS = _TASK_LEARNINGS_DIR / "SKILL.md"
 _HEADING = re.compile(r"^(#{1,6})\s")
 
@@ -78,7 +86,7 @@ def test_the_schema_invocation_prints_the_command_in_the_skill_dir_form() -> Non
     assert commands, "the Invocation section prints no extractor command"
     first = commands[0].text
     assert first.startswith(
-        f'{FORM} "${{CLAUDE_SKILL_DIR}}/scripts/extract_sessions.py"'
+        f'{FORM} "${{KIT_CORE_PLUGIN_ROOT}}/skills/task-learnings/scripts/extract_sessions.py"'
     ), first
 
 
@@ -128,7 +136,7 @@ def _fake(root: Path) -> _Fake:
         json.dumps(_SESSION_ROW) + "\n", encoding="utf-8", newline="\n"
     )
     plugin_root = home / ".claude" / "plugins" / "cache" / "kit"
-    skill_dir = plugin_root / "skills" / "session-retrospective"
+    skill_dir = plugin_root / "skills" / "task-learnings"
     (skill_dir / "scripts").mkdir(parents=True)
     shutil.copyfile(_EXTRACTOR, skill_dir / "scripts" / "extract_sessions.py")
     return _Fake(home, project, folder, session_id, plugin_root, skill_dir)
@@ -139,6 +147,7 @@ def _instantiate(command: str, fake: _Fake) -> str:
     values = {
         "CLAUDE_SKILL_DIR": fake.skill_dir.as_posix(),
         "CLAUDE_PLUGIN_ROOT": fake.plugin_root.as_posix(),
+        "KIT_CORE_PLUGIN_ROOT": fake.plugin_root.as_posix(),
         "SESSION-ID": fake.session_id,
     }
 

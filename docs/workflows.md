@@ -360,14 +360,14 @@ stay in the plugin. [What each language gets](../plugins/core/README.md#flow-map
 
 ### Understand recurring agent mistakes
 
-- **Skill:** Core · [session-retrospective](../plugins/core/skills/session-retrospective/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md)
+- **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
 - **You get:** A behavioral report grounded in Claude Code session history
 
 ### See which kit skills your sessions use
 
-- **Skill:** Core · [session-retrospective](../plugins/core/skills/session-retrospective/SKILL.md), from the counts Core records after each session
-- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md), from the counts Core records after each session
+- **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
 - **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; the skills nobody loaded; and a Tokens part with the ledger's token figures
 
 <details><summary>What it records</summary>
@@ -392,8 +392,8 @@ records in one of its repositories, with a CI check that keeps them append-only:
 
 ### Turn accumulated lessons into durable rules
 
-- **Skill:** Core · [learning-consolidator](../plugins/core/skills/learning-consolidator/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:learning-consolidator`
+- **Skill:** Learning · [learning-consolidator](../plugins/learning/skills/learning-consolidator/SKILL.md)
+- **You type:** `/lemmi-ai-kit-learning:learning-consolidator`
 - **You get:** Reviewed promotions into rules, skills and module docs; nothing promoted or removed before you approve
 
 <details><summary>See the flow</summary>
@@ -442,7 +442,7 @@ These support the entry points above; some intentionally do not appear in the sl
 | Area | Supporting skills |
 |---|---|
 | Planning and implementation | Core's [plan-critic](../plugins/core/skills/plan-critic/SKILL.md) challenges specs and checks the line citations in them; [vertical-slice](../plugins/core/skills/vertical-slice/SKILL.md) guides Python backend structure. Python adds [python-conventions](../plugins/python/skills/python-conventions/SKILL.md) and [test-conventions](../plugins/python/skills/test-conventions/SKILL.md). |
-| Learning loop | Core's [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](../plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](../plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. [hypothesis-validator](../plugins/core/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](../plugins/core/skills/consolidation-critic/SKILL.md) audits promoted rules. |
+| Learning loop | Core's [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](../plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](../plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. Learning's [hypothesis-validator](../plugins/learning/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](../plugins/learning/skills/consolidation-critic/SKILL.md) audits promoted rules. |
 | Shared working trees | Orchestration's [parallel-session-safety](../plugins/orchestration/skills/parallel-session-safety/SKILL.md) governs ownership, exclusive resources and verification across sessions. |
 | Skill authoring | [skill-researcher](../plugins/skill-authoring/skills/skill-researcher/SKILL.md) supplies domain research; [skill-content-reviewer](../plugins/skill-authoring/skills/skill-content-reviewer/SKILL.md) checks substance alongside the structural audit. |
 

@@ -6,6 +6,7 @@ there is no kit selection file, preset engine, or separate installer.
 | Plugin | Provides | Prerequisite |
 |---|---|---|
 | `lemmi-ai-kit-core` | Setup, development planning, verification and project learnings | None |
+| `lemmi-ai-kit-learning` | Session retrospective, and saved lessons turned into rules | Core 1.5.0 or newer |
 | `lemmi-ai-kit-research` | Source planning, ownership and parallel research | None |
 | `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 1.4.0 or newer |
 | `lemmi-ai-kit-skill-authoring` | Research, create and review reusable skills | Core 0.2.0 or newer |
@@ -20,11 +21,12 @@ an unavailable language pack.
 
 Register the marketplace once. In a local checkout of the kit use `./` for Claude
 and `.` for Codex. Git-based registration uses the kit repository URL. Then print
-only the installation lines for the chosen groups; all groups means all six lines.
+only the installation lines for the chosen groups; all groups means every line.
 
 ```sh
 claude plugin marketplace add ./
 claude plugin install lemmi-ai-kit-core@lemmi
+claude plugin install lemmi-ai-kit-learning@lemmi
 claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
@@ -35,6 +37,7 @@ claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```sh
 codex plugin marketplace add .
 codex plugin add lemmi-ai-kit-core@lemmi
+codex plugin add lemmi-ai-kit-learning@lemmi
 codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
@@ -42,8 +45,7 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Claude declares core as a native versioned dependency for authoring,
-orchestration and prior-art. On Codex install or update core first; no custom resolver does it.
+Claude declares core as a native versioned dependency of each pack that needs it. On Codex install or update core first; no custom resolver does it.
 Research and Python do not require core. Use the host's native project/user scope
 and enable/disable controls instead of copying skills into a project.
 

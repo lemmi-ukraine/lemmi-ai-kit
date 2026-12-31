@@ -114,7 +114,7 @@ Step 0, and otherwise they run items 1 to 8.
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```
@@ -414,7 +414,8 @@ Fifteen days later the identical defect blocked the pipeline again.
    `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
    entry in that kit project's `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
-   run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
+   run /lemmi-ai-kit-learning:learning-consolidator`. When your list of skills does not hold that skill, its plugin is off or not installed: end the
+   line with `(install the plugin lemmi-ai-kit-learning@lemmi)` and go on. Never refuse or defer the append itself (a lost learning is worse
    than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
    cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
    At the close say too, whether or not that line is due, how many of the store's lessons no commit holds

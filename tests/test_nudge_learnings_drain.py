@@ -52,8 +52,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOK = _REPO_ROOT / "plugins" / "core" / "hooks" / "nudge_learnings_drain.py"
 _SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
 _TASK_LEARNINGS = _SKILLS / "task-learnings" / "SKILL.md"
-_CONSOLIDATOR = _SKILLS / "learning-consolidator" / "SKILL.md"
-_RETROSPECTIVE_SKILL = _SKILLS / "session-retrospective" / "SKILL.md"
+_LEARNING = _REPO_ROOT / "plugins" / "learning" / "skills"
+_CONSOLIDATOR = _LEARNING / "learning-consolidator" / "SKILL.md"
+_RETROSPECTIVE_SKILL = _LEARNING / "session-retrospective" / "SKILL.md"
 _README = _REPO_ROOT / "plugins" / "core" / "README.md"
 
 # The day every in-process run is made on. A run in a separate process cannot be told the day, so
@@ -61,8 +62,10 @@ _README = _REPO_ROOT / "plugins" / "core" / "README.md"
 _TODAY = date(2026, 3, 31)
 _SWITCH_NAME = "drain-nudge-hook.json"
 _ON = '{"enabled": true}'
-_ROUTE = "run /lemmi-ai-kit-core:learning-consolidator"
-_RETRO_ROUTE = "run /lemmi-ai-kit-core:session-retrospective"
+# Both skills are in a plugin of their own, which a person may not have.
+_CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
+_ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {_CURE}"
+_RETRO_ROUTE = f"run /lemmi-ai-kit-learning:session-retrospective {_CURE}"
 _AT_LEAST = chr(0x2265)
 
 
@@ -2120,7 +2123,7 @@ def test_an_installed_copy_as_a_script_tells_the_person_and_the_session_apart(
     reply = _reply(done.stdout.decode("ascii"))
     assert set(reply) == {"hookSpecificOutput", "systemMessage"}
     assert _UPDATE in reply["systemMessage"]
-    assert "plugin" not in reply["hookSpecificOutput"]["additionalContext"]
+    assert "plugin update" not in reply["hookSpecificOutput"]["additionalContext"]
     assert "intake at 100 entries" in reply["hookSpecificOutput"]["additionalContext"]
 
 

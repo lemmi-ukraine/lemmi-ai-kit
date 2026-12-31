@@ -33,7 +33,7 @@ What is below is the mechanics both of those stand on. Read the section your wor
 |---|---|
 | `.claude-plugin/marketplace.json` | Claude Code marketplace catalog for the packs in `plugins/*` |
 | `.agents/plugins/marketplace.json` | Codex marketplace catalog for the same packs |
-| `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/`, `plugins/prior-art/` | the six native packs — per-host manifests plus each pack's `skills/` tree |
+| `plugins/<pack>/`, one folder for each row in the marketplace catalogs | the native packs — per-host manifests plus each pack's `skills/` tree |
 | `plugins/_template/` | the skeleton `new-pack` copies; its placeholders are filled from `pyproject.toml` at scaffold time |
 | `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, the multi-service checks and indexer, the citation check, the usage ledger and report, the plan board, the page of a team's tasks and their comparison with the pull requests, the reports on a team's docs, the marked-block, PR-body and spec-overview lints, and the learnings-file helper; `uv run python -B -m lemmi_ai_kit --help` lists every subcommand |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `id`, `aliases`, `profile`, `phase` (on a workflow also `runs`), `invocation` and `summary`; one `[[commands]]` entry per subcommand of the CLI (`name`, `id`, `aliases`); and the `[[retired]]` rows of what was removed. An `id` is `LAK-S` or `LAK-C` plus three digits, never reused; a renamed entity keeps its id and lists its old name as an alias |
@@ -1364,16 +1364,18 @@ tag=$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*') &&
 git log --oneline "$tag"..HEAD -- \
   :/plugins/core/skills/product-brief :/plugins/core/skills/spec-driven-dev \
   :/plugins/core/skills/post-task-review :/plugins/orchestration/skills/branch-diff-review \
-  :/plugins/core/skills/learning-consolidator :/plugins/prior-art/skills/prior-art-review
+  ':/plugins/*/skills/learning-consolidator/*' :/plugins/prior-art/skills/prior-art-review
 ```
 
 The two `--match` patterns take only tags whose names start with a digit, or with `v` and a digit,
 as the version tags `1.2.0` and `v0.1.0-preview.1` do. So a `backup/` tag that
 `pr-comment-resolver` makes on a later commit cannot shorten the range, though a tag named like a
 version or a date still can. Each path starts with `:/`, so git reads it from the repository root
-wherever you run the command. In a clone without tags the command exits non-zero at
-`git describe`'s error; without the `&&`, the empty tag would make `git log` read an empty range
-and exit 0, as if no skill had changed.
+wherever you run the command. The consolidator's path has a `*` for its pack, in quotes so that
+no shell expands it: the skill moved from Core to Learning, `git log` does not follow a folder
+that moved, and the pattern finds the commits of both places. In a clone without tags the command
+exits non-zero at `git describe`'s error; without the `&&`, the empty tag would make `git log` read
+an empty range and exit 0, as if no skill had changed.
 
 - A pack's README is part of its payload, and so is each field of its two `plugin.json` files but
   `version` (a description, a hook, the keywords): any change under `plugins/<pack>/`, docs
@@ -1588,7 +1590,7 @@ written; these are the scan's own traps.
 
 The landing audit of the `learning-consolidator` skill checks that each lesson it is
 given reached a home (see "Drain Landing Audit" in
-`plugins/core/skills/learning-consolidator/references/consolidation-actions.md`). Its
+`plugins/learning/skills/learning-consolidator/references/consolidation-actions.md`). Its
 script reads default globs, which are one layout's promotion surfaces, and none of them
 reaches `plugins/`, where this repository's skills, references and scripts live. Pass one
 `--surface` for each home a promotion targets that the defaults miss. Here the usual set

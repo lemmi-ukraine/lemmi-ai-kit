@@ -332,7 +332,7 @@ Each learnings category requires different verification approaches during the Ac
 
 > **Legacy sections (tolerated until drained).** The two strategies below cover
 > pre-redistribution section names that are NOT part of the canonical set (see
-> `../../task-learnings/references/learnings-format.md` § Canonical Categories).
+> `references/learnings-format.md` of `lemmi-ai-kit-core:task-learnings` § Canonical Categories).
 > Use them only if such a section still exists in a file of the store; drain those entries to
 > canonical homes and never create new entries under these names.
 

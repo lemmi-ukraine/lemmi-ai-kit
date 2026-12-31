@@ -2058,7 +2058,7 @@ _MODULES = (
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_report.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_sweep.py",
     _SOURCE / "src" / "lemmi_ai_kit" / "usage_tokens.py",
-    _SOURCE / "skills" / "session-retrospective" / "scripts" / "extract_sessions.py",
+    _SOURCE / "skills" / "task-learnings" / "scripts" / "extract_sessions.py",
 )
 
 

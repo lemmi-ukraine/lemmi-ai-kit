@@ -795,7 +795,7 @@ COPIES = (
     "plugins/core/hooks/remind_readme_reads.py",
     "plugins/core/hooks/reorient_after_compact.py",
     "plugins/core/skills/post-task-review/scripts/close_state.py",
-    "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+    "plugins/core/skills/task-learnings/scripts/extract_sessions.py",
 )
 # The block's first and last lines start with these.
 BLOCK_BEGIN = b"# --- kit project: begin "

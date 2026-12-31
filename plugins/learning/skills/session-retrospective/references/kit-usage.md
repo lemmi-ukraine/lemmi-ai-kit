@@ -38,11 +38,11 @@ the same two dates. A sweep covers the days up to its own run, so run it with `-
 the table trusts a status the sweep wrote for later days.
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage sweep --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage sweep --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
 ```
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage table --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage table --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
 ```
 
 The table writes nothing: paste what it prints under Skill Effectiveness in the report, as printed (its parts
@@ -53,7 +53,7 @@ never 0.
 After Phase 7 step 2 has appended its entries, record their entities, as its own command:
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage lessons --project "<absolute project root>"
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage lessons --project "<absolute project root>"
 ```
 
 Each entry carries `- **Entity**:` as the Entity section of the learnings-format reference of `task-learnings`
@@ -97,7 +97,7 @@ repository. It reads git only and writes nothing. To see its verdict before push
 repository's top folder and the branch the pull request will target:
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage check --project "<absolute team repository root>" --base <base branch>
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage check --project "<absolute team repository root>" --base <base branch>
 ```
 
 It prints one line per finding, naming its rule and the file under `.ai/team-usage/`, or under a spelling of that

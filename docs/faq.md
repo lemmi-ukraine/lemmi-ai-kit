@@ -54,12 +54,12 @@ Four more differences:
 
 ## Does it work with Codex?
 
-Yes. All six packs carry a Codex manifest alongside the Claude Code one and
-install from the same catalog. Research and Python stand alone. Skill
-Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
-1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
+Yes. Every pack carries a Codex manifest alongside the Claude Code one and
+installs from the same catalog. Research and Python stand alone. The
+others require Core in the version that the [README's table](../README.md#what-you-get)
+names. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
-local check, and one of Prior Art did on 2026-12-27. Upgrade
+local check, and one of Prior Art did on 2026-12-27; the others have not been through that check. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
 
 The five packs that existed then were installed locally from source on Claude Code 2.1.266 and
@@ -67,7 +67,7 @@ Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
 installed from a local checkout. The repository is public and publishes its
 releases, and its public-repository marketplace commands, which use the
 `owner/repo` shorthand, were verified from clean temporary client configurations
-with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, and all six packs with Claude
+with Claude Code 2.1.278 and Codex 0.155.1 on 2026-09-21, and the packs of that day with Claude
 Code 2.1.357 on 2026-12-27 (README, [How far these
 have been proven](../README.md#how-far-these-have-been-proven)). The
 [install section](adoption-guide.md#3-install) shows the local commands and
@@ -322,10 +322,42 @@ prompts live in files also adds `Prompt folders: <folder>/, <folder>/`; to try i
 word in one prompt and run the closing command with `--finished` and that file in `--paths`: it must
 print `Reader: owed (…: <that file, or the ignored folder that holds it>)`. Take the word back afterwards.
 
+## Where did the retrospective and the consolidation go after an update?
+
+They were in Core. Now `session-retrospective`, `learning-consolidator` and the two skills they run,
+`consolidation-critic` and `hypothesis-validator`, are in a pack of their own, Learning. Claude Code 2.1.331 or newer installs
+it when it updates Core; where Core is installed for one project only, it does so once you have trusted that folder, and for
+you alone: the pack goes into your local settings, and the project's `.claude/settings.json` does not change. On Codex, and
+on an older Claude Code, update Core and then install it once:
+
+```sh
+claude plugin install lemmi-ai-kit-learning@lemmi   # Claude Code
+codex plugin add lemmi-ai-kit-learning@lemmi        # Codex
+```
+
+Saving lessons stays in Core and works without the pack. If you do not want the pack, switch it off or uninstall it: an
+update does not bring it back. On Claude Code a later update of Core leaves the pack at its version, so update it too:
+`claude plugin update lemmi-ai-kit-learning@lemmi`. Look in your project for five things that you change by hand:
+
+- **A project that lists its plugins** under `enabledPlugins` in `.claude/settings.json`: add
+  `"lemmi-ai-kit-learning@lemmi": true` beside Core's line.
+- **Permission rules that name one of the four.** The prefix is now `lemmi-ai-kit-learning:`. A `deny` or `ask` rule
+  with the old prefix `lemmi-ai-kit-core:` matches nothing after the update, and no message says so: the skill runs.
+  To stop a skill, write `Skill(session-retrospective)` under `deny`, which stops its short and its full name. To be
+  asked before a run, write two `ask` rules for each skill, `Skill(skill:learning-consolidator)` and
+  `Skill(skill:lemmi-ai-kit-learning:learning-consolidator)`: `Skill(<name>)` without `skill:` asks nobody under `ask`.
+- **Your own texts and scripts** that have the prefix `lemmi-ai-kit-core:` before one of the four names, including the
+  lines that kit-setup wrote into your `AGENTS.md` (two to five of them) and any scheduled prompt: change it to
+  `lemmi-ai-kit-learning:`. The skill list that kit-setup wrote into your `CLAUDE.md` names two of them with the prefix
+  too: `scaffold <your project> --print-skills-index` prints the kit's current list with the new names, and
+  `/lemmi-ai-kit-core:kit-setup` offers it in place of yours, as the next answer says.
+- **A call of `extract_sessions.py` by its path:** it is now in Core's `skills/task-learnings/scripts/`.
+- **A team project:** add `"learning"` to `packs` in `.ai/team-kit.toml`.
+
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
 The kit used to install as one plugin called `lemmi-ai-kit`. It now installs as
-six packs, so the prefix you type comes from the pack that owns the skill: for
+several packs, so the prefix you type comes from the pack that owns the skill: for
 example, `/lemmi-ai-kit-core:kit-setup` or
 `/lemmi-ai-kit-orchestration:orchestrate`. The old plugin id is gone from both marketplace catalogs:
 it cannot be reinstalled and will never be updated again.

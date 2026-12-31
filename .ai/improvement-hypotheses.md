@@ -19,6 +19,14 @@
 
 ## 2026-12-28
 
+### [INFRA-ADDED] the retrospective and the lesson consolidation move into a pack of their own, Learning
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving the retrospective, the consolidation and the two skills they run out of Core into a pack of their own, we expect a session with Core alone to carry 2,669 fewer characters of skill descriptions without losing a lesson, because saving lessons and the session reader stay in Core and only the four descriptions leave its list.
+- **Signal:** From the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator`: the characters of the descriptions at the heads of Core's skills at that commit against its parent (expected: 2,669 fewer, measured by the kit's skill audit), and among the closed tasks of this repository's transcripts in that window the closes whose lesson append failed or that ended with the install line of the routed reminder, against the closes in the same number of weeks before the merge.
+- **Risk:** People who update on Codex or on an older Claude Code do not install the pack and lose the retrospective without noticing; or old `deny` and `ask` rules with the Core prefix stop acting and a switched-off skill runs again.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the retrospective and the lesson consolidation move into a pack of their own, Learning
+
 ### [SKILL-MODIFIED] settings for a team and a person, the command that shows them, and their lines at the close
 - **Category:** Quality
 - **Hypothesis:** By letting a team set `small-tasks` and `risk-paths` in `.ai/team-kit.toml`, and naming every value and every line that does not count on a `Setting` line at the close, we expect a team that finds the short way too light to set it stricter itself and see it act, because the setting is one line that a script reads at the moment it acts, and a mistake makes the close stricter, never lighter.

@@ -215,10 +215,11 @@ cannot report that pass stopping.
 
 ### Step 8: Verify
 
-Run the data-file lint (`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a ledger that exists):
+Run the data-file lint (`KIT_CORE_PLUGIN_ROOT` is Core's installed folder, two levels above its `kit-setup` skill's folder;
+`--project` takes the absolute project root: a relative path resolves inside the plugin, so the lint exits 2 for a ledger that exists):
 
 ```
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint hypotheses --project "<absolute project root>"
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint hypotheses --project "<absolute project root>"
 ```
 
 Zero findings required (statuses must be exactly in-vocabulary; heading structure intact).

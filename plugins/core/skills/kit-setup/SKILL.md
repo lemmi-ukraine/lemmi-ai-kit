@@ -30,8 +30,7 @@ Four modes:
 - `/lemmi-ai-kit-core:kit-setup` — first-time seed (or complete missing files).
 - `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked generated blocks in existing files, leaving everything else untouched.
 - `/lemmi-ai-kit-core:kit-setup settings` — see or change a setting: do [this page](references/settings.md), and nothing below.
-- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
-  service repositories: index them, write the team map and the workspace overview,
+- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several service repositories: index them, write the team map and the workspace overview,
   and set up the one parent project ([Workspace mode](#workspace-mode)).
 
 ## Step 0 — Establish the host, then scaffold the files
@@ -209,6 +208,7 @@ printing a command, and update it when a pack is added.
 | Detected in Step 1 | Recommend | Note |
 |---|---|---|
 | any project at all | `lemmi-ai-kit-core` | already installed — you are running from it |
+| saved lessons to turn into rules, or a retrospective requested | `lemmi-ai-kit-learning` | Requires core; Claude Code 2.1.331 or newer installs it with core |
 | `pyproject.toml`, `setup.cfg`, or top-level `*.py` | `lemmi-ai-kit-python` | Python coding and testing conventions |
 | source planning or parallel research requested | `lemmi-ai-kit-research` | Standalone research workflows |
 | delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 1.4.0 or newer |
@@ -315,8 +315,8 @@ next heading of the same or a higher level):
   installation record.* Offer the block in its place, but first show each list item
   there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
   table in `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
-  Core ships that file whole but prints only the packs its payload holds, so a line
-  for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
+  Core ships that file whole but prints only itself and the packs that come with it, so a
+  line for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
   is the kit's and is replaced, not carried), because a project adds its own skills to this
   section, and `audit-skills` reports a project-local skill missing from it as MAJOR
   registration drift. Compare names as `audit-skills` reads them (an item's first word,

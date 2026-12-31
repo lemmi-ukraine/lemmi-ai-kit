@@ -68,7 +68,7 @@ from script_form import FORM
 from lemmi_ai_kit import checks
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILL_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "learning-consolidator"
+_SKILL_DIR = _REPO_ROOT / "plugins" / "learning" / "skills" / "learning-consolidator"
 _SKILL = _SKILL_DIR / "SKILL.md"
 _REFERENCE = _SKILL_DIR / "references" / "consolidation-actions.md"
 _SCRIPT = _SKILL_DIR / "scripts" / "buffer_table.py"

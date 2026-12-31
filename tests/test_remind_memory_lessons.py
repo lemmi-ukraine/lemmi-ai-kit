@@ -46,7 +46,15 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOK = _REPO_ROOT / "plugins" / "core" / "hooks" / "remind_memory_lessons.py"
 _SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
 _TASK_LEARNINGS = _SKILLS / "task-learnings" / "SKILL.md"
-_JOIN = _SKILLS / "session-retrospective" / "scripts" / "memory_routing_join.py"
+_JOIN = (
+    _REPO_ROOT
+    / "plugins"
+    / "learning"
+    / "skills"
+    / "session-retrospective"
+    / "scripts"
+    / "memory_routing_join.py"
+)
 
 _SWITCH_NAME = "memory-lesson-hook.json"
 _ON = '{"enabled": true}'
