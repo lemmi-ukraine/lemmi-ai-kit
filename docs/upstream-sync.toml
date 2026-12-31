@@ -301,6 +301,7 @@ note = [
     "Local override, 2026-12-30 (the project's gates): references/findings-report-format.md, section 2, takes build, type check, tests and lint from the project's AGENTS.md, section Commands, and reports a gate without a command as one that the project does not name. Re-apply on the next sync.",
     "Local override, 2026-12-30: Step 6 runs `cite-check` with `--quotes` too when the report quotes the lines it cites. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/finding-verification.md says that git's searches never reach `.ai/handoffs/`, and an agent's own search only through set-up's `.ai/.ignore`. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the register's outcome partly taken and the three endings of a fault (references/findings-report-format.md); an old fault that the change shows anew is its own, and a costly one is relabelled only with a second reader (references/finding-verification.md). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -484,6 +485,7 @@ note = [
     "Local override, 2026-12-30 (other companies' AI programs): Step 5 and the external CLI worker in references/execution-plan-template.md give codex, cursor-agent or grok a row only when the program is there and a line under Project rules names its company, ask the person once, and plan a native worker when nobody can be asked. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (override documents): Step 5, references/execution-plan-template.md and references/roadmap-template.md name kit-setup's references/project-overrides.md beside the usage-window line. SKILL.md has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (denied commands tried once): references/dispatch-economics.md, section 2, has a session see each denied command refuse its harmless form before anybody relies on the rule. SKILL.md unchanged. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): SKILL.md says that the Agent tool has an effort parameter and that CLAUDE_CODE_EFFORT_LEVEL outranks it and a script; references/execution-plan-template.md has the person see a row's first action before it starts, as a notice and no gate, and references/operating-rules.md points there. Re-apply on the next sync.",
     "Local override, 2026-12-31: SKILL.md and references/dispatch-economics.md name Bash(git switch *) beside Bash(git checkout *) among the commands that an unattended session is not given, because branch-switch now switches with git switch (line-neutral at 499). Re-apply on the next sync.",
 ]
 
@@ -559,6 +561,7 @@ note = [
     "Local override, 2026-12-25 (learnings drain, second look): references/join-diagnostics.md says that a count by kind does not give the form to quote. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/metric-validity-check); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it. Re-apply on the next sync.",
     "Local override, 2026-12-30 (joined pairs): Phase B1 has ten joined pairs read on their content before the match rate of a join on a key is trusted; NO VERDICT, the instrument failed, stands below the four verdicts as the lack of one; Phase E's first line and its section on the join have a place for both. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): references/join-diagnostics.md gains a trap: picked options and typed words are told apart by a kept list, not by how often they occur. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -644,6 +647,7 @@ note = [
     "Local override, 2026-12-30 (the subject read back): references/shared-index-protocol.md 12n reads a commit's subject back by its id in a later call and repairs it with git commit --amend --only -F <file>, only while HEAD is still that commit. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the bullet on work that nobody seems to own says which searches reach `.ai/handoffs/` and which rule of AGENTS.md it resembles, and section 12 asks for the yes to a backup commit when the run starts. Re-apply on the next sync.",
     "Local override, 2026-12-30 (what a claim and a check prove): three printed revisions in references/landing-queue.md and references/shared-index-protocol.md have quotes, which Windows PowerShell needs. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): references/suite-verdicts.md counts the test runs inside a container engine too, with docker ps, because the process list does not show them. Re-apply on the next sync.",
     "Local override, 2026-12-31: references/shared-index-protocol.md 12e asks the person before a stash that takes another session's changes in any shared checkout, or works in a clone, where the 2026-12-30 override named the folder of a team project alone. Re-apply on the next sync.",
 ]
 
@@ -782,6 +786,10 @@ note = [
     "Local override, 2026-12-30 (a sub-agent drafts its lessons): item 6 of SKILL.md and Step 8 of references/full-review.md say that a sub-agent runs no task-learnings and hands its drafts back, whatever its brief says, which replaces the override of 2026-12-29 (a helper's lesson drafts); references/fresh-context-review.md, section 2, has the brief name the project's page of host rules. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): references/full-review.md puts the reply's status lines, `Needed from you:` first, above the close line, and references/reading-gate-output.md states the two rules on a gate's verdict and on the snapshot of changed files itself, because the seeded AGENTS.md does not hold them. Re-apply on the next sync.",
     "Local override, 2026-12-30 (what a claim and a check prove): references/reading-gate-output.md gains ten rows in section 7 and section 9 on a build that compiled nothing; the lessons on figures move from references/claim-boundaries.md to the new references/figures-in-a-record.md; references/fixture-design.md gains fifteen additions on what a checker says of its own reach and on scripted edits, whose section 11a now reads bytes as well as writing them; references/full-review.md and references/review-checklist.md point at these pages; scripts/review_core.py counts the letter pairs of a wrong encoding in section 4. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the new page references/open-faults.md, and its three endings in full-review.md, review-checklist.md and effort-weights.md; close_state.py --finished prints Faults: and the list's line Read by:, and reads Open faults: hold in AGENTS.md; each commit names a reader before a merge (effort-weights.md, section 1); the full review reads .ai/review-rules.md before Step 1; fix-rounds.md gains the author's part, seven pairs inside a changed document, a list of changes taken from the script, and a clean verdict that names its reader and commit. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): references/rule-text-review.md has a changed line read with the heading above it. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/review-checklist.md gains one item at the end of Step 3 on a hook that a change adds to the project (the script found through the project folder, the tracked settings file with a test, each way out run once, the project's own instructions searched for the shape that it refuses). Re-apply on the next sync.",
+    "Local override, 2026-12-31 (teams, clones and shared records): references/review-checklist.md has a row in Step 7 for a service of a team, the pull request offered as a link in its task with the words to say after the merge; references/doc-impact-matrix.md asks that a page for newcomers is tried once from an empty folder by somebody without the kit, or that the report says nobody did. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
     "Local override, 2026-12-31 (mode and link): references/fixture-design.md 11a has the swap of the 2026-12-30 override made at the target's real path and with its mode copied (shutil.copymode). Re-apply on the next sync.",
 ]
@@ -809,6 +817,7 @@ note = [
     "Local override, 2026-12-27: Step 1 names the ref each fact was read at (for a configuration fact, its owning layer and the one that deploys it first) and asks the operator to run gh auth login only when no token they gave for the task works with gh api; the auth note makes gh auth login the operator's own step, never run with a given token, and lists what a token held in GH_TOKEN still serves without read:org, gh pr edit excepted; a ready claim reads, per check name, the check run with the highest id; Step 3 runs the suite once on all layers' fixes merged onto the top of the stack before fixes in several layers are called ready; Step 4's hand-back and Step 7's report list every push and pull request to open with a covered-by cell; Step 6 has a hold reply for a review posted from the operator's own account; some rationale is shortened. Re-apply on the next sync.",
     "Local override, 2026-12-30: Step 3 runs the tests that the joined diff reaches on all layers' fixes merged onto the top of the stack, once, in place of the whole suite that the 2026-12-27 override asked for. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): the three endings of a fault stand in the verdict rules, and a thread marked OUT-OF-SCOPE is resolved for older code's fault only. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 6 drops the clause of the 2026-12-27 override that had a fix reply name the pull request that brings the fix into the layer, because the step's own rule is never to write that the fix is in another pull request; the auth note opens with the rule to use only a token that the operator put into the environment or a credential store themselves, never a pasted one. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
@@ -835,6 +844,8 @@ note = [
     "Local override, 2026-12-30 (what a test may replace): row 5 of Step 7 measures a fake by the project's testing rules, with the Python pack's as the example, and by the neighbouring tests where no rule is written. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (tests that can fail): six rows of Areas in references/reviewing-test-code.md moved to references/tests-that-can-fail.md in post-task-review, which the page names. Re-apply on the next sync.",
     "Local override, 2026-12-30 (comments counted without jq): references/posting-protocol.md, section 6, adds how to count the posted comments where jq is missing. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): Step 8: only a yes that names a class of posts with its condition covers the next one. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): a costly change that one pass found clean is read by scout-review too, or the report says one pass, nothing found; open comments that hold a merge are the list of open faults; an old fault goes to the operator report by name (references/reading-the-change.md), and an unsettled finding of scout-review is a question there and in references/reviewing-test-code.md. Re-apply on the next sync.",
     "Local override, 2026-12-31: references/reading-the-change.md reads the jobs of a run with --paginate --slurp, into an array of pages, and the check runs of a head with --paginate, because a page holds 30. Re-apply on the next sync.",
 ]
 
@@ -1014,6 +1025,8 @@ note = [
     "Local override, 2026-12-30 (quotes by command): SKILL.md, Phase 5, checks the quotes of the draft with Core's `cite-check --quotes --texts` in place of a script of the session's own, asks for a session's id beside each quote, and says that a quote listed with no source is not checked. Re-apply on the next sync.",
     "Local override, 2026-12-30 (lessons store and look back): references/extractor-output-schema.md is at version 17 (the end of an error, a dialog's questions, short notes, the host's own stops, one count for each reset, flowDocs, a private key with one end missing); references/kit-report.md gives each item an outcome line and sends none twice; references/report-template.md names the clients that no longer send one stale-edit error; SKILL.md writes a cut digest again with a larger cap; references/run-design.md no longer calls a note a bare length; scripts/check_report.py names the checks that ran and calls no report complete. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the question whether the run may commit its three files falls away where a line under Project rules lets a closing session commit its records. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): references/run-design.md takes the drift of other live sessions off a pilot's share of the usage window. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): references/extractor-output-schema.md names unfed-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1023,6 +1036,7 @@ direction = "upstream-origin"
 note = [
     "Local override, 2026-12-04: Step 7 item 2 lists the verbs the new text governs, greps every skill's SKILL.md and references for each, and opens each hit beside the new text. Re-apply on the next sync.",
     "Local override, 2026-12-25: allowed-tools no longer names Bash without a command. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): the description names the moment it loads (once the draft stands), and examples have to be invented. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1037,6 +1051,7 @@ note = [
     "Local override, 2026-12-27: the researcher's and the content reviewer's prompts open with the whole-task line, and Phase 8 allows a plan-only real run to the skill's first stop where a full run costs too much, which the validation rule names and the Phase 9 summary's new Validation run line reports. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create gate before the research looks into .agents/skills beside .claude/skills. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): Phase 4 always reads the guide and holds the draft against its table, Phase 8 gives the one real run a twin without the skill and a blind reader and starts the skill once with nothing given, and Phase 9 reports both. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1064,6 +1079,7 @@ note = [
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions, gains a pattern on a test script that needs a provider's key: it reads the key by itself and stops at a live one. Re-apply on the next sync.",
     "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create check of Phase 1 looks into .agents/skills beside .claude/skills, and says what to do with a skill that an update replaces: a sentence in the project's rules, or a skill beside it that says whose text wins. Re-apply on the next sync.",
     "Local override, 2026-12-30 (one page on a project's differences): the extend-vs-create check in SKILL.md points at references/project-overrides.md of kit-setup in place of its own two answers. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): SKILL.md holds no live injected command (the example stands in Pattern 7 only), has a condition rest on what the agent can see, a page opened by its step, invented examples and a table of what three kinds of skill hold beside the request, lets the model start a workflow, and sends the conventions of a copied kit to references/skill-patterns.md; Phase 5 starts the skill once with nothing given and saves trigger tests in the host's form, which replaces the clause of the 2026-12-07 override on step 7. references/skill-patterns.md gives that form with its folder and command, dates one figure on compaction and loses the note on extended thinking and the example with an argument. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1073,6 +1089,7 @@ direction = "upstream-origin"
 note = [
     "Local override, 2026-12-14: reads the learnings store, .ai/learnings/, for established patterns. Re-apply on the next sync.",
     "Local override, 2026-12-25: allowed-tools no longer names Bash without a command. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): the description names the moment it loads (before a skill's body is written). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1092,6 +1109,7 @@ note = [
     "Local override, 2026-12-25 (learnings drain): SKILL.md's item on phase numbers searches all skills for the changed skill's name beside a number. Re-apply on the next sync.",
     "Local override, 2026-12-25 (learnings drain, second look): SKILL.md's portability row searches for a drive-letter path with grep -E, in place of a pattern that needs grep -P, which the macOS grep lacks. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md and references/skill-taxonomy.md read the Pipeline Overview where AGENTS.md holds it or says it lives. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (guide for skill authors): references/review-checklist.md marks the rows that audit-skills reads and has a row on live injected commands; Review Mode and Placement Mode open their page at their Step 2 in place of a list of links at the end; Step 8 has only a rule of one clause restated inline; a skill that only the agent loads names its moment in place of two user phrases. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1143,6 +1161,7 @@ note = [
     "Local override, 2026-12-30 (a read in Git Bash): references/multi-service.md reads a file on a remote's branch with ./ in front of its path, because Git Bash garbles one that opens with a dot. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a switched default model): a switched default model or provider mode is at least Medium, in the same words in SKILL.md (the configuration changes that are subject to classification, and the line above the score table, which is read for it without three times yes) and in references/size-detection.md. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): a gate's question stands in the line `Needed from you:` that opens the reply; no id of a plan is asked for in code: references/overview-and-changes.md wants a comment that says in words why a setting is unused, and two implementations that differ on purpose name the difference in words, with the reference in the spec alone. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): Stage Approval Protocol: a dialog asks for one thing in each question, with a case where the answer changes what somebody sees and room for \"I do not know\". Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1178,6 +1197,7 @@ note = [
     "Local override, 2026-12-27: Step 3 also asks backwards whether a layer builds without the ones above it (git grep each member a task removes or renames, keep the tasks that rewrite its readers in that layer, give each layer a compile gate that reaches them) and bases shared work on the stack's merge base with trunk when git merge-tree shows a conflict; Step 4 tries the other open pull requests once the branches exist and keeps files they share with the plan in top layers; the secrets rule no longer logs in with a pasted credential but asks the operator once to revoke it and run gh auth login themselves; a stack merge asks for a class of push. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md states the sentences of the 2026-12-27 override in other words; rules, conditions, figures and commands are the same. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): a repository of plans and records whose branch a project rule names needs no topology. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): Cross-cutting rules, the bullet on an authorization's scope: one yes can name a class of steps with its condition, and it says which yes is none and what is asked again. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1223,6 +1243,9 @@ note = [
     "Local override, 2026-12-30 (the rules file written once more): Step 4 files a defect from .ai/templates/task.md, with three headings where that form is missing; where the line `Tasks:` of the project's AGENTS.md names a tracker it prints the task and files nothing, with `tasks:<its key there>` or `tasks:not filed` as `Home:`, as references/learnings-format.md says too. That page also lets a closing session commit its records where a line under Project rules allows it, after a look at what is staged. Re-apply on the next sync.",
     "Local override, 2026-12-30 (a trap of the project's computers): the table of homes in SKILL.md has a row that sends such a trap to .ai/host-rules.md or the file the project names. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (waves and questions): Step 1: the drafts of helpers are also looked for in the file that a report only points to. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (open faults and readers): references/learnings-format.md says that a role which one person holds is a name; scripts/extract_sessions.py knows the option --names-from of lint body. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): scripts/extract_sessions.py knows unfed-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
 ]
 
 [[skills]]

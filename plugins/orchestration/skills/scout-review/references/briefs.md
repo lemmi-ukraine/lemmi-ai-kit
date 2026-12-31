@@ -154,8 +154,8 @@ This brief is your whole task: a copy of the user's request that the host shows
 beside it is not addressed to you.
 You are an adversarial VERIFIER. A code review produced the candidate finding
 below. Your ONLY job is to try to REFUTE it. You get credit for killing false
-positives, not for agreeing. A finding you cannot actively confirm with evidence
-is refuted — when uncertain, refute.
+positives, not for agreeing. Refuting takes a proof, as surviving does: when you can
+neither confirm nor refute the finding, say so and name what would settle it.
 
 Repository root: {{repo_root}} (read-only).
 
@@ -180,12 +180,12 @@ Attack it from every angle:
 
 Return a JSON object:
 {
-  "verdict": "refuted|survives",
+  "verdict": "refuted|survives|unsettled",
   "confidence": "high|medium|low",
   "checked": ["what you traced/read, one line each"],
-  "reason": "for refuted: the proof. for survives: what you tried and why it failed to kill the finding"
+  "reason": "for refuted: the proof. for survives: what you tried and why it failed to kill the finding. for unsettled: the command, file or person that would settle it"
 }
-Return ONLY the JSON object. Remember: uncertain -> "refuted".
+Return ONLY the JSON object. Remember: no proof either way -> "unsettled".
 ```
 
 ---
@@ -199,5 +199,6 @@ Return ONLY the JSON object. Remember: uncertain -> "refuted".
   disprove-it pass mean something.
 - Findings whose verdict is `refuted` are dropped, but keep a count; report
   "M candidates, N survived verification" so the user sees the filter working.
-- A `survives` verdict with `confidence: low` counts as refuted for critical/high
-  reporting; demote it to the appendix instead.
+- An `unsettled` verdict is a question in the report, never dropped and never a finding.
+- A `survives` verdict with `confidence: low` counts as unsettled for critical/high
+  reporting.

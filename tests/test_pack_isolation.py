@@ -87,7 +87,11 @@ def test_copied_native_payloads_have_only_their_declared_skills(
         allowed_roots = {".claude-plugin", ".codex-plugin", "README.md", "skills"}
         if pack == "core":
             allowed_roots.update({"src", "hooks", ".mcp.json", "vendor"})
-        assert {path.name for path in copied.iterdir()} == allowed_roots
+        if pack == "orchestration":
+            allowed_roots.add("hooks")
+        # `evals/`, the trigger tests of a pack's skills, may stand beside them.
+        roots = {path.name for path in copied.iterdir()} - {"evals"}
+        assert roots == allowed_roots
 
         broken_links = _broken_payload_links(copied)
         assert not broken_links, f"{pack} has broken payload links: {broken_links}"

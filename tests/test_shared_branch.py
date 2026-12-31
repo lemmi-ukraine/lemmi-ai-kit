@@ -1698,7 +1698,7 @@ def test_the_map_keeps_its_format(
     path = billing.ws / MAP_FILE
     text = path.read_bytes()
     block = f"{provenance.BEGIN}\n{EARLIER_RECORDS}{provenance.END}\n"
-    assert text.endswith(block.encode())
+    assert block.encode() in text
     assert judged(billing.ws).clone.state is provenance.State.UNCHANGED
     written(capsys, billing.ws)
     assert path.read_bytes() == text

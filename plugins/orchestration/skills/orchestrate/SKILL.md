@@ -204,17 +204,17 @@ Every delegation gets a written brief. A good brief has exactly:
    Step 4 writes a file: a sub-agent whose harness refuses the write returns the handoff content as
    text (item 8).
 
-   Plus three operator-interface rules, for **every turn addressed to a human**, not just briefs:
+   Plus four operator-interface rules, for **every turn addressed to a human**, not just briefs:
 
-   - **Answer your own question first.** Escalate only what you genuinely cannot settle. One measured
-     window recorded 284 clarifying calls across 62 sessions, the largest cluster being "scope / what
-     next"; two sessions dispatched into work a peer already owned while holding the tool that would
-     have told them. Asking is free to you and expensive to the reader, and that asymmetry is
-     invisible from inside a session. A question that hinges on a helper still running is asked after it reports. To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
-   - **Expand every internal id, board code, metric name and acronym on first use.** A term of art
-     needs one defining clause, and a decision question states your recommendation first, then the
-     options (both from one recorded case). Tie each decision question to a user-visible example or to
-     the work a yes sets off; for the process's own documents (design, tasks, test plan), say what each does for the operator's goal.
+   - **Answer your own question first.** Escalate only what you genuinely cannot settle: asking is free to you and expensive to the
+     reader (284 clarifying calls in 62 sessions of one window, most on scope or on what comes next). What hinges on a
+     helper still running is asked after it reports, a choice that is costly to take back after two fresh takes on it (§4). To ask without blocking the work that does not depend on the answer: [references/operator-questions.md](references/operator-questions.md).
+   - **One question holds one thing, shows a case where the answer changes what somebody sees, and leaves room for not knowing.** The form: "Does a month close on its last day or on the 25th?
+     I advise the last day. With the 25th, a sale of 28 March stands in April's figures. If you do not know, say so: who can tell us, and by when? I go on with the
+     rest." Whatever else you need is a question of its own or a look of yours, never a second half: a yes to a double question fits one half.
+   - **Expand every internal id, board code, metric name and acronym on first use.** A term of art needs one defining clause, and the
+     recommendation comes first, then the options. Where nothing visible hangs on the answer, say what work a yes sets off; for the
+     process's own documents (design, tasks, test plan), say what each does for the operator's goal.
      Unparsed questions recurred in four consecutive measured windows: *any* turn must be readable.
    - **The human-facing summary is the hand-off's `## Orchestrator summary`, said again as the
      closing message.** The rest is for the next agent; keep this to ≤10 plain-language bullets.
@@ -266,12 +266,12 @@ mtimes, which bulk copies stamp uniformly and which are the only provenance an u
 
 ### 1b. Context and usage budget — decide WHERE work runs, before it runs
 
-The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that part in this session — no
-handoff needed", fanned out inline, had ≥20 workers killed mid-wave by the 5-hour usage limit across 3 sessions, and moved to
-a fresh session only after "very long and expensive per turn" — in 2 of 3 observed moves the USER had to initiate it ("already
-overloaded"). Later initiatives showed what fills a coordinator: its own gates, diffs, whole-file reads and applied patches,
-not its sub-agents. Five rules, enforced at this step because dispatch is where the choice exists:
+The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that part in this session — no handoff needed", fanned
+out inline, had ≥20 workers killed mid-wave by the 5-hour usage limit across 3 sessions, and moved to a fresh session only when the USER said so (2 of 3
+moves). Later initiatives showed what fills a coordinator: its own gates, diffs, whole-file reads and applied patches, not its sub-agents. Six rules:
 
+- **Going on after a stop, never open a helper's transcript whole:** it keeps what the tools printed, keys included. Search it (`grep -E`, or a search tool) for
+  `"type": *"assistant".*"type": *"text"|"type": *"text".*"type": *"assistant"`, the helper's own words, which are clues to check, and note what each helper left before anything starts ([limit-recovery](references/limit-recovery.md), "When a limit stops the wave").
 - **Preflight the usage window before every wave.** Check the remaining usage window (whatever
   your client exposes — a statusline rate-limit feed, or the provider's console) before any
   fan-out of ≥3 workers, and note how old the reading is: a reading older than a few minutes is
@@ -395,8 +395,8 @@ Whether fan-out is *economic* is a plan-time question (`initiative-planner` step
   returns `error: unknown option`. Use it to inject the project's own host-rules file, if it keeps
   one — spawned sessions do **not** inherit `AGENTS.md`.
 - **`--effort` is a real flag** (`--help` lists `low·medium·high·xhigh·max`); on CLI **2.1.316** an
-  unknown value only warns and the default effort runs. The `Agent` tool has no effort parameter, so
-  `/effort` inside a prompt string remains the fallback for native subagents only.
+  unknown value only warns and the default effort runs. The `Agent` tool has an effort parameter too (2.1.292 on),
+  but not where `CLAUDE_CODE_EFFORT_LEVEL` is set: that level then holds for every helper (2.1.358, 2026-12-30).
 - **Validate a launch table before dispatching it, at zero API cost:** append a sentinel flag
   (`--zzz-sentinel`) to each row; `unknown option '--zzz-sentinel'` proves every real flag parsed.
   **This checks flag names and syntax only** — `--model` has no enum (`--help`: *"Provide an alias …
@@ -465,10 +465,10 @@ To check a returned note's Verification commands: [references/return-note-verifi
   (`parallel-session-safety` §10) — the resolver stops there and hands back.
 
 ### 4. High-stakes decisions — independent parallel takes
-For decisions that are expensive to get wrong (architecture choice, tricky root-cause, risky
-migration strategy): task 2–3 workers from *different families* (e.g. deep-reasoner + codex, or
-deep-reasoner + codex + grok; codex and grok only as the roster allows) on the same brief **in
-parallel, without showing any of them another's answer**. Synthesize the best of all takes yourself.
+For decisions that are expensive to get wrong or to take back, one you are about to put to the person included: give 2–3 workers one
+brief, **at the same time and none of them shown what another says**: from *different families* where the roster allows, else two or three fresh deep-reasoners. Tell
+them neither your own view nor that you have one. Then give the person each answer in one line, before they choose: where they meet, where they clash, what
+you advise. Agreement proves nothing, since runs of one model share their mistakes; the clash is the useful part.
 Keep your own context lean — request conclusions, not transcripts.
 
 ### 5. Synthesize and report

@@ -63,7 +63,8 @@ Then ask the user these questions (skip any the user already answered in their r
    - WARNING: `context: fork` only works for skills with explicit task instructions.
      Guidelines-only skills (like conventions) get no actionable prompt and return empty.
 5. **Where should it live?**
-   - Project: `.claude/skills/` (this project only)
+   - Project: `.claude/skills/` (this project only). Codex reads `.agents/skills/` instead; for a team on
+     both hosts, section 8 of `docs/adoption-guide.md` in the kit's repository gives three ways to keep one real copy
    - Personal: `~/.claude/skills/` (all your projects)
    - Plugin: `<plugin>/skills/` (where plugin is enabled, uses `plugin-name:skill-name` namespace)
    - Nested: `packages/<pkg>/.claude/skills/` (auto-discovered in monorepos when editing files in that subtree)
@@ -88,7 +89,7 @@ Based on discovery, classify the skill using these two dimensions:
 | **Task** | Bounded action with clear input/output | User or pipeline |
 | **Reference** | Background knowledge loaded automatically | Claude only |
 | **Review** | Analyzes artifacts, produces findings | Pipeline only |
-| **Workflow** | Orchestrates other skills with gates | User only |
+| **Workflow** | Orchestrates other skills with gates | Both |
 
 ### Phase 3: Build the Skill
 
@@ -119,21 +120,8 @@ upload to claude.ai as a unit. Write the multi-stage pipeline as non-skippable S
 name`) so generated outputs inline only the sections they use.
 
 When the deliverable is a **copy-installable kit** (a whole loop another workspace installs, not one
-skill), four conventions make it safe and maintainable:
-
-1. Inside the kit, skills live under `skills/<name>/` — **never** a nested `.claude/skills/`, or the
-   host repo's Claude discovers duplicate skill names and one silently shadows the other.
-2. Ship the scaffold as a **mirrored tree** (`scaffold/.ai/…`) copy-able in one step. Root-anchored
-   `.gitignore` patterns with an internal slash (`.ai/tmp/`) don't match nested copies, so it commits
-   cleanly; give the scaffold's own ignore file the self-ignoring `*` + `!.gitignore` idiom.
-3. Keep ported scripts **byte-verbatim except deltas**, each commented `kit delta` AND listed in a
-   README "Deltas from upstream" table — that table doubles as the future manual-sync merge guide.
-4. Open the README install checklist with a **name-collision check** against the target repo's
-   existing skills.
-
-Verify the empty-state tooling passes on the scaffold (a fake-repo install exercise) before
-shipping, and remember the fleet audit does not reach the kit path — see the `skill-reviewer` note
-on out-of-tree skills.
+skill), open "Copy-Installable Kit" in [references/skill-patterns.md](references/skill-patterns.md) before you
+create a folder, and follow its four conventions.
 
 #### Step 2: Write the frontmatter
 
@@ -150,7 +138,8 @@ name: {kebab-case-name}              # Spec: required. Claude Code: optional (fa
 description: >                        # Spec: required. Claude Code: recommended (falls back
   {What it does}. {When to use it}.   # to first paragraph). Max 1024 chars.
   Use when the user says "{trigger}", # Include keywords that help agents identify tasks.
-  "{trigger}", or "{trigger}".        # WHAT + WHEN + keywords (spec) + trigger phrases (project).
+  "{trigger}", or "{trigger}".        # WHAT + WHEN + keywords (spec) + trigger phrases (project);
+                                      # a skill only the agent loads names its moment instead.
 license: {license-name}              # Optional. License name or reference to LICENSE file.
 compatibility: {requirements}        # Optional. Max 500 chars. Environment requirements.
 metadata:                            # Optional. Arbitrary key-value pairs (string→string).
@@ -183,7 +172,7 @@ arguments: {names}                     # Named positional args enabling $name su
 argument-hint: "{hint}"                # Shown during autocomplete
 model: {model-name}                    # Model override while the skill is active (rest of turn)
 effort: {low|medium|high|xhigh|max}    # Effort override while the skill is active
-shell: {bash|powershell}               # Shell for !`command` injection (powershell requires
+shell: {bash|powershell}               # Shell for injected commands (powershell requires
                                        # CLAUDE_CODE_USE_POWERSHELL_TOOL=1)
 hooks: {...}                           # Hooks scoped to skill lifecycle events
                                        # (see code.claude.com/docs/en/hooks)
@@ -249,14 +238,11 @@ nuanced decision-making.
 
 The `!`command`` syntax runs shell commands before the skill content is sent to Claude:
 
-```yaml
-## Current branch context
-- Branch: !`git branch --show-current`
-- Recent commits: !`git log --oneline -5`
-```
+Pattern 7 in [references/skill-patterns.md](references/skill-patterns.md) has an example. Never write one in a SKILL.md
+that only explains the form: Claude Code runs it there too, inside a code fence as well.
 
 The command output replaces the placeholder — Claude only sees the result, not the command.
-For multi-line commands, use a fenced block opened with ```` ```! ```` instead of the inline form.
+For multi-line commands, use a fenced block whose opening line is three backticks and an exclamation mark, instead of the inline form.
 Inline `!` is only recognized at line start or after whitespace. Commands run in bash by default;
 set `shell: powershell` in frontmatter for PowerShell (requires `CLAUDE_CODE_USE_POWERSHELL_TOOL=1`).
 
@@ -290,18 +276,36 @@ Follow this structure (adapt based on category):
 5. **Acknowledge trade-offs** — don't present one approach as universally correct
    when the research shows trade-offs exist
 
+**What a skill of these kinds holds beside what the request names.** Go through the row that fits before you
+write the steps, and hold the finished draft against it:
+
+| The skill | It also holds |
+|---|---|
+| writes, sends or deletes something outside the repository | In the question it asks before a write: the account and the environment that the write goes to, also when its commands fix them, and the output of the tool's own dry run. After the yes that same command runs, without the dry-run flag and with nothing else changed. Ask once where one yes can cover a class: it covers every write that the question lists, or a kind of write with its limits (these six tickets, this account). A write outside it, and each one that cannot be undone, gets a question of its own. The dry run is there for the person to read what goes out; that it tests little is no reason to leave it out. The rest of such a skill: Pattern 9 in [references/skill-patterns.md](references/skill-patterns.md) |
+| makes a page or a report again for each period | A log with one line for each run (the period, the headline figures, whether it went out), which the next run reads first. Before the page goes out, each headline figure is held against the one of the last line; one that moved far is counted again from the raw rows, and the person hears what explains it, or that nothing does |
+| says where new code of the project goes | Who may refer to whom, layer by layer, taken from the imports. For every place where a new part has to be registered, what is seen when the entry is missing: the error, or the silence. An owner, who says yes to a new folder or an exception |
+
 **Instruction quality rules:**
 - Be specific and actionable (commands, not vague guidance)
+- Let each condition rest on something the agent can see in this run: a file, a field, a count, the
+  request. It sees no clock and no cost unless a command prints them, no other session unless a file holds
+  it, and never what a reader will feel. In one project a rule against reusing an earlier session's opening
+  was broken in 103 of 110 sessions, because each saw only itself. Name the record to read, turn the rule
+  into an act, or let a script hold it
 - Include error handling for common failure modes
 - Use progressive disclosure — keep SKILL.md at 500 lines or fewer by `wc -l`
 - Move detailed reference material to `references/`
-- Reference supporting files explicitly so Claude knows when to load them
+- Open a supporting file at the step that needs it, as an order: "Open checks.md and go through its
+  table row by row", with the link. One that only says where more stands is passed by: a plan reviewed
+  from memory showed 1 major fault, and the walk through the review's own tables found 4 more
 - Include good/bad examples as calibration anchors — **critical** for any skill that defines a
   writing style or subjective quality bar (tone, copy, formatting): output drifts across invocations
-  without concrete good-vs-bad pairs ("spartan" means nothing until you show what it is and isn't)
+  without concrete good-vs-bad pairs ("spartan" means nothing until you show what it is and isn't).
+  Invent every example: no customer's data, no real project's names, code or paths. The examples of 13
+  kit skills once named one project's code, which means nothing to the next reader
 - Skill bodies persist in context UN-RE-READ for the whole session — write standing instructions,
-  not one-time steps, and put load-bearing rules EARLY: after auto-compaction only the first
-  ~5,000 tokens per skill are re-attached (25,000-token combined budget, most-recent-first)
+  not one-time steps, and put load-bearing rules EARLY: auto-compaction may bring back only the
+  beginning ("SKILL.md Size Guidelines" in [references/skill-patterns.md](references/skill-patterns.md) has the figures)
 - Workflow-type skills must externalize phase state to files (`.specs/{task}/` pattern) so an
   interrupted or compacted run can resume; re-invoke a load-bearing skill after compaction
 
@@ -314,16 +318,17 @@ Move detailed content to supporting files when:
 
 For a script or an agent definition, see "Bundled Scripts and Agent Definitions" in [references/skill-patterns.md](references/skill-patterns.md).
 
-Reference them from SKILL.md:
+Open each one from its step in SKILL.md:
 ```markdown
-## Additional Resources
-- For detailed API patterns, see [references/api-patterns.md](references/api-patterns.md)
-- For output templates, see [assets/template.md](assets/template.md)
+### Step 3: Check the draft
+Open [references/checks.md](references/checks.md) and answer each row with the line that shows it.
 ```
 
 ### Phase 4: Validation
 
-Run this checklist before presenting the skill to the user:
+Run this checklist before presenting the skill to the user. A skill made with this guide alone, outside
+`skill-creation-workflow`, also passes the audit command (Phase 5, step 8) and the Review Mode of
+`skill-reviewer` before anybody is shown it:
 
 **Structure (Agent Skills spec):**
 - [ ] Folder name: lowercase letters, numbers, hyphens only
@@ -336,7 +341,8 @@ Run this checklist before presenting the skill to the user:
 **Description:**
 - [ ] Includes WHAT and WHEN (Agent Skills spec)
 - [ ] Includes keywords for agent matching (Agent Skills spec)
-- [ ] Includes trigger phrases in quotes (project convention)
+- [ ] Includes trigger phrases in quotes where people ask for it; where only the agent loads it, the act
+      just before which it loads (project convention)
 - [ ] Under 1024 characters (Agent Skills spec); `description` + `when_to_use` combined under
       1,536 chars (Claude Code listing cap)
 - [ ] Fits within the fleet's listing budget (default 1% of context window; overflow silently drops
@@ -345,9 +351,9 @@ Run this checklist before presenting the skill to the user:
 **Instructions:**
 - [ ] Clear, actionable steps
 - [ ] Error handling included
-- [ ] Examples provided (good/bad)
+- [ ] Examples provided (good/bad), each invented: no customer data, no real project's names
 - [ ] SKILL.md at 500 lines or fewer (`wc -l`)
-- [ ] References clearly linked
+- [ ] Each reference is opened by the step that needs it, not only linked
 - [ ] The header loads: `claude plugin validate <folder>` reports no error and no warning that a link was
       not read. Give it the plugin's folder, the folder that holds the skill's own `.claude/` (in a
       repository of packages that can be a package, not the root), or, for a linked skill, the `skills/`
@@ -397,13 +403,14 @@ After creating the skill files:
    frontmatter YAML loads the body with EMPTY metadata — `/skill-name` still works but
    description matching dies; run `claude --debug` to see the parse error)
 5. Test triggering: in a FRESH session (leftover authoring context masks description gaps),
-   phrase a realistic request matching the description and verify the skill fires
-6. Test non-triggering: verify it doesn't activate on unrelated queries
-7. **Persist the trigger tests** — save the should/shouldn't-trigger phrases from the Output
-   Format as 2-3 cases in `{skill}/evals/evals.json` (plain JSON, zero tooling:
-   `{"skill_name": "...", "evals": [{"id": 1, "prompt": "...", "expected_output": "..."}]}`)
-   so later description tuning has a re-runnable fixture; behavioural cases and fixtures wait for a
-   run that can use them (Eval Methodology in [references/skill-patterns.md](references/skill-patterns.md))
+   phrase a realistic request matching the description and verify the skill fires. Then start it once
+   by its bare name with nothing given, and hold what it does against what its page says of a missing input
+6. Test non-triggering with near misses: requests that share the skill's words and need something else
+   (for a skill that writes release notes, "when is the next release?"). An unrelated request shows little
+7. **Save the trigger tests** as Claude Code's own test command reads them, one folder a case: two or
+   three requests that start the skill, and the near misses. Write them by "Eval Methodology" in
+   [references/skill-patterns.md](references/skill-patterns.md), which has both files of a case and the line
+   that runs them, so a later change of the description can be tried again
 8. **Modification rule (standing):** any later non-trivial SKILL.md edit (steps, invocation
    flags, description) re-runs the mechanical audit
    (`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`;
@@ -431,9 +438,9 @@ Should trigger:
 - "{test query 1}"
 - "{test query 2}"
 
-Should NOT trigger:
-- "{negative test 1}"
-- "{negative test 2}"
+Should NOT trigger (near misses: they share the skill's words and need something else):
+- "{near miss 1}"
+- "{near miss 2}"
 ```
 
 ## Common Patterns Reference

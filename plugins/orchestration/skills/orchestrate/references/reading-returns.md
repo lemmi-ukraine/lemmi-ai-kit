@@ -82,7 +82,12 @@ Take each agent's result from the journal, not from the last text of its transcr
 an API refusal that a collector then records as an invalid answer (each failure seen once). Before
 a wave, run the collector once on a copy of a journal in which one agent's result is removed or
 replaced by the text of a refusal or a limit, and check that it names the missing one, as you would
-fire any guard at a known positive.
+fire any guard at a known positive. Run it on one real answer too, and read what it pulled out: a
+collector that expected another format read 0 of 54 verdicts.
+
+A list that the person decides on is counted twice, once from a file and not from what a console
+printed: one print stopped at the fourth of eleven findings, and the other seven came up three hours
+later, after the decision.
 
 A read that is split between agents gets the same count. Print three numbers that must add up, the full
 list, the rows returned and the rows still to do, and build the last from the list less the ids in
@@ -91,6 +96,12 @@ readers return. 7 of 336 entries went unread while the record said all were cove
 
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.
+
+## A reader of a part files what points outside it
+
+Where a judge or a reader gets a slice of a longer record, its brief has it file each reference to
+something outside the slice as a kind of its own, with the words. You settle those against the whole
+record before one counts as invented: in one trial 7 of 8 such severe findings were true references.
 
 ## A returned text is read against the file it lands in
 

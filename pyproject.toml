@@ -134,6 +134,7 @@ include = [
   "plugins/operations/skills",
   "plugins/qa/skills",
   "plugins/learning/skills",
+  "plugins/orchestration/hooks",
   "plugins/orchestration/skills",
   "plugins/prior-art/skills",
   "tests",

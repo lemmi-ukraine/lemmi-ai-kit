@@ -1460,3 +1460,86 @@ def test_an_unreadable_list_is_exit_2_unless_strict_and_a_finding_make_it_1(
     for run in (loose, strict):
         assert _findings(run.out) == {1: ["literal-newline"]}, run.out
         assert _names_line(run.out).startswith("names: NOT CHECKED"), run.out
+
+
+def _people(tmp_path: Path, *names: str) -> Path:
+    """A private folder with one page for each of `names`."""
+    folder = tmp_path / "people"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text("a private page\n", encoding="utf-8")
+    return folder
+
+
+# The file names of a folder are names to look for: a body that holds one of two fails, the same
+# body without it passes, and the report quotes neither name nor folder.
+def test_the_file_names_of_a_folder_are_looked_for_like_the_list(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    two = "-".join(_TWO_WORDS).lower()
+    folder = _people(tmp_path, f"{two}.md", f"{_NAME}.txt")
+    body = _body(tmp_path, "Summary", f"As {' '.join(_TWO_WORDS)} asked, it is blue.")
+    flags = ("--strict", "--names-from", str(folder))
+    held = _lint(capsys, repo, body, *flags)
+    assert held.code == 1 and _findings(held.out) == {2: ["name"]}, held.out
+    assert _names_line(held.out).startswith("names: checked 2 names from ")
+    text = "\n".join(held.out).lower()
+    # the finding says where its name can stand: here no list is there at all
+    assert ": name: a name of the deny list or of --names-from " in text
+    assert not [word for word in (*_TWO_WORDS, _NAME) if word.lower() in text]
+    assert str(tmp_path).lower() not in text, held.out
+    clean = _lint(capsys, repo, _body(tmp_path, "Summary", "It is blue."), *flags)
+    assert clean.code == 0 and _findings(clean.out) == {}, clean.out
+
+
+def test_the_folder_adds_to_the_clones_list_and_replaces_none_of_it(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _OTHER_NAME)
+    folder = _people(tmp_path, f"{_NAME}.md", f".{_TWO_WORDS[0]}")
+    (folder / _TWO_WORDS[1]).mkdir()
+    body = _body(tmp_path, _NAME, _OTHER_NAME, *_TWO_WORDS)
+    run = _lint(capsys, repo, body, "--names-from", str(folder))
+    assert run.code == 0 and _findings(run.out) == {1: ["name"], 2: ["name"]}, run.out
+    assert _names_line(run.out).startswith("names: checked 2 names from ")
+
+
+# A folder that is not there, is a file, or holds no name is "could not check", never a pass, and
+# what the clone's list finds is still reported.
+@pytest.mark.parametrize("kind", ["absent", "a file", "empty"])
+def test_a_folder_that_gives_no_name_is_exit_2(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path, kind: str
+) -> None:
+    _write_list(repo, _NAME)
+    folder = tmp_path / "people"
+    if kind == "a file":
+        folder.write_text("x\n", encoding="utf-8")
+    elif kind == "empty":
+        folder.mkdir()
+    flags = ("--names-from", str(folder))
+    run = _lint(capsys, repo, _body(tmp_path, "Summary", _NAME), *flags)
+    assert run.code == 2 and _findings(run.out) == {2: ["name"]}, run.out
+    assert _names_line(run.out).startswith("names: NOT CHECKED")
+    _stop_names(run.out, "--names-from")
+    assert folder.name not in "\n".join(run.out), (
+        run.out
+    )  # a folder's name can be a person's
+
+
+def test_an_unreadable_list_stays_unchecked_with_a_folder(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    path = _write_list(repo, _OTHER_NAME)
+    path.write_bytes(b"\xff\xfe\x00 not utf-8\n")
+    folder = _people(tmp_path, f"{_NAME}.md")
+    run = _lint(capsys, repo, _body(tmp_path, _NAME), "--names-from", str(folder))
+    assert run.code == 2 and _findings(run.out) == {1: ["name"]}, run.out
+    assert _names_line(run.out).startswith("names: NOT CHECKED")
+
+
+def test_the_folder_option_belongs_to_the_body_target_only(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    code = main(["lint", "all", "--names-from", str(tmp_path), "--project", str(repo)])
+    assert code == 2
+    assert "--names-from only with the 'body' target" in capsys.readouterr().out

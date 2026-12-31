@@ -3,7 +3,7 @@
 Read this before you start or resume a wave of sub-agents or a heavy local lane (a test suite, a
 type check), and when a usage limit stops one. Before a first start leave "After a stop or a stall"
 and "A background session" for their event; in two more sections, "Sleep, reboots and power loss" and
-"When a limit stops the wave", you then need only the bullets on what the window had held, a headless
+"When a limit stops the wave", you then need only the bullets on what the helpers left, on what the window had held, a headless
 session, an operator who goes away, a script's null result, sleep and OS temp.
 
 It adds to the usage preflight of [`SKILL.md` § 1b](../SKILL.md) and to "Resuming a worker" in the
@@ -80,6 +80,17 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   pilot cost and how full the window is, or "unknown": a session that had such a rule loaded still
   started six Opus readers at once, without a pilot, and none returned (observed once). A mode in which token
   cost is no constraint does not lift the account's window.
+- **Beside the share that is left, set what the wave should cost (the pilot's share times the pieces) and
+  your own turns:** two waves launched with over half of the window left lost 13 agents, and on one
+  afternoon a coordinator's own long turns cost about as much as three workflows (observed).
+- **Say at the launch how many helpers run, when the person can decide on the result, by the clock, and
+  which measured run that rests on,** with one round of repairs after a review counted in; with no such
+  run, "a guess". Of 13 waves of one project 10 started without a word on their end (counted 2026-12-30),
+  and a due time that left the repairs out was more than an hour short. What the wave then cost goes into
+  a line of its own ([fan-out-budget.md](fan-out-budget.md), section 3).
+- **A script that hands a queue to its agents stops after two empty returns in a row** (starting value),
+  and you read their messages: seven of ten agents were once refused within seconds, one after another,
+  and each had paid for its start.
 - **Shape a research wave so that one limit stop does not discard all of it: cap each agent's
   scope, make each result usable alone, and run the synthesizer last, as a later run.** Keep the
   results in the journal, so that a resume replays them from cache
@@ -105,7 +116,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   run stopped together with the same printed reset time.
 - **Pass an explicit `model` on every sub-agent call.** A sub-agent inherits its parent's model when
   the call names none, so a wave started from a session on a large model runs every mechanical row
-  on that model and drains its bucket.
+  on that model and drains its bucket. Keep builders off your own model where another will do: builder
+  waves have used one up while another still answered, and you are the one who joins their work.
+
+- **Read `CLAUDE_CODE_EFFORT_LEVEL` before you size a wave by effort.** Where it is set, every helper runs
+  at that level, whatever its brief or script asks for. Else a helper runs at the level it was given, or at
+  the session's (`CLAUDE_CODE_SUBAGENT_EFFORT` sets another for those given none; Claude Code 2.1.358, 2026-12-30).
 
 ## Admit local lanes by memory as well as by tokens
 
@@ -144,6 +160,15 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   `vm_stat`'s "Pages free" as the free share: it leaves out memory the system can reclaim, and
   read about 0.2% free where `memory_pressure` read 42% (observed once, 2026-12-22).
 
+- **Read a high figure again after a minute before you stop anything** (starting value): a spike shorter
+  than that once cost a half-edited build. Before a run that nobody will watch, read memory with no agent of
+  yours at work and show the person the figure while they can still close something: one start line held
+  back every launch for 5 h 39 min of a night.
+- **On Windows read what the system can still commit, not only what is free:** in PowerShell
+  `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory/1MB` prints it in GB. Below about 4 GB
+  (starting value) run only the tests of your change, leave the rest to CI and say so: with 2.2 to 2.6 GB
+  left a type checker died and a test run ended in a memory error.
+
 ## Plan the next wave from your own measured context
 
 - **Read your own context at your first call and after every wave, and write each reading into
@@ -164,6 +189,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   consumer project a plan of 10K tokens a batch met 41K to 67K, and the session closed after 3 of
   its 11 batches (observed, 2026-11-30). Log each forecast beside its outcome, as the Forecast log
   of the [roadmap template](../../initiative-planner/references/roadmap-template.md) does.
+- **Plan a pass at about 1.7 times its estimate and keep about 60K tokens of your context for the close**
+  (starting values, from one project): a close of that size no longer fitted after a pass that had overrun.
+  Read the size of your transcript beside your number of calls: by calls alone one session ran into a
+  compaction at about 190.
 - **Parallel workers cut wall-clock time, not your cost per item.** Two editing agents at once
   halved the wall-clock time and not the coordinator's context (observed once, 2026-11-30).
 
@@ -194,6 +223,23 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 ## When a limit stops the wave
 
+- **Before anything starts again, write down what each helper left:** one line for each in your
+  checkpoint, with finished, in part or nothing, the files it wrote and what is missing of its piece.
+  Take it from its files, the journal and its transcript, never from the empty result. In the last ten
+  stopped waves of one project that were started again, no such line had been written (counted 2026-12-30).
+- **Read of a stopped helper's transcript only what it said itself, and take that as a clue.** The words
+  between its calls can hold what it found: those of two stopped reviewers held 17 leads. Each one is
+  checked at its source before it counts. Never open the transcript whole, because it also keeps what
+  its tools printed, keys included. This prints the helper's words alone, and a helper may have
+  written none:
+
+  ```sh
+  grep '"type": *"assistant"' TRANSCRIPT | grep -oE '"type": *"text", *"text": *"([^"\\]|\\.)*"'
+  ```
+
+  Without a pipe, use the search in [`SKILL.md` § 1b](../SKILL.md), which shows whole records.
+  Count key-shaped strings in the words first, as the
+  [worker preamble](../../agent-delegate/assets/worker-preamble.md) says in section 1.
 - **Read each failure's own message, not only the first.** A Workflow gives it in its completion
   notice, while the result shows only `null`. A second and longer limit can follow the first within
   minutes, so a resume timed from the first can stop again: probe as the section above says before
@@ -237,7 +283,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **A headless `claude -p` session that the limit stops looks like a crash: the launch exits 1, and
   only the notice "You've hit your 5-hour limit" (it names the reset time) tells you.** Write each
   session's id into your checkpoint at launch (`claude --session-id <uuid>` sets it;
-  `launch_session.py` passes it on from `--cli "claude --session-id <uuid>"`). After the reset,
+  `launch_session.py` passes it on from `--cli "claude --session-id <uuid>"`). After the reset, look
+  first whether a live process still holds the session (`claude agents --json --all`, else the process
+  list), because two would write into one transcript (preventive); then
   `claude -p --resume <session id> "<prompt>"` goes on in the same session, with its context and with
   its cut-off Workflow runs in the cache (`resumeFromRunId` works in no other session). The prompt
   names the checkpoint to re-check, what is left, the runs to resume by id and the figure for this

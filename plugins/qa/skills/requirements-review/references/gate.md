@@ -24,8 +24,17 @@ Once structure mode exits 0, stop and send one message:
    from the template in the comment at the top of the file, or they tell you and you write it in.
    Then they tell you they are done.
 5. That nothing is exported until the gate passes, and that the skill posts nothing.
+6. Last, what they do next: how many findings wait for them, and that they can decide in the file or
+   here in the conversation, three at a time.
 
 Then wait. Do not start Step 7 on a guess that the person has finished.
+
+**Deciding here goes in rounds of three,** the most serious first, until none is open. Ask one
+question for each finding: the source's words, what happens if they stay as they are, the ways out
+of item 4. Write each answer under its finding before the next round; "I do not know" leaves
+`Decision` empty and names who can tell. One person asked twice in a day where the questions were,
+and then settled 34 and 20 findings in rounds of three. A long text that this procedure has you print
+opens with whether the person has anything to do about it yet.
 
 **A finding the person gives in the conversation** (a question, a reason, a destination) is
 written in as given, as the next `P-` finding with provenance `person`. Fill only the fields that

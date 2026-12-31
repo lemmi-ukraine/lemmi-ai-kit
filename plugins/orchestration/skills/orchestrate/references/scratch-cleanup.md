@@ -83,7 +83,8 @@ c. **At the task's close:** a last sweep of your scratch area. Results that the 
 Before a wave of builders or of full test runs, read the free disk: `df -Pk <scratch area>` (the
 fourth column is free space in 1K blocks). Below 10 GB, remove your own leftovers first (section 2)
 and read it again. If it is still low, tell the operator, with the reading and your largest folders
-(`du -sk <scratch area>/*`), and do not start the wave. A worker's own stop floor stays the one its
+(`du -sk <scratch area>/*`), and do not start the wave. Read it too before a single clone with its packages,
+an export, an image or a data set: outside a wave these fill a shared disk one by one. A worker's own stop floor stays the one its
 brief names.
 
 **A database dropped in Docker gives the host no disk back.** Docker Desktop on Windows keeps its data

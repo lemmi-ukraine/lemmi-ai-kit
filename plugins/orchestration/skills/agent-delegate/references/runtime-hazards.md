@@ -8,7 +8,8 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
-  course, let the run return and brief again. A sub-agent that has stopped is a different case: the
+  course, let the run return and brief again; to end its agents, stop the run and never one agent by its
+  id: the originals ended, the copies worked on, and the run took their results. A sub-agent that has stopped is a different case: the
   bullets of the "Resuming a worker" section of the skill cover a native one, and the journal bullet
   below covers a run.
 - **Hand a last stage over as a standalone script with its arguments, never a resume id.** A resume
@@ -18,6 +19,9 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   own hard-coded text, and `args` it never reads do not reach it: passing them would have re-run
   round 1's contract as round 2 (stopped within a minute; the build diffed clean), so write a new
   script for the next round, or make the script read `args`.
+- **Before you wait for a job that another session handed over, look whether it still runs:** when its
+  agents' transcripts last changed, whether the session that launched it lives, and whether its journal
+  already holds the results you need. Two coordinators waited about ten minutes for agents that were dead.
 - **A sub-agent stays in its turn while its background run, or a worker it resumed, finishes.** A
   sub-agent that ended its turn to wait for a background run was not woken when the run finished
   (observed once), and one that ended it to wait for a worker it had resumed with a message handed
@@ -33,6 +37,13 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   two agents") needs a limiter that you write in front of each agent call, and a count of the
   agents running in the first minute (observed twice in a consumer project: two ran at once only
   behind a limiter; re-check after a harness upgrade).
+- **Size the rest of a run from what its first helper really ran with,** not from the script's options: its
+  transcript holds the model, the prompt as delivered, the times and, as `perTurnEffort`, the effort. In 353
+  scripts of one machine that asked for less, all 2,163 helpers ran at the highest level, because
+  `CLAUDE_CODE_EFFORT_LEVEL` outranks a script (Claude Code 2.1.358, 2026-12-30).
+- **Give a headless run on Windows its scratch folder as a full path with its drive letter,** with either kind of
+  slash or in Git Bash's form. The short form with a tilde (`NAME~1`, which `%TEMP%` can hold) is refused, a path
+  that opens with two slashes is read as a network path, and `/tmp` is one folder for the file tools and another in Bash (2.1.358, 2026-12-30).
 - **A run's completion notice shows only the start of a large result, so read the rest from the
   task's output file or the journal.** The notice was cut with a truncation marker on results of
   80 to 180 KB, and at about 5 KB where it was measured against results up to 300 KB (observed

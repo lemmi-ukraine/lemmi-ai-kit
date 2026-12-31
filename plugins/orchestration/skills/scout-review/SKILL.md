@@ -7,9 +7,9 @@ description: >
   High-precision multi-agent code review modeled on DoorDash's production AI reviewer:
   a cheap lead scout flags suspicious areas without verifying, two strong deep reviewers
   investigate the top leads beyond the diff (callers, siblings, tests, deletions), and
-  every candidate finding must survive an adversarial disprove-it pass before it is
-  reported. Use when the user asks for a "scout review", a "doordash review", a thorough
-  high-signal review of a branch/PR/working diff, or wants to A/B reviewer model combos.
+  every candidate finding goes through an adversarial disprove-it pass: the report holds
+  what survives, and what stayed unsettled as a question. Use when the user asks for a
+  "scout review", a "doordash review", a thorough high-signal review of a branch/PR/working diff, or wants to A/B reviewer model combos.
   Do NOT use for a quick single-file glance or style pass — a plain inline review is
   cheaper and faster there.
 ---
@@ -107,17 +107,27 @@ model). Each investigates only its assigned leads, reading beyond the diff, and
 returns candidate findings with severity, exact `file:line`, a concrete failure
 scenario, and evidence snippets — or discards the lead with a stated reason.
 
+When another open change writes a stored state that this one writes too (a status, a flag, a session), add
+that state as a lead, whatever the scout said, and give its reviewer both diffs: what does each change leave
+there, and what does the other then find? They can share no line, and no diff shows it alone (seen: one
+change ended a session that another was built to take up again, the gravest finding of that review).
+
 ### 3. Disprove-it pass (strong model, parallel, fresh context)
 
 For every candidate finding, one fresh `Agent` call (reviewer model) whose sole job
 is to **refute** it: find the guard clause, the covering test, the caller that never
-passes that value. Uncertain → refuted. Only findings that survive are reportable.
+passes that value. The proof decides: `refuted` names it, `survives` says what was tried. A verifier who
+can show neither returns `unsettled` with what would settle it, and the finding becomes a question in the
+report.
 
 ### 4. Report (you, inline)
 
 - Lead with the outcome: N findings survived out of M candidates from K leads.
 - **Critical/High** findings first, each with `file:line`, the failure scenario, the
   evidence, and a suggested fix. Direct language — no "consider possibly maybe".
+- **Questions**: each `unsettled` finding in one line, with what would settle it; at most
+  five, the costly ones first (money, a person's data, access or lost work), and say how many you left
+  out. A question is no finding and no all-clear.
 - Medium/Low collapsed into a short appendix list; never more than **10 findings
   total** — drop the weakest, say you dropped them.
 - If nothing survived: say exactly that, plus what was checked. Do not pad.

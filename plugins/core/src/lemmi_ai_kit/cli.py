@@ -24,8 +24,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
   of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code
   span), a line of the clone's body deny list
-  (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
-  verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
+  (`info/pr-body-deny-list` in its git folder) or, with `--names-from DIR`, a file name of that
+  folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
   1 with `--strict`; 2 when it could not read the body, and when it could not read the list or
   git's folder unless `--strict` and a finding make it 1, `names: NOT CHECKED` printed either
   way; with no list it says names were not checked and exits 0, or 2 under `--strict` when there
@@ -103,7 +103,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
-  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
+  `git clone -c core.longpaths=true -- <url> <folder>` for each missing one whose values pass the
+  checks, and says
   whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
   the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the
   files a first commit would hold (on a later push with `--branch` it only counts them) and
@@ -165,6 +166,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   team's in `.ai/team-kit.toml`, or the person's in `~/.lemmi-ai-kit.toml`), what it changes,
   each line that does not count, and below them what other files decide, shown only. Writes
   nothing. Exit 0 printed, 1 a line does not count; see `settings.py`.
+- `hook-check` — whether Core's hooks work on this computer: it starts each registered one once,
+  in a throwaway project that switches it on, with a call that it has to answer. Writes nothing
+  outside that folder. Exit 0 each is confirmed, 1 one is unproven, 2 the registration cannot be
+  read; see `hook_check.py`.
 
 `lint` and `audit-skills` exist because a skill cannot address a *sibling* skill's
 script portably; see `checks.py` for why that made them subcommands instead. Both
@@ -201,7 +206,9 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    clone_facts,
     commit_keys,
+    hook_check,
     leak_check,
     link_text,
     plan_board,
@@ -606,6 +613,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "repository owner's, not every adopter's"
         ),
     )
+    lint_p.add_argument(
+        "--names-from",
+        metavar="DIR",
+        help=(
+            "with 'body', look for the file names in DIR too (each without its extension), "
+            "beside the clone's body deny list; nothing is written. Every file counts, so keep "
+            "only pages named after a person or customer there. A relative path resolves "
+            "against the project root. Exit 2 when DIR cannot be read or gives no name"
+        ),
+    )
 
     audit_p = sub.add_parser(
         "audit-skills",
@@ -885,6 +902,26 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     service_index_p.add_argument(
+        "--leave-out",
+        action="append",
+        default=[],
+        metavar="SERVICE/FOLDER",
+        help=(
+            "no longer report FOLDER of SERVICE, a folder that this machine cannot list, such as old "
+            "test output (repeatable); needs --because and --accepted-by, which the map keeps with "
+            "the day and each run prints. A folder that can be listed is refused here and read "
+            "wherever it can be"
+        ),
+    )
+    service_index_p.add_argument(
+        "--because", metavar="TEXT", help="why the --leave-out folders are left out"
+    )
+    service_index_p.add_argument(
+        "--accepted-by",
+        metavar="NAME",
+        help="the person who accepted that the --leave-out folders are left out",
+    )
+    service_index_p.add_argument(
         "--rules-draft",
         metavar="FILE",
         help=(
@@ -954,7 +991,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "then lists each service of the team map as present, present in a folder of another "
             "name, present with another remote, "
             "present without its files, present but not a repository, missing, refused or with no clone URL, and prints "
-            "git clone -- <url> <folder> for each missing service whose values pass the checks. "
+            "git clone -c core.longpaths=true -- <url> <folder> for each missing service whose "
+            "values pass the checks. "
             "preflight lists the files a first commit of the team project would hold (on a later "
             "push with --branch it only counts them) and refuses a file under a service folder (one "
             "the map names, or a repository at any depth that the .gitmodules git tracks does not "
@@ -1554,6 +1592,19 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    sub.add_parser(
+        "hook-check",
+        help="whether Core's hooks work on this computer",
+        description=(
+            "Starts each registered hook of this copy of Core once, in a throwaway project that "
+            "switches it on, with a call that it has to answer, and prints 'confirmed', or "
+            "'unproven' with the reason. That proves the scripts and their runner on this "
+            "computer, not that the agent client calls them. Writes nothing outside the "
+            "throwaway folder. Exit 0 each is confirmed, 1 one is unproven, 2 the "
+            "registration cannot be read."
+        ),
+    )
+
     return parser
 
 
@@ -2022,6 +2073,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         for flag, given in (
             ("--strict", args.strict),
             ("--no-attribution", args.no_attribution),
+            ("--names-from", args.names_from is not None),
         )
         if given
     ]
@@ -2157,10 +2209,15 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
         text = body_lint.read_body(path, shown)
     except body_lint.BodyUnreadable as error:
         raise _UsageError(checks.ascii_safe(str(error))) from None
+    names = body_lint.read_names(root)
+    folder = cast("str | None", args.names_from)
+    if folder is not None:
+        # An absolute DIR replaces `root` in this join.
+        names = body_lint.add_folder(names, root / folder)
     report = body_lint.build_report(
         text,
         shown,
-        body_lint.read_names(root),
+        names,
         strict=cast(bool, args.strict),
         attribution=cast(bool, args.no_attribution),
     )
@@ -3822,6 +3879,30 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
             "--rules-draft only measures, so it cannot be combined with --write or "
             "--in-agents-md; add its lines to .ai/team-rules.md, then run --write without it"
         )
+    leave_out = service_index.LeaveOut(
+        tuple(cast("list[str]", args.leave_out)),
+        cast("str | None", args.because) or "",
+        cast("str | None", args.accepted_by) or "",
+    )
+    if leave_out.names or leave_out.why or leave_out.who:
+        if args.in_agents_md:
+            raise _UsageError(
+                "--leave-out needs the map file, which --in-agents-md removes"
+            )
+        if not (leave_out.names and leave_out.why and leave_out.who):
+            raise _UsageError(
+                "--leave-out, --because and --accepted-by go together: name the folder, why it is "
+                "left out and who accepted that"
+            )
+        for option, text in (
+            ("--because", leave_out.why),
+            ("--accepted-by", leave_out.who),
+        ):
+            refusal = clone_facts.words_refusal(text)
+            if refusal is not None:
+                raise _UsageError(f"{option}: {refusal}")
+        if ":" in leave_out.who:
+            raise _UsageError("--accepted-by: a name without a colon")
     report = service_index.run(
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
@@ -3830,6 +3911,7 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         accept=tuple(cast("list[str]", args.accept)),
         add=tuple(cast("list[str]", args.add)),
         rules_draft=None if draft is None else Path(draft),
+        leave_out=leave_out,
     )
     for line in report.lines:
         print(line)
@@ -4246,6 +4328,14 @@ def _cmd_settings(args: argparse.Namespace) -> int:
     return code
 
 
+def _cmd_hook_check() -> int:
+    """Print which of the hooks beside this package answer; it writes in a throwaway folder only."""
+    lines, code = hook_check.report(Path(__file__).resolve().parents[2])
+    for line in lines:
+        _print_as_typed(line)
+    return code
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     # `parse_args` is exactly `parse_known_args` and then a refusal of anything left over;
@@ -4290,6 +4380,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_usage(args)
         if args.command == "settings":
             return _cmd_settings(args)
+        if args.command == "hook-check":
+            return _cmd_hook_check()
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
         _print_as_typed(f"error: {exc}")
         return 2

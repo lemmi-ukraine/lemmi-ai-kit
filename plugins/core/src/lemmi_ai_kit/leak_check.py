@@ -5,7 +5,8 @@
 password, a token or a secret in the query of an address, and an absolute home path. `places` gives
 each of these values but the paths, where `reasons` gives the first of a kind. `name_reasons`
 judges a name, such as a branch's, and `masked` takes each value out of a line before it is printed,
-`masked_name` out of the name of a file before it is put into a line.
+`masked_name` out of the name of a file before it is put into a line. `notes` is no refusal: it gives what a
+colleague cannot open, or what is a person's own, in a text that a team shares.
 `looked_for` says what all of this finds, and that it finds nothing else. Which contents a push sends
 is read in `team_project.py`, and which a commit holds in `commit_keys.py`; this module opens nothing
 and runs nothing.
@@ -154,6 +155,36 @@ HOLDS_A_QUERY = "holds a password, a token or a secret in the query of an addres
 HOLDS_A_PATH = "holds an absolute home path"
 # The one form of `secret_forms.py` whose way out is not that of the others.
 HOLDS_A_KEY_BLOCK = "holds a private key block"
+# What a text is not refused for, and what `notes` names in it.
+NAMES_A_LOCAL_FILE = "names a file in a folder of `.ai/` that stays on one computer"
+NAMES_A_HOME_FILE = "names a file below the home folder of one computer"
+NAMES_A_MAIL = "holds a mail address"
+# The folders of `.ai/` whose content is never committed. The same names as
+# `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
+LOCAL_ONLY_FOLDERS = (
+    "tmp",
+    "handoffs",
+    "retrospectives",
+    "usage",
+    "consolidation-gates",
+)
+# A file in one of them and not the folder alone, since a rule may well name the folder.
+_LOCAL_FILE_RE = re.compile(
+    rf"(?<![\w-])\.ai[\\/](?:{'|'.join(LOCAL_ONLY_FOLDERS)})[\\/](?!\.gitignore\b)\.?[\w-]",
+    re.IGNORECASE,
+)
+# Not `~/.gitconfig` and its like: what begins with a dot lies there on every computer.
+_HOME_FILE_RE = re.compile(r"(?<![\w.~/\\^-])~[\\/]\w")
+_MAIL_RE = re.compile(
+    r"(?:(?<=mailto:)|(?<![\w.+/:@-]))(?P<user>[\w.+-]+)@"
+    r"(?P<host>[a-z](?:[\w-]*\.)+[a-z]{2,})(?![\w@]|:\S)",
+    re.IGNORECASE,
+)
+# The hosts that documents use for an example, and those of addresses that nobody reads.
+_NOBODY_RE = re.compile(
+    r"(?:.*\.)?(?:example(?:\.(?:com|org|net))?|test|invalid|localhost|noreply\..*)",
+    re.IGNORECASE,
+)
 # What of these is not found, for the run to print beside `secret_forms.LIMITS`.
 _QUERIES = (
     "In a query a value passes that reads as a variable ($NAME, $NAME!24, :name, @Name), begins as a regular"
@@ -304,6 +335,28 @@ def reasons(data: bytes) -> dict[str, int]:
     return {reason: line for reason, line in found.items() if line}
 
 
+def _mails(text: str) -> Iterator[re.Match[str]]:
+    for match in _MAIL_RE.finditer(text):
+        nobody = match["user"].casefold() in ("git", "noreply", "no-reply")
+        if not nobody and not _NOBODY_RE.fullmatch(match["host"]):
+            yield match
+
+
+def notes(data: bytes) -> dict[str, int]:
+    """What a colleague cannot open, or what is a person's own, in the text `data`, each kind once and
+    with its first line. Nothing is refused for it: a person knows whether it is meant."""
+    found: dict[str, int] = {}
+    for line, text in _texts(data):
+        for note, matches in (
+            (NAMES_A_LOCAL_FILE, _LOCAL_FILE_RE.finditer(text)),
+            (NAMES_A_HOME_FILE, _HOME_FILE_RE.finditer(text)),
+            (NAMES_A_MAIL, _mails(text)),
+        ):
+            if note not in found and (match := next(matches, None)) is not None:
+                found[note] = line + text.count("\n", 0, match.start())
+    return found
+
+
 class Place(NamedTuple):
     """A value that a content is refused for: its line, the reason, and the number of the lines it takes
     (`secret_forms.Finding.lines`), which is the same for the same lines of another content."""
@@ -339,8 +392,8 @@ def _holds(form: str) -> str:
 
 
 def way_out(reason: str) -> str:
-    """What the refusal of a content for `reason` ends with. Nothing skips a finding, so it says
-    how a text can show the place of a value."""
+    """What the refusal of a content for `reason`, or a note, ends with. Nothing skips a finding, so it
+    says how a text can show the place of a value."""
     if reason == HOLDS_A_URL:
         return (
             "; write the URL without them, or <your token> in their place, which passes"
@@ -348,7 +401,13 @@ def way_out(reason: str) -> str:
     if reason == HOLDS_A_QUERY:
         return "; write <your token> in the place of the value, which passes"
     if reason == HOLDS_A_PATH:
-        return "; write it relative to the project, or with ~ in the place of the home folder"
+        return "; write it relative to the project, or say in words what lies there"
+    if reason in (NAMES_A_LOCAL_FILE, NAMES_A_HOME_FILE):
+        return (
+            "; no colleague can open it: say in words what it holds, or share the file"
+        )
+    if reason == NAMES_A_MAIL:
+        return "; a login or a role says as much, unless everybody may have the address"
     way = "; a placeholder is written <your token>, which passes"
     if reason == HOLDS_A_KEY_BLOCK:
         # A line of the block is found, so a placeholder for part of the block does not help.

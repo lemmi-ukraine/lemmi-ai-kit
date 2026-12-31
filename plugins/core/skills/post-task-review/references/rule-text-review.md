@@ -90,6 +90,8 @@ stands alone, and the report says so.
   write "not measured" and go on. The exception goes to that older line too, where the reader stands.
   After an insert, read the sentence that follows it. One that opens with "otherwise", "then", "in that
   case" or "it" now points at the insert, so write its condition out ("When the check fails, ...").
+  Read the line with the heading above it too: below a list of bans, a sentence that says what to do
+  reads as one more ban, and the rules file that the kit writes into projects once had such sentences there.
 
 ## Printed messages and lists
 

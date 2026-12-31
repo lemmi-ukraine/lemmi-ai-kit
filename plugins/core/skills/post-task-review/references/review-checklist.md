@@ -46,6 +46,7 @@ invisible to anyone working from it.
 - [ ] The change was held against those conventions on each of these points (a sample: a list of the project's own replaces it, or extends it where that list says so): how a file declares what it uses; where a new file goes and what it is called; which layer may call which; how an error reaches the caller; what a log line holds; how an outside service is called
 - [ ] Tests replace only what the project's testing rules let a test replace, and wait for a condition up to a limit, never for a fixed time; with no testing rule written, the tests beside the changed ones are the measure
 - [ ] A fault whose severity the project has set carries that severity; where that is lower than the kit's Blocker or Major, the report shows both
+- [ ] A hook that the change adds to the project: its command finds the script through the project folder that the host fills in, never by a relative path; it stands in the tracked settings file in the same commit, with a test; each way out that its refusal names was run once; and the project's own instructions were searched for the shape that it refuses, since a rule that asks for what a hook refuses stops every session
 
 ### Step 4: Self-Challenge
 - [ ] "What could go wrong here?"
@@ -56,7 +57,7 @@ invisible to anyone working from it.
 - [ ] "Is this the simplest solution that works?"
 
 ### Step 5: Fixes
-- [ ] All identified issues fixed or explicitly justified
+- [ ] Every identified issue ended or named as open, on the change's list ([open-faults.md](open-faults.md)). A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault
 - [ ] Each fix has clear reasoning documented
 
 ### Step 6: Linting
@@ -83,6 +84,7 @@ invisible to anyone working from it.
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable
 - [ ] The task changed a service that a team map lists (a `## Team map` heading is among the loaded instructions): its row compared with the change, and each value that differs shown with the offer to update it, or named in the report as left until the merge ("When a service changes" in `references/workspace-mode.md` of the kit-setup skill). No write of the map runs by itself
+- [ ] The task changed such a service and the team project has a task for the work: the pull request offered as a link in that task, with the words to say after the merge: "finish the <name> task"
 - [ ] The task made commits: each looked through for keys, private files and lines that point to them before a push takes it along, with the commands of [Commits that are made already](../../commit-message/SKILL.md#commits-that-are-made-already), because a commit made on a plain word never opened that page. A hit is named to the person, a key's value never
 - [ ] When the work closes a spec that has an overview: the overview's Changes after approval is complete, so every CH row has its Kind, its Agreed cell (`none needed` for a `detail`) and what was Updated, and the closing report lists the CH rows; a spec that was already under way has no overview and keeps its Deviations Log in `tasks.md` (`references/overview-and-changes.md` in the spec-driven-dev skill, "The close")
 - [ ] Results reported (updated / no change needed)
@@ -119,7 +121,8 @@ were modified). Checks 1 to 3 are in full-review.md and cover a feature removed 
 - [ ] `pushed` in the `close_state.py` line was taken only from a run in the checkout whose HEAD is the task's tip, with the branch named beside it, and the lesson count from where the lessons were written. In a clone of a local checkout `pushed` speaks of that checkout: `origin`'s address was read (masked, because an address can hold a token), and the server asked with `git ls-remote --heads <server URL> <branch>`
 - [ ] A task that changed several repositories (a team project and its services) printed one line over all of them, each repository its own group: `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --repo "<absolute team project folder>" --paths <its task paths> [--base <commit before the work>] --repo "<absolute service folder>" --paths <its task paths> [--base <commit before the work>] --finished [--running "<what still runs>"] [--scratch "<your scratch folder>"]`, `--finished` at the task's own close only, never at a stop before it. Each `--paths` takes plain file or folder names, no patterns, relative to the `--repo` before it, and none stands before the first `--repo` (exit 2). The line names each repository by its folder name, or by its path from the working folder where two share a name; no fetch runs, so each push note reads `(cached, not fetched)`; a repository git cannot read is `state unknown` and makes the line `no`; the lesson count is the store of the working folder's kit project
 - [ ] A `Reader:` line of the `--finished` close was acted on, also where a `Size:` line asked for this full review: the reader's verdict, or a person's waiver, stands in the report beside the line
-- [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it
+- [ ] The `Faults:` line of the `--finished` close was acted on: with `no list`, the list was drawn ([open-faults.md](open-faults.md)) and the command run again; each open row stands in the report, so does each row `no fault` with its proof, and so does the line `Read by:` with every commit that will be merged
+- [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it; after the lists the same reader read each commit that only its author had read
 - [ ] A coordinator ran this review as the last step of its per-task loop, after the commit; a review deferred to a phase's end is named in the progress note with the events it covers
 - [ ] A page the operator decides from got a claim check at the coordinator's close: for each claim a command that could show it false, one planted false claim, every number a peer sent recounted, and each count behind a recommendation made to cover everything the recommendation names. Eleven builds had passed their reviews while the page and its hand-off note held six errors, two of them Major
 - [ ] Finished artifact read end to end: the document, plan or report as it now stands, after the last edit (not its diff, not a checker's verdict); yes or no, with what was read

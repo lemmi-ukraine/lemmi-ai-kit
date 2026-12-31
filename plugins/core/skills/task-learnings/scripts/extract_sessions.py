@@ -1172,6 +1172,7 @@ GATE_DENIAL_ANCHORS = {
     "pipestatus-denial": "zsh has no PIPESTATUS",
     "login-denial": "Do not read a stored sign-in",
     "inline-denial": "Write the script to a file with your file tool",
+    "unfed-denial": "Nothing feeds this Python",
     "piped-denial": "Do not pipe this check into a filter",
 }
 # What else the host itself refused or stopped, each by the opening of the text it writes, read from
@@ -5790,6 +5791,7 @@ KIT_LINT_OPTIONS = {
     "--print-digest": True,
     "--strict": False,
     "--no-attribution": False,
+    "--names-from": True,
 }
 KIT_PYTHON_RE = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.I)
 # Python's options that take a value: these letters take the rest of their word or the next word.

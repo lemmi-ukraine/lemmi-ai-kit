@@ -236,6 +236,11 @@ zero.
   total.** A total that separates the groups can carry a pattern that fires at the same rate in
   both: that pattern is noise, and only its own counts show it. With no control group, say so: a
   pattern cannot then be told from noise.
+- **Picked options and typed words in one field are told apart by a kept list of the options, never by
+  how often a value occurs.** A report that took frequent values for options failed both ways: an option
+  that one person had picked was printed as a comment, and a scribble that two people had typed was
+  charted as an option. A value the list does not hold counts as typed and is shown, so that an option
+  nobody added to the list is seen there.
 - **An exclusion list kept by id goes stale.** Before the count, check each excluded id against its
   own records for the whole window, exclude one that changed its role by time range, and print how
   much of the total the list removes: one list, followed as written, dropped 45% of the output it

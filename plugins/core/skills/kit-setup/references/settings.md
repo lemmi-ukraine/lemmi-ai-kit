@@ -54,8 +54,8 @@ only files that never count, such as a changelog, a change of the file that is a
   matches nothing. The command says how many files each path matches. Files are counted in the repository of `--project`.
 - **`remind-lessons`, `remind-retrospective`.** Without them the file `.ai/drain-nudge-hook.json` decides, as before: off, or on with 25 lessons
   (or 7 days since the last consolidation) and 14 days. A number switches the line on and counts alone. Nobody sorts the lessons here: `"off"`
-  for both. The line about a waiting kit update comes only while at least one of the two is on. *Goes wrong:* `"off"` where lessons are written
-  and nobody sorts them.
+  for both. The lines about predictions without a verdict and about a waiting kit update come only while at least one of the two is on.
+  *Goes wrong:* `"off"` where lessons are written and nobody sorts them.
 - **`close-steps`.** For what your project does after certain files change: run a check of your own, restart a service. The command that closes a
   task prints the sentence. It runs nothing and cannot see whether it was done. *Goes wrong:* ten sentences for every change, and nobody reads them.
 - **A new setting:** first everybody updates the kit, then the line goes into the team's file. A kit that reads settings but not this one counts

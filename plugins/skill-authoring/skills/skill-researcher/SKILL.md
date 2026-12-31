@@ -10,8 +10,8 @@ description: >
   Deep domain and problem-solving researcher for skill creation. Investigates a topic
   using web sources, official documentation, codebase analysis, and existing knowledge
   to produce a comprehensive research brief. Covers established approaches, trade-offs,
-  anti-patterns, best practices, and depth calibration. Internal pipeline skill invoked
-  by the skill-creation-workflow.
+  anti-patterns, best practices, and depth calibration. Internal pipeline skill of the
+  skill-creation-workflow: load it before a skill's body is written.
 ---
 
 # Skill Researcher — Domain & Problem-Solving Research — [pack prerequisites](../../README.md)

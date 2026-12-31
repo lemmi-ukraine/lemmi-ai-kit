@@ -114,12 +114,15 @@ Worth knowing, none of it a vulnerability report:
    writes counts and names, never message text, to a file that git ignores.
    Where a team shares its usage, a later run shares them. The others do nothing
    until a project switches them on
-   ([what each hook does](plugins/core/README.md#hooks)). If
+   ([what each hook does](plugins/core/README.md#hooks)). Orchestration
+   registers one, in Claude Code only, before a helper or a workflow starts; it
+   does nothing until a project switches it on
+   ([the launch gate](plugins/orchestration/README.md#the-launch-gate)). If
    `uv` starts but cannot find or fetch Python 3.11 or newer, the hooks block
    every edit and shell call until it can, unless uv needs more than 10 seconds
    to give up: then the call goes through unchecked (on Windows without Git Bash
    it is blocked). The commands of the prompt hook,
-   the compaction hook and the session counter exit 0 whatever `uv` does, so a
+   the compaction hook, the session counter and the launch gate exit 0 whatever `uv` does, so a
    `uv` in that state blocks no prompt and costs a compaction only its card,
    switched on or off; a test runs the first two with a stand-in `uv` that exits
    2. Core also bundles the third-party FFF file-search binary, which your client

@@ -38,7 +38,8 @@ You have two modes:
 > agentskills.io/specification — re-fetch BOTH before editing budget numbers, field
 > semantics, or override rules here.
 >
-> The mechanical subset of Steps 2, 5, and parts of 8 is automated: run (read-only, fleet-wide)
+> The mechanical subset of Steps 2, 5, 6 and 8 is automated, and
+> [the checklist](references/review-checklist.md) marks its rows **audit**: run (read-only, fleet-wide)
 > `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}"`
 > (`KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack README says) and fold its findings in;
 > the tables below define the severities. Add `--fail-on major` to make it gate rather than report.
@@ -62,6 +63,8 @@ Read the complete `SKILL.md` and all supporting files in the skill directory.
 List all files found in the directory.
 
 ### Step 2: Structural Compliance
+
+Open [references/review-checklist.md](references/review-checklist.md) and answer its rows from here to Step 8.
 
 Check these hard requirements (any failure = Blocker):
 
@@ -97,7 +100,7 @@ Evaluate the description against the formula: `[WHAT] + [WHEN] + [keywords]`
 | WHAT | First sentence clearly states what the skill does | Agent Skills spec |
 | WHEN | Second sentence states when to use it | Agent Skills spec |
 | Keywords | Includes specific keywords that help agents identify relevant tasks | Agent Skills spec |
-| Trigger phrases | Includes 2+ specific phrases users would say (in quotes) | Project convention |
+| Trigger phrases | Where people ask for the skill: 2+ specific phrases they would say (in quotes). Where only the agent loads it (`user-invocable: false`): the act just before which it loads, and no invented phrases | Project convention |
 | Specificity | Not vague ("helps with projects" = FAIL) | Agent Skills spec |
 | Negative triggers | Clarifies what NOT to trigger on (for broad skills) | Best practice |
 | Name neutrality | The NAME carries no model/tool/vendor qualifier unless the skill cannot function without it — the name is routing metadata read BEFORE the body, so a qualifier silently scopes the skill to matching sessions (`fable-orchestrate`: zero invocations in 47 sessions while model-agnostic in content; renamed `orchestrate` → immediate re-registration) | Kit convention |
@@ -167,10 +170,10 @@ Check current setting against recommended setting. Mismatch = Major finding.
 |-------|------|
 | SKILL.md length | 500 lines or fewer by `wc -l` (the kit's skill audit fails 501) |
 | Reference files | Detailed tables/docs >50 lines should be in references/ |
-| Supporting files | Templates, scripts referenced from SKILL.md |
+| Supporting files | Each page, template and script is opened or run by the step of SKILL.md that needs it, not only linked |
 | Three-level structure | L1: frontmatter (always loaded), L2: SKILL.md (on invocation), L3: references (on demand) |
 | `context: fork` validity | If `context: fork` is set, SKILL.md must contain explicit task instructions, not just guidelines |
-| Compaction survival (workflow skills) | Skill bodies persist un-re-read; auto-compaction keeps only the first ~5k tokens per skill (25k combined, most-recent-first). A workflow skill must keep load-bearing rules early and externalize phase state to files (`.specs/`) |
+| Compaction survival (workflow skills) | Skill bodies persist un-re-read, and auto-compaction may keep only the beginning of each (figures: `skill-creator`'s `references/skill-patterns.md`, "SKILL.md Size Guidelines"). A workflow skill must keep load-bearing rules early and externalize phase state to files (`.specs/`) |
 
 ### Step 6: Instruction Quality
 
@@ -290,8 +293,8 @@ Check against existing project skills:
 10. **Cross-references must CONTAIN the rule** — for every "see X §Y" the skill makes, open the
     target and confirm the cited content is actually there; a resolving header is NOT verification
     (two review passes missed exactly this on 2026-06-27). Prefer anchoring references to
-    standing/always-in-force blocks and restating the rule inline so the pointer is navigation,
-    not load-bearing.
+    standing/always-in-force blocks. Restate inline only a rule of one clause; a copied list, such as
+    a gate's steps or a table, is a finding under item 5, because the copy goes stale.
 
 ### Step 9: Generate Report
 
@@ -351,7 +354,7 @@ Read the skill and classify it:
 
 ### Step 2: Map to Skill Taxonomy
 
-Classify the skill into one of these types:
+Open [references/skill-taxonomy.md](references/skill-taxonomy.md) and classify the skill into one of these types:
 
 | Type | Definition | Examples |
 |------|-----------|---------|
@@ -407,8 +410,3 @@ For the reviewed skill, recommend:
 ### Pipeline Overview Update
 {The line of AGENTS.md's Pipeline Overview that changes, as it will read with the new skill, in that overview's own form}
 ```
-
-## Additional Resources
-
-- For detailed review criteria, see [references/review-checklist.md](references/review-checklist.md)
-- For workflow taxonomy details, see [references/skill-taxonomy.md](references/skill-taxonomy.md)

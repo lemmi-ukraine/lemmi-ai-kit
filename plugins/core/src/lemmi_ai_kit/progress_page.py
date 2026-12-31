@@ -15,7 +15,9 @@ comparison is printed in place of the page. Four rules hold:
    exit 2.
 2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
    a file it was built from is another one in that commit, or is in none. With `--ref` it is built
-   from a commit alone, whatever is on disk. The same files, commit and day give the same bytes.
+   from a commit alone, whatever is on disk. The same files, commit and day give the same bytes, but
+   in a clone whose history is cut. An open task has the day from which it has its status
+   (`status_days`), as a fact: no colour, no order by age or by person.
 3. **A text from a file stays text.** Titles, waits, owners, names of services and of files, and every
    message are shown as code. Only a slug, which holds nothing but letters, digits and hyphens, is
    the text and the target of a link.
@@ -36,6 +38,7 @@ from pathlib import Path
 
 from lemmi_ai_kit import (
     spec_tables,
+    status_days,
     task_compare,
     task_files,
     task_header,
@@ -66,7 +69,10 @@ _LABELS: Mapping[Status, str] = {
     "done": "Done",
     "dropped": "Dropped",
 }
-_OPEN_COLUMNS = ("Task", "Title", "Services", "Owner", "Waits for", "Spec tasks closed")
+_OPEN_COLUMNS = (
+    *("Task", "Title", "Status since", "Services", "Owner"),
+    *("Waits for", "Spec tasks closed"),
+)
 _CLOSED_COLUMNS = (
     *("Task", "Title", "Status", "Closed"),
     *("Services", "Owner", "Spec tasks closed"),
@@ -90,6 +96,7 @@ class _Row:
     file: str
     task: TeamTask
     figure: str
+    since: str = ""  # the day of its status, for an open task (`status_days`)
 
 
 def _files(count: int) -> str:
@@ -143,6 +150,7 @@ def _cells(row: _Row) -> dict[str, str]:
         "Task": f"[{task.slug}]({TASKS}/{row.file})",
         "Title": code(task.title),
         "Status": _LABELS[task.status],
+        "Status since": row.since,
         "Closed": "" if task.closed is None else task.closed.isoformat(),
         "Services": codes(task.services) or "team project",
         "Owner": "" if task.owner is None else code(task.owner),
@@ -198,10 +206,10 @@ def _by_service(rows: Sequence[_Row], services: Iterable[str]) -> list[str]:
     return [*lines, f"{several} The total counts it once.", "", *sections]
 
 
-def _rows(files: Files, day: date) -> list[_Row]:
+def _rows(files: Files, day: date, since: Mapping[str, str]) -> list[_Row]:
     """The tasks that the page lists, by status, first service and slug; those of no service last."""
     listed = (
-        _Row(name, task, files.specs[task.slug].figure)
+        _Row(name, task, files.specs[task.slug].figure, since.get(name, ""))
         for name, task in files.tasks.items()
         if _is_listed(task, day)
     )
@@ -215,10 +223,12 @@ def _rows(files: Files, day: date) -> list[_Row]:
     return sorted(listed, key=order)
 
 
-def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
+def _render(
+    files: Files, commit: str, day: date, uncommitted: bool, since: Mapping[str, str]
+) -> str:
     count = Counter(task.status for task in files.tasks.values())
     all_open = sum(count[status] for status in task_header.OPEN_STATUSES)
-    rows = _rows(files, day)
+    rows = _rows(files, day, since)
     open_rows = [row for row in rows if row.task.closed is None]
     closed_rows = [row for row in rows if row.task.closed is not None]
     total = "1 task" if len(files.tasks) == 1 else f"{len(files.tasks)} tasks"
@@ -382,7 +392,13 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
             files = task_files.read_commit(folder, commit, listed)
             uncommitted = False
         said += _said(files, day)
-        page = _render(files, commit, day, uncommitted)
+        statuses = {
+            name: task.status
+            for name, task in files.tasks.items()
+            if task.closed is None
+        }
+        since = status_days.days(folder, commit, TASKS, statuses)
+        page = _render(files, commit, day, uncommitted, since)
         if write:
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:

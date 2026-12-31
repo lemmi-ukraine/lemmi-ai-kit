@@ -7029,8 +7029,10 @@ def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
     walks: dict[str, list[list[Path]]] = {}
     real = service_index._walk  # pyright: ignore[reportPrivateUsage]
 
-    def recorded(root: Path, inner: Sequence[Path] = ()) -> Walk:
-        walked = real(root, inner)
+    def recorded(
+        root: Path, inner: Sequence[Path] = (), left_out: Sequence[str] = ()
+    ) -> Walk:
+        walked = real(root, inner, left_out)
         walks.setdefault(root.name, []).append(list(walked.files))
         return walked
 
@@ -8189,16 +8191,17 @@ def test_the_new_fields_default_so_an_older_construction_and_an_unasked_index_wo
 ) -> None:
     """team-map-provenance#R1-04: a `Listed` built from `path`, `line` and `what` has no
     column and no name; `Surface(0, 0, 0)` has no `hashed` count (no digest taken); the stamp is
-    `RepositoryIndex`'s last field and reads `()` when no stamp was asked for, as
+    `RepositoryIndex`'s last field but the folders left out, and reads `()` when no stamp was asked for, as
     `index_workspace` and `index_repository` give by default. Asking stamps (the control)."""
     item = service_index.Listed(Path("x"), 1, "what")
     assert (item.column, item.name) == (None, None)
     assert service_index.Surface(0, 0, 0).hashed is None
     names = [field.name for field in dataclasses.fields(service_index.RepositoryIndex)]
-    assert names[-1] == "stamp", names
+    assert names[-2:] == ["stamp", "left_out"], names
     ws = copy_four_language(tmp_path)
     for index in service_index.index_workspace(ws):
         assert (index.stamp, index.surface.hashed) == ((), None), index.repository
+        assert index.left_out == ()
     repository = workspace.Repository("orders", ws / "orders")
     assert service_index.index_repository(ws, repository).stamp == ()
     asked = stamped(ws, "orders")
@@ -12188,7 +12191,13 @@ def test_two_clones_of_the_same_commits_write_the_same_map_file(
     CRLF endings (the positive precondition: the two `orders/openapi.yaml` differ in raw bytes).
     A write in each gives two byte-identical map files, provenance blocks included, though the
     paths and the line endings differ. The control: one version bumped in the second copy, its
-    next write gives another map file, so the comparison can tell two apart."""
+    next write gives another map file, so the comparison can tell two apart. The clones block is left out:
+    only the second copy has a remote, and so a shared branch whose longest path it can hold."""
+
+    def map_without_clones(ws: Path) -> bytes:
+        begin = f"<!-- lemmi-ai-kit:begin {workspace.CLONES} ".encode()
+        return map_of(ws).read_bytes().partition(begin)[0].rstrip()
+
     first = w2_before_its_write(tmp_path / "a")
     second = w2_before_its_write(tmp_path / "b", clones_of=first)
     document = Path("orders", "openapi.yaml")
@@ -12197,14 +12206,14 @@ def test_two_clones_of_the_same_commits_write_the_same_map_file(
     for ws in (first, second):
         run = si(capsys, ws, "--tracked-location", str(ws), "--write")
         assert run.code == 0, run.out
-    held = map_of(first).read_bytes()
+    held = map_without_clones(first)
     assert workspace.PROVENANCE.encode() in held and b"sha256:" in held
-    assert map_of(second).read_bytes() == held
+    assert map_without_clones(second) == held
     p_edit(second)
     # The control accepts orders, whose stamp the bump changes (team-project-collaboration
     # design C3).
     assert si(capsys, second, "--write", "--accept", "orders").code == 0
-    assert map_of(second).read_bytes() != held
+    assert map_without_clones(second) != held
 
 
 # team-map-provenance#NFR-06's starting budget: bytes per `file` record and per entry.
@@ -16173,7 +16182,8 @@ def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_l
     status = team_project_run(capsys, "status", root)
     assert status.code == 1, status.out
     assert ("orders: missing" in status.lines) is not lead_list, status.out
-    assert (f"git clone -- {address} orders" in status.lines) is not lead_list
+    clone = f"git clone -c core.longpaths=true -- {address} orders"
+    assert (clone in status.lines) is not lead_list
     assert f"team block: not current in {root / 'CLAUDE.md'}" in status.out, status.out
 
 

@@ -17,7 +17,8 @@ the landing order and the last version stamp; whoever holds the lock lands, see 
 `parallel-session-safety`). Asked one at a time during the run, each answer reopens work done under the
 opposite assumption (observed, 2026-11-03 to 2026-11-04: all five arrived as separate rulings mid-run,
 and the push policy and the queue owner were still open when the last batch of commits was ready to
-land).
+land). What this gate cannot settle is each part's premise: its first action is shown before it starts
+([execution-plan-template.md](execution-plan-template.md), section 3).
 
 ## 2. Keep open decisions to a budget
 

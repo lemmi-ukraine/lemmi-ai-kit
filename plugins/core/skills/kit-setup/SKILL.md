@@ -74,7 +74,9 @@ uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_k
 
 Use the project's uv/Python conventions. The explicit target prevents the core
 package directory from becoming the project being scaffolded. If uv is unavailable,
-report that prerequisite instead of inventing a separate installer.
+report that prerequisite instead of inventing a separate installer. Once on each computer,
+run the same line with `hook-check` in place of `scaffold "$(pwd)"`, and report each hook
+that it calls `unproven`, with the reason.
 
 Run it from the project root and read its report, which names each file under what
 happened to it. It is safe to re-run; add
@@ -212,7 +214,7 @@ printing a command, and update it when a pack is added.
 | delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 1.4.0 or newer |
 | creating or reviewing skills requested | `lemmi-ai-kit-skill-authoring` | Requires core 0.2.0 or newer |
 | analysing an outside repository, agent harness or article against the project requested | `lemmi-ai-kit-prior-art` | Requires core 1.4.0 or newer |
-| any other language | nothing further | see below — this is not a gap in the setup |
+| any other language | nothing further | no gap (see below); what a skill on this project's own architecture holds is in Step 3 of `skill-creator` (Skill Authoring pack) |
 
 **Never invent a pack name.** If the project's language has no pack, say so in
 those words: the core pack is language-agnostic by construction, so a missing

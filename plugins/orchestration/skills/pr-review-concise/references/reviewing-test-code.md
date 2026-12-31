@@ -4,8 +4,9 @@ Read this when a change adds or edits test code: unit, integration, API or end-t
 page objects, screen components, API clients, fixtures and data builders under them. It is
 language-neutral. Where the project's language test conventions or its own seam rules speak, they
 win; this file covers what they leave open. Each review skill keeps its own bar for what it does
-with a finding: `pr-review-concise` posts only what its step 3 admits, `scout-review` reports only
-what survives its disprove-it pass, and `branch-diff-review` records every verified finding.
+with a finding: `pr-review-concise` posts only what its step 3 admits, `scout-review` reports
+what survives its disprove-it pass, and what stayed unsettled as a question, and `branch-diff-review`
+records every verified finding.
 
 ## Test files get their own pass
 

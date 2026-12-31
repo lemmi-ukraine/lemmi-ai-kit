@@ -303,6 +303,28 @@ owed and no report is there, else "finished". Any `Reader:` line but a pass or a
 reason "the fresh reader's pass is missing" before every other reason. What a change does, which no
 name shows, outranks this list on the first page of `post-task-review`; the script cannot see it.
 
+THE LIST OF OPEN FAULTS AT A FINISHED TASK
+------------------------------------------
+`--finished`, with a spec or without, also reads the change's list of open faults,
+`.ai/tmp/faults/<slug>.md`, which lies where the reader's report would (above); the page
+`references/open-faults.md` says what goes on it. Its first line is `Searched: <the texts read>`;
+each line that begins with `- ` or `1. `, however far in, is one fault, and an optional line
+`Posted: <link>` says where others can read the list. A file with any other line in it, such as a
+table, a heading, a code block or the second line of a row, is no list: what the script cannot read
+is never "none open". One line stands below the reader's:
+
+    Faults: no list at <list>: <what to write, and by which page>
+    Faults: <n> open: <the first> (no `Posted:` line: only this computer has the list)
+    Faults: none open, <n> ended, <n> of them set aside as no fault
+
+A fault has ended when its row begins with `fixed <commit>`, `no fault: <proof>` or
+`left: "<the person's words>" (<YYYY-MM-DD>)`; every other row is open, whatever word it begins with.
+The script looks no commit up and weighs no proof. Below a list that is read stands its line
+`Read by: <each commit, with who read it>` as it is, or `Read by: not on the list: ...`, which is
+never a reason for `no`. The line `Faults:` changes the last one only where the
+`AGENTS.md` of a measured repository or of the kit project holds the line `Open faults: hold`, read as
+`Prompt folders:` is: then a missing list or an open fault is a reason for `no`.
+
 THE PROJECT'S SETTINGS AT A FINISHED TASK
 -----------------------------------------
 Without a spec, `--finished` also reads the settings of each measured repository's kit project
@@ -2535,11 +2557,16 @@ def report_groups(args: argparse.Namespace, groups: list[Group]) -> int:
     reader, missing_pass, finished = reader_state(
         size, report_file, shown_place(report_file, Path.cwd())
     )
-    if missing_pass is not None:  # it comes before the reasons given before it existed
-        reasons.insert(0, missing_pass)
+    listed_at = report_place(first, kit, slug, FAULTS) if size.checked else first
+    folders = [*(Path(folder) for folder, _ in groups), *([kit] if kit else [])]
+    faults, held = faults_state(
+        size, listed_at, shown_place(listed_at, Path.cwd()), folders
+    )
+    # they come before the reasons given before they existed
+    reasons[:0] = [reason for reason in (missing_pass, held) if reason is not None]
     if finished is not None:
         notes.insert(0, finished)
-    for line in [*size.lines, *reader, *project_step_lines(size)]:
+    for line in [*size.lines, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -2700,8 +2727,12 @@ def report(args: argparse.Namespace) -> int:
     reader, missing_pass, finished = reader_state(
         size, report_file, shown_place(report_file, root)
     )
-    if missing_pass is not None:  # it comes before the reasons given before it existed
-        reasons.insert(0, missing_pass)
+    listed_at = report_place(root, kit, args.slug, FAULTS) if size.checked else root
+    faults, held = faults_state(
+        size, listed_at, shown_place(listed_at, root), [root, *([kit] if kit else [])]
+    )
+    # they come before the reasons given before they existed
+    reasons[:0] = [reason for reason in (missing_pass, held) if reason is not None]
     notes = [
         *nested_notes,
         *unread,
@@ -2719,7 +2750,7 @@ def report(args: argparse.Namespace) -> int:
         )
     if finished is not None:
         notes.insert(0, finished)
-    for line in [*size.lines, *reader, *project_step_lines(size)]:
+    for line in [*size.lines, *reader, *faults, *project_step_lines(size)]:
         print(line)
     if reasons:
         print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
@@ -3423,16 +3454,18 @@ def refuse_bad_slug(finished: bool, slug: str) -> None:
         raise Unmeasured("the slug must match [a-z0-9][a-z0-9-]{0,50} in full")
 
 
-def report_place(folder: Path, kit: Path | None, slug: str) -> Path:
+def report_place(
+    folder: Path, kit: Path | None, slug: str, shelf: Sequence[str] = READERS
+) -> Path:
     """The reader's report: `.ai/tmp/readers/<slug>.md` in the main checkout of the repository
     `folder` is in, beside the start records; for one without its own `.ai/`, that of the kit
-    project."""
+    project. With another `shelf`, the task's file there."""
     import review_weight  # the neighbour in this folder, which Python searches first
 
     main = review_weight.main_worktree(folder) or folder
     if not (main / ".ai").is_dir() and kit is not None:
         main = review_weight.main_worktree(kit) or kit
-    return main.joinpath(*READERS, f"{slug}.md")
+    return main.joinpath(*shelf, f"{slug}.md")
 
 
 def shown_place(path: Path, root: Path) -> str:
@@ -3563,6 +3596,107 @@ def reader_state(
         )
         return [line], NO_PASS, "finished"
     return [f"Reader: no verdict in {shown}"], NO_PASS, "finished"
+
+
+FAULTS = (".ai", "tmp", "faults")
+SEARCHED = re.compile(r"Searched:(.*\S.*)")
+POSTED = re.compile(r"Posted:(.*\S.*)")
+READ_BY = re.compile(r"Read by:(.*\S.*)")
+LIST_HEADS = ("Searched:", "Read by:", "Posted:")
+FAULT_ROW = re.compile(r"\s*(?:[-*+]|\d+[.)])\s+(.*\S)")
+FIXED = re.compile(r"fixed `?[0-9a-f]{7,40}\b.*")
+NO_FAULT = re.compile(r"no fault:([^|]*).*")
+LEFT = re.compile(r'left: "([^"]*)" \((\d{4}-\d{2}-\d{2})\).*')
+HOLD_LINE = re.compile(
+    r"\s*(?:[-*+]\s+)?(\*\*|__)?Open faults:(?(1)\1)\s*hold\s*(?:[.,;(].*)?"
+)
+
+
+def ended(row: str) -> bool:
+    """Whether a row of the list begins with one of the three endings, none of them the page's form
+    left unfilled."""
+    if FIXED.fullmatch(row):
+        return True
+    left = LEFT.fullmatch(row)
+    if left is not None and not a_day(left[2]):
+        return False
+    said = left or NO_FAULT.fullmatch(row)
+    return said is not None and bool(said[1].strip()) and not UNFILLED.fullmatch(said[1])
+
+
+def faults_hold(folders: Sequence[Path]) -> bool:
+    """Whether the `AGENTS.md` of one of `folders` holds the line `Open faults: hold` outside a
+    fenced block. One that is there and cannot be read holds too: what it says is not known."""
+    import review_weight  # the neighbour in this folder, which Python searches first
+
+    for folder in folders:
+        try:
+            text = (folder / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            return True
+        lines = review_weight.unfenced_lines(text.splitlines())
+        if any(HOLD_LINE.fullmatch(line.replace("`", "")) for line in lines):
+            return True
+    return False
+
+
+def faults_state(
+    finish: Finished, listed_at: Path, shown: str, folders: Sequence[Path]
+) -> tuple[list[str], str | None]:
+    """The `Faults:` line of a finished task, below it the list's own line on who read each commit,
+    and the reason for `no` that the first brings where the project lets an open fault hold
+    (`faults_hold`)."""
+    if not finish.checked:
+        return [], None
+    try:
+        # a read of a pipe or a device can wait for ever
+        text = "" if is_no_file(listed_at) else listed_at.read_text("utf-8-sig", "replace")
+    except OSError:
+        text = ""
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    searched = SEARCHED.fullmatch(lines[0]) if lines else None
+    # what this reader does not know, such as a table, can hold a fault: it is never "none open"
+    known = all(
+        line.startswith(LIST_HEADS) or FAULT_ROW.fullmatch(line) for line in lines
+    )
+    if searched is None or UNFILLED.fullmatch(searched[1]) or not known:
+        line = (
+            f"Faults: no list at {shown}: its first line is `Searched: <the texts read for faults>`, "
+            "then `Read by: <each commit, with who read it>`, then one line `- ...` for each fault, "
+            "with no table, heading or other line (references/open-faults.md)"
+        )
+        return [line], "no list of open faults" if faults_hold(folders) else None
+    readers = [
+        one_line(line)
+        for line in lines
+        if (said := READ_BY.fullmatch(line)) and not UNFILLED.fullmatch(said[1])
+    ] or [
+        "Read by: not on the list: each commit that will be merged, with who read it "
+        "(references/open-faults.md)"
+    ]
+    rows = [row[1] for line in lines if (row := FAULT_ROW.fullmatch(line))]
+    still = [row for row in rows if not ended(row)]
+    if not still:
+        line = f"Faults: none open, {len(rows)} ended"
+        aside = sum(NO_FAULT.fullmatch(row) is not None for row in rows)
+        if aside:  # by the author's own word: the person sees that there are such rows
+            line += f", {aside} of them set aside as no fault"
+        return [line, *readers], None
+    # what the user meets; a row that begins with another word is shown whole: that word is wrong
+    first = still[0]
+    if first.startswith(("open ", "open|", "open:")):
+        first = first[4:].strip(" |:-").split("|")[0].strip() or first
+    line = f"Faults: {len(still)} open: {one_line(first)}"
+    if not any(
+        (posted := POSTED.fullmatch(line)) and not UNFILLED.fullmatch(posted[1])
+        for line in lines
+    ):
+        line += " (no `Posted:` line: only this computer has the list)"
+    many = "s" if len(still) > 1 else ""
+    held = f"{len(still)} open fault{many}" if faults_hold(folders) else None
+    return [line, *readers], held
 
 
 def stop_run(signum: int, frame: FrameType | None) -> None:

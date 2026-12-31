@@ -79,6 +79,7 @@ _OPENINGS: tuple[tuple[str, str], ...] = (
     ("zsh has no PIPESTATUS", "pipestatus"),
     ("Do not read a stored sign-in", "login"),
     ("Write the script to a file", "inline"),
+    ("Nothing feeds this Python", "unfed"),
     ("Do not pipe this check into a filter", "piped"),
 )
 
@@ -3011,7 +3012,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 44, "REFUSED": 11}, counts
+    assert counts == {"ALLOWED": 45, "REFUSED": 12}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -3621,6 +3622,7 @@ def test_the_openings_tell_the_families_apart(tmp_path: Path) -> None:
     for _name, tool, command, family, _limit in (
         _LOGIN_ROWS[0],
         _INLINE_ROWS[0],
+        _UNFED_ROWS[0],
         _PIPED_ROWS[0],
     ):
         texts[family] = _reason(_decide_in(tmp_path, tool, command))
@@ -4773,7 +4775,7 @@ def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:
         "make | tail; echo $?": ("<command> > <file> 2>&1; rc=$?", "set -o pipefail;"),
         "make | tail; echo $PIPESTATUS": (
             "${pipestatus[1]}",
-            "<command> > <file> 2>&1; rc=$?",
+            '<command> > <file> 2>&1; rc=$?; echo "exit $rc"',
         ),
     }
     for command, forms in remedies.items():
@@ -5436,6 +5438,137 @@ _INLINE_ROWS: list[Row] = [
     ),
 ]
 
+# `python -` reads its script from standard input. Beside each call that feeds it nothing stands one
+# that differs only in the feed.
+_UNFED_ROWS: list[Row] = [
+    ("nothing to read", "Bash", "python -", "unfed", ""),
+    (
+        "nothing to read, behind options and in a loop",
+        "Bash",
+        "for p in a b; do echo $p; python -X utf8 - 2>/dev/null; ls $p; done",
+        "unfed",
+        "",
+    ),
+    ("nothing to read, with arguments", "Bash", "python3 - a b | tee f", "unfed", ""),
+    ("nothing to read, through uv", "Bash", "uv run python -", "unfed", ""),
+    ("nothing to read, in a substitution", "Bash", 'echo "$(python -)"', "unfed", ""),
+    ("the null device", "Bash", "python - < /dev/null", "unfed", ""),
+    ("the null device of Windows", "Bash", "python - <NUL", "unfed", ""),
+    ("an empty heredoc", "Bash", "python - <<'EOF'\nEOF\nls", "unfed", ""),
+    ("an empty heredoc, indented", "Bash", "python - <<-EOF\n\n\tEOF", "unfed", ""),
+    ("an empty here-string", "Bash", "python - <<< ''", "unfed", ""),
+    (
+        "nothing to read, a loop fed from the null device",
+        "Bash",
+        "for p in a b; do python -; done < /dev/null",
+        "unfed",
+        "",
+    ),
+    ("PowerShell nothing to read", "PowerShell", "python -", "unfed", ""),
+    ("PowerShell nothing, assigned", "PowerShell", "$x = python -u -", "unfed", ""),
+    (
+        "PowerShell nothing, in a block",
+        "PowerShell",
+        "Get-ChildItem | ForEach-Object { python - $_ }",
+        "unfed",
+        "",
+    ),
+    # something feeds it
+    ("a file", "Bash", "python - < x.py", "allow", ""),
+    ("what a command writes", "Bash", "python - < <(cat x.py)", "allow", ""),
+    ("a pipe", "Bash", "cat x.py | python -", "allow", ""),
+    ("a pipe through a wrapper", "Bash", "cat x | sudo -u me python -", "allow", ""),
+    ("a here-string", "Bash", 'python - <<< "$script"', "allow", ""),
+    ("a heredoc", "Bash", "python - a <<EOF\nprint(1)\nEOF", "allow", ""),
+    ("a heredoc without its end", "Bash", "python - <<EOF\nprint(1)", "allow", ""),
+    ("a fed loop", "Bash", "for p in a; do python -; done < x.py", "allow", ""),
+    ("a fed group", "Bash", "{ python -; } <<EOF\nprint(1)\nEOF", "allow", ""),
+    ("fed parentheses", "Bash", "(python -) < x.py", "allow", ""),
+    ("a pipe into parentheses", "Bash", "cat x.py | (python -)", "allow", ""),
+    ("PowerShell a pipe", "PowerShell", "Get-Content x.py | python -", "allow", ""),
+    # a pipe out of a script block of PowerShell
+    *(
+        (
+            f"PowerShell a pipe out of {name}",
+            "PowerShell",
+            f"{left} | python -",
+            "allow",
+            "",
+        )
+        for name, left in (
+            ("ForEach-Object", "Get-ChildItem | ForEach-Object { $_.Name }"),
+            ("its short form", '1..3 | % { "print($_)" }'),
+            ("a block that is called", "& { 'print(1)'; 'print(2)' }"),
+            ("Where-Object", "Get-Content x | Where-Object { $_ -ne '' }"),
+            ("the short form of that", "Get-Content x | ? { $_ }"),
+        )
+    ),
+    # another place of the call feeds it, or can
+    (
+        "a function whose caller feeds it",
+        "Bash",
+        "run() { python - \"$@\"; }\nrun a <<'EOF'\nprint(1)\nEOF",
+        "allow",
+        "",
+    ),
+    (
+        "a function with its keyword, fed by a pipe",
+        "Bash",
+        'function py { uv run python - "$@"; }; cat x.py | py a',
+        "allow",
+        "",
+    ),
+    ("a copy of what goes by", "Bash", "cat x.py | tee >(python -) > f", "allow", ""),
+    ("a file that exec opens", "Bash", "exec < x.py; python -", "allow", ""),
+    ("a descriptor that exec opens", "Bash", "exec 3< x.py; python - <&3", "allow", ""),
+    ("exec opens a file to write", "Bash", "exec > f; python -", "unfed", ""),
+    ("exec opens the null device", "Bash", "exec < /dev/null; python -", "unfed", ""),
+    (
+        "a heredoc after a shift",
+        "Bash",
+        "((x = 1 << 2)); python - <<EOF\nprint(1)\nEOF",
+        "allow",
+        "",
+    ),
+    # another program's dash, and a text
+    ("another program's dash", "Bash", "cat - ; python x.py -", "allow", ""),
+    ("a module's dash", "Bash", "python -mjson.tool -", "allow", ""),
+    ("a text about a dash", "Bash", 'echo "python -"', "allow", ""),
+    # what is not seen, or refused for nothing
+    ("a prompt", "Bash", "python", "allow", "allowed:unfed-other-form"),
+    ("bash with a dash", "Bash", "bash - x.sh", "allow", "allowed:unfed-other-form"),
+    (
+        "nothing to read after a fed loop",
+        "Bash",
+        "for p in a; do cat; done < f; python -",
+        "allow",
+        "allowed:unfed-other-form",
+    ),
+    *(
+        (f"nothing to read, {name}", tool, command, "allow", "allowed:unfed-other-form")
+        for name, tool, command in (
+            ("behind another runner", "Bash", "uvx python -"),
+            ("through a pipe", "Bash", ": | python -"),
+            ("a heredoc with a comment", "Bash", "python - <<EOF\n# later\nEOF"),
+            ("PowerShell, through a pipe", "PowerShell", "$null | python -"),
+        )
+    ),
+    (
+        "another descriptor",
+        "Bash",
+        "python - <&3",
+        "unfed",
+        "refused:unfed-fed-from-afar",
+    ),
+    (
+        "a pipe into a group that begins with another command",
+        "Bash",
+        "cat x.py | { date; python -; }",
+        "unfed",
+        "refused:unfed-fed-from-afar",
+    ),
+]
+
 _PIPED_ROWS: list[Row] = [
     ("a check into tail", "Bash", "pytest -q | tail -5", "piped", ""),
     ("a check with its errors", "Bash", "pytest 2>&1 | grep -v ok", "piped", ""),
@@ -5565,7 +5698,7 @@ _PIPED_ROWS: list[Row] = [
     ),
 ]
 
-_COMMAND_ROWS: list[Row] = _LOGIN_ROWS + _INLINE_ROWS + _PIPED_ROWS
+_COMMAND_ROWS: list[Row] = _LOGIN_ROWS + _INLINE_ROWS + _UNFED_ROWS + _PIPED_ROWS
 
 
 @pytest.mark.parametrize("row", _COMMAND_ROWS, ids=[row[0] for row in _COMMAND_ROWS])
@@ -5581,7 +5714,11 @@ def test_each_of_the_three_options_is_off_until_its_own_key_is_on(
     """With `enabled` alone, with the three keys at their off values, and with the other two on, a
     refused row is no refusal of that option."""
     off: dict[str, Any] = {_LOGIN_KEY: False, _INLINE_KEY: False, _PIPED_KEY: []}
-    family_of = {_LOGIN_KEY: "login", _INLINE_KEY: "inline", _PIPED_KEY: "piped"}
+    families_of = {
+        _LOGIN_KEY: ("login",),
+        _INLINE_KEY: ("inline", "unfed"),
+        _PIPED_KEY: ("piped",),
+    }
     for key, value in off.items():
         for config in (
             _LAX_CONFIG,
@@ -5591,7 +5728,7 @@ def test_each_of_the_three_options_is_off_until_its_own_key_is_on(
             _write_config(tmp_path, json.dumps(config))
             for name, tool, command, want, _limit in _COMMAND_ROWS:
                 got = _family(_decide_in(tmp_path, tool, command))
-                assert got != family_of[key], (name, config)
+                assert got not in families_of[key], (name, config)
                 assert want != "allow" or got == "allow", (name, config)
 
 
@@ -5601,6 +5738,7 @@ def test_the_table_of_the_three_options_states_its_surface() -> None:
     for rows, family in (
         (_LOGIN_ROWS, "login"),
         (_INLINE_ROWS, "inline"),
+        (_UNFED_ROWS, "unfed"),
         (_PIPED_ROWS, "piped"),
     ):
         said = Counter((row[1], row[3]) for row in rows)
@@ -5636,6 +5774,7 @@ def test_the_listed_checks_are_a_list_of_commands(value: Any, tmp_path: Path) ->
     [
         ("gh auth token", ("signs in", "for this one task", "leave the step undone")),
         ("python -c \"f('x')\"", ("run it by its path", "file tool", "-File in place")),
+        ("python -", ("has run nothing", "run it by its path", "< <file>")),
         ("pytest | tail", ("> <file> 2>&1; rc=$?", "$LASTEXITCODE", "filter's result")),
     ],
 )
@@ -5647,6 +5786,27 @@ def test_a_denial_of_the_three_options_names_the_way_left(
     assert not [phrase for phrase in phrases if phrase not in reason], reason
 
 
+def test_a_printed_line_that_keeps_a_result_also_prints_it() -> None:
+    """`<command> > <file> 2>&1; rc=$?` sent as one call prints nothing and ends with 0, whatever the
+    command said. So each place that prints it goes on to print the result."""
+    texts = cast(dict[str, str], _hook()._TEXTS)
+    pages = {
+        **texts,
+        "header": _header(),
+        "README": _README.read_text(encoding="utf-8"),
+    }
+    kept = {
+        name: re.findall(r"; rc=\$\?(.{0,17})", " ".join(page.split()))
+        for name, page in pages.items()
+    }
+    assert {name for name, found in kept.items() if found} == {
+        *("status", "pipestatus", "piped", "header", "README")
+    }
+    for name, found in kept.items():
+        for after in found:
+            assert after.startswith(('; echo "exit $rc"', " and then print")), name
+
+
 def test_the_way_left_for_a_piped_check_passes(tmp_path: Path) -> None:
     _write_config(tmp_path, json.dumps(_COMMANDS_ON))
     for tool, command in (
@@ -5656,7 +5816,9 @@ def test_the_way_left_for_a_piped_check_passes(tmp_path: Path) -> None:
         assert _family(_decide_in(tmp_path, tool, command)) == "allow", command
 
 
-@pytest.mark.parametrize("row", [_LOGIN_ROWS[0], _INLINE_ROWS[0], _PIPED_ROWS[0]])
+@pytest.mark.parametrize(
+    "row", [_LOGIN_ROWS[0], _INLINE_ROWS[0], _UNFED_ROWS[0], _PIPED_ROWS[0]]
+)
 def test_each_of_the_three_options_refuses_in_a_process_of_its_own(
     row: Row, tmp_path: Path
 ) -> None:
@@ -5670,6 +5832,8 @@ _COMMAND_HOSTILE: list[tuple[str, str, str]] = [
     *((name, "Bash", command) for name, command in _MISREAD_HOSTILE),
     ("a long word before a slash", "Bash", "a" * 60_000 + "/ | tail"),
     ("options of an interpreter", "Bash", "python " + "-B " * 60_000 + "x.py"),
+    ("interpreters with nothing", "Bash", "python -; " * 10_000 + "}" * 20_000),
+    ("a blank heredoc", "Bash", "python - <<A\n" + " \n" * 60_000 + "A"),
     ("wrappers", "Bash", "env " * 40_000 + "ls"),
     ("filters", "Bash", "sort | " * 20_000 + "tail"),
     ("heredocs of one line", "Bash", "python <<A; " * 5_000 + "\n" + "x" * 60_000),

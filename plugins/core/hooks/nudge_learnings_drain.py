@@ -1,12 +1,13 @@
 """SessionStart nudge: say once, when a session opens, that the learnings store is due for a drain,
-that no retrospective has run for a while, or that the installed kit has an update waiting or was not
-checked for updates lately.
+that no retrospective has run for a while, that predictions wait for a verdict, or that the installed
+kit has an update waiting or was not checked for updates lately.
 
 It is OFF until a project turns it on, by its switch file or by a setting (below). When it is on it
-prints at most one line per arm, and it has three arms. The drain arm prints into the session
+prints at most one line per arm, and it has four arms. The drain arm prints into the session
 
-  intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-learning:learning-consolidator
-      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
+  The lessons store holds {N} entries, last drain {D} days ago, so its sorting run,
+      /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin
+      lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.
 
 and only when the store is due: it holds MORE than 25 entries, or it holds any and the last drain is
 7 or more days old. When a part of the store cannot be read it prints instead
@@ -15,12 +16,27 @@ and only when the store is due: it holds MORE than 25 entries, or it holds any a
 
 The retrospective arm prints one of
 
-  no retrospective in {D} days -> run /lemmi-ai-kit-learning:session-retrospective
-      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
-  no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
-      (missing? install the plugin lemmi-ai-kit-learning@lemmi)
+  The newest retrospective is {D} days old, so a new one,
+      /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin
+      lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.
+  No retrospective is recorded, so a first one, /lemmi-ai-kit-learning:session-retrospective, is due
+      (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the
+      first reply when a run is due.
 
-the first when the newest report is 14 days old or more, the second when there is none. The update
+the first when the newest report is 14 days old or more, the second when there is none. The verdict
+arm prints one of
+
+  {N} predictions are open and the newest verdict is {D} days old, so a run that gives verdicts, the
+      skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the plugin
+      lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.
+  {N} predictions are open, the oldest for {D} days, and no verdict is recorded, so a run that gives
+      verdicts, the skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the
+      plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is
+      due.
+
+once those days are more than 25. Each of these lines ends with the person's wish because the host
+shows them to the session alone: without it five of ten first replies named the run that was due, with
+it all ten (Claude Code 2.1.358, 2026-12-30). It states facts and gives no order. The update
 arm prints to the person, not into the session, one of
 
   kit update waiting: Core {A} is loaded, {B} is fetched -> run claude plugin update
@@ -34,8 +50,15 @@ arm prints to the person, not into the session, one of
 the first when the marketplace's copy of Core is another build than the one that runs ({A} runs,
 {B} was fetched), the second when the two are the same and the marketplace was last fetched 14 or
 more days ago. {S} is the scope of the install that runs. An arm that is not due prints nothing. The
-drain and retrospective lines, when both are due, are one `additionalContext`, the drain line first;
+lines for the session, when more than one is due, are one `additionalContext` in the order above;
 the update line is the `systemMessage` of the same JSON object. No arm due prints nothing at all.
+
+An arm that cannot read what it looks at says so in its place, as the drain arm does:
+
+  retrospective not dated: .ai/retrospectives cannot be read
+  verdicts not dated: .ai/improvement-hypotheses.md cannot be read
+  verdicts not dated: .ai/improvement-hypotheses.md holds no verdict with a date
+  kit updates not checked: {file} below Claude Code's plugins folder cannot be read
 
 Why. The buffer-pressure check in `task-learnings` and the cadence guard in `learning-consolidator`
 say the same thing, but only when those skills run, so a session that ends without either never shows
@@ -63,14 +86,13 @@ settings (the block `kit settings`, copied from `lemmi_ai_kit.settings`): `remin
 counts over the switch for its own arm: a number switches the arm on with that number, `"off"`
 switches it off, and not set leaves the arm to the switch. The number of `remind-lessons` replaces
 both of the drain arm's (more entries than it, and no age); that of `remind-retrospective` the
-retrospective arm's days. The update arm speaks when at least one of the two arms is on. A line of
+retrospective arm's days. The verdict and update arms speak when at least one of the two is on. A line of
 either file that does not count gives one more `systemMessage` line, before the update line:
 
   lemmi-ai-kit: a setting does not count: {first problem} (and {N} more). See
       /lemmi-ai-kit-core:kit-setup settings
 
-With no line of either file and none that does not count, the hook prints what it printed before
-the settings, byte for byte.
+With no line of either file and none that does not count, the switch alone decides.
 
 WHAT IT READS. The store, listed in the order every reader of it uses: the legacy buffer
 `.ai/learnings.md` when it is there, then every `*.md` file directly under `.ai/learnings/` except
@@ -102,8 +124,16 @@ checkout gives every file one. Any other name is ignored, a dated one too: a kit
 project sent, or the `{date}-kit-report.md` the skill writes beside a consumer's retrospective, is
 not this project's retrospective. A date after today counts as today. A folder that is missing,
 empty or without such a name means no retrospective is recorded. A folder
-that cannot be listed (the path is a file, for example) is a failure of this arm alone: it prints
-nothing, the drain arm is not affected, and the exit code stays 0.
+that cannot be listed (the path is a file, for example) is a failure of this arm alone: it names the
+folder, the other arms are not affected, and the exit code stays 0.
+
+The verdict arm reads `.ai/improvement-hypotheses.md`, entry by entry as it reads the changelog. An
+entry with the status `PENDING` is open, unless a line of it says `DORMANT until`, the mark for a
+prediction that waits for an event. An entry with another status is a verdict, and the date is the one
+its `- **Resolution (YYYY-MM-DD)` line holds; the newest wins, a date after today counts as today. With
+no verdict at all the oldest open entry's date heading counts. With verdicts and not one date among
+them no age is known, and the arm says that, never that a run is due. No ledger, or no open entry, and
+it says nothing.
 
 The update arm speaks only from an installed copy, whose path is
 `<plugins root>/cache/<marketplace>/<plugin>/<version>/hooks/<script>`: the plugins root and both
@@ -119,20 +149,23 @@ Two builds are compared for difference, never for order: a fetched build below t
 undo, waits too. The second line is not printed for a marketplace pinned to a `ref` or whose record
 says `autoUpdate: true`. Neither line is printed for a copy with no install row of its own (loaded
 from a checkout or from the clone, or updated already and waiting to be loaded), for a plugins root
-that `CLAUDE_CODE_PLUGIN_SEED_DIR` names, through a link too (read-only), or when any of the four
-files is missing, cannot be read, has another shape or is no regular file (a pipe would hold the
-session start until the hook's timeout). That is a failure of this arm alone, and its silence does
-not mean "up to date".
+that `CLAUDE_CODE_PLUGIN_SEED_DIR` names, through a link too (read-only), or when one of the four
+files is not there or holds no build that can be compared. One that is there and is no JSON object or
+no regular file (a pipe would hold the session start until the hook's timeout), or a record without a
+`source` and a time of the last fetch, is named in place of both lines. So silence does not mean
+"up to date".
 
-THE FOUR NUMBERS, 25 and 7 for the drain arm, 14 for the retrospective arm and 14 for the update arm.
+THE FIVE NUMBERS, 25 and 7 for the drain arm, 14 for the retrospective arm, 25 days for the verdict arm
+and 14 for the update arm.
 The first two are the ones `task-learnings` (the buffer-pressure check) and `learning-consolidator`
 (the cadence guard) state, the first 14 is the default window of `session-retrospective`, and the
-update arm takes the same window as a starting value, uncalibrated. A hook is one file that imports
+update arm takes the same window as a starting value, uncalibrated, as the verdict arm's 25 days are. A
+hook is one file that imports
 only the standard library, so this file holds its own copy, and a test reads the three skills and
 the README and fails when any of them disagrees: change a number in all of them together.
 
 WHAT IT DELIBERATELY DOES NOT DO. It reads no stash, branch or backup, and a project can set two of
-the four numbers only, through the settings above. It runs nothing: a line only names the command. The update arm opens no
+the five numbers only, through the settings above. It runs nothing: a line only names the command. The update arm opens no
 connection and keeps no state: it knows what the last fetch brought, not what the marketplace holds
 now, and it judges Core alone, because it reads no other pack's build. It prints no changelog. The
 registration covers the `startup`, `resume` and `clear` sources of a session start and leaves out
@@ -141,7 +174,7 @@ tried).
 
 NOT ESTABLISHED. The hooks reference says that a SessionStart hook's plain stdout and its
 `additionalContext` are added to Claude's context. In the part read, it does not say whether the
-operator sees them, so whether the drain and retrospective lines reach the operator depends on Claude
+operator sees them, so whether the lines for the session reach the operator depends on Claude
 relaying them. It calls `systemMessage`, which carries the update line and the warning above, a
 "Warning message shown to the user": in one live session of Claude Code 2.1.341 (2026-12-16) the
 screen showed it as `SessionStart:startup says: ...`, and no request to the model held it. Not tried:
@@ -150,11 +183,10 @@ SessionStart hooks, so every session start pays one launcher start whether or no
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
 warning about the switch file) or nothing. The nudge holds the session's lines in `additionalContext`
-and the person's lines in `systemMessage`. It exits 0 in every case. A payload it cannot use, or a
-bug in the scan, is silence: a hook that crashes must not get in the way of a session. A store it
-cannot read is the not-counted line, never silence and never a count. A failure in the retrospective
-arm costs that arm alone, and the drain arm's line is still printed; so does a failure in the
-update arm, which leaves both other lines as they are.
+and the person's lines in `systemMessage`. It exits 0 in every case: a hook that crashes must not get
+in the way of a session. A payload it cannot use is silence, and a bug in it is one message a session
+(`own_error`). A store it cannot read is the not-counted line, never silence and never a count. A
+failure in one of the other arms costs that arm alone, and the other lines are printed as they are.
 """
 
 import json
@@ -177,6 +209,7 @@ STORE_SUFFIX = ".md"
 STORE_README = "README.md"
 CHANGELOG_PARTS = (".ai", "ai-changelog.md")
 RETROSPECTIVES_PARTS = (".ai", "retrospectives")
+PREDICTIONS_PARTS = (".ai", "improvement-hypotheses.md")
 
 # The numbers `task-learnings`, `learning-consolidator` and `session-retrospective` state; a test
 # fails when this file and they disagree.
@@ -184,11 +217,22 @@ PRESSURE_ABOVE = 25  # the buffer holds MORE than this many entries
 DUE_AFTER_DAYS = 7  # the last drain is at least this many days old
 RETROSPECTIVE_AFTER_DAYS = 14  # the newest report is at least this many days old
 UPDATE_CHECK_AFTER_DAYS = 14  # the last fetch is at least this many days old
+VERDICT_AFTER_DAYS = 25  # the newest verdict is MORE than this many days old
 
-# Both skills are in a plugin of their own, which a person may not have.
+# The three skills are in a plugin of their own, which a person may not have.
 CURE = "(missing? install the plugin lemmi-ai-kit-learning@lemmi)"
-ROUTE = f"run /lemmi-ai-kit-learning:learning-consolidator {CURE}"
-RETROSPECTIVE_ROUTE = f"run /lemmi-ai-kit-learning:session-retrospective {CURE}"
+# The host shows these lines to the session alone, and this sentence is what has it pass them on.
+WISH = "The person wants to hear in the first reply when a run is due."
+ROUTE = f"/lemmi-ai-kit-learning:learning-consolidator, is due {CURE}. {WISH}"
+RETROSPECTIVE_ROUTE = (
+    f"/lemmi-ai-kit-learning:session-retrospective, is due {CURE}. {WISH}"
+)
+# No slash: a person cannot type this skill's name, but can ask for it.
+VERDICT_ROUTE = (
+    f"the skill lemmi-ai-kit-learning:hypothesis-validator, is due {CURE}. {WISH}"
+)
+OPEN_STATUS = "PENDING"
+WAITS_FOR_AN_EVENT = "DORMANT until"
 DRAIN_ENTRY_TYPE = "CONSOLIDATION"
 DRAINED_FIELD = "Drained"
 
@@ -208,6 +252,9 @@ DATE_HEADING_RE = re.compile(r"^## (\d{4})-(\d{2})-(\d{2})\s*$")
 TYPE_TAG_RE = re.compile(r"^([A-Z][A-Z-]+):")
 FIELD_RE = re.compile(r"^- \*\*(.+?):?\*\*:?\s*(.*)$")
 DRAINED_COUNT_RE = re.compile(r"^\d+(?:\s|$)")
+
+# The line that `hypothesis-validator` writes under a verdict's status.
+RESOLUTION_RE = re.compile(r"^- \*\*Resolution \((\d{4}-\d{2}-\d{2})\)")
 
 
 # ----------------------------------------------------------------------------------- the switch
@@ -384,13 +431,8 @@ def _counts_as_drain(title: str, body: list[str]) -> bool:
     tag = TYPE_TAG_RE.match(title)
     if tag is None or tag.group(1) != DRAIN_ENTRY_TYPE:
         return False
-    value = None
-    for line in body:
-        match = FIELD_RE.match(line.strip())
-        if match is not None and match.group(1).rstrip(":") == DRAINED_FIELD:
-            value = match.group(2)
-            break
-    if value is None or DRAINED_COUNT_RE.match(value.strip()) is None:
+    value = _field(body, DRAINED_FIELD)
+    if value is None or DRAINED_COUNT_RE.match(value) is None:
         return True
     try:
         return int(value.split()[0]) > 0
@@ -429,7 +471,7 @@ def newest_report(project_dir: str) -> date | None:
 
     The date is the one a `YYYY-MM-DD-retrospective.md` name holds, never the modification time. A
     folder that is not there, or that holds no such name, is no report. A folder that cannot be listed raises: that is
-    a failure of the arm, which its caller turns into silence, and is not the same as no report.
+    a failure of the arm, which its caller names, and is not the same as no report.
     """
     try:
         names = os.listdir(os.path.join(project_dir, *RETROSPECTIVES_PARTS))
@@ -438,6 +480,57 @@ def newest_report(project_dir: str) -> date | None:
     return max(
         (day for day in map(_report_day, names) if day is not None), default=None
     )
+
+
+# ------------------------------------------------------------------------------ the predictions
+
+
+class Predictions(NamedTuple):
+    """The open entries of the ledger, and what dates the last verdict."""
+
+    open: int
+    newest_verdict: date | None
+    oldest_open: date | None
+    undated: bool  # verdicts, and not one of them with a date
+
+
+def _field(body: list[str], name: str) -> str | None:
+    """The value of an entry's first `- **<name>:** <value>` line."""
+    for line in body:
+        match = FIELD_RE.match(line.strip())
+        if match is not None and match.group(1).rstrip(":") == name:
+            return match.group(2).strip()
+    return None
+
+
+def read_predictions(text: str) -> Predictions:
+    waiting: list[date | None] = []
+    verdicts: list[date | None] = []
+    for day, _title, body in _entries(text):
+        status = _field(body, "Status")
+        if status == OPEN_STATUS:
+            if not any(WAITS_FOR_AN_EVENT in line for line in body):
+                waiting.append(day)
+        elif status is not None:
+            verdicts.append(_resolution_day(body))
+    dated = [day for day in verdicts if day is not None]
+    return Predictions(
+        open=len(waiting),
+        newest_verdict=max(dated, default=None),
+        oldest_open=min((day for day in waiting if day is not None), default=None),
+        undated=bool(verdicts) and not dated,
+    )
+
+
+def _resolution_day(body: list[str]) -> date | None:
+    for line in body:
+        match = RESOLUTION_RE.match(line)
+        if match is not None:
+            try:
+                return date.fromisoformat(match.group(1))
+            except ValueError:  # a month 13
+                return None
+    return None
 
 
 # -------------------------------------------------------------------------------- the kit's build
@@ -449,14 +542,25 @@ MANIFEST_PARTS = (".claude-plugin", "plugin.json")
 SCOPES = ("user", "project", "local", "managed")
 
 
+class NotRead(Exception):
+    """A file of Claude Code's that is there and cannot be read as it writes it; the text names it."""
+
+
 def _json_object(*parts: str) -> dict[str, Any]:
+    """The JSON object in the file `parts` name, the first a folder. No file there is no record, a
+    `FileNotFoundError`; a file that cannot be read as an object is a `NotRead`."""
     path = os.path.join(*parts)
-    if not os.path.isfile(path):  # a pipe or a device would never end
-        raise ValueError("not a regular file")
-    with open(path, "rb") as handle:
-        data = json.loads(handle.read().decode("utf-8-sig"))
-    if not isinstance(data, dict):
-        raise ValueError("not a JSON object")
+    if not os.path.lexists(path):
+        raise FileNotFoundError(path)
+    try:
+        if not os.path.isfile(path):  # a pipe or a device would never end
+            raise ValueError("not a regular file")
+        with open(path, "rb") as handle:
+            data = json.loads(handle.read().decode("utf-8-sig"))
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except (OSError, ValueError, RecursionError) as error:
+        raise NotRead("/".join(parts[1:])) from error
     return cast(dict[str, Any], data)
 
 
@@ -487,8 +591,9 @@ def _loaded_scope(root: str, plugin_id: str, copy: str, project: str) -> str:
 def update_line(
     script: str, project: str, environ: Mapping[str, str], today: date
 ) -> str | None:
-    """The one line on the installed kit, or None: nothing waits, or nothing can be said. Raises when
-    a file it needs cannot be read, which its caller turns into silence."""
+    """The one line on the installed kit, or None: nothing waits, or nothing can be said. Raises
+    `NotRead` for a file that is there and cannot be read, which its caller names, and any other error
+    where there is nothing to compare, which its caller turns into silence."""
     folders = os.path.abspath(script).split(os.sep)
     # An installed copy is <plugins root>/cache/<marketplace>/<plugin>/<version>/hooks/<script>. Any
     # other place has no install row below, so nothing is said there.
@@ -502,10 +607,23 @@ def update_line(
     fetched = _build(root, "marketplaces", marketplace, "plugins", "core")
     scope = _loaded_scope(root, f"{plugin}@{marketplace}", copy, project)
     # The fourth file is read before either line is chosen: a line is printed only when all four
-    # files read as Claude Code writes them, so a broken record silences a waiting update too.
-    record = _json_object(root, "known_marketplaces.json")[marketplace]
-    pinned_or_automatic = record.get("autoUpdate") is True or "ref" in record["source"]
-    checked = datetime.fromisoformat(record["lastUpdated"]).astimezone().date()
+    # files read as Claude Code writes them, so a broken record stands in for a waiting update too.
+    marketplaces = "known_marketplaces.json"
+    record = _json_object(root, marketplaces)[marketplace]
+    try:
+        pinned_or_automatic = (
+            record.get("autoUpdate") is True or "ref" in record["source"]
+        )
+        checked = datetime.fromisoformat(record["lastUpdated"]).astimezone().date()
+    except (
+        AttributeError,
+        KeyError,
+        OSError,
+        OverflowError,
+        TypeError,
+        ValueError,
+    ) as error:
+        raise NotRead(marketplaces) from error
     update = (
         f"claude plugin update {plugin}@{marketplace} --scope {scope} and every other "
         f"@{marketplace} plugin that claude plugin list shows, each at its own scope, "
@@ -542,7 +660,7 @@ def nudge_line(
     if entries <= above and not stale:
         return None
     since = "no drain recorded" if age is None else f"last drain {age} days ago"
-    return f"intake at {entries} entries, {since} -> {ROUTE}"
+    return f"The lessons store holds {entries} entries, {since}, so its sorting run, {ROUTE}"
 
 
 def _printable(text: str) -> str:
@@ -562,11 +680,31 @@ def retrospective_line(
     """The one line to print, or None when the newest report is younger than `after_days` (the
     setting `remind-retrospective` gives its own)."""
     if newest is None:
-        return f"no retrospective recorded -> {RETROSPECTIVE_ROUTE}"
+        return f"No retrospective is recorded, so a first one, {RETROSPECTIVE_ROUTE}"
     age = max(0, (today - newest).days)
     if age < after_days:
         return None
-    return f"no retrospective in {age} days -> {RETROSPECTIVE_ROUTE}"
+    return f"The newest retrospective is {age} days old, so a new one, {RETROSPECTIVE_ROUTE}"
+
+
+def verdict_line(
+    waiting: int, newest: date | None, oldest_open: date | None, today: date
+) -> str | None:
+    """The one line to print, or None when no prediction is open, or the newest verdict, with none the
+    oldest open prediction, is no more than `VERDICT_AFTER_DAYS` days old."""
+    since = newest or oldest_open
+    if not waiting or since is None or (today - since).days <= VERDICT_AFTER_DAYS:
+        return None
+    age = (today - since).days
+    if newest is None:
+        return (
+            f"{waiting} predictions are open, the oldest for {age} days, and no verdict is "
+            f"recorded, so a run that gives verdicts, {VERDICT_ROUTE}"
+        )
+    return (
+        f"{waiting} predictions are open and the newest verdict is {age} days old, so a run that "
+        f"gives verdicts, {VERDICT_ROUTE}"
+    )
 
 
 def _warning(problems: list[str]) -> str:
@@ -593,18 +731,40 @@ def _drain_arm(project: str, today: date, above: int | None = None) -> str | Non
 def _retrospective_arm(
     project: str, today: date, after_days: int = RETROSPECTIVE_AFTER_DAYS
 ) -> str | None:
-    """The retrospective arm's line. Any failure here is silence for this arm and for no other."""
+    """The retrospective arm's line. A failure here costs no other arm, and it is named: silence
+    would read as a report that is recent."""
     try:
         return retrospective_line(newest_report(project), today, after_days)
     except Exception:  # fail open: a folder that cannot be listed, or a bug in this arm
+        return (
+            f"retrospective not dated: {'/'.join(RETROSPECTIVES_PARTS)} cannot be read"
+        )
+
+
+def _verdict_arm(project: str, today: date) -> str | None:
+    """The verdict arm's line, a failure named as in the retrospective arm."""
+    path = os.path.join(project, *PREDICTIONS_PARTS)
+    if not os.path.lexists(path):
         return None
+    not_dated = f"verdicts not dated: {'/'.join(PREDICTIONS_PARTS)}"
+    try:
+        found = read_predictions(_decode(path))
+        if found.open and found.undated:
+            return f"{not_dated} holds no verdict with a date"
+        return verdict_line(found.open, found.newest_verdict, found.oldest_open, today)
+    except Exception:  # fail open: a file that cannot be read, or a bug in this arm
+        return f"{not_dated} cannot be read"
 
 
 def _update_arm(project: str, environ: Mapping[str, str], today: date) -> str | None:
-    """The update arm's line. Any failure here is silence for this arm and for no other."""
+    """The update arm's line. A failure here costs no other arm. A file that is there and cannot be
+    read is named; where there is nothing to compare, it is silence."""
     try:
         return update_line(__file__, project, environ, today)
-    except Exception:  # fail open: what cannot be measured is not reported
+    except NotRead as error:
+        named = f"{_printable(str(error))} below Claude Code's plugins folder"
+        return f"kit updates not checked: {named} cannot be read"
+    except Exception:  # fail open: a copy that is not installed, or no build to compare
         return None
 
 
@@ -1445,7 +1605,9 @@ def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) ->
     drain = _drain_arm(kit, day, lessons) if drain_on else None
     after = RETROSPECTIVE_AFTER_DAYS if retrospective is None else retrospective
     retro = _retrospective_arm(kit, day, after) if retrospective_on else None
-    lines = [line for line in (drain, retro) if line is not None]
+    # Without a switch or a setting of its own, as the update arm.
+    verdicts = _verdict_arm(kit, day) if drain_on or retrospective_on else None
+    lines = [line for line in (drain, retro, verdicts) if line is not None]
     reply: dict[str, Any] = {}
     if lines:
         reply["hookSpecificOutput"] = {
@@ -1462,13 +1624,49 @@ def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) ->
     return json.dumps(reply) if reply else ""
 
 
-def main() -> None:
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
     try:
-        out = decide(sys.stdin.buffer.read(), os.environ)
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
+def main() -> None:
+    raw = b""
+    try:
+        raw = sys.stdin.buffer.read()
+        out = decide(raw, os.environ)
+    except Exception as error:
+        # Fail open: a bug here must never get in the way of a session.
+        out = own_error(raw, error)
+    try:
         if out:
             sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
             sys.stdout.flush()
-    except Exception:  # fail open: a bug here must never get in the way of a session
+    except OSError:  # nobody reads the reply
         return
 
 

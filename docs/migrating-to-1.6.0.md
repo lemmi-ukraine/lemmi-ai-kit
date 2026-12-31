@@ -81,6 +81,9 @@ for the ten steps in the report.
 - The closing command at a task's close takes `--finished`. It prints `Reader: owed (…)` where a fresh
   reader is owed, and the last line says `no` until the reader's report passes or a person waives it.
   A pull request review by somebody else counts once it is written.
+- The same command prints `Faults: …`: whether the change has a list of the faults that somebody wrote down
+  and nobody ended, and what stands open on it. It never makes the last line `no`, unless your `AGENTS.md`
+  holds the line `Open faults: hold`.
 - A small fix also corrects the tests, test cases and test plans it makes untrue. A project that keeps
   written cases outside `.specs/` says where, in one sentence of its `AGENTS.md`.
 - **The session retrospective and the lesson consolidation are a pack of their own.** On Codex and on Claude Code before 2.1.331

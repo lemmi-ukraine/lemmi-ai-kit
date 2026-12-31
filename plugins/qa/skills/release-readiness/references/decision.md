@@ -239,6 +239,8 @@ posted. Once structure mode exits 0, send one message:
    record.
 7. That nothing is exported until the gate passes, the skill posts nothing, and the decision block
    is the approver's.
+8. Last, how many entries wait, and that they can be decided in the file or here, three at a time, as
+   requirements-review's stop says.
 
 Then wait. Evidence the person brings (a run on the candidate, a record of a waiver) is read like
 any other: a row added or updated, structure mode run again, the change under Corrections, and the

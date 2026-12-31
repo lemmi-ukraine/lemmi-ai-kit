@@ -50,11 +50,11 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
-| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
-| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, a `python -` with nothing to read, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, a line if predictions wait too long for a verdict, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or fails or a line of the settings does not count. |
+| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step. It prints nothing when no note lists the session. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing or fails. |
 | `record_session_usage` | Nothing: in Claude Code, when a session opens, it counts in the background the earlier sessions of the project and of its git worktrees that no record holds yet, in the project's usage ledger. | On in every project that holds `.ai/`; off with `collect = false` in `.ai/kit-usage.toml`. |
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
@@ -119,6 +119,35 @@ Hosts share no common form for hooks: their events, tool names and payloads diff
 nobody has run on a host promises a protection nobody has seen there. A recorded run on Codex
 reopens this.
 
+### After an update of the host
+
+The table above holds what was seen on one computer. Go through this list once on each of yours, and
+again after Claude Code, `uv` or this plugin was updated.
+
+1. **Do the scripts and their runner work here?** Run this, or have a session run it. In place of
+   `${CLAUDE_PLUGIN_ROOT}` goes the folder of the installed Core plugin, the one that holds `hooks/`
+   and `src/`:
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit hook-check
+   ```
+
+   It starts each hook once in a throwaway project and prints a line for it, such as
+   ``confirmed gate_shell_prefix.py: refused a planted `cd` ``, or `unproven` with the reason. When
+   that is a runner too old, update `uv`; when a script is missing or failed, update or reinstall the
+   plugin and start a new session; when no answer came in time, run it once more, because a first
+   start can wait for a Python. If no `uv` is found the command does not start, and no hook does.
+2. **Does the client call them?** That shows only in a new session, in what a hook leaves behind:
+
+   | Hook | What to do | What it looks like |
+   |---|---|---|
+   | `gate_learnings_drain`, always on | on a day without an approved consolidation plan, which lets the call through, ask the session to run `rm .ai/learnings/no-such-lesson.md`, a file that is not there | the call comes back refused, with the guard's text; `No such file or directory` means that the guard was not called |
+   | a hook that prints a line and that you switched on | let its moment come: open a session, send a prompt, save a memory note, compact | the session's transcript, below `~/.claude/projects/`, holds the line in a record of type `hook_additional_context` |
+   | `record_session_usage` | open a session ten minutes or more after another one ended | `.ai/usage/ledger.jsonl` holds a line with the ended session's id |
+3. **Confirmed in 1 and nothing in 2?** Then the client does not call the hook. `/hooks` shows what it
+   has loaded. Look for `"disableAllHooks": true` in the settings, for a plugin that is switched off,
+   and for a session that was open before the update.
+
 ### The shell-prefix hook
 
 A prefix in front of a command defeats the permission rules that match on the bare command, and the
@@ -141,13 +170,13 @@ optional:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
+| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing or fails (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
 | `deny_relative_cd` | Also refuse a relative target for `cd`, `pushd` and `chdir`. `cd .` stays allowed. | `false` |
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
 | `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
 | `deny_stored_login` | Also refuse a command that puts a stored sign-in out (see [Three options on commands](#three-options-on-commands)). | `false` |
-| `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern. | `false` |
+| `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern, and `python -` with nothing to read. | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
 | `deny_piped_check` | A list of the project's build, test and publish commands, such as `["uv run pytest"]`: also refuse one of them piped into a filter. | none |
 
@@ -189,10 +218,10 @@ spelling to use instead:
   Write `"${ref}:tests/x"`;
 - in every shell, `$?` read straight after a pipeline whose last command only passes text on (`tail`,
   `head`, `cat`, `cut`, `sed`, `tr`, `sort`, `uniq`, `tee`, `wc`). It is the result of that last
-  command, so a failed command before the pipe reads as 0. Write `<command> > <file> 2>&1; rc=$?`, or
-  begin with `set -o pipefail;`. After `head` or `sed 1q` a 141 then means only that the pipe was closed
-  early, and the form with the file gives the true result. A pipeline of only such commands and ones
-  that print, such as `echo x | tee f`, passes;
+  command, so a failed command before the pipe reads as 0. Write
+  `<command> > <file> 2>&1; rc=$?; echo "exit $rc"`, or begin with `set -o pipefail;`. After `head` or
+  `sed 1q` a 141 then means only that the pipe was closed early, and the form with the file gives the true
+  result. A pipeline of only such commands and ones that print, such as `echo x | tee f`, passes;
 - in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
 
 A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
@@ -224,12 +253,14 @@ argument, a commit message, a comment, a heredoc that no interpreter reads.
 - **An inline script.** Refused: `python -c`, `node -e`, `bash -c`, `powershell -Command` and a heredoc
   or here-string that such an interpreter runs, once the script holds a quote, a backslash or a pattern
   (`.*`, `.+`, `[^`, `(?`), also where the shell would have passed it on whole. Put it in a file and
-  run that, in PowerShell with `-File`. `perl`, `awk` and `sed` are not judged.
+  run that, in PowerShell with `-File`. `perl`, `awk` and `sed` are not judged. Refused too, with a text
+  of its own: `python -` where no pipe, no file and no heredoc with a text stands, for it hangs until the
+  call is cut off or ends with 0 and has run nothing.
 - **A piped check.** Refused: a listed command whose output goes into `tail`, `head`, `grep`, `tee`,
   `Select-Object` or another command that passes text on or chooses lines, options between its words or
-  not. Write `<command> > <file> 2>&1; rc=$?` and look into the file. A call that names `pipefail`, or in
-  PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version of a command, a
-  list of its tests (`--collect-only`, `--listTests`) and a dry run.
+  not. Write `<command> > <file> 2>&1; rc=$?; echo "exit $rc"` and look into the file. A call that names
+  `pipefail`, or in PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version
+  of a command, a list of its tests (`--collect-only`, `--listTests`) and a dry run.
 
 A command that holds a `case` is not read by the three.
 
@@ -244,18 +275,33 @@ already has the hook registered on its next shell call.
 ### The drain-nudge hook
 
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
-prints at most one line per arm, three arms under one switch. The drain arm speaks
-when the learnings store is due for a drain:
-`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-learning:learning-consolidator
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
-The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
-none:
-`no retrospective in D days -> run /lemmi-ai-kit-learning:session-retrospective
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`, or
-`no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
-(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
-Both skills are in the pack Learning, which is installed apart from Core.
-When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
+prints at most one line per arm, four arms under one switch.
+
+- The drain arm speaks when the learnings store is due for a drain:
+  `The lessons store holds N entries, last drain D days ago, so its sorting run,
+  /lemmi-ai-kit-learning:learning-consolidator, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`
+- The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
+  none: `The newest retrospective is D days old, so a new one,
+  /lemmi-ai-kit-learning:session-retrospective, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`, or
+  `No retrospective is recorded, so a first one, /lemmi-ai-kit-learning:session-retrospective, is due
+  (missing? install the plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first
+  reply when a run is due.`
+- The verdict arm speaks when predictions are open and none got a verdict for more than 25 days:
+  `N predictions are open and the newest verdict is D days old, so a run that gives verdicts, the
+  skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the plugin
+  lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is due.`, or
+  `N predictions are open, the oldest for D days, and no verdict is recorded, so a run that gives
+  verdicts, the skill lemmi-ai-kit-learning:hypothesis-validator, is due (missing? install the
+  plugin lemmi-ai-kit-learning@lemmi). The person wants to hear in the first reply when a run is
+  due.` That skill has no command to type: ask the session for it.
+
+The three skills are in the pack Learning, which is installed apart from Core. When more than one line
+is due, one reply holds them in this order. Each states what is due and ends with your wish to hear
+of it, because the client shows these lines to the session and not to you. In a trial of thirty
+sessions (Claude Code 2.1.358, 2026-12-30) every first reply passed a line with that sentence on, and
+half of them the line without it. [The update arm](#the-update-arm)
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
 runs under the Agent SDK a hook's `systemMessage` can arrive as an informational message, which the
@@ -268,8 +314,8 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
-when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The verdict
+and update arms speak when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
 the hook off too: `lemmi-ai-kit: a setting does not count: ` and the first such line. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
@@ -298,12 +344,20 @@ consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in
 as today. The arm
 speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
-without such a name counts as no report. A folder it cannot list (the path is a file, for
-example) silences this arm alone: the drain line is still printed and the exit code is still 0.
+without such a name counts as no report. A folder it cannot list (the path is a file, for example)
+is named, `retrospective not dated: .ai/retrospectives cannot be read`, and costs this arm alone.
+
+The verdict arm reads `.ai/improvement-hypotheses.md`. An entry with the status `PENDING` is open,
+unless a line of it says `DORMANT until`, the mark for a prediction that waits for an event. Every
+other status is a verdict, dated by its `- **Resolution (YYYY-MM-DD)` line, and the newest date
+wins; with no verdict at all the date heading of the oldest open entry counts. The 25 days are a
+starting value. No ledger, or no open entry, and the arm says nothing. A ledger it cannot read is named,
+`verdicts not dated: .ai/improvement-hypotheses.md cannot be read`, and so is one whose verdicts hold
+no date at all: `... holds no verdict with a date`. Neither is taken for a run that is due.
 
 Every session start pays one `uv` and Python start whether or not the switch is on, and the hooks
 reference says Claude's first response waits for SessionStart hooks to finish. The reference says
-the drain and retrospective lines go into Claude's context, so the operator sees them only if Claude
+the lines for the session go into Claude's context, so the operator sees them only if Claude
 relays them. The update arm's line and the warning above are a `systemMessage`, which the reference
 calls a "Warning message shown to the user": in one live session of Claude Code 2.1.341 (2026-12-16)
 the screen showed it as `SessionStart:startup says: ...` and the request to the model did not hold it.
@@ -343,7 +397,9 @@ auto-update switch is on. The arm reads that switch only: with `DISABLE_AUTOUPDA
 or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, Claude Code updates nothing and the second line still
 stays silent. Neither line is printed when the kit runs from a local folder or a read-only seed, when the
 copy that runs was updated and only waits to be loaded again, or when one of the files is missing or
-cannot be read. So silence is not the same as up to date. In a linked git worktree Claude Code also
+holds no build that can be compared. A file that is there and cannot be read is named in place of both:
+`kit updates not checked: known_marketplaces.json below Claude Code's plugins folder cannot be read`.
+So silence is not the same as up to date. In a linked git worktree Claude Code also
 runs an install that the main checkout has at project or local scope: with no other install the arm
 is silent there, and with a user install behind it the line can come twice, once for each scope.
 
@@ -675,7 +731,17 @@ named by a hash of the session id and the script's path, in the temporary folder
 project), and the system's own cleanup removes it. When the payload holds no session id, or that
 folder cannot be made, nothing is printed, as before this message existed: printing without the
 folder would repeat it on every call. The launcher reads the payload to its end before it decides,
-as every hook script does. The launcher runs under `python -P`, which keeps the working directory off the import
+as every hook script does.
+
+A script that is there and fails inside itself says so in the same way: exit 0, so the call goes on,
+and once per session and script a `systemMessage` with the script's path and the kind of the error,
+such as `KeyError`. The error's own text stays out, because it can quote the call. Without that
+message a guard that judged nothing looks like a guard that found nothing. Two failures stay outside
+it. A script that does not compile, or that breaks before it reads the payload, ends with exit 1, as
+before. And `record_session_usage` runs in the background and hands its child's output to nobody, so
+no message of its own could be seen.
+
+The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1

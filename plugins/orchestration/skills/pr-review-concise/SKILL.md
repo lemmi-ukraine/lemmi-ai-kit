@@ -183,6 +183,8 @@ nearest such line, naming the affected `path:line`, for an untouched line whose 
 alters (a caller of a changed signature, code that relied on a removed guard). A pre-existing problem
 the change neither causes nor worsens is never posted; the one comment that may name code the change
 does not affect is a reuse pointer ([references/reading-the-change.md](references/reading-the-change.md)).
+Where the project lets open comments hold a merge, they are the change's list of open faults: a fault of
+the change that a user can meet gets one there, however minor.
 
 **Volume is not evidence of a good review.** Usefulness density *falls* as a change grows (Microsoft
 Research, MSR 2015, peer-reviewed: "as number of files in the change increases, the proportion of
@@ -294,6 +296,11 @@ anyone in posted text.
 it did not try, and that pressure is what manufactures findings. Post the same block with
 `— 0 blocking, <n> non-blocking`, an empty Findings table, and the coverage lines filled in. **A
 review that posts no inline comments and states its coverage is a complete review**, not a failed one.
+One pass is not enough to call a costly change clean, though: one in the lane `MIGRATION`, or about money, a
+person's data, access or work that a person can lose. Where your pass found nothing in such a change, run
+[scout-review](../scout-review/SKILL.md) on it before you say so (inside another workflow skill, name it as the
+next step instead), or write "one pass, nothing found" and leave the word clean out (seen: after such an empty
+pass the staged review found two defects in the changed lines).
 
 ## Step 7 — Known false positives in this codebase
 
@@ -373,7 +380,9 @@ mismatch instead of a bare success line.
 
 **Authorization is scoped to the action it was granted for.** A one-time "go ahead" does not carry to
 the next PR, the next push, or a second review pass — it once became ~15 commits and 12 pushes across
-two days, none re-authorized. Re-ask when the scope changes.
+two days, none re-authorized. Re-ask when the scope changes. Only a yes that names a class with its
+condition ("post on every layer of this stack once I have seen the table") covers the next one, while
+the condition holds.
 
 **Route a comment to the PR that OWNS the code** (`.ai/git-stacked-pr-workflow.md`), not to whatever
 PR is open. Fixing it is `pr-comment-resolver`'s job — never collect fixes into a new top PR. When this review leaves comments on the operator's own pull requests, the last line of the report to the operator offers the fix pass: `/lemmi-ai-kit-orchestration:pr-comment-resolver <PR URL>`, run in a clone of the pull request's repository or of a fork of it.

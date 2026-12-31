@@ -62,7 +62,9 @@ both scores are High, Low when both are Low, Medium otherwise. The anchors and t
 kit's starting convention, not a standard (risk-based testing fixes no matrix): a project that weighs
 risk differently writes its own in its `AGENTS.md`, as it may the level matrix below. Because this
 banding puts High impact with Medium likelihood in the Medium band, a High Impact always brings its
-adversarial checks, and the level is at least 2.
+adversarial checks, and the level is at least 2. The costly class of Core's
+`post-task-review` skill (`references/open-faults.md`, section 3) lies within the High row for Impact,
+which holds more: change both together.
 
 The ticket's band picks the level. When priorities or cuts need one, each condition takes its own
 band from the same anchors.

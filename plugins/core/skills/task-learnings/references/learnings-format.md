@@ -109,6 +109,10 @@ are optional — see § Routing Fields and § The Store):
 > states as a fact is an ordinary Finding, with its source. The order stands in no field, not as a quotation
 > either: name it with its place in your report or hand-off, where a person can decide on it.
 
+> **A role that only one person holds is a name.** This file is shared, so say what was found and what the
+> record shows, not who said it, also where you left the name out. Two branches had to be built again before
+> their push, because their wording told who had given feedback.
+
 > **Titles state the finding, and carry no length cap** (the "max 80 characters" rule was removed
 > 2026-08-20). A title that says *what is true* — "`grep -c $'\r$'` under Git Bash always answers
 > 100% CRLF" — lets the consolidator's Phase 1 cluster-detection route most entries without opening

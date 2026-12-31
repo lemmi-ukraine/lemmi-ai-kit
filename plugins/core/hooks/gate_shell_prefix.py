@@ -43,8 +43,8 @@ the file without running anything. It is a JSON object, and every key is optiona
                                pipeline whose last command only passes text on. (default false)
   deny_stored_login            also refuse a command that puts a stored sign-in out. (default false)
   deny_inline_script           also refuse a script given to an interpreter as an argument or a
-                               heredoc once it holds a quote, a backslash or a pattern.
-                               (default false)
+                               heredoc once it holds a quote, a backslash or a pattern, and
+                               `python -` with nothing to read. (default false)
   allowed_forms                a list of {tool, folder, then}: the one call shape a strict project
                                lets through although it starts with `cd`. (default: none)
   deny_piped_check             a list of the project's build, test and publish commands, each a text
@@ -94,9 +94,9 @@ MISREAD SHELL. What `deny_misread_shell` refuses, each with a text of its own:
 The shell is the one that the environment variable SHELL of the hook's own process names. Another
 shell set for the Bash tool is not seen. A command that names `pipefail` may read `$?`, and so may
 one that reads the pipeline's own list. Both can give 141 when the last command stops reading early, as
-`head` and `sed 1q` do: that means only that the pipe was closed, and `<command> > <file> 2>&1; rc=$?`
-gives the true result. The PowerShell tool is not judged by this option, and a call that one of the
-three families refuses gets that text.
+`head` and `sed 1q` do: that means only that the pipe was closed, and
+`<command> > <file> 2>&1; rc=$?; echo "exit $rc"` gives the true result. The PowerShell tool is not judged
+by this option, and a call that one of the three families refuses gets that text.
 
 THREE OPTIONS ON COMMANDS. They read the command words of the call in both tools, at any depth: in a
 pipe, in parentheses, in a substitution inside double quotes. A text that only names such a command
@@ -115,7 +115,10 @@ command word, assignments and the programs that only start another one (`sudo`, 
   an inline script  python, node, the sh family and PowerShell, also behind `uv run` and its like: the
                     text after `-c`, `-e`, `-p` or `-Command`, and a heredoc or here-string that the
                     interpreter reads as its script, also through a pipe. A pattern is one of `.*`,
-                    `.+`, `[^` and `(?`.
+                    `.+`, `[^` and `(?`. And `python -` that nothing feeds, with a text of its own: it
+                    hangs until the call is cut off, or ends with 0 and has run nothing. The null
+                    device and an empty heredoc feed nothing: on Windows Python takes that device for
+                    a terminal and waits.
   a piped check     a listed command whose output goes into `tail`, `head`, `grep`, `sed`, `Select-Object`
                     or another command that passes text on or chooses lines. Options may stand between
                     its words, and `Out-String` between it and the filter. Its help, its version, a list
@@ -282,6 +285,12 @@ ALLOWED inline-not-listed: `perl -e`, `ruby -e`, `awk` and `sed` are everyday on
 ALLOWED inline-from-a-command: `echo "print('x')" | python -` hands over what a command prints.
 ALLOWED inline-other-form: `powershell "<script>"` without `-Command`, which Windows PowerShell runs all the
   same, `powershell -Command { <script> }`, and a heredoc for `uv run -`.
+ALLOWED unfed-other-form: `python` alone, `node -` and `bash -`. No session was seen to hang in one, and
+  after `bash -` a file may follow. And a `python -` beside a loop or a group that something feeds passes,
+  for the hook does not look whether it stands inside; so does one in a Bash call that defines a function,
+  holds `exec` with a file, `>(` or a shift in `(( ))`. Nor are these seen: `uv tool run`, `uvx`,
+  `uv --quiet run` and `conda run` before it, a heredoc with nothing but a comment, `: | python -`,
+  `$null | python -` and an empty here-string of PowerShell.
 ALLOWED piped-to-a-program: `pytest | python count.py` ends in a program with an answer of its own.
 ALLOWED piped-through-another: `pytest | ts | tail`. Only the command right before the filter is looked at.
 ALLOWED piped-group: `(ls; pytest) | tail`, and the same for braces, a loop or an `if` before the pipe.
@@ -304,6 +313,8 @@ REFUSED misread-rare-form: `"$(echo ${x%)} '$ref:tests')"`, where the lone `)` i
 REFUSED inline-unbroken: `python -c 'print("ok")'` comes through whole in a POSIX shell. Which quote
   survives depends on the shell, the system and the quotes around it, so none is told apart. So is
   `powershell -Command .\\build.ps1`, for its backslash: the denial names `-File`, which passes.
+REFUSED unfed-fed-from-afar: `cat x.py | { date; python -; }`, where the pipe leads to the group and not
+  to the interpreter, and `python - <&3`.
 REFUSED piped-kept: `pytest | tee log` keeps every line, but the call still ends with the result of
   `tee`. With `set -o pipefail` in front it passes.
 REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without
@@ -338,7 +349,8 @@ pins them.
 
 Contract: reads the PreToolUse payload on stdin and prints either one JSON object (a deny decision, or
 a warning when the switch file is unusable) or nothing. It exits 0 in every case, and a payload it
-cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work.
+cannot use, or a bug in the scanner, is an allow: a guard that crashes must not block unrelated work. A
+bug says so once a session (`own_error`).
 """
 
 import json
@@ -373,6 +385,7 @@ STATUS = "status"
 PIPESTATUS = "pipestatus"
 LOGIN = "login"
 INLINE = "inline"
+UNFED = "unfed"
 PIPED = "piped"
 
 _TEXTS = {
@@ -422,7 +435,7 @@ _TEXTS = {
         "zsh has no PIPESTATUS: the shell here is zsh, where ${PIPESTATUS[0]} is empty, so a "
         "failure reads as no answer. Its own name is in lower case and counts from 1: "
         '"${pipestatus[1]}" is the result of the first command of the pipeline that just ran. Or '
-        "read the result with no pipeline: <command> > <file> 2>&1; rc=$?"
+        'read the result with no pipeline: <command> > <file> 2>&1; rc=$?; echo "exit $rc"'
     ),
     LOGIN: (
         "Do not read a stored sign-in. This command takes a login, a token or a password out of a "
@@ -440,12 +453,19 @@ _TEXTS = {
         "them may stay in the command, and a PowerShell script that lies in a file already starts with "
         "-File in place of -Command."
     ),
+    UNFED: (
+        "Nothing feeds this Python: the `-` tells it to read its script from standard input, and no "
+        "pipe, file or heredoc with a text stands there (/dev/null and an empty heredoc count as "
+        "nothing). Such a call hangs until it is cut off, or ends with 0 and has run nothing. Write "
+        "the script to a file with your file tool and run it by its path. When the dash is meant, "
+        "feed it: python - < <file>."
+    ),
     PIPED: (
         "Do not pipe this check into a filter. The project lists it as a command whose result counts. "
         "In Bash the call ends with the filter's result, and in every shell the filter drops lines, so "
         "a failed run can read as a pass. Keep the whole output, read the result, then look into the "
-        "file: <command> > <file> 2>&1; rc=$? in Bash, <command> > <file>; $LASTEXITCODE in "
-        "PowerShell."
+        'file: <command> > <file> 2>&1; rc=$?; echo "exit $rc" in Bash, <command> > <file>; '
+        "$LASTEXITCODE in PowerShell."
     ),
 }
 
@@ -1438,7 +1458,8 @@ class _MisreadScanner:
                     for tag, texts in zip(pending, self.opened, strict=True):
                         start = end
                         end = _skip_heredoc_bodies(self.text, start, [tag])
-                        texts.append(self.text[start:end])
+                        body = self.text[start:end].rstrip()
+                        texts.append(body.removesuffix(tag[0]))
                     pending.clear()
                     self.opened.clear()
                     return end
@@ -1496,6 +1517,8 @@ def _powershell_commands(text: str) -> list[_Command]:
     for statement in scan.found:
         if not statement.fed:
             before = None
+        elif before is None:  # the pipe comes out of a script block
+            before = _Command(["}"], [], [], [], [])
         parts: list[list[str]] = [[]]
         for index, word in enumerate(statement.words):
             code = statement.strings.get(index, word)
@@ -1781,6 +1804,26 @@ def _interpreter(words: list[str]) -> tuple[str, list[str]]:
     return (str(kind.lastgroup), words[1:]) if kind else ("", [])
 
 
+_NOTHING = "\0"  # the answer for a `python -` that nothing feeds: no script can hold this character
+_NULL_DEVICES = frozenset({"/dev/null", "nul"})
+# What follows one of these feeds the whole group, and what `exec` opens the rest of the call.
+_FEEDS_MORE = frozenset({"}", "done", "fi", "exec"})
+# Bash: a function, which its caller can feed; `>(python -)`; and a shift in `(( ))`, which the scanner
+# takes for the first heredoc, so that the one after it looks empty.
+_FEEDS_FROM_AFAR = re.compile(r"(?:\bfunction\s+\S+|\(\s*\))\s*[{(]|>\(|\(\([^()\n]*<<")
+
+
+def _is_fed(command: _Command) -> bool:
+    if command.words_before or any(text.strip() for text in command.texts):
+        return True
+    return any(file.lower() not in _NULL_DEVICES for file in command.files)
+
+
+def _feeds_more_than_itself(command: _Command) -> bool:
+    first = command.words[0] if command.words else ""
+    return (first in _FEEDS_MORE or first.startswith("(")) and _is_fed(command)
+
+
 def _inline_script(command: _Command) -> str:
     """The script that this command hands to an interpreter as text, "" for none."""
     kind, rest = _interpreter(_own_words(command.words))
@@ -1802,6 +1845,8 @@ def _inline_script(command: _Command) -> str:
             index += 1
     if rest[index:] and rest[index] != "-":
         return ""  # a file, and what follows is given to it
+    if kind == "python" and rest[index:] and not _is_fed(command):
+        return _NOTHING
     return "\n".join([*command.texts, *command.texts_before])
 
 
@@ -1916,9 +1961,15 @@ def judge(
     if checks and _PIPELINE_RESULT_IS_READ.search(text):
         checks = ()
     code_is_read = powershell and "lastexitcode" in text.lower()
+    fed_elsewhere = any(map(_feeds_more_than_itself, commands)) or (
+        not powershell and _FEEDS_FROM_AFAR.search(text) is not None
+    )
     for one in commands:
-        if config.deny_inline_script and _BREAKS.search(_inline_script(one)):
+        script = _inline_script(one) if config.deny_inline_script else ""
+        if _BREAKS.search(script):
             return INLINE, INLINE
+        if script == _NOTHING and not fed_elsewhere:
+            return UNFED, UNFED
         if _hides_a_check(one, checks, code_is_read):
             return PIPED, PIPED
     return None
@@ -2623,12 +2674,43 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     )
 
 
+# --- own error: begin ---
+# These lines stand in each hook script that can speak, and tests/test_hook_registration.py holds them
+# equal: a hook script is one file that imports nothing of the kit.
+def own_error(raw: bytes, error: Exception) -> str:
+    """The reply when this script itself fails: the launcher's message for a missing script, so that a
+    hook that judged nothing does not look like a clean pass. Once a session, kept by an empty folder in
+    the temporary one; "" when the payload names no session or that folder cannot be made, for the
+    message would then come with every call. It names the kind of the error only: its text can quote the
+    call."""
+    try:
+        import hashlib  # not at the top: it takes 20 to 40 ms, and every call would pay that
+
+        session = json.loads(raw.decode("utf-8-sig", errors="replace"))["session_id"]
+        mark = hashlib.sha256((session + __file__).encode()).hexdigest()
+        folder = os.environ.get("TMPDIR") or os.environ.get("TEMP") or "/tmp"
+        os.mkdir(os.path.join("/", folder, f"lemmi-ai-kit-failed-hook-{mark}"))
+    except Exception:
+        return ""
+    return json.dumps(
+        {
+            "systemMessage": "lemmi-ai-kit-core: this hook did nothing, because its script failed "
+            f"({type(error).__name__}). Start a new session; if this message comes back, update or "
+            f"reinstall the plugin. Failed: {__file__}"
+        }
+    )
+
+
+# --- own error: end ---
+
+
 def main() -> None:
+    raw = b""
     try:
         raw = sys.stdin.buffer.read()
         out = decide(raw, os.environ)
-    except Exception:  # fail open: a bug here must never block unrelated work
-        return
+    except Exception as error:  # fail open: a bug here must never block unrelated work
+        out = own_error(raw, error)
     if out:
         sys.stdout.write(out)  # ASCII only: json.dumps escapes everything else
         sys.stdout.flush()

@@ -35,7 +35,8 @@ its main folder (`main_worktree`), else `checks.find_project_root`.
 
 It also writes the blocks, for `service-index`, and finds them for every reader: the team map and
 the overview, and in the map file alone the provenance block below them (`PROVENANCE`), which
-records what service-index read of each service and which `provenance` composes and parses;
+records what service-index read of each service and which `provenance` composes and parses, and the
+clones block (`CLONES`);
 `MarkedBlock.in_map_file` says whether a block stands in a map file. `placed_blocks` returns the
 bytes a file would hold with each block in place, replacing a block where it stands, taking out
 the blocks it is told to remove, and keeping every other byte, line endings included;
@@ -112,6 +113,7 @@ from lemmi_ai_kit.whole_file import write_whole
 TEAM_MAP = "team-map"
 OVERVIEW = "workspace-overview"
 PROVENANCE = "workspace-provenance"
+CLONES = "workspace-clones"  # `clone_facts` composes and parses it
 RULES_FILE = "AGENTS.md"
 # The team map's file, under its tracked location: the table and the overview, which no
 # instruction file loads. `AGENTS.md` beside it holds the pointer.

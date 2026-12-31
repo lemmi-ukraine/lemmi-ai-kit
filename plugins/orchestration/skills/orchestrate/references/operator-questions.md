@@ -19,6 +19,18 @@ contract in `SKILL.md` and does not repeat them.
   back rejected (observed once; whether the dialog or the end of the process lost it is unknown).
 - **Ask nothing that a command can answer or that the brief already ruled.** Run the command or
   quote the ruling instead, and keep the operator's attention for what only the operator decides.
+- **Bring a long queue down before any of it reaches the person.** Settle, fold into another point or turn
+  down with a reason whatever the record lets you; put the rest in rounds of three, the next round straight
+  after an answer. One such pass over 112 points left 2 for the person (observed once).
+- **With a job scheduled in this session, put your questions into the message and end the turn.** The job
+  waits until the session has nothing to do, and an open dialog keeps it busy.
+- **Before you make something that costs more than minutes, name its form, its length and the number of
+  versions,** and begin once the person agrees: two finished pieces were thrown away over a question that
+  could have come first (observed).
+- **Say how far the work is before anybody asks,** each time you end a turn while work of several steps goes
+  on: steps done of the total, what runs, by when and which measured run that rests on (else "a guess"), and
+  after a restart first what was lost. In one look back the person had to ask for it in 17 sessions. Asked how
+  long something takes, say beside the time which part could go, while the next wave has not started yet.
 - **Answer "how far along" from the plan, not from memory.** The board prints each plan's closed,
   ready and blocked tasks and `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times, and no figure for a file it could not read (exit 2):
@@ -40,6 +52,12 @@ contract in `SKILL.md` and does not repeat them.
   entered, never the credential itself, so that one reply can start it.
 - **Mark the recommended option, which item 9 already puts first.** Offer two to four options, each
   with its consequence, so the operator chooses between outcomes, not between labels.
+- **What follows on "I do not know" depends on what is at stake.** For money, law, a standing rule or a step
+  that is hard to undo the point stays open, with who can tell and by when, and what hangs on it waits. For
+  anything else go on with the option you would defend, marked as assumed, with what would settle it.
+- **A question on how something looks carries a picture:** how it looks now beside each option, to be
+  opened from the message, and one sentence on where to look. Asked in words, and then with only the name of a
+  file, one such question was not understood either time.
 - **Take the facts a question states from the record, never from a summary or a guess.** Count the open
   findings it names in the review record, by severity: a summary counts one round, and one question
   said two serious faults where the record held four, so the operator, asked again, chose a fix round
@@ -67,6 +85,9 @@ contract in `SKILL.md` and does not repeat them.
 
 ## When no answer can arrive
 
+- **Before the person leaves, ask everything that later work will wait for, sign-ins included.** Go through
+  the steps ahead one by one: a single sign-in that nobody had asked for held up every merge of a night
+  (observed once).
 - **A session that cannot ask writes the question under "Blocked on" in its hand-off, with the
   default it takes.** It stops the work that depends on the answer and lets the independent work go
   on.
@@ -78,7 +99,11 @@ contract in `SKILL.md` and does not repeat them.
 
 - **Write the question and the answer, word for word, into your checkpoint at once, before you act
   on it.** A compaction leaves a summary, not the words: one session, cut right after a dialog's
-  answer, searched its raw transcript three times for them (observed once).
+  answer, searched its raw transcript three times for them (observed once). Keep beside it what each option
+  said, the declined ones too, and copy all of it from the record: a summary writes quotes anew.
+- **Hold a rule or a decision that you make from an answer against its words:** who it speaks of, whether it
+  says must or may, and each "not". In one round five of six such sentences had shifted, and each still named
+  the answer as its source (observed once). Take a shift back to the person.
 - **An answer that says it did something ("done", "merged", "rotated") is a claim.** Re-read the
   state by command before you rely on it. An approval covers only the facts the operator was shown:
   before an irreversible step, re-read them, and if one has changed, ask a new question that shows
@@ -91,3 +116,5 @@ contract in `SKILL.md` and does not repeat them.
 - **When a short follow-up fits more than one answer just given and the readings lead to different
   edits, ask once with each reading as an option,** and change nothing before the reply. One
   reply, that something must never be published, meant a token, not the text approved minutes before.
+  Only where a minute undoes the edit, take the likelier reading and open your reply with it and with how
+  to change it; that never covers a deletion, a merge or anything that leaves the machine.

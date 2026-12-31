@@ -66,6 +66,9 @@ In Step 2, Validate Inputs:
   the part the output is built from is missing (a ticket with no acceptance criteria), produce only
   the questions and a list of what is needed. A draft built on a guess reads as finished unless the
   guess is marked.
+- **Say what happens when two inputs contradict each other or one has the wrong shape:** which one counts,
+  with both named in the output, or that the run stops there. The kit's first real runs of new skills met
+  such inputs with no verdict written for them.
 
 In Step 3, Execute Core Action:
 - **Cap what the person reads, not what is derived.** Order generated items (scenarios, conditions,
@@ -104,6 +107,9 @@ Key techniques:
 - No task steps — just knowledge and examples
 - A reference that condenses a living external standard names the source and its version or date,
   so its age shows; a skill that gates on it re-reads the source on each run (Pattern 10 below)
+- A skill that sends its reader to a page of the repository copies nothing from it and first checks that
+  the page is there. A path, value or list that a project file holds is named by that file, never copied:
+  of 127 paths copied into one project's skill, 10 led to no file
 
 ## Pattern 5: Pipeline Stage
 
@@ -145,17 +151,19 @@ preloading, and blocks scheduled-task prompts (v2.1.196+).
 ```
 
 The Agent Skills spec requires: keywords that help agents identify relevant tasks.
-This project also uses: quoted trigger phrases users would say.
+This project also uses: quoted trigger phrases users would say, where people ask for the skill. A skill
+that only the agent loads (`user-invocable: false`) names the act just before which it loads instead.
 
 Good: "Generate conventional commit messages from staged changes. Use when the user
 says 'commit', 'create commit message', or 'finalize changes'."
 
 Bad: "Helps with commits." (too vague, no keywords or triggers)
 
-## Extended Thinking
-
-Include the word `ultrathink` anywhere in skill content to enable extended thinking mode.
-Best for skills involving complex reasoning, multi-step analysis, or nuanced decisions.
+**Where the skill helps and nobody asks for it by name, name the agent's own moment as well:** the act
+just before which it has to load, such as "and yourself, before you launch several sub-agents". Five of
+the kit's skills had started 0 times while their jobs were done by hand. In the four weeks after their
+descriptions named that moment they started 48, 16, 3, 1 and 0 times (a count, not a trial: rules files
+came to name some of them too).
 
 ## Description Budget
 
@@ -165,7 +173,10 @@ Skill descriptions share a listing budget that defaults to **1% of the model's c
 On overflow, descriptions of the LEAST-INVOKED skills are dropped first — names always survive,
 so `/skill-name` keeps working while model-side auto-invocation degrades silently. Each entry's
 combined `description` + `when_to_use` is capped at **1,536 characters**
-(`skillListingMaxDescChars`). Diagnose with `/doctor` (shows shortened/dropped skills). Raise
+(`skillListingMaxDescChars`), cut from its end, so the trigger that matters most stands first. **Before
+you reword a trigger that does not fire, look whether the description is listed at all:** in one session
+of 2026-12-30, 18 of the kit's 49 listed skills stood there by name alone, and no wording repairs that.
+Diagnose with `/doctor` (shows shortened/dropped skills). Raise
 the budget via the `skillListingBudgetFraction` setting (e.g. `0.02` = 2%) or a fixed character
 count in the `SLASH_COMMAND_TOOL_CHAR_BUDGET` environment variable. Free budget by setting
 low-priority personal or project skills to `"name-only"` in the `skillOverrides` setting (also
@@ -182,10 +193,11 @@ skills, so disable an unused plugin with `/plugin` instead.
 | Templates | Always in references/ or assets/ | Always |
 | API documentation | Always in references/ | Always |
 
-**Content lifecycle:** an invoked skill body stays in context UN-RE-READ for the whole session;
-after auto-compaction each skill is re-attached keeping only its first ~5,000 tokens, under a
-25,000-token combined budget (most-recent-first). Put load-bearing rules early; workflow skills
-must keep phase state in files (`.specs/`), not in the skill body.
+**Content lifecycle:** an invoked skill body stays in context UN-RE-READ for the whole session. What
+auto-compaction brings back differs: Claude Code 2.1.358 cut each skill at 20,000 characters (about 5,000
+tokens) and brought back the five newest when it ran without the settings it fetches at its start, and
+whole skills in ordinary sessions (measured 2026-12-30; so since 2.1.346). Count on the smaller: put
+load-bearing rules early; workflow skills must keep phase state in files (`.specs/`), not in the skill body.
 
 ## Newer Frontmatter Fields (Claude Code)
 
@@ -218,16 +230,50 @@ into benchmark deltas (pass-rate gain vs token/time cost). An official `skill-cr
 (claude-plugins-official) automates that loop.
 
 **This pack's position:** this pipeline is self-contained — do NOT install the official plugin
-or add `skills-ref` as a dependency. Use only the evals.json FILE FORMAT (plain JSON, zero
-tooling) to persist trigger tests (skill-creator Phase 5) and behavioural cases (below). If the
+or add `skills-ref` as a dependency. New tests are saved in the form that Claude Code's own command,
+`claude plugin eval`, reads (below), because it runs them with no converter. An `evals/evals.json` that a skill
+holds from before is only read: that command does not know the file, and the kit's converter for it
+(`tests/eval_suite.py`) is not installed with the pack. If the
 official plugin is ever installed, add a disambiguation note to our skill-creator description (plugin skills are
 namespaced `skill-creator:...`, but description-level routing can still confuse).
 
-**Start with routing cases.** Every skill keeps the 2-3 trigger cases of skill-creator Phase 5:
-`id`, `prompt`, and an `expected_output` that starts with "Trigger" or "Do not trigger". This kit's
-converter (`tests/eval_suite.py`) turns that clause into a check that the Skill tool did or did not
-load the skill, and judges `expected_output` from the final answer only, so write it as what the skill's first
-stop can show, and know that a "must not" about an action the answer cannot show passes in both arms. With
+**Start with routing cases.** Every skill keeps the trigger cases of skill-creator Phase 5. A case is a
+folder with two files (checked 2026-12-30 with Claude Code 2.1.358 against
+<https://code.claude.com/docs/en/plugin-evals>), here for a skill `release-notes`. The request,
+`evals/what-is-new/prompt.md`:
+
+```markdown
+---
+max_turns: 10
+allowed_tools: [Read, Glob, Grep, Skill]
+---
+
+What is new for our users since the last version?
+```
+
+And its check, `evals/what-is-new/graders/skill-fired.md`:
+
+```markdown
+---
+type: tool_used
+tool: Skill
+input_match: '"skill"\s*:\s*"(?:[\w-]+:)?release-notes"'
+---
+```
+
+A near miss has the same grader, named `skill-not-fired.md`, with `min: 0`, `max: 0` and `arm: both`.
+The cases stand in `evals/` at the root of the plugin, never below its `skills/`, where the command refuses
+them; an install of the plugin copies the folder along. It tests plugins only. Without a `plugin.json` it says "none resolved" and runs the cases with no skill at
+all, so every near miss passes. For a project's own skills keep the cases in `.claude/evals/`, and before a run copy
+`.claude/skills/` and `.claude/evals/` into an empty folder beside a `.claude-plugin/plugin.json` that
+holds `{"name": "own-skills"}`. The line that runs them, two short sessions for two cases:
+
+```bash
+claude plugin eval "<plugin folder>" --ablation none --runs 1 --no-publish
+```
+
+It asks once whether you trust the folder. A session has no terminal to be asked in: the person runs it once,
+or you add `--trust-plugin` for a plugin of your own. `--no-publish` keeps the report on your machine. With
 `--ablation none` the runner scores the routing check; a run with and without the plugin reports it beside the
 score. A run measured on 2026-12-07
 (`docs/research/2026-12-07-test-case-review-routing-eval-run.md` in the kit's repository) loaded
@@ -236,13 +282,12 @@ checks, for under a dollar.
 
 **A behavioural case, an assertion or a fixture waits for a run that can use it.** A workflow skill
 regresses on its resume, gate and diagnostic paths, which a trigger case never reaches, but a
-converted run is one prompt in an empty folder: it stops at the skill's first stop for a person's
-decision, is given nothing listed under `files`, and fails in both arms on a prompt about a project
+run is one prompt in an empty folder: it stops at the skill's first stop for a person's
+decision, and fails in both arms on a prompt about a project
 it does not hold, while a prompt the base model already answers scores the same in both. So add a
-behavioural case, an `assertions` entry or a fixture only after one run has shown it can separate the
+behavioural case, a judge's rubric or a fixture only after one run has shown it can separate the
 skill from the model alone, and seed files only through what the runner delivers: a script that a case's
-`case.yaml` names in `context.scaffold_script`, run only with `--scaffold`
-(<https://code.claude.com/docs/en/plugin-evals>), which the converter does not write yet. Before trusting any score, plant a case
+`case.yaml` names in `context.scaffold_script`, run only with `--scaffold`. Before trusting any score, plant a case
 the skill must fail and check that it fails. Then count the runs that were not fully graded: every run of
 `aggregate-result.json` that lists no grader, and every run where one of the case's `llm` graders (the case gives the
 type, a run only the name) holds no `judgeVotes`. A judge call that failed at a usage limit scored its run 0 with a
@@ -263,15 +308,6 @@ Key techniques:
 - `$0`, `$1`, `$2` for positional access
 - `argument-hint` in frontmatter for discoverability
 - Graceful fallback when arguments are missing
-
-Example:
-```yaml
----
-name: fix-issue
-argument-hint: "[issue-number]"
----
-Fix GitHub issue $0 following our coding standards.
-```
 
 ## Pattern 7: Dynamic Context Skill (Claude Code)
 
@@ -380,6 +416,25 @@ Key techniques:
   two at build time does this job, and a run need not re-read it.
 - **When the source cannot be reached,** go on with the copy and label the verdict as made against
   the copy of that date, never silently.
+
+## Copy-Installable Kit
+
+When the deliverable is a **copy-installable kit** (a whole loop another workspace installs, not one
+skill), four conventions make it safe and maintainable:
+
+1. Inside the kit, skills live under `skills/<name>/` — **never** a nested `.claude/skills/`, or the
+   host repo's Claude discovers duplicate skill names and one silently shadows the other.
+2. Ship the scaffold as a **mirrored tree** (`scaffold/.ai/…`) copy-able in one step. Root-anchored
+   `.gitignore` patterns with an internal slash (`.ai/tmp/`) don't match nested copies, so it commits
+   cleanly; give the scaffold's own ignore file the self-ignoring `*` + `!.gitignore` idiom.
+3. Keep ported scripts **byte-verbatim except deltas**, each commented `kit delta` AND listed in a
+   README "Deltas from upstream" table — that table doubles as the future manual-sync merge guide.
+4. Open the README install checklist with a **name-collision check** against the target repo's
+   existing skills.
+
+Verify the empty-state tooling passes on the scaffold (a fake-repo install exercise) before
+shipping, and remember the fleet audit does not reach the kit path — see the `skill-reviewer` note
+on out-of-tree skills.
 
 ## Bundled Scripts and Agent Definitions
 
@@ -512,7 +567,7 @@ Key techniques:
 4. **Monolithic SKILL.md** — Keep it at 500 lines or fewer by `wc -l` (spec: <5000 tokens); use references/.
 5. **IDE-specific references** — Use environment-agnostic alternatives.
 6. **No examples** — Always include good/bad calibration examples.
-7. **Vague descriptions** — Must include WHAT + WHEN + keywords (spec) and trigger phrases (project).
+7. **Vague descriptions** — Must include WHAT + WHEN + keywords (spec) and trigger phrases or the agent's moment (project).
 8. **`context: fork` with guidelines-only** — Forked skills need explicit tasks, not just reference content.
 9. **Consecutive hyphens in name** — Spec forbids `--` in skill names; use single hyphens.
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.

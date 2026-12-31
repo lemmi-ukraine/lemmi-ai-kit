@@ -212,6 +212,9 @@ that reads private. It never pushes with force, tags or a mirror.
     request is yours to open. **Merge it before members join:** until then their clone holds no team map.
     A repository you created with a README shares no history with a folder that already has commits, so
     the agent stops there: create it empty instead.
+- **When the folder was your private work until now,** you can begin with a fresh history: a new, empty
+  folder becomes the team project, and you bring the old files in one at a time, each read and cleaned
+  first. The old folder stays with you.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
 
@@ -257,6 +260,11 @@ know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
 
+**Sign git in to the git host,** once for each computer, in a terminal of your own and with the host's own
+tool: on GitHub install its program `gh`, then run `gh auth login`, choose HTTPS and answer its question about git
+with yes (unverified: not run for this page). A browser that is signed in does not sign git in, and an address
+that begins with `git@` needs an ssh key instead.
+
 **Install the same plugins as your lead:** the kit's packs the team uses and any plugin of the
 company's or the team's own, with the commands the lead sent. The join checks your kit's release and prints
 the names of the team's packs and, apart from them, of any other plugin the team lists. It does not
@@ -269,8 +277,10 @@ folder: keep that part. On your yes the agent clones the team project, compares 
 release, and lists each service as present, present in a folder of another name, present with another
 remote, present without its files, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
-`git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
-never cloned. A folder already there is left as it is.
+`git clone -c core.longpaths=true -- <url> <folder>`, whose setting lets git on Windows write long file
+names. On Windows the agent also says, before it clones a service, how long your folder's path may be, and asks
+for a shorter folder when it is too long for an editor or a build tool.
+A clone URL or a folder name that fails the kit's checks is refused, never cloned. A folder already there is left as it is.
 
 - **Parent layout.** The team project is cloned into your team folder, then the services inside it.
 - **Specs layout.** The specs repository is cloned into its subfolder of the team folder, then the
@@ -283,8 +293,8 @@ never cloned. A folder already there is left as it is.
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
 
-**A clone can stop half-way,** on Windows most often, with `Filename too long` and `Clone succeeded, but
-checkout failed`: the folder is there, some or all of its files are not. The check names such a service, or
+**A clone can stop half-way,** with `Clone succeeded, but checkout failed`, as one that somebody made without
+that setting does on Windows (`Filename too long`): the folder is there, some or all of its files are not. The check names such a service, or
 the team project itself, as present without its files, and prints the commands that finish it. They change
 no file that is there; the last one, `git status`, shows whether a file was cut off, and the line says what
 to do then.
@@ -502,6 +512,8 @@ skills do the work:
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
   title and text of the pull request, and who is asked for a review. The agent works in a folder of its own, so the
   files you have open stay as they are. "Not now" keeps the change on your machine, to be sent later.
+- **What a colleague cannot open is named before the push:** a path to a file that only your computer has, in a task, a doc
+  or the text of the pull request, and a mail address. It stops nothing; you decide.
 - **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
   never merge: a person does, on the host's web page (on GitLab, by default, only the lead). Where the lead has
   [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
@@ -518,9 +530,11 @@ skills do the work:
 
 - **Only the first lines of a task's file hold its status.** `PROGRESS.md` is built from them, so what somebody types
   there by hand is lost at the next refresh. The page names its day, and shows the default branch as it was then:
-  a change that is not merged is not in it.
+  a change that is not merged is not in it. `Status since` is the day from which that branch has the task's status, from
+  git. In a clone whose history is cut it can read `not known`.
 - **A merged pull request does not close its task.** When the work is merged, say "finish the refund task". The agent
-  names each linked pull request that is not merged yet, and you say whether the task is done.
+  names each linked pull request that is not merged yet, and you say whether the task is done. When none is linked, it
+  asks what shows that the task is done.
 - **The comparison sees only what is linked.** Of the tasks under way or done without a link it gives the number, no more.
 - **It reads pull requests on `github.com` only.** One on another host, a company's own GitHub address included, is
   listed as not checked, never as fine. There the agent also cannot open the pull request or ask for a review: it
@@ -542,7 +556,7 @@ skills do the work:
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
 
 **Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
-the set-up offers, says how, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the set-up offers, says how, also from a terminal on a new computer, and what a task and a doc look like. If there is none, take the first lines of another task or doc as
 the pattern, with your own values.
 
 ## Commit, close and push, per repository
@@ -580,14 +594,16 @@ From 1.5.0 on the lead goes first, because each member's check reads from the `r
 move:
 
 1. **The lead moves first:** their own install, then the `release` line.
-2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
-   team block. In the same change the lead brings the team's copies of kit texts along:
+2. **The lead brings the team's copies of kit texts along,** in the same change:
    - run the scaffold with `--force`, first with `--dry-run --diff` added, and merge each `.kit-new` text
      into the team's copy, then delete it. Never `--reseed`: it writes over the team's rules;
-   - copy by hand into `AGENTS.md` what the changelog's `Adopter action` lines name for it;
+   - copy by hand into `AGENTS.md`, `CONTRIBUTING.md`, `.ai/team-rules.md` and `CODEOWNERS` what the
+     changelog's `Adopter action` lines name for them: no command shows what is new there;
    - read again each team rule whose reason is how the kit behaves: the release may have changed that.
 
-   Then the lead commits and pushes the team project, by a pull request once it is on its host.
+   **After that the lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and
+   the team block, and copies the rules into that block as they stand then. Then the lead commits and pushes the
+   team project, by a pull request once it is on its host.
 3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
    move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
    and that the move applies to all their projects. A release it cannot read is reported as unknown,
@@ -597,7 +613,8 @@ move:
 **The lead's part is done** when `service-index --workspace <folder>`, the team map's command without `--write`,
 says `no change` for each file and prints no part `this release adds`, and no `.kit-new` text lies unmerged:
 `git ls-files --cached --others "*.kit-new"`, run in the team folder, prints nothing.
-The scaffold's list of kept files comes back in every run and is no work left.
+The scaffold's list of kept files comes back in every run and is no work left. None of this looks at what
+step 2 copies by hand.
 
 A member whose kit is on an earlier release than the team's moves before they join or write the team
 map. A later one can join: the check reports the difference, and moving is that member's choice.

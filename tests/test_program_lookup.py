@@ -30,7 +30,7 @@ THE SURFACE, in numbers the tests assert:
   `find_uv` or `find_cli`, a name bound only to such a call in the same function, or
   `sys.executable`, and the call passes no `executable=`, no `**` keywords and no shell. A start
   function used as a value, not called, fails as `indirect`; one named only in a type annotation
-  starts nothing. 6 allowlisted starts in 5 functions, each with its reason; the allowlist equals
+  starts nothing. 8 allowlisted starts in 7 functions, each with its reason; the allowlist equals
   the failing set; each of the 30 start sites below, and the launcher's `run_session`, is read as
   passing. The census trusts a resolver by its name, so the binding check below holds every
   binding of those names to a copy, an import of one, or the known `find_uv` and `find_cli`.
@@ -53,8 +53,8 @@ THE SURFACE, in numbers the tests assert:
   a later one, and find nothing in that folder alone;
 - 16 holders of the helpers (15 of all three functions, the launcher of the predicate only), each
   compared with the reference by syntax tree;
-- 27 bindings of the three resolver names on the payload (15 holders of `find_program`, the 2
-  known lookups, 10 imports of `find_program` from a sibling that holds it), and 1 planted module
+- 28 bindings of the three resolver names on the payload (15 holders of `find_program`, the 2
+  known lookups, 11 imports of `find_program` from a sibling that holds it), and 1 planted module
   of 7 bindings the check must fail and 1 import it must allow.
 """
 
@@ -150,6 +150,17 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "main",
         "program",
     ): "starts the bundled binary by its absolute path, after its checksum is verified",
+    (
+        "plugins/core/src/lemmi_ai_kit/hook_check.py",
+        "_run",
+        "program",
+    ): "runs the shell that shell() names: find_program()'s result, or on Windows the bash.exe of "
+    "the Git that find_program() found or of the variable that Claude Code reads, by its path",
+    (
+        "plugins/core/src/lemmi_ai_kit/hook_check.py",
+        "_end_tree",
+        "program",
+    ): "starts taskkill.exe by its absolute path under SYSTEMROOT, on Windows only",
     (
         "plugins/core/skills/post-task-review/scripts/probe_checker.py",
         "_run",
@@ -863,7 +874,7 @@ def test_every_start_in_the_payload_takes_its_program_from_a_resolver() -> None:
         f"{len(listed)} files read, {len(starts)} starts. Starts the rule cannot prove resolved: "
         f"{unexplained}. Allowlist entries that match no failing start: {stale}"
     )
-    assert len(ALLOWLIST) == 6
+    assert len(ALLOWLIST) == 8
     known_good = {
         (
             "plugins/orchestration/skills/orchestrate/scripts/launch_session.py",
@@ -1532,4 +1543,4 @@ def test_every_resolver_binding_is_a_copy_an_import_of_one_or_a_known_lookup() -
         for path, _, name, _ in found
     )
     known = sum((path, name) in KNOWN_LOOKUPS for path, _, name, _ in found)
-    assert (holders, known, len(found) - holders - known) == (15, 2, 10), sorted(found)
+    assert (holders, known, len(found) - holders - known) == (15, 2, 11), sorted(found)

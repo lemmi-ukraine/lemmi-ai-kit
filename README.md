@@ -468,7 +468,8 @@ skill and your files.
   that day. One [counts your earlier sessions](plugins/core/README.md#the-session-counter) in a file on your
   computer, in the background, until a project switches it off. The other five do nothing until a project
   switches them on (a reminder also by [your own settings](docs/faq.md#can-i-change-how-the-kit-behaves)).
-  [What each hook does](plugins/core/README.md#hooks)
+  [What each hook does](plugins/core/README.md#hooks). The pack Orchestration adds
+  [one](plugins/orchestration/README.md#the-launch-gate), which does nothing until a project switches it on
 - **The hooks start through `uv`.** With a `uv` older than 0.5.26 they fail and guard nothing; on Windows without
   Git Bash they then block every edit and shell call
   ([what you see](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).

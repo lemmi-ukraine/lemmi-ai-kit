@@ -16,7 +16,9 @@ after about 10.2M tokens.
 - **Size each wave from a pilot's measured cost against what is left of the usage window.**
   Run one pilot agent on a unit of the real size first, and check the remaining usage window
   (whatever the client exposes: a statusline rate-limit feed or the provider's console) just
-  before and just after it: the change is one agent's share of the window. Start no more agents
+  before and just after it: the change is one agent's share of the window, less what the other
+  sessions drew: read it twice, some minutes apart, with nothing of yours at work, and take that
+  drift off (one point stood for 150K to 190K tokens alone, for 55K to 65K beside others). Start no more agents
   at once than the remaining share divided by that per-agent share, keeping a margin for the main
   session and for every other live session on the account, and check again before each later
   wave. About 70 checkers started at once emptied a five-hour window about 8 minutes in, before

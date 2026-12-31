@@ -165,6 +165,9 @@ git -c credential.interactive=false ls-remote origin             # run on GitHub
   such as where a new branch starts, is the lead's choice. Then show the table again. On a first
   publish `preflight` allows one local branch only, so the commits left out can stay under a tag,
   which no step pushes, but not on a second branch.
+- When the folder was one person's private work until now, offer a fresh history before the table: the
+  team project begins in a new, empty folder, and the lead brings the old files in one at a time, each
+  read and cleaned first. The old folder keeps its files and its history, and is never pushed.
 - The commit is made with exactly the message in the table. A trailer the agent's tool adds, such as
   `Co-Authored-By`, is part of that message: show it in the table first.
 - **`preflight` finds only the secrets it names:** its `looked for:` and `refused by name:` lines give
@@ -462,8 +465,12 @@ a role above the one in the approval table.
 
 Before you start: the member has access to the team project's repository; the kit is installed at
 the team release or later (a member on an earlier release moves first, with the commands in
-[packs-and-hosts.md](packs-and-hosts.md#stay-on-the-team-release)); the member's git can reach the
-git host.
+[packs-and-hosts.md](packs-and-hosts.md#stay-on-the-team-release)); and git itself is signed in to the
+git host, which `gh` or a browser being signed in does not say. That is done once for each computer, by the
+member, in a terminal of their own and with the host's own tool: on GitHub its program `gh`, installed
+first, then `gh auth login` with HTTPS, whose question about git they answer with yes (unverified: not run on
+GitHub). Only Git for Windows can do without it: it opens a sign-in by itself at a first clone made there
+(unverified). For an address in the team map that begins with `git@` they need an ssh key instead.
 
 | Step | What the agent does | Codex |
 |---|---|---|
@@ -488,12 +495,14 @@ that name. Then show one approval table and wait for the member's yes before the
 |---|---|---|
 | `<address>` | `<folder>`, or `<folder>/<specs folder>` in the specs layout | the exact `git clone` line below |
 
-The clone puts `--` before the address, so no value is read as an option. A clone never writes
-into a folder that holds files: git refuses it.
+The clone puts `--` before the address, so no value is read as an option. The setting before it lets
+git on Windows write a path of more than 259 characters, in this one clone; other systems do nothing
+with it, so the line is the same everywhere. A clone never writes into a folder that holds files: git
+refuses it.
 
 ```sh
-git clone -- "<address>" "<folder>"
-git clone -- "<address>" "<folder>/<specs folder>"
+git clone -c core.longpaths=true -- "<address>" "<folder>"
+git clone -c core.longpaths=true -- "<address>" "<folder>/<specs folder>"
 ```
 
 The first line is for the parent and monorepo layouts, the second for the specs layout.
@@ -524,12 +533,18 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   of the team project itself is not finished (E8). Finish it first, since the other lines are read from it.
 - **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
   map of a second team project beside the first. The member moves that one out, or repairs the file named.
-- **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
-  for each missing service whose values passed the checks. When that folder is the one above the folder
+- **The clone plan:** `clone plan, to run in <folder>:`, then one
+  `git clone -c core.longpaths=true -- <url> <folder>` for each missing service whose values passed
+  the checks. When that folder is the one above the folder
   the member named, the team project is a specs repository cloned one level too high: stop, clone
   nothing more, and ask the member for the specs repository's folder name. Then start again at step 2 in
   another folder the member names, new or empty. Never clone into the folder the wrong clone made: moving
   or deleting that clone is the member's to do.
+- **The room, on Windows,** above the clone plan: `room: the path of this folder may have <n> characters ...,
+  and has <m>`. With `too many` behind it, stop before step 5: the clones come whole, but an editor or a build
+  tool can stop at such a path. Ask the member whether to begin again at step 2 in a shorter folder; the
+  clone already made is theirs to delete. `not known` means that the map holds no length for that service
+  yet: go on, and name it at step 9 for the lead, whose next write of the map records it.
 - **Parent and monorepo layouts, on the team project's own `CLAUDE.md`,** which is committed, so a
   member never writes it:
   - `team block: current`.
@@ -657,7 +672,8 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
 - **E8, a clone without its files** (`present, without its files: <repair>`, for a service or, on a line of
   its own, for the team project). git did not finish the clone and kept its folder. Mostly it said `Clone
   succeeded, but checkout failed`: it wrote some of the files or none, and `git status` there names the others as
-  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`).
+  deleted. It was met on Windows, where git by default refuses a path that is too long (`Filename too long`);
+  the clone lines above carry the setting against that, a clone made another way may not.
   A clone that was killed, as by a closed window, leaves such a folder too, and one somebody made with
   `--no-checkout` reads the same: ask before you run anything there.
   1. Show the member the line that `status` prints. When it says that files are not there and the member
@@ -673,8 +689,7 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   4. Run `status` again. The clone is done when it says `present`, or for the team project itself when its line
      is gone, and step 3 found nothing more.
 
-  The commands were run on macOS. They were not run on Windows. There, `git config core.longpaths true` and then
-  `git restore` with `--staged` and `--worktree` finished one such clone.
+  The commands were run on macOS, and on Windows for a clone that had stopped at `Filename too long`.
 
 The kit writes nothing inside a service repository in any of these steps.
 

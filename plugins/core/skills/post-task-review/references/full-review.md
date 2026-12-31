@@ -81,6 +81,9 @@ the three commands above are the minimum.
 
 ### Steps 1–6: Code Review and Convention Compliance
 
+Before Step 1 read the team's own review rules, `.ai/review-rules.md`, whole, where the project has the file (what stands in its
+comment block only shows the form). A finding that a rule backs names the rule's id, here and in the report.
+
 1. **High-Level Conceptual Review** — Does the solution align with requirements? Any design flaws?
 2. **Detailed File-by-File Review** — Check every function for correctness, edge cases, resource cleanup
 3. **Project Conventions Review** — Hold the change against what this project has written down (its rules file, its own skills, the installed conventions skill for the language), never against the habits of another stack, and name in the report what was read: [Step 3 of the checklist](review-checklist.md#step-3-convention-compliance).
@@ -190,6 +193,9 @@ the three commands above are the minimum.
    WAS the result, and was nearly missed because the reply was read against the question list instead of read
    whole. Read a delegated answer for what it volunteers, not only for what you asked.
 5. **Document Findings and Implement Fixes** — Fix each issue found with clear reasoning.
+   A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault.
+   What an earlier reader, test or walk wrote down counts too, also what was set aside as small or old: draw the change's list by
+   [open-faults.md](open-faults.md), and give each open row, each row `no fault` with its proof, and the line `Read by:` in the report.
    **The fix pass is not safer than the original work, and the review that produced the fixes does
    not certify them.** Measured three times independently: a stacked-PR research round where *each*
    verification pass found defects introduced by the previous pass's fixes (2026-08-04); a prompt
@@ -360,7 +366,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 {List of issues found with file:line references}
 
 ### 3. Convention Compliance
-{Any violations of project conventions}
+{Any violations of project conventions; for `.ai/review-rules.md`, the id of each rule that backs a finding, "no rule applied", or "no such file"}
 
 ### 4. Self-Challenge Results
 {Edge cases, race conditions, or other concerns identified}

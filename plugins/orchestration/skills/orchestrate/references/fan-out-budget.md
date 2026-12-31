@@ -27,6 +27,9 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a run.
    a facts file that the code did not support, before three analysts used it. Give every claim-check
    brief one planted false claim as its control. A Sonnet reader that does not refute its control:
    rerun that brief on Opus, because its confirmations cannot be trusted.
+4. A small step of a close (a task's lessons, the check of your own edits) is your own work, its smallest version
+   first, also when a mode or a typed command points at a workflow: seven agents had once returned nothing
+   after 20 minutes, and the step done alone took ten.
 
 The `parallel-deep-research` skill (Research pack) applies the same cap in its Phase 1: at most 4 owners
 and at most 6 agents in the whole run, the planner, the owners and any follow-up or verification agents
@@ -102,6 +105,15 @@ run's where the cell counts its agents.
 | Worker that copies 21 components into a style sheet with a test page and audits | 346K | 76 | | 1 Sonnet, 2026-12-15 |
 | Fix agent of a design stage | 387K | | 22 | 1 Sonnet, 2026-12-07 |
 
+**Your project's own figures are better than these.** After a wave of four helpers or more (starting value), and
+at each stop by a limit, add one line of this form (figures made up) to `.ai/wave-costs.md`; the first line makes the file:
+
+```
+- 2027-01-12 | 5 helpers, sonnet | window 31 % -> 44 % | 1.9M tokens | 312 calls | 38 min | 2 other live sessions | 0 stopped by a limit | due 14:40, ended 14:52
+```
+
+Write `unknown` for what nobody could read. The next wave is sized from these lines; they are a record and no budget.
+
 - **Limit a worker by tool calls, and name the item it should complete first: a token figure written
   into a brief limits nothing**, because it cannot see its tokens. Twelve workers of one project all went over
   such a figure, to between 1.1 and 2.9 times it. It has no counter of its calls either, yet of 36
@@ -126,6 +138,8 @@ run's where the cell counts its agents.
   red runs into one slot and its green runs into another, and read from its logs only the lines that
   give the verdict. Budget 300K or more even for one commit, as the full checks are no cheaper for a
   small diff.
+- A helper that reads one large picture again adds it again as a whole: 3,000 by 2,000 points cost about 3,456
+  tokens for each reading, in every later request (Claude Code 2.1.358, 2026-12-30). Have it read once, or cut.
 - Bar network calls in every fan-out brief, except where fetching is the task itself or is time-limited:
   one `WebFetch` hung for 7.5 of a pilot's 32 minutes.
 - A judgement pass over many items: budget tool calls per item in the brief, forbid exploratory

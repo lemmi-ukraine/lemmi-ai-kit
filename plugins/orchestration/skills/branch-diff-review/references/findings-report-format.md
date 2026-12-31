@@ -89,10 +89,14 @@ close a task faster — **an empty "not reviewed" section on a large diff is its
 - **Confidence:** `CONFIRMED` / `PLAUSIBLE`, matching the `ReportFindings` tool's `verdict`. Separate
   axis on purpose — "is it real" must not be absorbed into "how bad". Part B verification items cap
   confidence at `PLAUSIBLE` and may not move severity at all.
-- **Disposition:** `open` / `fixed` / `task-doc'd <path>` / `accepted: <reason>` / `retracted: <why>`,
+- **Disposition:** `open` / `fixed` / `partly taken: <what was left out>` / `task-doc'd <path>` / `accepted: <reason>` / `retracted: <why>`,
   matching `ReportFindings.outcome`. Without this column a reader cannot tell whether F1 was fixed,
   accepted, or is still live — the exact "citation outliving verification" failure above. Only the
   operator may set `accepted` on a Blocker or Major.
+  A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault. So `fixed`,
+  `retracted` and an operator's `accepted` end a fault of this branch; `partly taken` does not: the part left
+  out stays open under the finding's id (seen: the order for a fix had named one of its two clauses); `task-doc'd` ends it only when it is older code's. The others go on the
+  branch's list of open faults (Core's `post-task-review` skill, `references/open-faults.md`).
 - **Owning branch** is required whenever sibling branches exist; `unresolved` is legitimate and means
   no fix may be routed yet.
 

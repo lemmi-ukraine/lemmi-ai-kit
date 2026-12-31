@@ -38,10 +38,12 @@ A batch is the patches one piece of work delivers together. Check and close it i
 5. One cold read of the whole batch: one fresh agent over the integrated tree, not one per patch.
 6. Fix what it found; the fix round's readers (section 2) re-check only the claims the fixes changed.
 7. Freeze the tree (its files no longer change) once every commit has a reader (an agent that works
-   alone, with no coordinator, needs one for its fix rounds only): print
+   alone, with no coordinator, needs one for its fix rounds only, until the merge: see "Before a merge"
+   below): print
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
    batch's one cold read is not one), have a commit that lacks one read first, and freeze only on a clean
-   return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
+   return: one that leaves open no Blocker or Major the operator has not ruled on. What it leaves open below that goes on the
+   change's list ([open-faults.md](open-faults.md)). A written-down fault ends in one of three ways: **fixed** in the commit that will be merged; **no fault**, by a proof that it is none or cannot be reached; or **left** by the person's own word on that one fault. A commit that only
    fixes the Minors of such a return needs no further reader, in a large patch and for an agent that
    built its own change too: check each claim it changed again by command, and write that beside the
    commit. When the reader of a patch's second or a later fix round still finds a Major or worse, stop:
@@ -55,6 +57,13 @@ A batch is the patches one piece of work delivers together. Check and close it i
 10. The coordinator's last sweep of the scratch copies, test-run trees and worktrees it and its workers
     made, with the sizes before and after in the close record (the Orchestration pack's `orchestrate`
     skill, `references/scratch-cleanup.md`); a worktree goes only once its branch's tip is on the remote.
+
+**Before a merge, each commit has been read by somebody who did not write it,** also when one agent
+built the whole branch. The line `Read by:` of the change's list ([open-faults.md](open-faults.md)) names
+each commit that will be merged with its reader; a commit that came after a reading has none. This starts no further agent: a reader who is owed anyway takes the unread
+commits along (the blind reader of a spec's lists, after the lists; a fix round's own reader), and
+a colleague's review of the pull request counts for the commits it read. With no such reader the line
+says "only its author", and the person decides. What a reader left open or left out goes on the same list.
 
 A mutation probe is a script fired at a planted control, not an agent. Running every gate after every
 patch costs a full run each time and finds what the first integrated run finds.
@@ -122,7 +131,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | test-case-review's baseline reader, and the reader who tries to refute its report | yes, each |
 | test-case-review's control, when every row of a built baseline is covered | yes |
 | a docs change, before you ask to push it ([doc-impact-matrix.md](doc-impact-matrix.md)) | yes, one cold read |
-| a spec-driven task, before it is called closed ([review-checklist.md](review-checklist.md), Step 9) | yes, a blind reader |
+| a spec-driven task, before it is called closed ([review-checklist.md](review-checklist.md), Step 9) | yes, a blind reader, who also reads the commits that only their author has read |
 | the whole review run in a fresh context ([fresh-context-review.md](fresh-context-review.md)) | yes, when you choose it |
 | learning-consolidator's check of its archive verdicts, before the plan is shown | yes |
 | learning-consolidator's reader of a script that rewrites a file holding work that exists nowhere else, before the operator runs it (its `references/consolidation-actions.md`) | yes, one |
@@ -131,7 +140,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
 | the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round; with no fix round, or one that needs no reviewer, its own pass |
 | the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff; with no fix round, or one that needs no reviewer, the patch's reader, or the agent itself in its own change, and the report says so |
-| a commit without a reader (section 1, step 7) | no, when it is the first build of an agent that works alone, with no coordinator, when a fix round's reviewer read it, or when it only fixes the Minors of a clean return; else yes |
+| a commit without a reader (section 1, step 7) | no, when it is the first build of an agent that works alone, with no coordinator (before a merge a reader who is owed anyway takes it along), when a fix round's reviewer read it, or when it only fixes the Minors of a clean return; else yes |
 
 ## 3. The weight of a stop
 
@@ -210,7 +219,9 @@ session picks for itself becomes the default.
    file and every file that `--paths` names. A task file or hand-off that git ignores and that is written
    after the pass makes the pass old when `--paths` names it: leave it out of `--paths`, or set its status
    before the reader. Any `Reader:` line but a pass or a waiver makes the last line
-   `no`, and a task with a `spec.md` gets neither line. Name a file the task deleted or moved away even
+   `no`, and a task with a `spec.md` gets neither line. Every finished task gets a line `Faults: …`: whether
+   the change's list of open faults exists, and what stands open on it ([open-faults.md](open-faults.md)), and below it the list's line `Read by:`; it
+   changes the last line only in a project that chose so. Name a file the task deleted or moved away even
    once its removal is committed: with `--finished` a name that the commit the size is measured from
    holds is taken. Inside a named folder only the files that differ are aged: name a file there that
    went back to its base after the report itself; a new file added and deleted again after the report is

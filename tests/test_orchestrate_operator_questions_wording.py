@@ -5,7 +5,7 @@ Only the tests that assert something provable remain: they run a command, parse 
 What each remaining test asserts:
 
 * `test_the_prose_count_equals_the_number_of_bullets`: the prose count equals the number of bullets
-* `test_a_planted_fourth_bullet_or_a_wrong_number_word_is_reported`: a planted fourth bullet or a wrong number word is reported
+* `test_one_bullet_too_many_or_a_wrong_number_word_is_reported`: a planted bullet that the prose does not count, or a wrong number word, is reported
 """
 
 import re
@@ -88,15 +88,19 @@ def test_the_prose_count_equals_the_number_of_bullets() -> None:
     assert _count_problem(_real_region()) is None
 
 
-def test_a_planted_fourth_bullet_or_a_wrong_number_word_is_reported() -> None:
+def test_one_bullet_too_many_or_a_wrong_number_word_is_reported() -> None:
     region = _real_region()
     assert _count_problem(region) is None
-    fourth = f"{region}\n   - **A fourth rule.** Which the prose does not count.\n"
-    assert _count_problem(fourth) == (
-        "the prose says three rules and the region holds 4 bullets"
+    found = _PROSE_COUNT.search(region)
+    assert found is not None
+    word, held = found[1], len(_bullets(region))
+    other = next(name for name, number in _NUMBER_WORDS.items() if number != held)
+    planted = f"{region}\n   - **One rule more.** Which the prose does not count.\n"
+    assert _count_problem(planted) == (
+        f"the prose says {word} rules and the region holds {held + 1} bullets"
     )
-    assert _count_problem(region.replace("Plus three", "Plus four")) == (
-        "the prose says four rules and the region holds 3 bullets"
+    assert _count_problem(region.replace(f"Plus {word}", f"Plus {other}")) == (
+        f"the prose says {other} rules and the region holds {held} bullets"
     )
     with pytest.raises(AssertionError, match="number table"):
-        _count_problem(region.replace("Plus three", "Plus several"))
+        _count_problem(region.replace(f"Plus {word}", "Plus several"))

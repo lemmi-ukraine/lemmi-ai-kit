@@ -13,8 +13,9 @@ the team project, share it and join it, read [team-project.md](team-project.md) 
 |---|---|
 | workspace | the parent folder that holds the team's service repositories; never a worker's sandbox, which stays its own repository |
 | tracked location | the one git repository that holds the map file, the pointer and the specs: the workspace folder, or a specs repository directly inside it |
-| map file | `.ai/team-map.md` of the tracked location: the team map, the workspace overview and the provenance block, each in its marked block. No instruction file loads it, so a session reads it on demand |
+| map file | `.ai/team-map.md` of the tracked location: the team map, the workspace overview, the provenance block and the clones block, each in its marked block. No instruction file loads it, so a session reads it on demand |
 | provenance block | the map file's `workspace-provenance` block, below the overview, which only `service-index` writes: for each service, the values of its row that are the kit's, and the stamp: its source files at the last `--write` (a `tsconfig.json` only beside a `package.json`), with a digest of each file whose content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the parts the kit reads), and what that write could not read |
+| clones block | the map file's `workspace-clones` block, the last one: how long the longest path on each service's shared branch is, which a member's join subtracts on Windows, and each folder left out by name (step 2). A length gets smaller only with `--accept`, and the run then prints both figures: from a clone that has not fetched lately the smaller one is wrong. It is there only when it has something to hold |
 | pointer | the `team-map` block at the top of the tracked location's `AGENTS.md`: its `## Team map` heading, the spec location, the service names and one sentence that says where the table is. It holds no table |
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
@@ -97,6 +98,22 @@ its location and only the map file's path is ignored, name the two ways out inst
 `.ai/` in that repository's `.gitignore` (`!/.ai/` in the parent layout), or keep the table in
 `AGENTS.md` with `--in-agents-md` (step 5).
 
+**A folder that cannot be listed** ends every run with exit 2. Its rights are mended, or it is deleted, by
+the person whose machine it is on, and that comes first. When the team lead says that a folder holds nothing
+for the map, such as the output of an old test run, it can be left out by name instead: add
+`--leave-out "<service>/<folder>" --because "<why>" --accepted-by "<name>"` to the command, `--leave-out`
+once for each folder. `--accepted-by` takes the name in plain Latin letters. The yes is to the folder by its name; a wish for a run without errors is none. The map
+file keeps the reason, the person and the day, and every run of `service-index` prints them under `left out by name`,
+with what this machine found there; no other command names them. Show those lines each time. Nothing that can
+be read is hidden so: a folder that can be listed is refused, also when one inside it cannot be, and on a
+machine that can list it, it is read as any other. To have it reported again, the lead deletes its `left-out`
+line in the map file.
+
+**A service that lies elsewhere.** The run finds only what is in this folder, and says nothing of the rest.
+On the first run ask the lead once which services of the team are not here. Each one is cloned into the
+folder before step 5; or, when the lead leaves it where it is, its name, what it does and the address it is
+cloned from stand as a line of text in `.ai/team-map.md`, below the kit's blocks, where every later write keeps it.
+
 **What the team has already written.** The indexer reads no prose, so it lists Owner, Consumes and
 the event interfaces as left for the team even when the team has described its services. Before you
 ask for them, read the workspace folder's and the tracked location's `AGENTS.md` and `CLAUDE.md`, and
@@ -165,6 +182,11 @@ prints a line for each. Then ask the team lead one yes for step 4.
 On that yes, run kit-setup's own Steps 0 to 6 inline, with the tracked location as the root of every
 step: its detection reads that folder, the scaffold runs on it in place of the working directory,
 and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill is never nested.
+
+**A root with nothing to build** has no command for its `## Commands` section. Write there in one sentence
+that this folder has nothing to build, test or run, and that each service's commands stand in that
+service's own `AGENTS.md`. Never leave the example commands, and copy no service's commands up: the copy
+grows old.
 
 **The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
@@ -296,8 +318,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 The run writes the map file first and then `AGENTS.md`. The map file, `.ai/team-map.md` of the
 tracked location, holds a short header, the `team-map` block with the table, the
-`workspace-overview` block and, below it, the `workspace-provenance` block. A block already
-there is replaced where it stands. In the team map the values the team wrote are kept, and so
+`workspace-overview` block and, below it, the `workspace-provenance` and `workspace-clones` blocks.
+A block already there is replaced where it stands. In the team map the values the team wrote are kept, and so
 is the table's header: a team that reorders its columns or adds one keeps them, and a row the
 indexer fills is written in that header's order with the team's added cells; the values the
 kit recorded as its own follow their sources, except in the run that moves the table, for a
