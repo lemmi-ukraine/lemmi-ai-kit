@@ -231,6 +231,7 @@ _NOT_PLANNED: tuple[str, ...] = ("learnings.md",)
 _SEED_REGISTER_FILES: tuple[str, ...] = (
     "critical-journeys.md",
     "host-rules.md",
+    "release-steps.md",
     "review-rules.md",
 )
 

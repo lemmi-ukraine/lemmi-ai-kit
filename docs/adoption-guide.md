@@ -415,7 +415,7 @@ told to establish every fact from a real file and to leave an honest
 | `AGENTS.md` | Your AI workflow rules. Commands, conventions, restart steps and project rules detected from the project | **yours** — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | The learnings store's README, beside which sessions write one lesson file per task, and the empty log files the learnings loop adds to | **yours** — never overwritten |
-| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/review-rules.md` | Three registers your project fills in, all starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; the traps of its computers, a section for each system, which a session reads before shell work; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
+| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | Four registers your project fills in, all starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; the traps of its computers, a section for each system, which a session reads before shell work; the steps that a release needs and no merge does, which the closing review writes and `release-readiness` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `spec.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md`, `task.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`spec.md` is the one page of a Medium task, `checklist.md` for a ticket's lighter verification levels), the hand-off template to copy when writing a note for another session, and the form for one task: a bug, a debt or any other piece of work | **yours** once you edit it: `--force` keeps a copy that differs from the kit's (an older kit version too) and writes the kit's text beside it as `<name>.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | the same as the templates |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
@@ -963,7 +963,7 @@ are written down, and your reasonable fear is that installing something called a
 #### What actually happens to your existing files
 
 The scaffold classifies `AGENTS.md`, `CLAUDE.md`, the `.ai/` state logs, the
-three `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` as *seed* files: it writes them **only if they do not already exist**. If yours
+four `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` as *seed* files: it writes them **only if they do not already exist**. If yours
 exists and differs from the template, it is left byte-for-byte alone and reported
 as kept.
 
@@ -1000,7 +1000,7 @@ that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is liste
 under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
-> `CLAUDE.md`, your `.ai/` state logs, your three `.ai/` registers, your `.ai/.ignore` with the lines that
+> `CLAUDE.md`, your `.ai/` state logs, your four `.ai/` registers, your `.ai/.ignore` with the lines that
 > keep a folder shut, your `.ai/ruff.toml` and each template and stacked-PR page that
 > differs from the kit's, with fresh templates. It skips a file it would write through a
 > link (a `CLAUDE.md` that links to `AGENTS.md`, say) or outside the project, and lists it in
@@ -1256,7 +1256,7 @@ side.
 
 Skills live in the plugin, not in your repository, so they update when the plugin
 updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your
-`.ai/` state logs, your three `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` are yours and are never updated behind
+`.ai/` state logs, your four `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` are yours and are never updated behind
 you. The templates in `.ai/templates/` and `.ai/git-stacked-pr-workflow.md` are yours once your
 copy differs from the kit's (edited, or an older kit version): `--force` keeps it and writes
 the kit's text beside it as `<name>.kit-new`. Merge what you want into yours, or replace yours

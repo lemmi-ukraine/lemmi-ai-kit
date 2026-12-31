@@ -34,6 +34,21 @@ The collection mechanics are requirements-review's. Link them, never restate the
   ([Classify, then ask once](../../requirements-review/references/collection.md#classify-then-ask-once)):
   one message, nothing asked twice, and nothing assessed before the answer.
 
+## The list of release steps, read first
+
+Read `.ai/release-steps.md` before anything else, where the project has it: the steps that the release needs and no merge
+does. Look up each as its entry says, and name the open ones in the one message and in the reply. A step nobody could look
+up is open. Never edit the file: whoever does a step takes it out. An empty list is no proof that no step is open.
+
+## Without a standard: what would go out now
+
+With no written standard there is no assessment, but a person who asks what goes out now gets a short answer. For each
+service: the commit in production and where it was read; what its trunk holds beyond it
+(`git -C "<the repository's top folder>" fetch "<remote>"`, then
+`git -C "<the repository's top folder>" log --oneline "<commit in production>..<remote>/<trunk>"`); the open steps from the
+list above, an order of two services first. When a fetch failed, say so and give the day of the last one. When nobody can
+name the commit in production, say that instead of a list. The answer holds no go and no no-go, and offers the standard's form.
+
 ## The standard, read live
 
 - **Read the standard the profile names, where it lives, on every run,** and record the version
@@ -240,7 +255,7 @@ has a fixed effect the report shows.
 
 | Mode | What the report says |
 | --- | --- |
-| No written standard | No report and no outcome: the assessment stops at Step 1 and offers the standard's form |
+| No written standard | No report and no outcome: the assessment stops at Step 1, gives the short answer of "Without a standard" above and offers the standard's form |
 | The standard cannot be read | Its row `could-not-read`; the Criteria section may hold `- standard not read`; the outcome `not-assessed` |
 | No decider in the standard | A question for the standard's owner in the one message; the decision block's Role is the role the person names, and the standard row's Notes say the standard names none |
 | No profile | `Profile: none`; every criterion that needs a parameter only the profile gives is `unknown`, `parameter-undefined` |

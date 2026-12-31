@@ -363,7 +363,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
 | Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command; of a restart also what shows it: a start time later than the last edit, or an answer that only the new code gives} |
-| What people should see was looked at on the running app | yes/no/nothing to see | {yes: how many places, at which commit, and where the record lies; no: who lets it pass, or "nobody looked" with nobody to ask; nothing to see: the search that shows it} |
+| What people should see was looked at on the running app (`lemmi-ai-kit-qa:change-walk`, where that pack is installed; without it anybody's look counts that answers the same) | yes/no/nothing to see | {yes: who, or "its author only"; how many places, at which commit, with which account (its role, never the login) and browser state, and where the record lies; no: who lets it pass, or "nobody looked" with nobody to ask; nothing to see: the search that shows it} |
 | Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 
 ### 1. What Was Asked, and High-Level Assessment
@@ -406,6 +406,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **Taken over from a helper or reviewer**: {each claim this report repeats: run again, by which command, or not run again; or "none"}
 - **Still open, beside the faults of section 5**: {the person's: ...; this session's own: done before this report, or why not}
+- **Release steps**: {each step this task leaves that no merge does, as it stands in `.ai/release-steps.md`, or "none"}
 - **Saved before the close**: {what would have been lost, and where it lies now, or "nothing"}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 ```

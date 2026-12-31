@@ -449,7 +449,7 @@ pack's `codex plugin add` line again; `codex plugin list` lists the packs.
 |---|---|---|
 | `AGENTS.md`, `CLAUDE.md` | rules for working with an agent, with your commands and conventions filled in | you; edit freely |
 | `.ai/learnings/` and the logs in `.ai/` | the lessons of each task, and logs that the skills write | you; never overwritten |
-| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/review-rules.md` | three lists for you to fill: the user journeys that must not break, the traps of your computers, and your team's review rules | you; never overwritten |
+| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/release-steps.md`, `.ai/review-rules.md` | four lists for you to fill: the user journeys that must not break, the traps of your computers, the steps a release needs and no merge does, and your team's review rules | you; never overwritten |
 | `.ai/templates/` | templates for specs and test plans, and a hand-off template for a note to the next session | the kit; one that you changed is kept, with the kit's new text beside it |
 
 [Every file, and what a refresh changes](docs/adoption-guide.md#what-it-writes-and-who-owns-it)

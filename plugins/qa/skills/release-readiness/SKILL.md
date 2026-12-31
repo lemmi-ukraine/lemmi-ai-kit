@@ -9,9 +9,10 @@ description: >
 when_to_use: >
   "is this release candidate ready", "go or no-go for release 4.12", "are the exit criteria met for
   4.12", "release sign-off for B-311", "release readiness of build B-311", "what is under-verified
-  in this release", "can this version go to production"; or a candidate about to be decided with no
-  assessment. Never on a request to write tests, review a diff, or merge, deploy or roll back
-  anything.
+  in this release", "can this version go to production", "can this go live", "what has to be merged
+  first", "what goes out if we release now"; or a candidate about to be decided with no assessment.
+  Never on a request to write tests, review a diff, or do the merging, the deploying or the rolling
+  back.
 argument-hint: "[candidate build or version, and the release's items or range]"
 metadata:
   type: task
@@ -114,7 +115,7 @@ exports or pastes, or read-only through a connector the session already has. Rea
 
 ### Step 1 — Ask once, then wait
 
-Read the profile and the live standard, and record each as a source row with the version read.
+Read `.ai/release-steps.md` first, where the project has it. Read the profile and the live standard, and record each as a source row with the version read.
 Check every criterion's parameters before evaluating any: one that neither the standard nor the
 profile defines makes its criterion `unknown` (`parameter-undefined`), with one question. Then
 send one message (the candidate's identity; the standard's version against the pinned one, its
@@ -216,7 +217,8 @@ for the release owner, and say the decision is pending with its role.
 ## The stops
 
 With no written standard, the assessment stops at Step 1: no report and no outcome until the team
-has one ([intake.md](references/intake.md), The standard's form). It waits for the intake answer
+has one ([intake.md](references/intake.md), The standard's form), but a short answer to what would go out now (the same page,
+Without a standard). It waits for the intake answer
 (Step 1); for the person's decision on each follow-up entry (Step 8); and for their choice when the
 candidate or a row could not be read again (Step 9). Asking is not the control; waiting for the
 answer is. Nothing is exported while the gate exits 1 or 2, and nothing is ever posted, merged,

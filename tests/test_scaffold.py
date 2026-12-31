@@ -423,7 +423,7 @@ def test_a_crlf_only_difference_in_a_managed_file_is_still_overwritten(
 # --- the project registers: seeds that a forced refresh never touches ---------------------
 #
 # A register holds rows the project fills in: its critical journeys, the traps of its computers,
-# its review rules. Placed
+# the steps of its releases, its review rules. Placed
 # as a managed file, a register would be replaced by the kit's empty copy on the next
 # `--force`, and the project's rows would be gone.
 
@@ -431,6 +431,7 @@ def test_a_crlf_only_difference_in_a_managed_file_is_still_overwritten(
 _REGISTERS = (
     ".ai/critical-journeys.md",
     ".ai/host-rules.md",
+    ".ai/release-steps.md",
     ".ai/review-rules.md",
 )
 
@@ -454,6 +455,21 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     assert reseeded.by_action("overwritten") == [relative]
     assert register.read_bytes() == seeded
+
+
+def test_a_second_set_up_plants_the_list_of_release_steps_once(
+    tmp_path: Path, manifest: Manifest
+) -> None:
+    relative = ".ai/release-steps.md"
+    register = tmp_path / relative
+    assert relative in scaffold.scaffold(tmp_path, manifest).by_action("seeded")
+    empty = register.read_bytes()
+    assert scaffold.scaffold(tmp_path, manifest).by_action("seeded") == []
+    assert register.read_bytes() == empty
+    filled = empty + b"### Empty the queue of old mails\n"
+    register.write_bytes(filled)
+    scaffold.scaffold(tmp_path, manifest)
+    assert register.read_bytes() == filled
 
 
 def test_set_up_names_the_page_of_host_rules_in_the_projects_rules() -> None:
