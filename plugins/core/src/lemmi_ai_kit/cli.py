@@ -3258,15 +3258,17 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         docs_home=docs_home,
     )
     try:
-        report = run(dry_run=True)
-        replaced = [
-            scaffold.kit_new_relative(result.relative)
-            for result in report.results
-            if result.replaces_other_text
-        ]
-        _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
-        if not dry_run:
-            report = run(dry_run=False)
+        # One question to git for both runs: the first only names what the second replaces.
+        with link_text.one_run():
+            report = run(dry_run=True)
+            replaced = [
+                scaffold.kit_new_relative(result.relative)
+                for result in report.results
+                if result.replaces_other_text
+            ]
+            _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
+            if not dry_run:
+                report = run(dry_run=False)
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
