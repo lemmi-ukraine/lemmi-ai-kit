@@ -65,10 +65,31 @@ Each rule below is a measured failure mode, not a style preference. The unifying
 - **A count from a formatted-literal grep is unproven.** An exact-match pattern like
   `'"anchored":true'` returns 0 against pretty-printed `"anchored": true`. Probe one bare token
   first to learn the formatting, or parse the file.
-- **Search for a secret-shaped value with `grep -c` or `grep -l`.** A plain `grep`, `-o` or a
-  context flag prints a live key, token, password or connection string into a transcript that is
-  kept. If one printed anyway, name the file, never the value, in your return so its owner can
-  rotate it.
+- **Open a file that shows keys only where it holds none.** Settings files, `.env`, Compose and deploy
+  files, a cloud service's variables: what a tool prints from them stays in a transcript that is kept.
+  - **Ask for the one setting you need, by its own name:** a search for `^idle_minutes` prints that line
+    and nothing else. Do not open the whole file, nor a range or context lines that nobody has named as
+    free of keys. Where the project's rules or your brief name the ranges without one, open those only.
+  - **To change such a file,** find the setting by its name, then read that one line with the Read tool
+    (`offset` its number, `limit` 1): your Edit goes through after that.
+  - Which settings are there? List the names without a value:
+    `sed -nE 's/^([[:space:]-]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*(:([[:space:]]|$)|=[[:space:]]*[^=[:space:]]).*/\1/p' <file>`.
+    It leaves out a name in quotes, so it lists nothing from a JSON file, and a setting with no value:
+    look for such a one by its name before you call it missing.
+  - Three more things print the key: a search for the key's own name, a diff (`git diff --stat` shows
+    that the file changed), and a command that prints a configuration with its variables filled in, such
+    as `docker compose config`; its `--services` and `--images` print names only.
+  - Read a deployed service's settings one by one, by name, and print a value only when its name stands
+    on a list of harmless ones in the project's rules or your brief.
+  - A mask is an extra and no way in: it lets a key made of plain words through. Try one on an invented
+    key and on an ordinary name before you trust it.
+  - Look for a leaked key with `grep -c` or `grep -l`, by the shape of its kind and never by a piece of
+    its value. If one was printed anyway, or you find a new one, name the file in your return, never the
+    value, so that its owner can replace it.
+- **What a product's users wrote, and who they are, goes into no file you write and into no return,**
+  unless your brief asks for that very text. Name the kind and the record in its place, `[a guest's
+  message, request 7f3a91c2]`: whoever has access reads it there, also when it is urgent. Ids, error codes
+  and times stay, or nobody finds the record again.
 - **Six outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
   place of the line, or, in Claude Code's shell, where `grep` can be a wrapper, print nothing and
   exit 1, and it makes `grep -c ''` miscount: add `-a`, search first for a word the file holds, and
@@ -124,6 +145,19 @@ A script that plants a mutation in a file to fire a guard keeps the pristine cop
 and restores from it first on any start: a stop between a mutation and its restore leaves the
 mutation in the tree, and a patch cut from that tree would ship it.
 
+Before a script edits files that matter, or stops processes, let it show what it would do:
+
+- **On copies first.** Run it over copies and compare the counts with the ones you expect. It lists
+  every mismatch before its first write and writes once, at the end. Leave the checked copies beside
+  the hashes of the originals: after a stop your coordinator can still put them in place, and sees by
+  the hash when an original has changed meanwhile.
+- **A settings file is parsed before and after,** and only the values you named may differ.
+- **A script that stops processes runs once without its stop command** and prints its list: one process
+  you know to be yours must stand on it, and one that is older than your run must not.
+- **Encode first, write beside the target, copy its mode (`shutil.copymode`), then swap it in**
+  (`os.replace`), all at its real path: else a link is lost and a hook no longer starts. A write straight
+  into the target empties the file before the new text is there. When the disk is full, rewrite nothing.
+
 ---
 
 ## 2 · Working tree
@@ -136,13 +170,25 @@ Assume this checkout is shared and that other sessions are writing to it right n
   Your return names it.
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
+- **In a checkout that others write to, run none of the four commands that throw away unsaved text:**
+  `git restore <path>`, `git checkout -- <path>`, `git reset --hard`, `git clean`. Not for an edit of your
+  own either: by then the file can hold a neighbour's lines, and git has no copy of what was never
+  committed. Take your edit back with a reverse patch of your own hunks (`git apply -R <patch>`), or
+  from the copy you made before it; for a file that git does not know yet only the copy helps, because
+  no plain diff holds it. `git restore --staged <your path>` stays allowed, since it changes no file, and
+  in a clone or worktree that nobody else writes to all four are yours to use.
+- **A container outlives the shell that started it.** Give yours a name or a label that says whose it is
+  ([scratch-cleanup](../../orchestrate/references/scratch-cleanup.md), section 1). At the end stop and
+  remove only what carries it. A list from before you began (`docker ps -aq`) helps you look and proves
+  nothing: what a neighbour has started since is new on it too. Report a container whose owner you cannot
+  tell, and never clean the whole machine (`docker system prune`, `docker volume prune`).
 - **Never create a git worktree** unless explicitly asked.
 - **If your Edit tool needs a prior read (Claude Code's does), Read a file before you first Edit or
   overwrite it, and once more after a resume or a compaction, your own notes too.** Looking at it
   with `cat`, `sed` or `git show` is not a read, so the save can be refused
-  (`File has not been read yet`). Change a note with Edit: after a compaction it was the full Write
-  that was refused. Write a script in one message and run it in the next: twice a write was refused
-  and the stale script ran.
+  (`File has not been read yet`). Of a file that shows keys read the one line only (section 1). Change
+  a note with Edit: after a compaction it was the full Write that was refused. Write a script in one
+  message and run it in the next: twice a write was refused and the stale script ran.
 - **In a script, write a repository file as bytes** (`write_bytes`, or `newline="\n"`), or change it
   with the Edit or Write tool instead: on Windows, Python's `Path.write_text` and `open(path, "w")`
   silently rewrite every LF ending of the file as CRLF. After a scripted edit count the CR bytes in

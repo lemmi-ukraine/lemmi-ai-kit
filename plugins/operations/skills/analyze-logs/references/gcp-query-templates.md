@@ -41,7 +41,8 @@ resource.labels.project_id="{PROJECT_ID}"
 A request URL or a service's settings can hold a token, and what a query prints stays in the
 session's transcript. When the question is a count or a list of routes, never print the raw field:
 let the query's own output format keep only the safe part, test the format on a harmless row (one with
-`?status=all`) before any real row, and redact its output a second time:
+`?status=all`) before any real row, and redact its output a second time. A field with a person's name,
+address or words stays out of the format in the same way:
 
 ```bash
 gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpRequest.requestUrl=~"[?&]token="' \
@@ -51,10 +52,10 @@ gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpReques
 ```
 
 To list which parameters the routes carry, replace every value with a placeholder. A script that
-lists settings prints a value only where it is a plain number, a boolean or a single-case word
-without a digit (a key such as `pk_test_...` reads as an identifier). Run any script that filters or
-replaces values, in log rows or in settings, first on a fake source filled with fake keys, URLs and
-tokens: it must print 0 of them before it reads the live one.
+lists settings prints a value only where the setting's name stands on a list of harmless ones, in the
+project's rules or your brief, never by the look of the value (a key such as `pk_test_...` reads as an
+identifier). Run any script that filters or replaces values, in log rows or in settings, first on a fake
+source filled with fake keys, URLs and tokens: it must print 0 of them before it reads the live one.
 
 ## Common Queries
 

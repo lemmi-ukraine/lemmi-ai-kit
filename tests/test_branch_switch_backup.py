@@ -11,6 +11,8 @@ does. The repository is built here with plain git and sets what it depends on lo
 """
 
 import hashlib
+import itertools
+import json
 import os
 import re
 import subprocess
@@ -41,6 +43,7 @@ _EXPECTED: dict[str, tuple[str, ...]] = {
     "stash-list.txt": ("stash", "list"),
     "head-at-backup.txt": ("rev-parse", "HEAD"),
     "branch-at-backup.txt": ("rev-parse", "--abbrev-ref", "HEAD"),
+    "unsaved-files.txt": ("status", "--porcelain=v1", "-z", "-uall"),
 }
 
 
@@ -82,10 +85,14 @@ def _working_repo(tmp_path: Path) -> Path:
 
 
 def _backup(
-    repo: Path, env: dict[str, str] | None = None
+    repo: Path,
+    env: dict[str, str] | None = None,
+    mine: tuple[str, ...] = (),
+    stamp: str = _STAMP,
 ) -> "subprocess.CompletedProcess[str]":
+    named = ["--mine", *mine] if mine else []
     return subprocess.run(
-        [sys.executable, "-B", str(_SCRIPT), _BRANCH, "--stamp", _STAMP],
+        [sys.executable, "-B", str(_SCRIPT), _BRANCH, "--stamp", stamp, *named],
         cwd=repo,
         env=env,
         capture_output=True,
@@ -315,6 +322,282 @@ def test_a_backup_outside_a_merge_names_no_unmerged_file(tmp_path: Path) -> None
     done = _backup(_working_repo(tmp_path))
     assert done.returncode == 0, done.stderr
     assert "UNMERGED" not in done.stdout
+
+
+# How the script opens the list of what the session did not name, and that of the hooks.
+_NOT_YOURS = "NOT NAMED AS YOURS"
+_A_HOOK = "RUNS AS A HOOK"
+
+
+def _shared_repo(tmp_path: Path) -> Path:
+    """A tree with the unsaved work of two sessions: this one changed `mine.txt`; another changed
+    `theirs.txt` and made `notes/theirs new.txt`."""
+    repo = _init(tmp_path / "repo")
+    for name in ("mine.txt", "theirs.txt", "calm.txt"):
+        (repo / name).write_text("one\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "base")
+    (repo / "mine.txt").write_text("my work\n", encoding="utf-8")
+    (repo / "theirs.txt").write_text("their work\n", encoding="utf-8")
+    (repo / "notes").mkdir()
+    (repo / "notes" / "theirs new.txt").write_text("their note\n", encoding="utf-8")
+    return repo
+
+
+def _not_yours(done: "subprocess.CompletedProcess[str]") -> list[str]:
+    """The files that the script says the session did not name, as it prints them."""
+    lines = done.stdout.splitlines()
+    at = next((n for n, line in enumerate(lines) if line.startswith(_NOT_YOURS)), None)
+    if at is None:
+        return []
+    listed = [line.strip() for line in lines[at + 1 : -1] if line.startswith("  ")]
+    assert f"{_NOT_YOURS}: {len(listed)} unsaved" in lines[at], lines[at]
+    return listed
+
+
+def test_unsaved_files_of_another_session_are_printed_by_name(tmp_path: Path) -> None:
+    """Without a word on whose the files are, every unsaved one is named: a changed one and one that
+    git does not know yet, wherever they lie and whatever the user set for `git status`."""
+    repo = _shared_repo(tmp_path)
+    _git(repo, "config", "status.showUntrackedFiles", "no")
+    done = _backup(repo / "notes")
+    assert done.returncode == 0, done.stderr
+    for name in ("theirs.txt", "notes/theirs new.txt"):
+        assert name in done.stdout, f"{name} is not named: {done.stdout}"
+    assert "calm.txt" not in done.stdout
+    assert _not_yours(done) == [
+        "changed: mine.txt",
+        "changed: theirs.txt",
+        "untracked: notes/theirs new.txt",
+    ]
+
+
+@pytest.mark.parametrize("start", [".", "notes"], ids=["at-the-top", "in-a-subfolder"])
+def test_a_file_that_the_session_names_as_its_own_is_left_out(
+    tmp_path: Path, start: str
+) -> None:
+    repo = _shared_repo(tmp_path)
+    mine = os.path.relpath(repo / "mine.txt", repo / start)
+    done = _backup(repo / start, mine=(mine,))
+    assert done.returncode == 0, done.stderr
+    assert _not_yours(done) == [
+        "changed: theirs.txt",
+        "untracked: notes/theirs new.txt",
+    ]
+
+
+@pytest.mark.parametrize("setting", ["LITERAL", "GLOB", "NOGLOB", "ICASE"])
+def test_a_setting_for_pathspecs_changes_no_answer(
+    tmp_path: Path, setting: str
+) -> None:
+    """git refuses some pathspecs beside such a setting, and a run that ends there is no backup."""
+    repo = _shared_repo(tmp_path)
+    env = {**os.environ, f"GIT_{setting}_PATHSPECS": "1"}
+    done = _backup(repo, env, mine=("mine.txt",))
+    assert done.returncode == 0, done.stderr
+    assert len(_not_yours(done)) == 2, done.stdout
+
+
+def test_a_tree_with_nothing_of_another_session_gets_no_such_line(
+    tmp_path: Path,
+) -> None:
+    """No foreign file, no question: a clean tree, and one whose unsaved files are all named."""
+    repo = _shared_repo(tmp_path)
+    named = _backup(repo, mine=("mine.txt", "theirs.txt", "notes"))
+    assert named.returncode == 0, named.stderr
+    assert _NOT_YOURS not in named.stdout
+    clean = _init(tmp_path / "clean")
+    _git(clean, "commit", "-q", "--allow-empty", "-m", "base")
+    done = _backup(clean)
+    assert done.returncode == 0, done.stderr
+    assert _NOT_YOURS not in done.stdout
+
+
+def test_a_name_that_is_no_unsaved_file_is_said_and_hides_nothing(
+    tmp_path: Path,
+) -> None:
+    """A misspelt name must not pass for a file that was looked at."""
+    repo = _shared_repo(tmp_path)
+    done = _backup(repo, mine=("mine.txt", "calm.txt", "their.txt"))
+    assert done.returncode == 0, done.stderr
+    assert "not unsaved here: calm.txt, their.txt" in done.stdout
+    assert len(_not_yours(done)) == 2, done.stdout
+
+
+def test_a_pattern_behind_mine_is_a_name_and_hides_nothing(tmp_path: Path) -> None:
+    """A shell that finds no match hands `*.txt` on as it stands. Read as a pattern it would take
+    another session's files for this one's, and nobody would be asked about them."""
+    repo = _shared_repo(tmp_path)
+    done = _backup(repo, mine=("*.txt",))
+    assert done.returncode == 0, done.stderr
+    assert "not unsaved here: *.txt" in done.stdout
+    assert len(_not_yours(done)) == 3, done.stdout
+
+
+def test_a_renamed_file_is_printed_by_both_of_its_names(tmp_path: Path) -> None:
+    """A switch or a stash meets both, so the session names both: one name alone leaves the other."""
+    repo = _shared_repo(tmp_path)
+    _git(repo, "mv", "calm.txt", "still.txt")
+    others = ["changed: theirs.txt", "untracked: notes/theirs new.txt"]
+    done = _backup(repo, mine=("mine.txt",))
+    assert done.returncode == 0, done.stderr
+    assert _not_yours(done) == ["changed: calm.txt", "changed: still.txt", *others]
+    both = _backup(repo, mine=("mine.txt", "calm.txt", "still.txt"), stamp="second")
+    assert both.returncode == 0, both.stderr
+    assert _not_yours(both) == others
+
+
+def test_a_run_says_which_repository_and_branch_it_looked_at(tmp_path: Path) -> None:
+    """A team folder holds repositories of its own and tracks none of them. Started there, a run
+    sees nothing of what stands unsaved in a service, so it says where it looked."""
+    team = _init(tmp_path / "team")
+    (team / ".gitignore").write_text("/*/\n", encoding="utf-8")
+    service = _init(team / "billing")
+    (service / "theirs.txt").write_text("one\n", encoding="utf-8")
+    for repo, branch in ((team, "plans"), (service, "side/work")):
+        _git(repo, "checkout", "-q", "-b", branch)
+        _git(repo, "add", ".")
+        _git(repo, "commit", "-q", "-m", "base")
+    (service / "theirs.txt").write_text("their work\n", encoding="utf-8")
+    above, inside = _backup(team), _backup(service)
+    for done, repo, branch in ((above, team, "plans"), (inside, service, "side/work")):
+        assert done.returncode == 0, done.stderr
+        said = done.stdout.splitlines()[0]
+        assert said == f"Looked at {repo.resolve()}, on the branch {branch}."
+    assert _not_yours(above) == []
+    assert _not_yours(inside) == ["changed: theirs.txt"]
+    _git(service, "checkout", "-q", "--detach")
+    (service / "src").mkdir()
+    said = _backup(service / "src", stamp="second").stdout.splitlines()[0]
+    assert said == f"Looked at {service.resolve()}, on no branch."
+
+
+def test_a_run_leaves_the_index_as_it_is(tmp_path: Path) -> None:
+    """git refreshes the index on the way through `status` and `diff`, and takes its lock for that:
+    another session that commits here at this moment would fail."""
+    repo = _shared_repo(tmp_path)
+    # With another time git has to read the file again, and would note that it is the same.
+    os.utime(repo / "calm.txt", (1, 1))
+    index = repo / ".git" / "index"
+    before = index.read_bytes()
+    done = _backup(repo, mine=("mine.txt",))
+    assert done.returncode == 0, done.stderr
+    assert index.read_bytes() == before
+    _git(repo, "status")
+    assert index.read_bytes() != before, (
+        "git had nothing to refresh, so this shows nothing"
+    )
+
+
+def test_the_backup_of_a_linked_worktree_outlives_it(tmp_path: Path) -> None:
+    """What was moved aside lies in the backup folder too, and `git worktree remove` asks nobody."""
+    repo = _shared_repo(tmp_path)
+    linked = tmp_path / "linked"
+    _git(repo, "worktree", "add", "-q", "-b", "side", str(linked))
+    (linked / "calm.txt").write_text("in the worktree\n", encoding="utf-8")
+    done = _backup(linked)
+    assert done.returncode == 0, done.stderr
+    printed = Path(done.stdout.strip().splitlines()[-1])
+    assert printed.resolve() == _folder(repo).resolve()
+    assert (printed / "branch-at-backup.txt").read_bytes() == b"side\n"
+    _git(repo, "worktree", "remove", "--force", str(linked))
+    assert b"in the worktree" in (printed / "unstaged-tracked.patch").read_bytes()
+
+
+def test_many_files_are_cut_short_and_the_whole_list_is_in_the_folder(
+    tmp_path: Path,
+) -> None:
+    repo = _shared_repo(tmp_path)
+    for number in range(60):
+        (repo / "notes" / f"{number:02}.txt").write_text("loose\n", encoding="utf-8")
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    assert f"{_NOT_YOURS}: 63 unsaved" in done.stdout
+    assert "notes/59.txt" not in done.stdout
+    assert "43 more in unsaved-files.txt" in done.stdout
+    whole = (_folder(repo) / "unsaved-files.txt").read_text(encoding="utf-8")
+    assert "?? notes/59.txt\0" in whole and " M theirs.txt\0" in whole
+
+
+def _runs_as_a_hook(done: "subprocess.CompletedProcess[str]") -> list[str]:
+    """The files that the script says the host runs as hooks, as it prints them."""
+    lines = done.stdout.splitlines()
+    at = next((n for n, line in enumerate(lines) if line.startswith(_A_HOOK)), None)
+    if at is None:
+        return []
+    listed = list(
+        itertools.takewhile(lambda line: line.startswith("  "), lines[at + 1 :])
+    )
+    assert f"{_A_HOOK}: {len(listed)} file(s)" in lines[at], lines[at]
+    return [line.strip() for line in listed]
+
+
+def _hook(repo: Path, settings: str, command: str) -> None:
+    """Let the host run `command` before each tool call, by the settings file of that name."""
+    hook = {"type": "command", "command": command}
+    text = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}
+    file = repo / ".claude" / settings
+    file.parent.mkdir(exist_ok=True)
+    file.write_text(json.dumps(text), encoding="utf-8")
+
+
+def _loose(repo: Path, *names: str) -> None:
+    for name in names:
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("pass\n", encoding="utf-8")
+
+
+def test_a_file_that_the_host_runs_as_a_hook_is_named_whoever_made_it(
+    tmp_path: Path,
+) -> None:
+    """Moved aside or stashed, such a file is missing at the next tool call of every session here:
+    one that this session made, one of another session, by either settings file. A file whose name
+    is only the end of a hook's name is none."""
+    repo = _shared_repo(tmp_path)
+    _loose(repo, ".claude/hooks/mine.py", ".claude/hooks/theirs.sh", "tools/guard.py")
+    _hook(repo, "settings.json", 'python ".claude/hooks/mine.py"; tools/lifeguard.py')
+    _hook(repo, "settings.local.json", "cd .claude/hooks && ./theirs.sh")
+    done = _backup(repo, mine=("mine.txt", ".claude/hooks/mine.py"))
+    assert done.returncode == 0, done.stderr
+    assert _runs_as_a_hook(done) == [".claude/hooks/mine.py", ".claude/hooks/theirs.sh"]
+    assert "untracked: tools/guard.py" in _not_yours(done)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python {file}",
+        'python "$CLAUDE_PROJECT_DIR/{file}"',
+        '"$CLAUDE_PROJECT_DIR"/{file} --strict',
+        "bash -c '${{CLAUDE_PROJECT_DIR}}/{file}'",
+        'python "%CLAUDE_PROJECT_DIR%\\{file}"',
+        "python '{top}/{file}'",
+    ],
+)
+def test_a_hook_that_git_ignores_is_named_by_the_path_in_its_command(
+    tmp_path: Path, command: str
+) -> None:
+    """No other list of the script holds an ignored file. One that no hook runs stays unnamed, and
+    so does a hook's file that a commit holds."""
+    repo = _shared_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_text("local/\n", encoding="utf-8")
+    _loose(repo, "local/guard.py", "local/other.py")
+    _hook(repo, "settings.json", command.format(file="local/guard.py", top=repo))
+    _hook(repo, "settings.local.json", "cat calm.txt")
+    done = _backup(repo / "notes")
+    assert done.returncode == 0, done.stderr
+    assert _runs_as_a_hook(done) == ["local/guard.py (git ignores it)"]
+
+
+def test_a_tree_whose_hooks_are_all_committed_gets_no_such_line(tmp_path: Path) -> None:
+    repo = _shared_repo(tmp_path)
+    _loose(repo, "tools/guard.py")
+    _hook(repo, "settings.json", "python tools/guard.py")
+    _git(repo, "add", "tools", ".claude")
+    _git(repo, "commit", "-q", "-m", "a hook")
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    assert _A_HOOK not in done.stdout
 
 
 def test_a_second_run_with_the_same_stamp_refuses_and_leaves_the_first_backup_intact(

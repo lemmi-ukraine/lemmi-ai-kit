@@ -268,6 +268,7 @@ note = [
     "Local override, 2026-12-22: Step 3c's known patterns gain memory growth or an out-of-memory kill, asking what still points at the data once the operation ends and how long that holder lives. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): moved to the operations pack (plugins/operations/skills/analyze-logs); SKILL.md names Core's folder as KIT_CORE_PLUGIN_ROOT, in a line under its title that says where Claude Code and Codex show it. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md gains Ground Rule 9, keep secrets out of what a command prints (URLs shown with no query string, redactions rehearsed on a harmless row); references/gcp-query-templates.md gains the section Rows That Can Hold a Secret and the query Instance Churn: the Application or the Platform, which reads the platform's system log for the start reasons before anything is filed against the application; references/gcp-log-fields.md gains the labels.instanceId row and the rule to group instances by the last 6 characters or the whole id, never by its start; both say that a request URL can hold a token. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Ground Rule 10 has a report and a task file name a person's data by its kind, with a mark in its place, and keep the error, its code, the time and the ids; the form of the report, the session table's User column and references/task-file-template.md follow it, and Step 1b puts Ground Rules 9 and 10 into each agent's prompt. references/gcp-query-templates.md, Rows That Can Hold a Secret, leaves a person's data out of a query's format, and a script that lists settings prints a value when the setting's name stands on a list of harmless ones, no longer by the look of the value. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -309,12 +310,17 @@ note = [
     "Local override, 2026-12-28: Step 2 counts the untracked files with git --no-literal-pathspecs ls-files, because with GIT_LITERAL_PATHSPECS set the pathspec :/ named no file and the count was 0; the cases are in tests/test_branch_switch_stash_scope_wording.py. Re-apply on the next sync.",
     "Local override, 2026-12-28: scripts/pre_switch_backup.py lists the untracked files of the whole work tree, named from its top, also when started in a subfolder, and switches GIT_LITERAL_PATHSPECS off for that listing. Re-apply on the next sync.",
     "Local override, 2026-12-27: Step 3 cuts a new branch with git switch -c <branch> --no-track origin/<base>, pushes it by name, and has git config --show-origin push.default read before anyone states what git push alone would do. Re-apply on the next sync.",
+    "Local override, 2026-12-30 (unsaved files of others): scripts/pre_switch_backup.py runs before every switch with unsaved files and takes --mine; it prints the repository and branch it looked at, the unsaved files the session did not name (NOT NAMED AS YOURS) and the hook files that no commit holds (RUNS AS A HOOK), writes into the git folder that all worktrees share, never writes the index, and leaves git's pathspec settings out. SKILL.md: the question before another session's file is touched, once for the way there and back, replacing the refusal row of the 2026-11-28 override; nothing stashed in advance, replacing the rule of the 2026-11-04 override that takes a handful of new files along (its count of them stays); a file moved aside under its path and put back, `git checkout --no-overwrite-ignore <branch> --`, a look into a stash and a trial merge before it is applied; an append-log entry that both sides changed is asked about. Re-apply on the next sync.",
+    "Local override, 2026-12-31: Step 3 switches with `git switch --no-overwrite-ignore <branch>`, and with its -c form to a branch that only the remote has, replacing the git checkout line of the 2026-12-30 override, which cancels a merge that is solved but not committed. Step 2 says that git refuses the switch while a merge is open, bars git merge --quit there, and says that a stash which a held file stopped half-way holds everything, so that nobody stashes again. Re-apply on the next sync.",
 ]
 
 [[skills]]
 name = "commit-message"
 upstream = "commit-message"
 direction = "upstream-origin"
+note = [
+    "Local override, 2026-12-30: Step 1 stages the task's files by name when nothing is staged and a commit was asked for, never the whole tree, and says which changed files stay out. Re-apply on the next sync.",
+]
 
 [[skills]]
 name = "consolidation-critic"
@@ -420,6 +426,7 @@ note = [
     "Local override, 2026-12-28 (refs follow-ups): scripts/audit_cleanup_targets.py refs counts a path from an initiative with marks glued before it and behind several stand-ins, keeps what the disk says of a stand-in for the run, writes out the control characters of a printed line (fundep and extraction too), stops, exit 2, for a link into a folder that may not be opened (fundep too), takes a removed file for a file where git says so, and asks no network path written with backslashes behind a cd. Re-apply on the next sync.",
     "Local override, 2026-12-28 (learning pack): SKILL.md and references/settle-lessons.md name the consolidator by its new full name, lemmi-ai-kit-learning:learning-consolidator, and settle-lessons.md names its plugin lemmi-ai-kit-learning@lemmi. Re-apply on the next sync.",
     "Local override, 2026-12-28 (shared pages): references/retirement-sweep.md names human-docs.md in the post-task-review skill, where the page now is. Re-apply on the next sync.",
+    "Local override, 2026-12-30: Step 3b and the hand-off row of the table let a hand-off go only when no open task and no newer note names it and what it says stands elsewhere. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -453,6 +460,7 @@ note = [
     "Local override, 2026-12-26 (a clone of a fork): Step 8 and references/execution-plan-template.md read `dev` as branch-diff-review step 1 does. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): SKILL.md and references/charter-template.md name product-brief as lemmi-ai-kit-planning:product-brief. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md and references/roadmap-template.md count work done after the last review among the completion events. Re-apply on the next sync.",
+    "Local override, 2026-12-31: SKILL.md and references/dispatch-economics.md name Bash(git switch *) beside Bash(git checkout *) among the commands that an unattended session is not given, because branch-switch now switches with git switch (line-neutral at 499). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -599,6 +607,8 @@ note = [
     "Local override, 2026-12-28 (learning pack): it names the consolidator by its new full name, lemmi-ai-kit-learning:learning-consolidator. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's section 3, its description and its symptom list say that current clients let an Edit or a full Write pass over another writer's fresh change, so a session warned by the client that a file changed rereads it, or runs git diff, ahead of saving; section 4 bars in-place edits of scripts that running jobs use and polls a lock every 2 seconds; section 6 says that a lock held for a run leaves the earlier checkout unprotected; section 9 has a successor prompt longer than a screen read cold once; other text is shortened so that SKILL.md stays within 500 lines; references/landing-queue.md looks for a successor before anyone edits a hand-off or a prompt, and writes the dated line under its title only for an edit with no successor yet, replacing the last sentence of the 2026-12-04 override's bullet on a hand-off as a shared file, which moved into that new bullet; references/shared-index-protocol.md 12h tests a merge without writing to the clone, by git merge-file on copies from git show, and 12l finds who holds a task from the checkpoints, claude agents --json and a grep of the last hour's transcripts. Re-apply on the next sync.",
     "Local override, 2026-12-29 (a helper's lesson drafts): section 4a of SKILL.md says that a sub-agent's lessons always go as drafts to the session that started it. Re-apply on the next sync.",
+    "Local override, 2026-12-30: section 4 gives a command that rewrites the repository's top files one writer in a wave, and tells its example shorter; references/shared-index-protocol.md 12e runs no stash and pop in the folder of a team project. Re-apply on the next sync.",
+    "Local override, 2026-12-31: references/shared-index-protocol.md 12e asks the person before a stash that takes another session's changes in any shared checkout, or works in a clone, where the 2026-12-30 override named the folder of a team project alone. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -643,6 +653,7 @@ note = [
     "Local override, 2026-12-28 (split of Core): SKILL.md says what to write when a skill or a page it sends to is not there, names the packs of spec-driven-dev and test-planner, and does not ask for TC- ids where a spec's overview.md says its test plan was not run for want of the QA plugin. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's run-cap paragraph gives run 2 to one fresh, read-only reader at every gate of a Large spec (one reader when the tasks and the verification documents go to the person together), adds a diff auditor beside it when run 1's fixes rewrote whole sections and a reader who argues against the recommendation of a decision record, and has each finding re-derived before it is fixed, replacing the 2026-12-04 override's fresh reader for a Large spec's requirements only; Step 2.9 writes each --tasks file into the project's git-ignored .ai/tmp/ when that folder exists, replacing the spec's reviews/ folder of the 2026-12-03 override that added Step 2.9, says that a Flag on a reading task is no finding and never a reason to drop a citation, and turns the 2026-12-23 override's paragraph on a document citing two trees into one on several trees, read in one run from the workspace root when every service folder stands at the commit the document means and else once per tree's root, with the resolved citations adding up to the document's count; Step 3 takes a stated none, fix forward as the rollback answer for a schema or data change the user is sure of, reruns an empty git log -S with --first-parent and --all -m, and has a workspace triage search each service's tasks/ and docs/; Step 4 greps every reader of a field whose meaning a fix changes; references/dor-tables.md takes the same rollback answer; references/review-dimensions.md gains Who Reads What Changes in Dimension 4 and the shape of a checker or a query reused by name, and its Reading cite-check bullet says that a bare file name draws ambiguous and a line written without its path draws bare-line, replacing what the first 2026-12-15 override said of both. Re-apply on the next sync.",
     "Local override, 2026-12-30: SKILL.md lets one reader do both jobs of run 2 in a project without Orchestration; it said with Core alone, but an update of Core brings other packs along. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/review-dimensions.md, Dimension 1, asks about sensitive data in the text of an exception too. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -719,7 +730,9 @@ note = [
     "Local override, 2026-12-29 (a helper's lesson drafts): Step 8 of references/full-review.md says that a sub-agent whose brief sends its lessons to the session that started it runs no task-learnings there and drafts them as item 4 says. Re-apply on the next sync.",
     "Local override, 2026-12-30: on the first page, the brief of the fresh reader opens with the line that it is the reader's whole task, and five of its phrases are shorter, so that SKILL.md stays under 8,700 bytes; references/effort-weights.md counts plan-critic's second reader in its table of agents. Re-apply on the next sync.",
     "Local override, 2026-12-30: scripts/review_core.py names in section 3 the members that no keyword opens, in TypeScript, JavaScript, C#, Java and Kotlin by their modifiers and in the first two a function also by its form; --max-symbols is 150 by default, one search asks for 30 names, names that only test files give are searched last and what is left of them is a count, and a member's name that more than --max-files files hold gives a count alone. Section 4 holds the line ends git would store for a new file against those of the tracked files of its ending, in its folder, else in the repository. Section 5 takes a Commands section in plain words as one, reads a block fenced with tildes, and calls a section of comments and TODO stubs alone no section with a command. scripts/probe_checker.py shows the first line it counted on the negative fixture, and section 8 of references/fixture-design.md says to read it; so note (j) of step 4 in references/full-review.md no longer holds the words on that case. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/fixture-design.md 11a says where a script writes: the whole text encoded first, a new file beside the target, then os.replace. Re-apply on the next sync.",
     "Local override, 2026-12-31: Step 9 of references/review-checklist.md has the close_state.py line printed above the Step Inventory, where section 0 of the 2026-12-27 override puts it, no longer beside it as the 2026-12-15 override said. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (mode and link): references/fixture-design.md 11a has the swap of the 2026-12-30 override made at the target's real path and with its mode copied (shutil.copymode). Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -977,6 +990,7 @@ note = [
     "Local override, 2026-12-25 (learnings drain, second look): references/skill-patterns.md gains patterns on a script that stops an older Python itself, a module loaded with importlib, a free-text line in a parsed file, a rule that protects a file by its identity, the paths of a copied list and a line beside a table in a report template; it amends the sentence of the 2026-12-18 override on the kit's script form, which now adds -I -S where a script reads text you do not trust, or runs in an environment you do not trust, inside the kit or outside it, and says what uv takes from an activated environment. Its closing section is now called Lessons from the kit's own skills. Re-apply on the next sync.",
     "Local override, 2026-12-27: SKILL.md's reachability step also accepts the file that AGENTS.md's Pipeline Overview section points to. Re-apply on the next sync.",
     "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions: a script reads another tool's stored login only when the person named that entry, asks for its name at set-up, says at each run which one it reads and stops when none is named; it replaces the words that let it read the integration's own stored login. Re-apply on the next sync.",
+    "Local override, 2026-12-30: references/skill-patterns.md, Bundled Scripts and Agent Definitions, gains a pattern on a test script that needs a provider's key: it reads the key by itself and stops at a live one. Re-apply on the next sync.",
 ]
 
 [[skills]]

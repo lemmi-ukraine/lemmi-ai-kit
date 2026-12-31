@@ -2700,6 +2700,17 @@ def test_a_path_of_the_project_alone_that_would_print_as_two_lines_is_could_not_
         assert not [ln for ln in run.lines if ln.startswith("layout: ")], run.out
 
 
+def test_a_folder_that_has_to_be_renamed_is_looked_into_for_a_database_first(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mark without width, which every system allows in a name. The line that asks for the rename
+    warns of the data volume that hangs on the old name."""
+    team = made(root, "parent")
+    team.project.rename(root / "te\u00adam")
+    run = where(capsys, root / "te\u00adam" / "api")
+    assert_not_measured(run, "; rename that folder; ", "Compose file", "data volume")
+
+
 @pytest.mark.parametrize(
     "name",
     [

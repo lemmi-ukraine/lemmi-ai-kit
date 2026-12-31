@@ -55,6 +55,12 @@ ultrathink
    what a command prints stays in the session's transcript: print a URL cut off at its `?`, and first
    try the redaction on a harmless row
    ([gcp-query-templates.md](references/gcp-query-templates.md#rows-that-can-hold-a-secret)).
+10. **Name a person's data by its kind, never copy it.** A log can hold names, e-mail addresses, phone
+   numbers and a user's own words, and a report's excerpts and task files get committed. An excerpt keeps the
+   error, its code, the time and the ids by which somebody with access finds the line; the rest becomes a mark:
+   `[redacted: a user's message]`. Leave such fields out of a query where you can, and search a log file for
+   errors and ids before you open its lines, because what you read stays in the transcript. Raw text stays in
+   the git-ignored `.ai/tmp/`. When somebody needs a list of addresses, it is one file there, which the person shares.
 
 ## Analysis Pipeline
 
@@ -148,7 +154,7 @@ For log files with >500 entries or spanning >1 hour, launch **3 parallel Agent s
 | **Lifecycle** | Request/session start/end, connection lifecycle, cleanup | Per-identity timeline, anomalies, incomplete flows |
 | **Behavioral Patterns** | Timing analysis, event ordering, cross-session/request patterns | Interruptions, false starts, timing gaps, race candidates |
 
-Each agent reads the **entire** file in chunks and returns structured findings. After all agents complete, merge their findings into the unified issue list (Step 2).
+Each agent reads the **entire** file in chunks and returns structured findings. Put Ground Rules 9 and 10 into each agent's prompt: it sees none of this page. After all agents complete, merge their findings into the unified issue list (Step 2).
 
 **When to use agents vs. direct analysis:**
 - <500 entries, single session: analyze directly (no agents needed)
@@ -167,6 +173,7 @@ If the logs contain lifecycle or event streams (see [references/session-event-st
    ```
    | # | Session ID | User | Duration | Turns | Status | Anomalies |
    ```
+   `User` holds an id, never a name or an address (Ground Rule 10).
 
 ### Step 2: Identify Distinct Issues
 
@@ -308,7 +315,7 @@ Present findings in this format:
 
 ### Evidence
 - `{file_path}:{line}` — {what this code does wrong}
-- Log entry: `{relevant log excerpt}`
+- Log entry: `{the error, its code, time and ids; a person's data as a mark, Ground Rule 10}`
 
 ### Proposed Fix
 {Conceptual solution — what to change and why}

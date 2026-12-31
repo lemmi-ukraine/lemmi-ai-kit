@@ -564,6 +564,10 @@ runs on your yes; [Working as a team](working-as-a-team.md) walks through them f
 layouts, with what to protect before a second person can push, and how the team keeps its tasks, its
 progress page and its shared docs.
 
+When a repository has to move into that folder, or to get another name there, read
+[moving a repository](../plugins/core/skills/kit-setup/references/moving-a-repository.md) first: a database
+and your past sessions can hang on the old path.
+
 The skill asks before it writes, in this order:
 
 1. **Where the team map and the specs live.** Unless a team map already says, you choose one
@@ -605,7 +609,7 @@ The skill asks before it writes, in this order:
    `docs/` of your own does it ask which folder to take. A folder or a contribution page of yours stays as it
    is. Where git ignores one of these places, it shows you the line for `.gitignore` before it adds it; on a
    first set-up that is after the map is written (step 6). On a no to question 3 none of this is made. It also offers a
-   draft of rules for tasks and docs, says how large the team block would be with it, and adds to
+   draft of rules for tasks, docs and git, says how large the team block would be with it, and adds to
    `.ai/team-rules.md` only what you say yes to.
 5. **One question about an API request collection.** Once the tracked location is set up, the skill
    asks once, for the whole project and not for each service, whether its services use one. On a

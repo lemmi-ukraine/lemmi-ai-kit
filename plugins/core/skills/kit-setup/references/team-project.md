@@ -621,11 +621,18 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   the kit takes it for the service by its name, and a session there writes its lessons and usage to the
   team project unless it holds an `.ai/` of its own: say so, and that an `.ai/` of working files alone
   (`tmp`, `handoffs`, `retrospectives`, `tasks`) does not count, while `.ai/learnings/` does. A fork
-  of the service is meant to.
+  of the service is meant to. Before a rename the member looks in the folder for a Compose file that sets
+  no project name: its data volume hangs on the old folder name.
 - **A folder of another name holds the service** (`present, other folder: <folder>: ...`). It has no
   clone command, since that would make a second copy. The member renames the folder, or leaves it: until
   then the lookup, `spec-check` and the map's scan take the service as not cloned here. Never rename it
-  yourself. A clone with worktrees needs `git worktree repair` in it after the rename.
+  yourself. Look in the folder for a Compose file that sets no project name, and tell the member when there
+  is one: its data volume hangs on the old folder name, so the service would start with an empty database.
+  The variable `COMPOSE_PROJECT_NAME`, set to the old project name in that clone's own `.env`, keeps it
+  (`docker compose ls -a` shows that name: small letters, no dot, no blank), while a `name:` in the shared
+  Compose file would do the same harm to everybody else. A clone with worktrees needs `git worktree repair`
+  after the rename, with the new path of each one that lies inside it. All the steps, with what the host
+  keeps by the old path: [moving a repository](moving-a-repository.md).
 - **E3, a row has no clone URL** (`no clone URL`). Report it and tell the member to ask the lead.
 - **E4, cloning the team project fails.** When the folder is there already and holds a clone of it, A4
   applies. Else paste the tool's own error line word for word, in a code block. After `Clone succeeded, but
@@ -639,7 +646,8 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
 - **E6, a team-map value fails its check** (`refused: <reason>`: a clone URL or a folder name).
   The service gets no command and is never cloned. Report it with the reason. A folder whose name
   differs from the map's only in case is not taken for the service, and its lessons stay in it: tell
-  the member to rename it to the map's spelling.
+  the member to rename it to the map's spelling. A data volume survives that rename: Compose writes the
+  name of a project in small letters.
 - **E7, `status` finds no team map** (`could not measure: no team-map block in ...`, exit 2). With a line
   `team project: present, without its files` above it, the clone is not finished: E8. Else the
   default branch does not hold the team files yet: the lead's pull request is probably not merged

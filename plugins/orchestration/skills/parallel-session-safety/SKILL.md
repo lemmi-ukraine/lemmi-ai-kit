@@ -123,17 +123,18 @@ sees. With both branches now holding those two files, the repeated half was reve
 
 ## 4. Shared repo-root artifacts are collision surfaces
 
-A skill that writes a repo-root artifact by default (a tracking index, a progress file,
-`MEMORY.md`, a learnings file) will have every parallel session write the SAME path — stomping
-each other and the convergence session's canonical output. The file-ownership partition that
-makes the run safe usually never assigned that file to anyone.
+A skill that writes a repo-root artifact by default (a tracking index, a progress file, `MEMORY.md`, a learnings file)
+will have every parallel session write the SAME path — stomping each other and the convergence session's canonical
+output. The file-ownership partition that makes the run safe usually never assigned that file to anyone.
 
 **Before a partitioned parallel build, inventory every skill-default output path each session
 will touch.** If contended: redirect to a session-local location (or keep the verdict in the
-session's report) and let the convergence session produce the canonical artifact.
+session's report) and let the convergence session produce the canonical artifact. **A command that
+rewrites the repository's top files** (a generator, the write of a team map, a formatter over the whole
+tree) **has one writer in a wave:** the plan names that session, and the others ask it for the run.
 
-> Example: a review skill wrote its report under one fixed name to the repo root (14 records in a
-> fortnight) until it got a per-run `{date}-{slug}` path. Check any new skill's default output path.
+> One review skill wrote its report to the root under a fixed name: 14 records in a fortnight. A per-run
+> `{date}-{slug}` path under `.ai/` fixed that one; check any new skill's default output path.
 
 **Scripts that a running job uses are shared surfaces as well, so never change one where it lies:** bash
 reads as it goes, so an edit takes effect mid-run (one run misparsed its own summary). Change a copy and
@@ -142,11 +143,10 @@ wait that polled every 10 lost three times in a row to a peer's back-to-back run
 
 ### 4a. The partition never exempts the completion checklist
 
-The disjoint-file partition exists to stop **destructive** write collisions. It is routinely
-misread as a scope boundary that also excuses the task-completion obligations, because
-the learnings store is never in a worker's declared file set. Measured 2026-08-19: a session closed
-with *"learnings extraction — still deferred because `.ai/learnings.md` sits outside my declared
-file set"*, and 12 sessions in that window never ran the completion review at all.
+The disjoint-file partition exists to stop **destructive** write collisions. It is routinely misread as a scope boundary
+that also excuses the task-completion obligations, because the learnings store is never in a worker's declared file set.
+Measured 2026-08-19: a session closed with *"learnings extraction — still deferred because `.ai/learnings.md` sits
+outside my declared file set"*, and 12 sessions in that window never ran the completion review at all.
 
 A session's own `.ai/learnings/` file, `.ai/ai-changelog.md` and, for appends only, `.ai/improvement-hypotheses.md` are **append-only**:
 concurrent appends do not destroy each other (a Status or marker edit stays with the validator's run), and the support

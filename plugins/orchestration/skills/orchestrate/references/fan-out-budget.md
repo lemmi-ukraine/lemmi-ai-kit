@@ -132,7 +132,7 @@ run's where the cell counts its agents.
   scripts, precompute shared lookups once and checkpoint per item. Briefs that allowed "a probe where
   cheap" cost 34K to 60K tokens an item, and two of eight analysts wrote only probe scripts. Ask for
   return fields that a script can check, such as `{args, expect_matches}` for a count (the arguments of
-  one query script that all workers share, and that masks what must not be read) and
+  one query script that all workers share, and that prints only what may be read) and
   `{path, line, sha, quote}` for a citation, and run that check before you read the prose: five returns
   took about a minute each.
 - A coordinator that verifies two large revised documents mostly by reading spends about 600K tokens
