@@ -152,6 +152,12 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   keep the (old, new) pairs: a restored file must hash to the recorded digest. Where you write a prompt
   before a gate, mark which of its statements the gate will change, or give the command rather than
   its output: one said that nothing was pushed, 38 minutes before the push.
+- **A session that hands its work over stops what would wake it again:** each watch, wake-up and scheduled
+  prompt that it set itself. It also takes back what it had offered to do and nobody has answered yet. A
+  watch left running once woke the old session while its successor was at work on the same task.
+- **Woken after you handed over? Look for your successor before anything else:** by the session ids in the
+  newest note of the slug, never by a session's name, which can be given twice. Read that note's status.
+  When another session holds the task, change nothing and say so.
 - **Read a rebase's conflict from the index stages** (`git show :1:`, `:2:` and `:3:` of the file),
   not from the markers, whose sides swap in a rebase; resolve ledger and one-line-note conflicts with
   a helper that refuses every shape it was not built for, and check each auto-merged ledger hunk's
