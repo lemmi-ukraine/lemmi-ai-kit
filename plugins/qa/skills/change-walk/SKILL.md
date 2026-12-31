@@ -70,6 +70,12 @@ Do NOT activate for a change that no screen shows: say in one line where you sea
 the tests is `test-planner`'s work; a state of a shared part is looked at in its catalogue; whether a version goes
 out is `release-readiness`'s question, which can cite a record of this skill.
 
+**A small fix, one to three rows,** needs this page, Servers and data, The pictures, and from Free probes the moves on
+the control or message that changed; the other probes stand under "Left out". The rest falls away by itself: the page on
+the script without a script, the traps while every result can be explained, the second window size when the look is as
+before, the switches that the changed code does not look at. What stays: the five rules, the proof of the build, the build
+before the fix, the reader and the record.
+
 **You built the change yourself?** Then you prepare Steps 1 to 3 and hand the walk to a fresh agent or to a person.
 Give the walker the rows, the build and this skill's path, and leave out how you made it and that you think it works.
 What your report says about the screen goes in as claims to check. The walker reads the commit from the running app
@@ -161,6 +167,9 @@ changed screen.
 An error in the browser's console is a finding even when the page looks right. One that only says that the lock
 refused an address is none: it is listed with that address. A row that changes with a switch is walked once more with
 the switch turned over.
+
+**A row fails or holds and you cannot say why?** Read [Traps](references/traps.md) before you call it a fault of the
+app, and the traps on the project page.
 
 ## Step 5: For a fix, the same rows on two builds
 
