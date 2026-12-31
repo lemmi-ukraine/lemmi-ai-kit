@@ -126,8 +126,7 @@ gap; name roles, never people; keep markup plain. Three deltas:
 
 ### Where it lives
 
-`.specs/<slug>/reviews/test-case-review-<YYYY-MM-DD>.md`, where spec-driven-dev's
-[spec-folder.md](../../spec-driven-dev/references/spec-folder.md) puts reviews, with `-2`, `-3`
+`.specs/<slug>/reviews/test-case-review-<YYYY-MM-DD>.md`, where `references/spec-folder.md` in the `plan-critic` skill puts reviews, with `-2`, `-3`
 before `.md` for a second run that day. Beside it go the checker's export (`-export.json` in place
 of `.md`), the copy-ready text (`-export.md`) and the baseline reader's result,
 `case-baseline-<YYYY-MM-DD>.md`.

@@ -2430,7 +2430,7 @@ _SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
 # with the project's Python on purpose; the extractor's test keeps the old printed form as a sample
 # it must still count as a script run.
 _RAW_EXCEPTIONS: dict[str, int] = {
-    "plugins/core/skills/spec-driven-dev/references/bruno-collection.md": 1,
+    "plugins/core/skills/post-task-review/references/bruno-collection.md": 1,
     "plugins/core/skills/task-learnings/scripts/test_extract_sessions.py": 1,
 }
 _VENDOR_BINARY = re.compile(r"^plugins/core/vendor/fff/fff-mcp-[\w.-]+$")

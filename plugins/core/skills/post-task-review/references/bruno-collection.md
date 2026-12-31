@@ -126,7 +126,7 @@ agent's flow. The free edition allows 5 syncs a month (research).
 
 A collection run is a localhost check, not a test case. It is never an owning test level and never
 tagged `smoke`
-([level-assignment.md](../../test-planner/references/level-assignment.md#smoke-and-sanity)).
+(`references/level-assignment.md` in the `test-planner` skill, "Smoke and sanity").
 
 **Whose branch.** Run a collection only on a branch whose service you would run anyway: your own
 work, or a branch a person has reviewed. Every process the run starts inherits the session's

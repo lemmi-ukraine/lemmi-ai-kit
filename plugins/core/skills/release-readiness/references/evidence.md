@@ -170,7 +170,7 @@ the rest of its filter, such as a closed defect of a blocking priority: its Cont
 A query filtered to the zero itself can return a known item only by failing the criterion. Without
 that, its zero is "could not see", never "nothing there", and every row resting on it reads
 `unknown`, `control-not-returned`
-([A zero with no denominator](../../post-task-review/references/reading-gate-output.md#6-a-zero-with-no-denominator-cannot-be-distinguished-from-a-gate-that-never-ran)).
+(A zero with no denominator, `references/reading-gate-output.md` in the `post-task-review` skill).
 For that reason a query is recorded as a pull: its `query:` row is read as a pull whatever its
 Use, so its Count and its Control are required (R10), and a list of records a criterion rests on,
 pasted, exported to a file or copied from a page, takes the Use of the pull it stands for,

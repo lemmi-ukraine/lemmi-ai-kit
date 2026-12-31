@@ -30,7 +30,7 @@ linked where the mechanics are the same; this file holds the deltas.
 - **A waiver changes the decision, never the evidence:** the state stays what the evidence shows,
   and a waiver sits beside it in the Waiver cell.
 - **Unknown is never met with a caveat:** a limitation that would change the conclusion gates it
-  ([3. A stated limitation](../../post-task-review/references/claim-boundaries.md#3-a-stated-limitation-that-would-change-the-conclusion-must-gate-it-not-merely-accompany-it)).
+  (3. A stated limitation, `references/claim-boundaries.md` in the `post-task-review` skill).
 - **A gap no criterion cites gates nothing, and is still shown:** the checker lists the gap rows
   no criterion cites (a `CH-` row `partial`, `not-verified` or `unknown`; an `AR-` row
   `not-exercised` or `unknown`) on its report-only line `gaps no criterion cites`, because the

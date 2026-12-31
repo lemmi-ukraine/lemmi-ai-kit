@@ -37,7 +37,7 @@ through the host's MCP manager opts into the bundled version.
 ## Flow mapping
 
 Invoke `lemmi-ai-kit-core:flow-mapping` to document scenarios, callers, invariants
-and cross-flow dependencies. The [skill](skills/flow-mapping/SKILL.md) includes
+and cross-flow dependencies. The `flow-mapping` skill includes
 its schema, validation tools for Python, C#, Go and TypeScript code and synthetic
 self-check fixtures. Pass the consumer project root and code directory; project
 documents and overrides stay in the project. Existing installations need a Core

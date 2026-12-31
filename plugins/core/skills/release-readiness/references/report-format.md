@@ -103,8 +103,7 @@ the built artifact, so the build always comes from the run's own record.
 
 ## Where the report lives
 
-`.specs/<slug>/reviews/release-readiness-<YYYY-MM-DD>.md`, where spec-driven-dev's
-[spec-folder.md](../../spec-driven-dev/references/spec-folder.md) puts reviews, with `-2`, `-3`
+`.specs/<slug>/reviews/release-readiness-<YYYY-MM-DD>.md`, where `references/spec-folder.md` in the `plan-critic` skill puts reviews, with `-2`, `-3`
 before `.md` for a second run that day. One slug holds a team's release assessments: it follows the
 project's slug rule and never holds a version or a candidate id, which stand in the header. Beside
 the report go the checker's export (`-export.json` in place of `.md`) and the copy-ready follow-up

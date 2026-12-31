@@ -76,7 +76,7 @@ invisible to anyone working from it.
 ## Step 7: Documentation Impact
 
 - [ ] All modified files listed
-- [ ] When the work implements a spec: each row of the spec's Documentation Impact table is ticked in its Done column or reported as a finding, before the doc impact matrix is consulted; an unticked row is never skipped, because its update was approved with the spec (`references/human-docs.md` in the spec-driven-dev skill, "When: the five moments")
+- [ ] When the work implements a spec: each row of the spec's Documentation Impact table is ticked in its Done column or reported as a finding, before the doc impact matrix is consulted; an unticked row is never skipped, because its update was approved with the spec (`references/human-docs.md` in the `post-task-review` skill, "When: the five moments")
 - [ ] Doc impact matrix consulted for each modified path
 - [ ] Each potentially affected doc read and evaluated
 - [ ] Stale information corrected

@@ -59,7 +59,7 @@ Seven sections follow, with these headings, in this order, and no eighth:
   way in one task, the reviewer chose a non-recommended option for one question, and it reopened
   five tasks.
 - **Human docs to update** is one line: a link to the spec's Documentation Impact table.
-  [human-docs.md](human-docs.md) says how that table is filled, built and closed.
+  `references/human-docs.md` in the `post-task-review` skill says how that table is filled, built and closed.
 - **Before a design exists** (the requirements gate of a Large spec), Main risks and Human docs to
   update each read `Set at the design gate.`
 
@@ -307,4 +307,4 @@ history if it was ever committed, and nowhere if it was kept untracked, unless i
 changes were first copied into the PR description. So under that choice, and when the project
 records none (cleanup then deletes the spec too), copy the D and CH rows into the description of the
 PR that ships the work (or its commit body when there is no PR) before the spec is retired.
-[spec-folder.md](spec-folder.md) names the choices a team has and where a project records its own.
+`references/spec-folder.md` in the `plan-critic` skill names the choices a team has and where a project records its own.

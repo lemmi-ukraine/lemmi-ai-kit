@@ -194,7 +194,7 @@ copy the template and fill each `<…>`; leave out a part that has nothing to sa
 - **The first two sentences answer the question,** details follow. About 60 lines; past 120, split it by question.
 - Write names as the code spells them, with path and symbol, never a line number. Leave out what one look at the code shows,
   history, plans and praise.
-- Diagrams and tables: [human-docs.md](../spec-driven-dev/references/human-docs.md#how-diagrams-and-tables), one question each and a dozen nodes at
+- Diagrams and tables: `references/human-docs.md` in the `post-task-review` skill, "How: diagrams and tables", one question each and a dozen nodes at
   most. The header's `As of` is the date it asks for above a diagram; write no second one. Say in your report that nobody has seen
   the drawing rendered.
 

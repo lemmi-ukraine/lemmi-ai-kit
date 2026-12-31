@@ -55,8 +55,8 @@ fetched it; the kit reads it through git, fetches nothing and changes nothing. B
 line comes one `freshness <service>:` line per printed service, in the order of its first row and
 once however many rows name it, then one sentence on what freshness cannot see. Each line says which
 copy differs from the map; a line that names no shared branch speaks of your clone alone, as for a
-service folder of a monorepo or a service with no remote named `origin`. kit-setup's [workspace
-mode](../../kit-setup/references/workspace-mode.md#5-write-the-map-file-and-the-pointer) shows the
+service folder of a monorepo or a service with no remote named `origin`. kit-setup's workspace
+mode (`references/workspace-mode.md` in the `kit-setup` skill, "5. Write the map file and the pointer") shows the
 lines whole. What to do at each:
 
 - `unchanged, also on origin/main (last fetched: <day>)`: both copies match the map. Their source
@@ -131,8 +131,8 @@ on the row. When the line stays, read the named files on that branch, not on the
 folder, `git show 'origin/main:<file>'`, with the branch the line names and the file without the
 service's name in front; a name printed with a `?` is not the real one, which
 `git -c core.quotePath=false ls-tree -r --name-only origin/main` prints. Then tell the
-person and offer the update (kit-setup's [workspace
-mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)), written only from a
+person and offer the update (kit-setup's workspace
+mode, `references/workspace-mode.md` in the `kit-setup` skill, "When a service changes"), written only from a
 clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
 date, no sparse checkout, no edit and no untracked or ignored source file.
 
@@ -270,7 +270,7 @@ Spec location: the workspace folder, `.specs/`
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
   Or one repository, a monorepo, holds the services as folders: its own `.ai/team-map.md`,
   `AGENTS.md`, `CLAUDE.md` and `.specs/` play the same parts, and each service folder has a row
-  (kit-setup's [workspace mode](../../kit-setup/references/workspace-mode.md#a-monorepo)).
+  (kit-setup's workspace mode, `references/workspace-mode.md` in the `kit-setup` skill, "A monorepo").
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
   repositories directly inside the workspace, or with a monorepo's service folders, in both
   directions: a repository with no row is
@@ -365,7 +365,7 @@ only for a multi-service spec. When it is committed depends on the layout:
   names a commit that holds it.
 - **A `Shipped specs:` line the team records wins over both.** When the team project's `AGENTS.md`
   holds one below its `### Project rules` heading, that choice decides where the spec is kept and
-  when it is committed ([spec-folder.md](spec-folder.md#shipped-specs-the-teams-choice) lists the
+  when it is committed (`references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice" lists the
   labels). Under `keep untracked`, for example, the spec is written in the same folder, even one
   git ignores, and never committed (the "Tracked by git" bullet above).
 

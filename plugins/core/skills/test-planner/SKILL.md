@@ -487,7 +487,7 @@ and every expected result cites its source"; artifact-levels.md says when the ot
   ticket entry, classified → level confirmed (user) → generated → approved (user)
 - **Lifetime — build-time only.** These documents exist to drive test writing. Once the work
   ships, **the tests themselves are the truth**, and `initiative-cleanup` keeps or deletes the plan
-  with the rest of the spec, as [the team records](../spec-driven-dev/references/spec-folder.md#shipped-specs-the-teams-choice)
+  with the rest of the spec, as the team records (`references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice")
   (no record: deleted). Do not maintain it afterwards: a traceability matrix used past its purpose
   rots quietly under deadline pressure and then certifies coverage that no longer exists. If a
   durable artifact is warranted, relocate it into the test suite's own documentation, never copy it.

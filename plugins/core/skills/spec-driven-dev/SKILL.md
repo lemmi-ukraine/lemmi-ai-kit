@@ -119,7 +119,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 ## Pipeline by Size
 
-> **File requirement**: All spec documents, with their diagrams, tables, reviews and scratch files, must be written to disk in `.specs/{task-name}/`, laid out as [references/spec-folder.md](references/spec-folder.md) says.
+> **File requirement**: All spec documents, with their diagrams, tables, reviews and scratch files, must be written to disk in `.specs/{task-name}/`, laid out as `references/spec-folder.md` in the `plan-critic` skill says.
 > IDE-specific plan tools (if available) do not substitute for file creation.
 >
 > **The overview** (Medium and Large only; a Small task gets none, and a spec that passed a gate before its project got this rule finishes without one): `.specs/{task-name}/overview.md` is the first read of the reviewer (who approves each gate and agrees to changes after approval) and holds the spec's change log. Write it from `.ai/templates/overview.md` before the plan-critic step of the first gate and refresh it before that step of every later gate.
@@ -133,19 +133,19 @@ Needs no document: follow the first page of `post-task-review`.
 
 Create three documents (spec, tasks, test plan); a design document is added only when the Technical Approach runs past about 60 lines:
 
-1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title ([references/spec-folder.md](references/spec-folder.md#the-ticket-line))
+1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title (`references/spec-folder.md` in the `plan-critic` skill, "The Ticket Line")
 2. Combine key sections from the requirements and design templates:
    - Problem Statement (from `.ai/templates/requirements.md`)
    - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)
    - Technical Approach (from `.ai/templates/design.md`)
    - Files to Create/Modify (from `.ai/templates/design.md`)
-   - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; [references/human-docs.md](references/human-docs.md) says how to fill it)
+   - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; `references/human-docs.md` in the `post-task-review` skill says how to fill it)
    - Risk Assessment (from `.ai/templates/design.md`)
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
 4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `test-planner` skill, which for a Medium task
-   produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI ([which tests](../post-task-review/references/tests-by-area.md)).
+   produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
    task, and every task's `Test requirements` field cites `TC-` ids instead of prose. Skip this step
    only when the change touches no executable code, and say so explicitly.
@@ -163,14 +163,14 @@ same approved design, and neither is an input to the other until they are reconc
 1. **Requirements**: Create `.specs/{task-name}/requirements.md`
    - Use `.ai/templates/requirements.md` as the starting template
    - Fill in all sections based on task analysis and codebase exploration
-   - See [references/requirements-guide.md](references/requirements-guide.md) for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns
+   - See `references/requirements-guide.md` in the `plan-critic` skill for Gherkin syntax, actor identification, adversarial scenario generation, and AI pipeline patterns
    - Write `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
 2. **Design**: Create `.specs/{task-name}/design.md` (only after requirements approved)
    - Use `.ai/templates/design.md` as the starting template
    - Reference the requirements document for acceptance criteria
-   - See [references/design-guide.md](references/design-guide.md) for writing guidance, and [references/human-docs.md](references/human-docs.md) for the spec's Documentation Impact section, which plans every project doc update
+   - See [references/design-guide.md](references/design-guide.md) for writing guidance, and `references/human-docs.md` in the `post-task-review` skill for the spec's Documentation Impact section, which plans every project doc update
    - **Multi-service spec** (the classification says the sections apply): add the service dependency graph, the contract table and the cross-service flows as [references/multi-service.md](references/multi-service.md) defines them, and at this gate list the decisions the graph exposes, if any, each with its options, before you ask for approval
    - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — full review, within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
@@ -364,8 +364,8 @@ after the workflow ends, and that run is the one that counts for any step a gate
 
 When implementing from a spec (phased or non-phased):
 
-- Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end ([which tests](../post-task-review/references/tests-by-area.md#2-when))
-- Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed ([references/human-docs.md](references/human-docs.md))
+- Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end (which tests, `references/tests-by-area.md` in the `post-task-review` skill, "2. When")
+- Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed (`references/human-docs.md` in the `post-task-review` skill)
 - If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
 - Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
@@ -417,7 +417,7 @@ will land across more than one PR names its layer there rather than discovering 
 
 - All specs live in `.specs/{task-name}/` at the project root
 - `{task-name}` is the task's slug, as the Task documents section of AGENTS.md defines it (e.g., `voice-recording-upload`)
-- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". [references/spec-folder.md](references/spec-folder.md#shipped-specs-the-teams-choice) has the table of what each label means and the warning about `delete`.
+- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". `references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice" has the table of what each label means and the warning about `delete`.
 - **Track the spec — but commit it WITH the implementing code, never ahead of it.** Writing under
   `.specs/` does not track it: the directory is not gitignored, but a new file there stays untracked
   until `git add`, and an untracked spec is a single copy with no history. So it must reach a commit.

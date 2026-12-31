@@ -219,8 +219,7 @@ deployed or decided by the skill.
 
 ## Outputs and where they go
 
-Everything goes in the spec folder, laid out as spec-driven-dev's
-[spec-folder.md](../spec-driven-dev/references/spec-folder.md) lays out reviews. One slug, which the
+Everything goes in the spec folder, laid out as `references/spec-folder.md` in the `plan-critic` skill lays out reviews. One slug, which the
 person confirms at Step 1, holds a team's release assessments; it follows the project's slug rule
 and never holds a version or a candidate id. A second run on one day adds `-2`, `-3`.
 
@@ -306,7 +305,7 @@ GOOD  WV-2 has no condition and no record, names no expiry although the standard
   printed lines, outcome and export; the rest is the implementer's contract.
 - [scripts/vocabulary.json](scripts/vocabulary.json): every closed vocabulary the report uses,
   read by the checker.
-- Linked from Core: requirements-review's
+- Read in other skills: requirements-review's
   [collection.md](../requirements-review/references/collection.md),
   [criteria.md](../requirements-review/references/criteria.md),
   [gate.md](../requirements-review/references/gate.md) and
@@ -318,7 +317,5 @@ GOOD  WV-2 has no condition and no record, names no expiry although the standard
   test-planner's [SKILL.md](../test-planner/SKILL.md),
   [artifact-levels.md](../test-planner/references/artifact-levels.md),
   [level-assignment.md](../test-planner/references/level-assignment.md) and
-  [design-techniques.md](../test-planner/references/design-techniques.md); post-task-review's
-  [claim-boundaries.md](../post-task-review/references/claim-boundaries.md) and
-  [reading-gate-output.md](../post-task-review/references/reading-gate-output.md); plan-critic's
-  [dor-tables.md](../plan-critic/references/dor-tables.md).
+  [design-techniques.md](../test-planner/references/design-techniques.md); `references/claim-boundaries.md` in the `post-task-review` skill and
+  `references/reading-gate-output.md` in the `post-task-review` skill; `references/dor-tables.md` in the `plan-critic` skill.

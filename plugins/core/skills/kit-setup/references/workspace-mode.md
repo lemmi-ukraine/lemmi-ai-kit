@@ -251,7 +251,7 @@ stop reading `AGENTS.md`, the pointer to the team map included, unless you set
 
 **The API request collection, optional.** After step 4's run, ask the team lead once whether this
 project's services use an API request collection. The rules for it are in
-[human-docs.md](../../spec-driven-dev/references/human-docs.md), "Request collections". When step 3 was
+[human-docs.md](../../post-task-review/references/human-docs.md), "Request collections". When step 3 was
 declined, say that the option needs step 4 and ask nothing. Otherwise read the tracked location's
 `AGENTS.md` with the two commands those rules give, before asking:
 

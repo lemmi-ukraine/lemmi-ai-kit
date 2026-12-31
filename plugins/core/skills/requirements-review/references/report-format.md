@@ -145,8 +145,7 @@ not. Comments that judge the author are rare in reviews, and costly when they ha
 
 ### Where it lives
 
-`.specs/<slug>/reviews/requirements-review-<YYYY-MM-DD>.md`, where spec-driven-dev's
-[spec-folder.md](../../spec-driven-dev/references/spec-folder.md) puts reviews, with `-2`, `-3`
+`.specs/<slug>/reviews/requirements-review-<YYYY-MM-DD>.md`, where `references/spec-folder.md` in the `plan-critic` skill puts reviews, with `-2`, `-3`
 before `.md` for a second run that day. The slug follows the project's slug rule in its AGENTS.md,
 and the ticket key never goes in it.
 

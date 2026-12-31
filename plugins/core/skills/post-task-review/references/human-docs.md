@@ -57,7 +57,7 @@ because each misses what the other finds:
 A spec with nothing to update writes one line in place of the table:
 `None: searched <where> for <what>.` A bare "none" is a finding, because it reads the same as a
 search nobody ran. The overview's `## Human docs to update` section is one line that links this
-table and never restates it ([overview-and-changes.md](overview-and-changes.md)).
+table and never restates it (`references/overview-and-changes.md` in the `spec-driven-dev` skill).
 
 When the spec's base moves after approval (at build start, and again when `main` moves before the
 landing), rerun these searches on the new base and compare their hits, and sweep the files
@@ -86,7 +86,7 @@ exists and cannot be read. Only when the service's own file gives the row "no li
 on the AGENTS.md at the root of the tracked location, giving the commands that file's path: the git
 repository that holds the team map and the specs, named as the spec location by the `## Team map`
 pointer you loaded (the workspace folder, or a specs repository directly inside it); the map file
-that `team-map` names, `.ai/team-map.md`, sits below that root ([multi-service.md](multi-service.md)).
+that `team-map` names, `.ai/team-map.md`, sits below that root (`references/multi-service.md` in the `spec-driven-dev` skill).
 Any other result at the service is answered by its own row, and the tracked location is not read. A
 workspace's setup asks once whether to use the collection and, on a yes, writes one line there for
 the whole project. A line found there counts as the service's own, with its folder read relative to
@@ -154,7 +154,7 @@ tracked location.
 Draw a diagram as a `mermaid` fenced block inside the document it explains, so that it changes
 in the same diff as its text. An image or an export from another tool is the exception: in a
 spec it goes in `diagrams/`, linked from that document
-([spec-folder.md](spec-folder.md#what-goes-where)).
+([spec-folder.md](../../plan-critic/references/spec-folder.md#what-goes-where)).
 
 1. **Choose the diagram by its question.** A sequence diagram answers who calls whom, in what
    order. A flowchart answers which branch is taken. A state diagram answers which statuses
@@ -163,7 +163,7 @@ spec it goes in `diagrams/`, linked from that document
    columns are state, meaning, entered when, leaves to. Change the table first and redraw the
    diagram from it, and where the two disagree the table is right: its "leaves to" column gives
    every arrow, while a drawing cannot say what a status means. A multi-service design does the
-   same with its tables ([multi-service.md](multi-service.md#the-three-sections-of-designmd)).
+   same with its tables (`references/multi-service.md` in the `spec-driven-dev` skill, "The three sections of `design.md`").
 3. **One question per diagram.** A diagram that mixes two is hard to read and has two reasons to
    go stale: draw two.
 4. **About a dozen nodes at most.** Past that it is neither read nor kept up: split it, or draw
