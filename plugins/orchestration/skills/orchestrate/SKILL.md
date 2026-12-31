@@ -327,8 +327,7 @@ choosing a worker.**
 > column (`auto` | `headless` | `pasted`) per session, and §1 records the cap as
 > `derived N / dispatched M`. Before dispatching, read those two fields and dispatch what the plan
 > says; if you are about to deviate, change the plan first so the deviation is recorded rather
-> than re-derived. `grep -c 'pasted' .specs/<init>/execution-plan.md` is the whole check, and it
-> is what turns "43% of sessions were hand-pasted" from a 129-session transcript sweep into one command.
+> than re-derived. `grep -c 'pasted' .specs/<init>/execution-plan.md` is the whole check.
 >
 > For a plan authored from 2026-08-20 onward, a missing `Dispatch` column means the plan is not yet
 > executable — send it back to `initiative-planner`. Do **not** bounce an older plan or block in-flight
@@ -357,6 +356,7 @@ inherit a previous wave's serialization.
 A changed cross-repository contract is a named contended input too: the streams of a multi-service plan, their order and the checks before each wave are in [references/multi-service-streams.md](references/multi-service-streams.md).
 
 - Native subagents: send independent `Agent` calls in a single message so they run concurrently; inside a sub-agent a call may return only when its helper does ([runtime hazards](../agent-delegate/references/runtime-hazards.md)).
+- **A Workflow run is over when its own notice comes, not before:** answer a question about its state from the last notice, not from another look. Then list what each helper returned with `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/workflow_results.py" RUN_FOLDER` (the transcript folder the launch named), never by parsing the output file; exit 1 names a helper without a result.
 - External CLIs: run via Bash with `run_in_background: true` so you can keep working; you are
   re-invoked when they exit. Cap parallel **writers** at what the workspace tolerates — parallel writers in one tree
   must be isolated by **declared disjoint file sets** (a worktree each only where the project's isolation rule says so,
