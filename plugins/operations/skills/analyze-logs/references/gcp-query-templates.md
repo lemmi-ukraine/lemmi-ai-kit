@@ -45,10 +45,13 @@ A request URL or a service's settings can hold a token, and what a query prints 
 session's transcript. When the question is a count or a list of routes, never print the raw field:
 let the query's own output format keep only the safe part, test the format on a harmless row (one with
 `?status=all`) before any real row, and redact its output a second time. A field with a person's name,
-address or words stays out of the format in the same way:
+address or words stays out of the format in the same way. The read has a time limit, as each live read has
+(`timeout` comes with Linux and Git Bash; elsewhere set the limit of the tool that runs the command). Exit 124
+means that the limit cut the read: its list is no answer, however short. Without `pipefail` the pipe hides that code:
 
 ```bash
-gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpRequest.requestUrl=~"[?&]token="' \
+set -o pipefail
+timeout 120 gcloud logging read '{BASE_FILTERS} AND timestamp>="{START_TIME}" AND httpRequest.requestUrl=~"[?&]token="' \
   --project {PROJECT_ID} \
   --format="value(httpRequest.requestMethod,httpRequest.status,httpRequest.requestUrl.split('?').slice(0:1))" \
   | sed -E 's/(token=)[^&[:space:]]+/\1***/g; s/eyJ[A-Za-z0-9._-]+/***/g'

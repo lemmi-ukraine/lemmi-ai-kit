@@ -57,10 +57,10 @@ The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither
 A session that delegated, or that closes a chain of sessions, never skips: what its sub-agents and
 earlier sessions hit is in no count it can see from its own calls.
 
-When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to Step 1;
-run items 1 to 5 and the counts first only where the paragraph above asks for them. A close with no spec and no
+When the gate holds, say "no interaction signal — no interaction entries", skip items 6 to 8 and go to Step 1; run
+items 1 to 5, the counts and item 9 first only where the paragraph above asks for them. A close with no spec and no
 hand-off, and a finding mid-task, append no counts: with the gate holding they skip Step 0, and otherwise they
-run items 1 to 8. **A clean session is a valid result, not a skipped step.**
+run items 1 to 9. **A clean session is a valid result, not a skipped step.**
 
 > **Do not read the gate off the extractor's first-user-message field.** When a session opens with a
 > slash command only, that field comes back **blank** — the command invocation is not captured as a
@@ -185,7 +185,7 @@ run items 1 to 8. **A clean session is a valid result, not a skipped step.**
    ("usage not recorded: <reason>") or how many sessions it appended, found already recorded (a close's
    newer record supersedes a hand-off's, so a session counts once for its slug) and could not measure:
    put that line in your report. Its failure never stops this step: run it as its own command, never
-   joined to another with &&, and go on whatever it prints (to item 6, or to Step 1 when the gate held).
+   joined to another with &&, and go on whatever it prints (to item 6, or to item 9 and then Step 1 when the gate held).
 
 6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** (under the kit project the extractor named, else the project root) and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the

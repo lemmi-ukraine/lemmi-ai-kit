@@ -89,8 +89,8 @@ uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-
 - The extractor is pure stdlib. Run it as printed: `uv tool run` reads neither the project's
   environment nor its Python settings, where a bare `uv run` may sync or rebuild project deps
   this stdlib script doesn't need, or run the project's own Python.
-- **Porting this script elsewhere** — it pins Python **3.11+**, redacts SECRET shapes only (no
-  email/PII patterns), and reads the working directory as the project root (the kit's `lint`
+- **Porting this script elsewhere** — it pins Python **3.11+**, masks secrets and e-mail
+  addresses by their shape only, and reads the working directory as the project root (the kit's `lint`
   command looks for `.ai` + `.git` instead): [references/extractor-output-schema.md](references/extractor-output-schema.md) § Porting.
 - **Date default:** the extractor has NO built-in default — with no `--since/--until` it processes
   ALL history. To honor the 14-day default, THIS skill computes `--since` (today − 14 days) and
@@ -100,7 +100,7 @@ uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-
 **Verify the run** from stderr: it prints `Using session dir: …` (confirm it names THIS project's
 folder), the session count, the error-by-category line, a **`Sub-agents:`** line (total agents,
 agents-with-errors, transcripts emitted, hook denials), and `SELF-CHECK PASSED`. If self-check fails (exit 3),
-STOP — a secret shape leaked; do not proceed. If no sessions match the range, inform the user and
+STOP — a secret shape or an e-mail address leaked; do not proceed. If no sessions match the range, inform the user and
 stop.
 
 The output schema is documented in [references/extractor-output-schema.md](references/extractor-output-schema.md).
@@ -412,7 +412,7 @@ record and what Phase 4h reads next time; the chat summary is no substitute.
   paste raw transcript dumps or `transcriptPath` values. Before saving, gate the draft with the
   extractor's leak scanner (same code path as the artifact `--self-check`):
   `uv tool run --python "~=3.11" python -B -E "${KIT_CORE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" --check-file <draft-path>` — exit 3
-  means a secret shape leaked; redact and re-run until it passes.
+  means a secret shape or an e-mail address leaked; redact and re-run until it passes. Then two steps by hand, as [references/report-gate.md](references/report-gate.md) says: before the report goes to anybody else read it for people's names, and last delete the extracts.
 - Be conservative — 5 high-confidence findings beat 20 speculative ones. 1 occurrence is not a
   pattern.
 
@@ -489,7 +489,7 @@ On autonomous (model-initiated) runs, steps 1–4 under the seam ARE the behavio
 ## Troubleshooting
 
 - **No sessions for range:** check the session dir exists; timestamps are UTC — widen the range.
-- **Self-check failed (exit 3):** a secret shape reached the output. Do not proceed; inspect the
+- **Self-check failed (exit 3):** a secret shape or an e-mail address reached the output. Do not proceed; inspect the
   reported match and strengthen redaction in the extractor before re-running.
 - **`uv run` tries to sync or build project deps:** the call was not the printed form; run the
   extractor exactly as Phase 1 prints it (`uv tool run --python "~=3.11" python -B -E "<script path>"`).
