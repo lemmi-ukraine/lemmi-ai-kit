@@ -33,7 +33,7 @@ hour. Of 48 typed checkpoint headings, 30 showed a time ahead of the clock (up t
 ahead); a worker that switched to `date` then got its next two right. The command that writes
 the text reads the clock:
 
-- an entry of a checkpoint or a log: `echo "## $(date -u +%FT%TZ)" 'ITEM' >> FILE`, where
+- an entry of a checkpoint or a log: `echo "## $(date '+%Y-%m-%d %H:%M')" 'ITEM' >> FILE`, where
   ITEM sits in single quotes and holds no apostrophe (inside double quotes the shell would run
   whatever stands in backticks);
 - a hand-off's line:

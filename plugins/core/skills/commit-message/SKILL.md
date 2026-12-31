@@ -63,12 +63,16 @@ Three questions, asked in the project's top folder, where git gives and takes th
    private folders: in the ignore files, in `.git/info/exclude`, and those that `git status --short` marks `??`), then
    broadly for mentions (`[Pp]lan|[Ss]pec|[Tt]icket`). An id that the repository itself explains is no such pointer.
 
+**In a merge** that is not committed yet, what comes from the other branch is no hit, although the git lists of 1 and
+3 name it, and it is never taken out, because the merge would then delete it on that branch too:
+`git -c core.quotePath=false diff --staged --name-only MERGE_HEAD` lists the files that do not come from there.
+
 **After a hit** say which file and line it is, of what kind, and what you suggest, and ask. An example key, or a
 pointer that is meant to stand there, is the person's choice; then go on. With nobody to ask, take the file out of
 the commit, look again, commit the rest, and say what you left out and why: `git restore --staged -- <path>`, or
 before a repository's first commit `git rm --cached -f -- <path>`. Both leave it on the disk as it is; a renamed one
-(`R`) has two paths, and both go. If the rest makes no sense without it, commit nothing. The owner of a real key
-replaces it once it was committed or shown.
+(`R`) has two paths, and both go. If the rest makes no sense without it, or the other branch of a merge has the file
+too, commit nothing. The owner of a real key replaces it once it was committed or shown.
 
 #### Commits that are made already
 
@@ -77,9 +81,12 @@ the closing review of a task, ask the three questions of each commit that the ta
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit leak-check --commits "<first>^..<last>" --project "<absolute project root>"
-git -c core.quotePath=false log --format=%h --name-status "<first>^..<last>"
-git -c core.quotePath=false log --format=%h --name-only -G "<pattern>" "<first>^..<last>"
+git -c core.quotePath=false log -c --format=%h --name-status "<first>^..<last>"
+git -c core.quotePath=false log -c --format=%h --name-only -G "<pattern>" "<first>^..<last>"
 ```
+
+`log -c` also names, for a merge commit, the files that it holds in a form of its own, with a letter for each parent
+(`AA`: a new one); without it git names none of them.
 
 The first command says how many commits it read: as many as the task made there. Of the files that the second
 lists, `git check-ignore --no-index -- <paths>` names those that a rule covers. A repository's first commit is

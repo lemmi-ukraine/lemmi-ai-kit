@@ -29,8 +29,8 @@ From a terminal, on a computer that has nothing yet but `git`:
 
 3. Clone each service that the change is about in the same way, each time with its own two values from `.ai/team-map.md`: the
    address from the column `Clone URL`, and as the folder the name from the column `Service`. Run it inside the folder of step 2
-   when the `.gitignore` there begins with `/*/`, else in the folder that holds it. A service with `-` for its address is part of
-   this repository already.
+   when the `.gitignore` there has the line `/*/`, else in the folder that holds it. A service with `-` for its address came with
+   step 2 if its folder is there; if it is not, ask the team lead for the address.
 4. Make the change on a new branch, `task/<short-name>` or `doc/<name>`, commit it and push the branch. Then open this repository
    in the browser: it offers the pull request for the branch that you pushed.
 

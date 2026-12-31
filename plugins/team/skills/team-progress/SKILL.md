@@ -138,9 +138,9 @@ changes, to this member's login; on a no nothing does.
   step 3 of sharing-a-change.md says about them
 - finish: first read each pull request that the task links, with the loop of step 4. Name each that is not merged and each that
   you could not read, with the reason, and ask whether the task is done all the same. When it links none, ask
-  what shows that it is done, such as a pull request, a page or the person who saw it: an address goes into
-  `pull-requests`, anything else into the text of the change. When nothing shows it yet, offer `blocked` with the
-  missing piece in `depends-on`
+  what shows that it is done, such as a pull request, a page or the person who saw it. Only a pull request's address, up to its
+  number, goes into `pull-requests`; a page's address and anything else go into the text of the change. When nothing shows it
+  yet, offer `blocked` with the missing piece in `depends-on`
 
 ## Step 3 — Write the header
 

@@ -6116,7 +6116,11 @@ def _way_to_leave_out(indexes: Sequence[RepositoryIndex]) -> list[str]:
     for index in indexes:
         root = index.repository.path
         for problem in index.unread:
-            if problem.path == root or not workspace.is_folder(problem.path):
+            try:
+                if problem.path == root or not workspace.is_folder(problem.path):
+                    continue
+            except CouldNotMeasure:
+                # Below a folder that can be listed and not entered, or a link to itself.
                 continue
             path = provenance.unescape(_stamp_path(root, problem.path)).decode(
                 "utf-8", "replace"

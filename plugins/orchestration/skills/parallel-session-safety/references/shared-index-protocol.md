@@ -151,7 +151,7 @@ non-fast-forward merge overwrote the file anyway when measured (git 2.55), so dr
 (12h). Checkout never touches a path the target branch does not itself track at that spot.
 
 That makes the safe protocol for running a 14-branch sync inside a tree holding ~44 modified tracked
-files and ~88 untracked paths of someone else's live work:
+files and ~88 untracked paths of someone else's live work, once the person has said yes (see below):
 
 ```bash
 git diff > ../pre-sync-<date>.patch             # 1: OUTSIDE the repo and git's own mechanisms
@@ -162,9 +162,10 @@ Leave the untracked estate **entirely alone**. Verified lossless: after `stash p
 the original patch was byte-identical. Reserve `-u` for when the untracked files are your own task's,
 never when they are the repo's standing cross-initiative state.
 
-**Not in the folder of a team project** (it holds the team map, the tasks and the shared docs): between
-the stash and the `stash pop` other sessions there read tasks without their latest lines and write on top
-of them. Run the operation in a clone or worktree of your own (12p), or ask first.
+**Ask the person before that stash, or run the operation in a clone or worktree of your own (12p),** when
+any of the changes is another session's, and always in the folder of a team project (it holds the team
+map, the tasks and the shared docs): between the stash and the `stash pop` the other sessions read files
+without their latest lines and write on top of them.
 
 ---
 
