@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-learning",
-  "version": "1.5.0+codex.20261228154841",
+  "version": "1.5.0+codex.20261231100439",
   "description": "The learning loop: read past sessions for repeated mistakes, turn saved lessons into AGENTS.md rules and skills with your approval, and check whether earlier changes helped. Requires the core pack, which saves the lessons.",
   "author": {
     "name": "lemmi-ukraine",
