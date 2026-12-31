@@ -4,7 +4,7 @@ metadata:
   type: workflow
 description: >
   Reviews code, conventions, documentation and learnings. Use before a task's first edit, and at every completion event
-  but a tiny change's: a finished task, work after review, a precondition stop, a gate report, a hand-off.
+  but a tiny change's: a finished task, work after review, a precondition stop, a gate report, a hand-off, a request to close the session.
 ---
 
 # Close a task
@@ -18,6 +18,7 @@ if any. Commit only when asked.
 
 - Small, by the table below: this page.
 - No small task, a spec, a review asked for, a plan or report without a changed file, or `Owed: the full closing review`: [the full review](references/full-review.md).
+- Asked to close the session, also as a question: [a session's end](references/closing-a-session.md).
 - A stop, gate report or hand-off before the finish: [section 3](references/effort-weights.md).
 
 ## Before the first edit
