@@ -79,6 +79,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `--write-baseline`, which writes nothing and exits 2 when a service's freshness could not be
   measured. Exit 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when a
   service's freshness could not be measured and no finding is left; see `spec_check.py`.
+- `spec-lists` — the lists that one spec keeps by hand, held to each other: the change rows of its
+  overview, its tasks, its cases and its Traceability Matrix. Read-only. Exit 0 no finding, 1
+  findings, 2 could not measure or nothing to compare; a note sets no exit code; see
+  `spec_lists.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares, and the provenance block that records the kit's values and the source
   files each service was read from (a dry run prints the would-be block, a write prints no
@@ -220,6 +224,7 @@ from lemmi_ai_kit import (
     service_index,
     settings,
     spec_check,
+    spec_lists,
     spec_tables,
     task_files,
     team_docs,
@@ -831,6 +836,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
     )
     _baseline_options(spec_check_p)
+
+    spec_lists_p = sub.add_parser(
+        "spec-lists",
+        allow_abbrev=False,
+        help="hold the lists that one spec keeps by hand to each other: changes, tasks, cases, matrix",
+        description=(
+            "Reads a Medium or Large spec's overview.md, requirements.md (or spec.md), tasks.md, "
+            "test-cases.md (or the cases in test-plan.md) and test-plan.md, and names each place "
+            "where two of their lists disagree: a change whose row and whose entry in tasks.md name "
+            "other tasks, a change logged as a detail that edited a document of the spec, a matrix "
+            "row that misses a case, a case that no task cites, and a cited case that nobody wrote. "
+            "A document that is not there yet is named with the checks it leaves out. It writes "
+            "nothing and prints ids and line numbers, no other text of the spec. Exit 0 no finding, "
+            "1 findings, 2 a form it could not read, or nothing to compare; a note sets no exit code."
+        ),
+    )
+    spec_lists_p.add_argument(
+        "--spec", required=True, metavar="DIR", help="the spec folder, absolute"
+    )
 
     service_index_p = sub.add_parser(
         "service-index",
@@ -3899,6 +3923,14 @@ def _cmd_brief_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _cmd_spec_lists(args: argparse.Namespace) -> int:
+    """Print spec-lists' report; the check itself says that the folder is not absolute."""
+    report = spec_lists.check(Path(cast(str, args.spec)))
+    for line in spec_lists.render(report):
+        _print_as_typed(line)  # a line may name a file, in any letters
+    return report.exit_code
+
+
 def _cmd_spec_check(args: argparse.Namespace) -> int:
     """Print spec-check's report; every path argument is checked absolute by the check."""
     spec = cast("str | None", args.spec)
@@ -4405,6 +4437,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_brief_check(args)
         if args.command == "spec-check":
             return _cmd_spec_check(args)
+        if args.command == "spec-lists":
+            return _cmd_spec_lists(args)
         if args.command == "service-index":
             return _cmd_service_index(args)
         if args.command == "team-map":

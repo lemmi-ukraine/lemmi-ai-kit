@@ -549,7 +549,7 @@ def _task(
     return Task(task_id, status[0], status[1], depends[0], depends_line, depends[1])
 
 
-def _task_id(heading: str) -> str | None:
+def heading_id(heading: str) -> str | None:
     """The task id a heading's text names, or None when it is no task heading."""
     match = spec_tables.TASK_HEADING_RE.fullmatch(heading) or T_HEADING_RE.fullmatch(
         heading
@@ -630,7 +630,7 @@ def _outside_the_list(
         heading = heading or HIDDEN_HEADING_RE.fullmatch(line.text)
         if line.fenced or line.number in skipped:
             heading = None
-        if heading is not None and _task_id(heading[2]) is not None:
+        if heading is not None and heading_id(heading[2]) is not None:
             problems.append(
                 _problem(
                     path,
@@ -764,7 +764,7 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
     task_sections = spec_tables.sections(section.lines, 3)
     for task_section in task_sections:
         heading = task_section.heading
-        task_id = _task_id(heading.text)
+        task_id = heading_id(heading.text)
         if task_id is None:
             problems.append(
                 _problem(

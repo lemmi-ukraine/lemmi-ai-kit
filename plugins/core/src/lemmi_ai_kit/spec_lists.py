@@ -1,0 +1,912 @@
+"""`spec-lists`: the lists that one spec keeps by hand, held to each other. Read-only.
+
+A Medium or Large spec writes the same fact in several places: a change row of `overview.md` and
+the tasks of `tasks.md`, a row of the Traceability Matrix and the Source cells of the cases, the
+cases and the tasks that run them. People keep these lists by hand, so they drift at every round
+of fixes. This module reads them from the kit's own forms and compares them:
+
+- **change-tasks**: a change row whose Updated cell names other tasks than the change's own entry
+  in `tasks.md`, which is an item or a table row outside the tasks that opens with its id. A change
+  with no such entry has no second list, and nothing is said about it.
+- **detail-too-low**: a change of the kind `detail` whose Updated cell names a document of the
+  spec as edited, or whose Was → now cell opens with a criterion, a use case or a quality target.
+- **trace-row**: a row of the matrix that misses a case whose Source names its id, or a
+  requirement that has no row and does not stand under Non-Coverage either.
+- **case-without-task**: a case that no task's Test requirements cite, and that the spec neither
+  retires, nor lists under Non-Coverage or Unowned cases, nor gives to a named owner.
+- **case-not-defined**: a case that a task or the matrix cites and no case table defines.
+
+That a matrix is written by condition (rule 3) is only a **note**, which sets no exit code.
+
+Three rules hold:
+
+1. **A form it cannot read is could not measure, never clean**: a table without its columns, a
+   change of an unknown kind, cases that name no Source, a line that opens with a requirement's id
+   and defines none. The other checks still run and print what they find, and the exit code is 2.
+2. **A document that is not there yet is named with the checks it leaves out**, and changes no exit
+   code while another check ran. A Medium spec keeps its cases in `test-plan.md`, which is read when
+   there is no `test-cases.md`, and its requirements in `spec.md`.
+3. **A cell is read as people write it**: two ids with `to`, `through` or a dash between them name
+   each case from the one to the other, a number behind an id's comma or slash is one more id, a
+   case is a table row or a block that opens with its id, an id behind `<slug>#` is another spec's,
+   and a part of an Updated cell that says "not edited" edits nothing. A matrix with a column
+   Condition lists each case once, so there a case is missed only when no row lists it.
+
+Exit codes: 0 no finding (notes or not), 1 findings, 2 could not measure or nothing to compare. It
+prints ids, line numbers and the names of documents and files, and no other text of the spec.
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from itertools import pairwise
+from pathlib import Path
+from typing import TypeVar
+
+from lemmi_ai_kit import plan_board, spec_tables
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, SourceLine, Table, shown
+
+OVERVIEW, REQUIREMENTS, SPEC = "overview.md", "requirements.md", "spec.md"
+TASKS, CASES, PLAN = "tasks.md", "test-cases.md", "test-plan.md"
+# In the order a finding is printed.
+DOCUMENTS = (OVERVIEW, REQUIREMENTS, SPEC, "design.md", TASKS, CASES, PLAN)
+CHANGES_HEADING = "Changes after approval"
+CHANGE_COLUMNS = ("Id", "Was → now", "Kind", "Updated")
+KINDS_OF_CHANGE = ("detail", "design", "scope")
+MATRIX_HEADING = "Traceability Matrix"
+MATRIX_COLUMNS = ("Requirement", "Cases")
+# A column of some teams' matrix, which lists each case once, under its condition.
+CONDITION = "condition"
+TESTS_FIELD = "Test requirements"
+SOURCE = "source"
+# The first column of a case table: the form's own, then two that a table without a Source has.
+CASE_COLUMN = "id"
+OTHER_CASE_COLUMNS = ("tc", "case")
+OWNER_COLUMNS = ("owner", "ownership")
+
+CHANGE_KINDS = "the kind of each change"
+CHANGE_TASKS = "the changes against the tasks"
+TRACE = "the matrix against the cases"
+UNTRACED = "the matrix against the requirements"
+CASE_TASKS = "the cases against the tasks"
+CHECKS = (CHANGE_KINDS, CHANGE_TASKS, TRACE, UNTRACED, CASE_TASKS)
+
+_NUMBER = r"[0-9]{1,6}(?![0-9])"
+_LETTER = r"(?:[a-z](?![\w]))?"
+_RANGE = r"(?:\s+(?:to|through)\s+|\s*(?:[\u2013\u2014\u2026]|\.{2,3})\s*|-)"
+
+
+def _ids_of(prefix: str) -> re.Pattern[str]:
+    """`<prefix>-<n>`, or a range of them whose second prefix may be left out. An id behind a `#`
+    is another spec's: matched, so that no part of it is read as one of this spec's."""
+    return re.compile(
+        rf"(?:(?P<other>#)|(?<![\w-]))(?P<kind>{prefix})-(?P<low>{_NUMBER})(?P<letter>{_LETTER})"
+        rf"(?:{_RANGE}(?:(?:{prefix})-)?(?P<high>{_NUMBER}))?"
+    )
+
+
+# The next number of a short list, `03, 04, 07 to 09 and 11`, behind an id. What follows it must end
+# a list's item, so that `14 days` is no case.
+NEXT_RE = re.compile(
+    r"\s*(?:,\s*(?:and\s+)?|and\s+|[/&]\s*)(?P<low>[0-9]{2,6})"
+    rf"(?:{_RANGE}(?P<high>{_NUMBER}))?(?=\s*(?:[,;:)/&|]|\.(?![0-9])|and\b|$))"
+)
+
+
+CASE_RE = _ids_of("TC")
+CHANGE_RE = _ids_of("CH")
+REQUIREMENT_RE = _ids_of("AC|UC|NFR")
+# `Task 3`, `Tasks 1, 7 and 15`, `Tasks 1 to 4`, `T3`, `T1 to T4`. `T-3` is no task: a test plan
+# may number its own notes so.
+_JOIN = r"\s*(?:,\s*and\b|,|\band\b|&|/|\bto\b|[\u2013\u2014-])\s*"
+_TASK = r"[0-9]{1,6}(?:\.[0-9]+)*[a-z]?(?![\w-])"
+TASKS_RE = re.compile(
+    rf"\b[Tt]asks?\s+(?P<long>T?{_TASK}(?:{_JOIN}T?{_TASK})*)"
+    rf"|(?<![\w#-])(?P<short>T{_TASK}(?:{_JOIN}T{_TASK})*)"
+)
+ONE_TASK_RE = re.compile(r"[0-9]+(?:\.[0-9]+)*[a-z]?")
+# An item, or a table row, whose text opens with one change's id.
+ENTRY_RE = re.compile(rf"\s*(?:[-*+]\s+|\|\s*)[*`]*CH-(?P<id>{_NUMBER})")
+# A case written as a block: a heading, or a line at the margin in bold, that opens with its id.
+CASE_BLOCK_RE = re.compile(r"(?:#{2,6}[ \t]+[*`]*|\*\*`?)(?=TC-[0-9])")
+# A line that opens with a case's or a requirement's id in any form.
+_OPENS = r"[\s|*`#>+-]*(?:[0-9]{1,9}[.)]\s+)?[*`]*"
+CASE_OPENS_RE = re.compile(rf"{_OPENS}(?=TC-[0-9])")
+REQUIREMENT_OPENS_RE = re.compile(rf"{_OPENS}(?=(?:AC|UC|NFR)-[0-9])")
+# What a block names after `Source:`, up to the end of its sentence, item or paragraph.
+SOURCE_RE = re.compile(
+    r"\bSource[*`]*\s*:(?P<ids>(?:(?!\.\s|\n\s*(?:[-*+]\s|\n|$)).)*)", re.DOTALL
+)
+DROPPED_RE = re.compile(r"\b(?:dropped|retired|withdrawn)\b", re.IGNORECASE)
+NOT_ASKED_RE = re.compile(r"\bN/A\b|\b(?:dropped|retired|withdrawn)\b", re.IGNORECASE)
+DROPPED_BLOCK_RE = re.compile(
+    r"[\s*`:\u2013\u2014-]*(?:dropped|retired|withdrawn)\b", re.I
+)
+UNOWNED_RE = re.compile(r"\s*\*\*Unowned cases")
+# A Cases cell that names cases by a word instead of their ids: "every manual case".
+IN_WORDS_RE = re.compile(r"\b(?:every|all)\b", re.IGNORECASE)
+# A part of an Updated cell that says a document stays as it was, and one that says so of them all.
+UNTOUCHED_RE = re.compile(
+    r"\bnot (?:edited|changed|touched)\b|\bun(?:changed|touched|affected)\b"
+    r"|\bno (?:edit|change)s?\b|\bstays? as (?:it|they)\b",
+    re.IGNORECASE,
+)
+NONE_EDITED_RE = re.compile(r"\bno (?:\w+ )?(?:document|text) edited\b", re.IGNORECASE)
+STATUS_RE = re.compile(r"\b(?:status(?:es)?|tick(?:s|ed)?)\b", re.IGNORECASE)
+DOCUMENT_RE = re.compile(
+    r"(?<![\w/.-])(?<!'s )(?:"
+    + "|".join(re.escape(name) for name in DOCUMENTS if name != OVERVIEW)
+    + r")(?![\w-])"
+)
+# Where the requirement forms define an id: a scenario's tag, a use case's heading, a target's item.
+TAG_LINE_RE = re.compile(r"\s*@")
+USE_CASE_RE = re.compile(r"#{2,6}[ \t]+[*`]*(?=UC-[0-9])")
+TARGET_RE = re.compile(r"\s*(?:[-*+][ \t]+|\|[ \t]*)[*`]*(?=NFR-[0-9])")
+
+_Id = tuple[str, int, str]  # AC, 7 and "", or TC, 23 and b
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class Remark:
+    path: Path
+    line: int
+    kind: str
+    subject: str
+
+
+@dataclass(frozen=True)
+class Change:
+    line: int
+    id: _Id
+    was_now: str
+    kind: str
+    updated: str
+
+
+@dataclass(frozen=True)
+class Task:
+    id: str
+    line: int
+    lines: tuple[SourceLine, ...]
+    fields: Mapping[str, str]  # each bullet's name and all its text, nested items too
+
+
+@dataclass(frozen=True)
+class Plan:
+    tasks: tuple[Task, ...]
+    # Change -> the line and the text of its entry outside the tasks.
+    entries: Mapping[_Id, tuple[int, str]]
+
+
+@dataclass(frozen=True)
+class Case:
+    line: int
+    source: frozenset[_Id] | None  # None: its table or its block names no Source
+    owned: bool = False  # its table has an Owner column, and the cell is filled
+    dropped: bool = False  # its own first cell says so
+
+
+@dataclass(frozen=True)
+class CaseList:
+    path: Path
+    cases: Mapping[_Id, Case]
+
+    @property
+    def sourceless(self) -> list[_Id]:
+        """The cases that no row of the matrix can be held to."""
+        return sorted(
+            number
+            for number, case in self.cases.items()
+            if case.source is None and not case.dropped
+        )
+
+
+@dataclass(frozen=True)
+class TraceRow:
+    line: int
+    ids: frozenset[_Id]
+    cases: frozenset[_Id]
+    in_words: bool
+    by_condition: bool  # the matrix has a column Condition
+
+
+@dataclass(frozen=True)
+class Report:
+    spec: Path
+    findings: tuple[Remark, ...] = ()
+    notes: tuple[Remark, ...] = ()
+    unmeasured: tuple[str, ...] = ()
+    not_run: tuple[str, ...] = CHECKS
+    absent: tuple[str, ...] = ()
+    read: Mapping[str, int] = field(default_factory=dict[str, int])
+
+    @property
+    def exit_code(self) -> int:
+        if self.unmeasured or len(self.not_run) == len(CHECKS):
+            return 2
+        return 1 if self.findings else 0
+
+
+# --- ids ---------------------------------------------------------------------------------------
+
+
+def _ids(pattern: re.Pattern[str], text: str) -> set[_Id]:
+    """The ids of this spec that `text` names, a range counted in full."""
+    found: set[_Id] = set()
+    text = text.replace("`", "")
+    for match in pattern.finditer(text):
+        if match["other"]:
+            continue
+        kind, digits = str(match["kind"]), len(match["low"])
+        found.add((kind, int(match["low"]), str(match["letter"])))
+        one: re.Match[str] | None = match
+        while one is not None and len(one["low"]) <= digits + 1:  # wider: a year
+            low, high = int(one["low"]), int(one["high"] or one["low"])
+            if (one is not match or high > low) and high - low < plan_board.MAX_RANGE:
+                found |= {(kind, number, "") for number in range(low, high + 1)}
+            one = NEXT_RE.match(text, one.end())
+    return found
+
+
+def _tasks_named(text: str) -> set[str]:
+    found: set[str] = set()
+    for match in TASKS_RE.finditer(text.replace("`", "")):
+        run = str(match["long"] or match["short"])
+        ids = list(ONE_TASK_RE.finditer(run))
+        found |= {one[0] for one in ids}
+        for low, high in pairwise(ids):
+            joined = run[low.end() : high.start()].strip(" \tT")
+            if (
+                joined in plan_board.RANGE_JOINS
+                and low[0].isdigit()
+                and high[0].isdigit()
+            ):
+                span = range(int(low[0]), int(high[0]) + 1)
+                if len(span) <= plan_board.MAX_RANGE:
+                    found |= {str(number) for number in span}
+    return found
+
+
+def _closes_a_task(part: str) -> bool:
+    """Whether a part speaks of a Status in `tasks.md`: that is progress, no change of the text."""
+    return any(STATUS_RE.search(one.partition(TASKS)[2]) for one in part.split(","))
+
+
+def _edited(updated: str) -> str:
+    """The parts of an Updated cell that say what was edited: semicolons outside parentheses
+    separate them."""
+    if NONE_EDITED_RE.search(updated):
+        return ""
+    text = updated.replace("`", "")
+    parts: list[str] = []
+    start = depth = 0
+    for at, char in enumerate(text):
+        depth = max(0, depth + {"(": 1, ")": -1}.get(char, 0))
+        if char == ";" and not depth:
+            parts.append(text[start:at])
+            start = at + 1
+    parts.append(text[start:])
+    return ";".join(
+        part
+        for part in parts
+        if not UNTOUCHED_RE.search(part) and not _closes_a_task(part)
+    )
+
+
+@dataclass(frozen=True)
+class Names:
+    """How ids are printed: a case with as many digits as this spec writes it."""
+
+    digits: int
+
+    def one(self, found: _Id) -> str:
+        kind, number, letter = found
+        return f"{kind}-{number:0{self.digits if kind == 'TC' else 2}}{letter}"
+
+    def all(self, ids: Iterable[_Id]) -> str:
+        """The ids in order, three or more in a row as a range."""
+        runs: list[list[_Id]] = []
+        for one in sorted(ids):
+            last = runs[-1][-1] if runs else None
+            follows = last is not None and last == (one[0], one[1] - 1, one[2])
+            if follows and not one[2]:
+                runs[-1].append(one)
+            else:
+                runs.append([one])
+        said: list[str] = []
+        for run in runs:
+            if len(run) > 2:
+                said.append(f"{self.one(run[0])} to {self.one(run[-1])}")
+            else:
+                said += [self.one(one) for one in run]
+        return ", ".join(said)
+
+
+def _task_order(task: str) -> tuple[list[int], str]:
+    return [int(part) for part in re.findall(r"[0-9]+", task)], task
+
+
+# --- the documents -----------------------------------------------------------------------------
+
+
+def _section(
+    path: Path, lines: Sequence[SourceLine], heading: str
+) -> spec_tables.Section:
+    section = spec_tables.find_section(path, lines, heading)
+    if section is None:
+        raise CouldNotMeasure(path, None, f"no `## {heading}` section")
+    return section
+
+
+def _changes(path: Path, lines: Sequence[SourceLine]) -> tuple[Change, ...]:
+    section, where = _section(path, lines, CHANGES_HEADING), f"## {CHANGES_HEADING}"
+    if not spec_tables.table_starts(section.lines):
+        named = next((one for one in section.lines if CHANGE_RE.search(one.text)), None)
+        if named is None:
+            return ()  # no change yet, and no empty table kept for one
+        raise CouldNotMeasure(path, named.number, f"no table under {where}")
+    table = spec_tables.read_table(
+        path, where, section.heading.line, section.lines, CHANGE_COLUMNS
+    )
+    changes: list[Change] = []
+    for row in table.rows:
+        number, was_now, kind, updated = (row.cells[name] for name in CHANGE_COLUMNS)
+        ids = _ids(CHANGE_RE, number)
+        if len(ids) != 1:
+            what = f"{where}: the Id cell is not one `CH-<n>`"
+            raise CouldNotMeasure(path, row.line, what)
+        opened = re.match(r"[*`]*(\w*)", kind)
+        word = "" if opened is None else opened[1].lower()
+        if word not in KINDS_OF_CHANGE:
+            what = f"{where}: the Kind cell opens with none of {', '.join(KINDS_OF_CHANGE)}"
+            raise CouldNotMeasure(path, row.line, what)
+        changes.append(Change(row.line, ids.pop(), was_now, word, updated))
+    return tuple(changes)
+
+
+def _task(path: Path, section: spec_tables.Section) -> Task:
+    line = section.heading.line
+    task_id = plan_board.heading_id(section.heading.text)
+    if task_id is None:
+        what = (
+            f"a level-3 heading under ## {plan_board.TASK_LIST} that reads neither "
+            "`### Task <id>: <title>` nor `### T<n>: <title>`"
+        )
+        raise CouldNotMeasure(path, line, what)
+    fields: dict[str, str] = {}
+    current = None
+    for one in section.lines:
+        match = None if one.fenced else spec_tables.TASK_FIELD_RE.fullmatch(one.text)
+        if match is not None:
+            current = str(match["name"]).strip()
+            fields[current] = f"{fields.get(current, '')} {match['value']}"
+        elif current is not None:
+            fields[current] += f"\n{one.text}"
+    if TESTS_FIELD not in fields:
+        raise CouldNotMeasure(path, line, f"task {task_id} has no {TESTS_FIELD} bullet")
+    return Task(task_id, line, section.lines, fields)
+
+
+def _indent(line: SourceLine) -> int:
+    return len(line.text) - len(line.text.lstrip())
+
+
+def _plan(path: Path, lines: Sequence[SourceLine]) -> Plan:
+    section = _section(path, lines, plan_board.TASK_LIST)
+    tasks = tuple(_task(path, one) for one in spec_tables.sections(section.lines, 3))
+    if not tasks:
+        what = f"no task under ## {plan_board.TASK_LIST}"
+        raise CouldNotMeasure(path, section.heading.line, what)
+    inside = {line.number for task in tasks for line in task.lines}
+    outside = [line for line in lines if line.number not in inside]
+    entries: dict[_Id, tuple[int, str]] = {}
+    for at, line in enumerate(outside):
+        match = None if line.fenced else ENTRY_RE.match(line.text)
+        if match is None:
+            continue
+        text = [line.text]
+        if not line.text.lstrip().startswith("|"):
+            for below in outside[at + 1 :]:
+                if not below.text.strip() or _indent(below) <= _indent(line):
+                    break
+                text.append(below.text)
+        change = ("CH", int(match["id"]), "")
+        first, before = entries.get(change, (line.number, ""))
+        entries[change] = (first, "\n".join([before, *text]))
+    return Plan(tasks, entries)
+
+
+def _case_tables(path: Path, lines: Sequence[SourceLine]) -> list[Table]:
+    """Each table among `lines` whose first column is one that a case table may have. A row that a
+    line between two rows has cut off is could not measure, as everywhere."""
+    starts = spec_tables.table_starts(lines)
+    found: list[Table] = []
+    for start, end in zip(starts, [*starts[1:], len(lines)], strict=False):
+        first = spec_tables.header_cells(lines[start])[0].lower()
+        if first not in (CASE_COLUMN, *OTHER_CASE_COLUMNS):
+            continue
+        block = lines[start:end]
+        for at, line in enumerate(block):
+            if not line.fenced and spec_tables.HEADING_RE.fullmatch(line.text):
+                block = block[:at]
+                break
+        number = lines[start].number
+        where = f"the header row at line {number}"
+        found.append(spec_tables.read_table(path, where, number, block, ()))
+    return found
+
+
+def _named(columns: Sequence[str], wanted: Collection[str]) -> str | None:
+    return next((one for one in columns if one.lower() in wanted), None)
+
+
+def _retires(table: Table) -> bool:
+    return any(column.lower().startswith("retired") for column in table.columns)
+
+
+def _cases_of(table: Table) -> Iterable[tuple[_Id, Case]]:
+    """The cases of one table: each row whose first cell names one case."""
+    first, source = table.columns[0], _named(table.columns, (SOURCE,))
+    owner = _named(table.columns, OWNER_COLUMNS)
+    for row in table.rows:
+        ids = _ids(CASE_RE, row.cells[first])
+        if len(ids) == 1:
+            named = None if source is None else row.cells[source]
+            yield (
+                ids.pop(),
+                Case(
+                    row.line,
+                    None if named is None else frozenset(_ids(REQUIREMENT_RE, named)),
+                    owner is not None and row.cells[owner] not in ("", "-", "\u2014"),
+                    DROPPED_RE.search(row.cells[first]) is not None,
+                ),
+            )
+
+
+def _case_blocks(lines: Sequence[SourceLine]) -> Iterable[tuple[_Id, Case]]:
+    """The cases written as blocks. A block ends at the next heading or case."""
+
+    def opens(line: SourceLine) -> bool:
+        return not line.fenced and bool(
+            CASE_BLOCK_RE.match(line.text)
+            or spec_tables.HEADING_RE.fullmatch(line.text)
+        )
+
+    marks = [at for at, line in enumerate(lines) if opens(line)]
+    for at, end in zip(marks, [*marks[1:], len(lines)], strict=False):
+        lead = CASE_BLOCK_RE.match(lines[at].text)
+        opened = lead and CASE_RE.match(lines[at].text, lead.end())
+        if not opened:
+            continue
+        said = SOURCE_RE.search("\n".join(line.text for line in lines[at + 1 : end]))
+        source = None if said is None else frozenset(_ids(REQUIREMENT_RE, said["ids"]))
+        dropped = DROPPED_BLOCK_RE.match(lines[at].text, opened.end()) is not None
+        number = ("TC", int(opened["low"]), str(opened["letter"]))
+        yield number, Case(lines[at].number, source, dropped=dropped)
+
+
+def _case_list(path: Path, lines: Sequence[SourceLine]) -> CaseList:
+    cases: dict[_Id, Case] = {}
+    tables = [table for table in _case_tables(path, lines) if not _retires(table)]
+    own = [table for table in tables if table.columns[0].lower() == CASE_COLUMN]
+    found = [one for table in own for one in _cases_of(table)]
+    for number, case in [*found, *_case_blocks(lines)]:
+        if number in cases:
+            what = f"a second TC-{number[1]:02}{number[2]}; the first is at line {cases[number].line}"
+            raise CouldNotMeasure(path, case.line, what)
+        cases[number] = case
+    if not cases:
+        # No case in the form's own table. In a table headed otherwise an id may stand twice (one
+        # table defines the case, another only speaks of it), so the first place counts.
+        for table in tables:
+            for number, case in _cases_of(table):
+                cases.setdefault(number, case)
+    if not cases:
+        what = "no case: neither a table with the column ID nor a block that opens with `TC-<n>`"
+        raise CouldNotMeasure(path, None, what)
+    return CaseList(path, cases)
+
+
+def _matrix(path: Path, lines: Sequence[SourceLine]) -> tuple[TraceRow, ...]:
+    section, where = _section(path, lines, MATRIX_HEADING), f"## {MATRIX_HEADING}"
+    table = spec_tables.read_table(
+        path, where, section.heading.line, section.lines, MATRIX_COLUMNS
+    )
+    by_condition = _named(table.columns, (CONDITION,)) is not None
+    rows: list[TraceRow] = []
+    for row in table.rows:
+        requirement, cases = (row.cells[name] for name in MATRIX_COLUMNS)
+        ids = frozenset(_ids(REQUIREMENT_RE, requirement))
+        if not ids:
+            what = f"{where}: the Requirement cell names no AC-, UC- or NFR- id"
+            raise CouldNotMeasure(path, row.line, what)
+        named = frozenset(_ids(CASE_RE, cases))
+        in_words = IN_WORDS_RE.search(cases) is not None
+        rows.append(TraceRow(row.line, ids, named, in_words, by_condition))
+    return tuple(rows)
+
+
+def _requirements(path: Path, lines: Sequence[SourceLine]) -> dict[_Id, int]:
+    """Each id the requirements define, with its line; a target that reads N/A is left out. An id
+    that opens a line and is defined nowhere stands in another form, so it is could not measure."""
+    found: dict[_Id, int] = {}
+    opening: dict[_Id, int] = {}
+    for line in lines:
+        if TAG_LINE_RE.match(line.text):
+            for one in _ids(REQUIREMENT_RE, line.text):
+                found.setdefault(one, line.number)
+        lead = REQUIREMENT_OPENS_RE.match(line.text)
+        opened = lead and REQUIREMENT_RE.match(line.text, lead.end())
+        if opened and not NOT_ASKED_RE.search(line.text):
+            one = (str(opened["kind"]), int(opened["low"]), str(opened["letter"]))
+            known = USE_CASE_RE.match(line.text) or TARGET_RE.match(line.text)
+            (found if known else opening).setdefault(one, line.number)
+    if not found:
+        what = "no requirement: no `@AC-<n>` tag, no heading `UC-<n>` and no item `NFR-<n>`"
+        raise CouldNotMeasure(path, None, what)
+    for (kind, number, letter), at in opening.items():
+        if (kind, number, letter) not in found and (kind, number, "") not in found:
+            what = f"{kind}-{number:02}{letter} opens a line that is no form of a requirement"
+            raise CouldNotMeasure(path, at, what)
+    return found
+
+
+def _not_covered(
+    pattern: re.Pattern[str], documents: Mapping[str, Sequence[SourceLine]]
+) -> set[_Id]:
+    """The ids that stand under Non-Coverage."""
+    return {
+        one
+        for name in (CASES, PLAN)
+        for section in spec_tables.sections(documents.get(name, ()), 2)
+        if section.heading.text.startswith("Non-Coverage")
+        for one in _ids(pattern, "\n".join(line.text for line in section.lines))
+    }
+
+
+def _declared(documents: Mapping[str, Sequence[SourceLine]]) -> set[_Id]:
+    """The cases that the spec says no task runs: retired, not covered, or owned outside it."""
+    found = _not_covered(CASE_RE, documents)
+    for name in (CASES, PLAN):
+        lines = documents.get(name, ())
+        inside = False  # the paragraph that opens with Unowned cases
+        for line in lines:
+            opened = not line.fenced and UNOWNED_RE.match(line.text) is not None
+            inside = opened or (inside and bool(line.text.strip()))
+            if inside:
+                found |= _ids(CASE_RE, line.text)
+        for table in _case_tables(Path(name), lines):
+            if _retires(table):
+                for row in table.rows:
+                    found |= _ids(CASE_RE, row.cells[table.columns[0]])
+    return found
+
+
+# --- the checks --------------------------------------------------------------------------------
+
+
+def _too_low(path: Path, changes: Sequence[Change], names: Names) -> Iterable[Remark]:
+    for change in changes:
+        if change.kind != "detail":
+            continue
+        documents = dict.fromkeys(DOCUMENT_RE.findall(_edited(change.updated)))
+        opened = REQUIREMENT_RE.match(change.was_now.strip(" *`"))
+        why: list[str] = []
+        if documents:
+            why.append(f"its Updated cell names {', '.join(documents)}")
+        if opened is not None:
+            one = (str(opened["kind"]), int(opened["low"]), "")
+            why.append(f"what it changed opens with {names.one(one)}")
+        if why:
+            subject = (
+                f"{names.one(change.id)} is logged as a detail, but {' and '.join(why)}, "
+                "which makes it design or scope"
+            )
+            yield Remark(path, change.line, "detail-too-low", subject)
+
+
+def _change_tasks(
+    path: Path, changes: Sequence[Change], plan: Plan, names: Names
+) -> Iterable[Remark]:
+    for change in changes:
+        if change.id not in plan.entries:
+            continue
+        line, text = plan.entries[change.id]
+        row, entry = _tasks_named(_edited(change.updated)), _tasks_named(text)
+        if not row or not entry or row == entry:
+            continue
+        sides = [
+            f"{', '.join(sorted(only, key=_task_order))} only {where}"
+            for only, where in (
+                (row - entry, "here"),
+                (entry - row, f"at {TASKS}:{line}"),
+            )
+            if only
+        ]
+        subject = f"{names.one(change.id)} names task {', and task '.join(sides)}"
+        yield Remark(path, change.line, "change-tasks", subject)
+
+
+def _trace(
+    path: Path, rows: Sequence[TraceRow], cases: CaseList, names: Names
+) -> Iterable[Remark]:
+    """A requirement may have several rows, one for each flow of a use case: a case that stands in
+    one of them is not missed. A row that names cases in words is not judged, and in a matrix
+    written by condition any row will do."""
+    listed: dict[_Id, set[_Id]] = {}
+    lines: dict[_Id, int] = {}
+    in_words = {one for row in rows if row.in_words for one in row.ids}
+    for row in rows:
+        for one in row.ids:
+            listed.setdefault(one, set()).update(row.cases)
+            lines.setdefault(one, row.line)
+    sources: dict[_Id, set[_Id]] = {}
+    for number, case in cases.cases.items():
+        for one in case.source or ():
+            sources.setdefault(one, set()).add(number)
+    anywhere = {one for row in rows if row.by_condition for one in row.cases}
+    for one in sorted(sources.keys() - in_words):
+        missed = sources[one] - listed.get(one, set())
+        if one in lines:
+            missed -= anywhere
+        if not missed:
+            continue
+        said = names.all(missed)
+        if one in lines:
+            subject = (
+                f"the row of {names.one(one)} misses {said}, whose Source names it"
+            )
+            yield Remark(path, lines[one], "trace-row", subject)
+        else:
+            subject = f"{names.one(one)} has no row in the matrix, and the Source of {said} names it"
+            first = cases.cases[min(missed)].line
+            yield Remark(cases.path, first, "trace-row", subject)
+
+
+def _untraced(
+    path: Path,
+    found: Mapping[_Id, int],
+    rows: Sequence[TraceRow],
+    not_covered: Collection[_Id],
+    names: Names,
+) -> Iterable[Remark]:
+    held = {one for row in rows for one in row.ids} | set(not_covered)
+    for one, line in found.items():
+        if one not in held:
+            subject = f"{names.one(one)} has no row in the matrix and stands under no Non-Coverage"
+            yield Remark(path, line, "trace-row", subject)
+
+
+def _unknown(
+    cited: Iterable[_Id], cases: CaseList, declared: Collection[_Id]
+) -> set[_Id]:
+    """The cited cases that nothing defines. An id with a letter behind it may name a part of the
+    case without one."""
+    return {
+        one
+        for one in cited
+        if one not in cases.cases
+        and (one[0], one[1], "") not in cases.cases
+        and one not in declared
+    }
+
+
+def _case_tasks(
+    path: Path, plan: Plan, cases: CaseList, declared: Collection[_Id], names: Names
+) -> Iterable[Remark]:
+    cited: set[_Id] = set()
+    for task in plan.tasks:
+        named = _ids(CASE_RE, task.fields[TESTS_FIELD])
+        cited |= named
+        if unknown := _unknown(named, cases, declared):
+            subject = f"task {task.id} cites {names.all(unknown)}, which no case table defines"
+            yield Remark(path, task.line, "case-not-defined", subject)
+    left = {
+        number
+        for number, case in cases.cases.items()
+        if number not in cited
+        and number not in declared
+        and not case.owned
+        and not case.dropped
+    }
+    if left:
+        subject = f"no task's {TESTS_FIELD} cite {names.all(left)}"
+        first = cases.cases[min(left)].line
+        yield Remark(cases.path, first, "case-without-task", subject)
+
+
+def _undefined_rows(
+    path: Path,
+    rows: Sequence[TraceRow],
+    cases: CaseList,
+    declared: Collection[_Id],
+    names: Names,
+) -> Iterable[Remark]:
+    for row in rows:
+        if unknown := _unknown(row.cases, cases, declared):
+            subject = (
+                f"the matrix lists {names.all(unknown)}, which no case table defines"
+            )
+            yield Remark(path, row.line, "case-not-defined", subject)
+
+
+def _unread_case(
+    lines: Sequence[SourceLine], cases: CaseList, cited: Collection[_Id], names: Names
+) -> None:
+    """Could not measure when one of `cited`, the cited cases that nothing defines, opens a line
+    of the case document or stands in a heading there: it stands there in a form that this module
+    does not read, so it is not missing."""
+    for line in lines:
+        if line.fenced:
+            continue
+        lead = CASE_OPENS_RE.match(line.text)
+        opened = lead and CASE_RE.match(line.text, lead.end())
+        named = _ids(CASE_RE, opened[0]) if opened else set[_Id]()
+        if spec_tables.HEADING_RE.fullmatch(line.text):
+            named = _ids(CASE_RE, line.text)
+        if found := named & set(cited):
+            what = f"{names.all(found)} stands in a line that is neither a case's row nor its block"
+            raise CouldNotMeasure(cases.path, line.number, what)
+
+
+# --- the run -----------------------------------------------------------------------------------
+
+
+def _without_comments(document: spec_tables.Document) -> tuple[SourceLine, ...]:
+    """The document's lines, a comment's left out: a form's comments hold examples of its rows."""
+    return tuple(
+        line
+        for line, shown_line in zip(
+            document.lines, spec_tables.without_comments(document), strict=True
+        )
+        if line.fenced or not shown_line.fenced
+    )
+
+
+def check(spec: Path) -> Report:
+    """Hold the lists of the spec folder `spec` to each other."""
+    if not spec.is_absolute() or not spec.is_dir():
+        what = "is no folder" if spec.is_absolute() else "is no absolute path"
+        return Report(spec, unmeasured=(f"could not measure: --spec {what}",))
+    documents: dict[str, tuple[SourceLine, ...]] = {}
+    unmeasured: list[str] = []
+    absent: list[str] = []
+
+    def try_read(read: Callable[[], _T]) -> _T | None:
+        try:
+            return read()
+        except CouldNotMeasure as problem:
+            unmeasured.append(problem.render(spec))
+            return None
+
+    def either(first: str, other: str) -> str:
+        """The document of the two that this spec has: a Medium spec has the other one."""
+        return (
+            first if (spec / first).exists() or not (spec / other).exists() else other
+        )
+
+    wanted, case_home = either(REQUIREMENTS, SPEC), either(CASES, PLAN)
+    for name in dict.fromkeys((OVERVIEW, wanted, TASKS, case_home, PLAN)):
+        path = spec / name
+        if not path.exists():
+            absent.append(name)
+            continue
+        lines = try_read(
+            lambda at=path: _without_comments(spec_tables.read_document(at))
+        )
+        if lines is not None:
+            documents[name] = lines
+
+    def part(name: str, read: Callable[[Path, Sequence[SourceLine]], _T]) -> _T | None:
+        if name not in documents:
+            return None
+        return try_read(lambda: read(spec / name, documents[name]))
+
+    changes, plan = part(OVERVIEW, _changes), part(TASKS, _plan)
+    cases, matrix = part(case_home, _case_list), part(PLAN, _matrix)
+    required = part(wanted, _requirements)
+    written = CASE_RE.search("\n".join(x.text for x in documents.get(case_home, ())))
+    names = Names(2 if written is None else len(written["low"]))
+    findings: list[Remark] = []
+    ran: set[str] = set()
+
+    def run(name: str, check: Callable[[], Iterable[Remark]]) -> None:
+        found = try_read(lambda: list(check()))
+        if found is not None:
+            ran.add(name)
+            findings.extend(found)
+
+    if changes is not None:
+        run(CHANGE_KINDS, lambda: _too_low(spec / OVERVIEW, changes, names))
+        if plan is not None:
+            run(
+                CHANGE_TASKS,
+                lambda: _change_tasks(spec / OVERVIEW, changes, plan, names),
+            )
+    if matrix is not None and required is not None:
+        left_out = _not_covered(REQUIREMENT_RE, documents)
+        run(
+            UNTRACED,
+            lambda: _untraced(spec / wanted, required, matrix, left_out, names),
+        )
+    if cases is not None:
+        cited = {one for row in matrix or () for one in row.cases}
+        for task in () if plan is None else plan.tasks:
+            cited |= _ids(CASE_RE, task.fields[TESTS_FIELD])
+
+        def spoken_for() -> set[_Id]:
+            found = _declared(documents)
+            unknown = _unknown(cited, cases, found)
+            _unread_case(documents[case_home], cases, unknown, names)
+            return found
+
+        declared = try_read(spoken_for)
+        if matrix is not None and declared is not None:
+            left = cases.sourceless
+            if left:
+                what = f"{names.all(left)}: no Source is named, so no row of the matrix is held to it"
+                problem = CouldNotMeasure(cases.path, cases.cases[left[0]].line, what)
+                unmeasured.append(problem.render(spec))
+            if len(left) < len(cases.cases):
+                run(TRACE, lambda: _trace(spec / PLAN, matrix, cases, names))
+            findings += _undefined_rows(spec / PLAN, matrix, cases, declared, names)
+        if plan is not None and declared is not None:
+            run(
+                CASE_TASKS,
+                lambda: _case_tasks(spec / TASKS, plan, cases, declared, names),
+            )
+    notes: list[Remark] = []
+    if matrix and matrix[0].by_condition:
+        subject = (
+            "the matrix has a column Condition: a case is looked for in all its rows, "
+            "not in the row of each id that its Source names"
+        )
+        notes.append(Remark(spec / PLAN, matrix[0].line, "by-condition", subject))
+    for remarks in (findings, notes):
+        remarks.sort(
+            key=lambda one: (DOCUMENTS.index(one.path.name), one.line, one.kind)
+        )
+    read = {
+        "changes": len(changes or ()),
+        "tasks": 0 if plan is None else len(plan.tasks),
+        "cases": 0 if cases is None else len(cases.cases),
+        "matrix rows": len(matrix or ()),
+        "requirements": len(required or ()),
+    }
+    not_run = tuple(name for name in CHECKS if name not in ran)
+    return Report(
+        spec,
+        tuple(findings),
+        tuple(notes),
+        tuple(unmeasured),
+        not_run,
+        tuple(absent),
+        read,
+    )
+
+
+def render(report: Report) -> list[str]:
+    """The lines spec-lists prints: what it could not measure, a line for each finding and each note,
+    the checks that did not run with the documents that are not there, and what the run read."""
+    lines = list(report.unmeasured)
+    lines += [
+        f"{shown(one.path, report.spec)}:{one.line}: {one.kind}: {one.subject}"
+        for one in report.findings
+    ]
+    lines += [
+        f"{shown(one.path, report.spec)}:{one.line}: note: {one.subject}"
+        for one in report.notes
+    ]
+    if report.not_run:
+        why = f"; absent: {', '.join(report.absent)}" if report.absent else ""
+        lines.append(f"not run: {', '.join(report.not_run)}{why}")
+    read = ", ".join(f"{count} {name}" for name, count in report.read.items())
+    lines.append(
+        f"--- spec-lists: {len(report.findings)} finding(s), {len(report.notes)} note(s); "
+        f"read {read or 'nothing'} ---"
+    )
+    return [spec_tables.UNPRINTABLE_RE.sub("?", line) for line in lines]

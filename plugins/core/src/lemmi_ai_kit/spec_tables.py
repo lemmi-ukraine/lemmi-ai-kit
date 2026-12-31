@@ -443,6 +443,11 @@ def _cells(text: str) -> list[str]:
     ]
 
 
+def header_cells(line: SourceLine) -> list[str]:
+    """The cells of one row, for a caller that chooses among tables by their header."""
+    return _cells(line.text)
+
+
 def _is_row(line: SourceLine) -> bool:
     return not line.fenced and "|" in line.text and bool(line.text.strip())
 
@@ -453,7 +458,7 @@ def _leads_with_a_pipe(line: SourceLine) -> bool:
     return line.text.lstrip().startswith("|")
 
 
-def _table_starts(lines: Sequence[SourceLine]) -> list[int]:
+def table_starts(lines: Sequence[SourceLine]) -> list[int]:
     starts: list[int] = []
     index = 0
     while index + 1 < len(lines):
@@ -705,7 +710,7 @@ def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
     row of a document whose cells are not as many as its header's."""
     tables: list[list[CountedRow]] = []
     index = 0
-    for start in _table_starts(lines):
+    for start in table_starts(lines):
         if start < index:
             continue  # inside the table above, which goes on past a line without a pipe
         columns = len(_cells(lines[start].text))
@@ -780,7 +785,7 @@ def read_table(
     without its leading pipe gives no such mark, and a row of it cannot be told from that
     sentence, so below it any later line that holds a pipe is refused.
     """
-    starts = _table_starts(lines)
+    starts = table_starts(lines)
     if not starts:
         raise CouldNotMeasure(path, where_line, f"no table under {where}")
     if len(starts) > 1:
