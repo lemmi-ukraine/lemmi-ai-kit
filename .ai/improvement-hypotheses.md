@@ -119,6 +119,14 @@
 
 ## 2026-12-27
 
+### [SKILL-MODIFIED] lessons from a consumer project's sessions, in 36 skills of ten packs, the seeded templates and the kit's pages
+- **Category:** Knowledge Retention
+- **Hypothesis:** By tying a worker's notes to an event (on reading its brief, after each finished item, ahead of a long step) in place of a count of its tool calls, we expect at least half of the workers whose brief names a file for their notes to save one after each finished item. Before, 1 worker in 165 saved as the count asked.
+- **Signal:** The look back over sessions due by 2027-01-22: workers on a build with this change whose brief names a notes file, and how many of them wrote to it after each finished item; read from their transcripts by the session that runs that look back. Confirmed at half or more, refuted under a quarter; fewer than ten such workers say nothing.
+- **Risk:** Workers may write a note per item that says nothing a successor can use. The count does not see that, so the reader opens five of the notes and says what they held.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-27 — lessons from a consumer project's sessions, in 36 skills of ten packs, the seeded templates and the kit's pages
+
 ### [SKILL-MODIFIED] the search for the old wording has one home, and the other pages point to it
 - **Category:** Consistency
 - **Hypothesis:** By keeping how to search for the old wording in one section of `post-task-review`'s `references/rule-text-review.md` and turning the other statements into pointers, we expect the next lessons about that search to be written into that section or beside a pointer to it, not as a new statement of the method on another page, because a promotion that looks for the rule's home now finds one named section where it found 13 partial copies.

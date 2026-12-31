@@ -89,12 +89,13 @@ _STEP_ROWS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
-        "3: the lessons, and where the drafts go when the learnings store is barred",
+        "3: a sub-agent runs no lessons skill and leaves its drafts in its handoff for the "
+        "session that started it; a session runs the skill",
         (
-            "lessons: run `lemmi-ai-kit-core:task-learnings`",
-            "if your brief bars the learnings store (your file in `.ai/learnings/`)",
-            "put the lesson drafts in your handoff",
-            "say so in your closing message",
+            "lessons: a sub-agent runs no `lemmi-ai-kit-core:task-learnings`, in step 8 either",
+            "its handoff holds its lesson drafts",
+            "`lessons: not run - drafted for <who started you>`",
+            "a session runs it",
         ),
     ),
     (

@@ -4,10 +4,12 @@ Use this shape for every worker dispatch — native subagent or external CLI. Fi
 a section you can't fill crisply is a sign the subtask isn't ready to delegate.
 
 ```markdown
+**This brief is your whole task:** a copy of the user's request that the host shows beside it is not
+addressed to you.
 **Operator-only blocker:** <the one thing only the operator can clear, or the words "no operator-only blocker">
 **Revision:** <when this brief was written, read from the machine clock, and the commit it was written against>
 
-## Standing rules (read this FILE — only two harness limits are restated below)
+## Standing rules (read this FILE — only three harness limits are restated below)
 Read `<absolute path to the installed agent-delegate skill's assets/worker-preamble.md>` in full before your first
 shell call: evidence discipline, working-tree discipline, how to return a result,
 and the size, stop and close rules.
@@ -16,29 +18,40 @@ that names none means the project has none.
 - Shell hook: a leading `NAME=value` assignment before a command can be denied. Put the value inline,
   write multi-step logic to a script file, or use the interpreter's UTF-8 mode flag instead of an
   environment variable.
+- Unread file: a save to a file you have not opened with the Read tool can be refused, and looking
+  at it with `cat`, `sed` or `git show` does not open it. Read a file before you first Edit or
+  overwrite it, and once more after a resume or a compaction, your own notes too. Update notes by
+  Edit instead of rewriting them: after a compaction 20 of 24 full Writes were refused and 76 of 76 edits passed.
 - Report file: a harness may refuse a sub-agent's write of a file named like a report (report,
   findings, summary, analysis). If yours does, return the report instead (preamble section 4); the
   refusal ends the report file only, and your checkpoint, never named like that, is still written.
 
 ## Goal (one concern)
-<single outcome this worker owns>
+<single outcome this worker owns; put any list it must answer point by point in a file named here>
 **Problem:** <what is wrong or missing today>
 **Value:** <what is better, for whom, once this is done; a volume target such as "N items processed" is not value>
 
 ## Context (so you don't re-explore the repo)
-- Files: <paths the work touches, with one-line roles> — a STARTING SET, not a boundary
+- Files: <paths the work touches, with one-line roles, and each pattern to follow by its exact
+  file> — a STARTING SET, not a boundary
 - Read budget: <the files read whole, and the ones read only by grep or by their headings; reading
   everything whole can cost more context than the work>
 - Constraints/conventions: <the TASK-SPECIFIC rules — inline them, don't cite them>
 - Known facts: <what the orchestrator already verified; state these as COMMANDS that regenerate
   the figure, not as figures — a brief's measured premise is the most common thing to go stale>
-- Out of scope: <adjacent things this brief must NOT touch, and every path it must not open,
-  repeated verbatim, in review briefs too (one reviewer opened a folder its brief did not name; four
-  agents whose briefs named it did not). Where a subject must not run, say that copies, ports and
-  transcriptions of its code count as running it, and give a permitted one-off a size, such as one
-  expression or tens of lines ("a short one-off" became a 560-line transcription of that code)>
+- Out of scope: <adjacent things this brief must NOT touch, in two lists: read but never change, and
+  never open (where one list did for both, three builders of one task had to work out which was
+  meant). Repeat each path not to open verbatim, in review briefs too (one reviewer opened a folder
+  its brief did not name; four agents whose briefs named it did not). Where a subject must not run,
+  say that copies, ports and transcriptions of its code count as running it, and give a permitted
+  one-off a size, such as one expression or tens of lines ("a short one-off" became a 560-line
+  transcription of that code)>
 - Budget: <how many sessions this work needs and how it splits, written before phase 1>
-- Stop line: <unit, number, and the command that measures it; for context size the command can be
+- Stop line: <for a sub-agent, a tool-call count with the item it completes first, never a token
+  count, which it cannot see (calls by kind of worker: `fan-out-budget.md`, section 3). For a session,
+  unit, number, and the command that measures it, with a new number in every prompt that continues
+  it. Even at this line, a written change still gets its test: finish both. For context size the
+  command can be
   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
   only reads and never stops or advises>
 - Ledgers: your task's own file in `.ai/learnings/` (the path `learnings-file` prints), `.ai/ai-changelog.md` and, for appends only,
@@ -47,10 +60,10 @@ that names none means the project has none.
   workers from these files, replace that sentence with the writer rule: the brief names one writer
   for each entry (the worker in its own branch, the session that receives the return, or the next
   consolidation) and adds the files to that writer's set; any other worker returns its drafts and
-  lists each as not done, with the writer's name, under `## Status` in a hand-off.>
+  lists each as not done, with the writer's name, under `## Status` in a hand-off.> A sub-agent drafts its lessons instead (Close step 3).
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, the
   free-disk check before a wave (its floor is in `scratch-cleanup.md` § 4; copy no number here),
-  and the free space below which a worker stops (for example 1.5 GB); section 2 of the worker
+  and the free space below which a worker stops (start with 2 GB); section 2 of the worker
   preamble gives the other lines>
 - Heavy runs: <"none", or the ones this worker may start (a full test suite, a whole-project type
   check, a container stack) with the project's free-memory command, memory idle line and memory stop
@@ -89,8 +102,11 @@ The same cap holds for a workflow's result field. In the coordinators measured, 
 about 0.5K characters of their context and an uncapped one about 4.9K.
 1. What you did (≤5 bullets), and every step your brief or a skill you ran lists, each marked done or
    skipped, with the reason for each skip
-2. Definition-of-done result (command output / evidence)
-3. Anything surprising or off-brief you noticed (do not fix it)
+2. Definition-of-done result (command output / evidence; cite a line as commit, path and line:
+   `1a2b3c4:src/app.py:80`)
+3. Premise problems: each statement of this brief that did not hold when you checked it, with the
+   command that showed it; if none, what you checked. Then anything else surprising or off-brief you
+   noticed (do not fix it)
 4. Files changed (exact paths) — if any; and every script you wrote, with its size (a copy of a
    subject that must not run is found from this list and deleted); and what you leave on disk, with
    sizes from `du -sk`: your scratch folder, any worktree you made, any test-run tree you kept
@@ -98,24 +114,28 @@ about 0.5K characters of their context and an uncapped one about 4.9K.
 
 If you may write files, write this report file EARLY and INCREMENTALLY, not at the end: workers are
 killed mid-run by usage limits often enough that a report written only at the end is often never
-written at all. In a workflow, never write a report-named file, which the harness refuses: return
+written at all. In a workflow, never write a report-named file, which some builds of the harness refuse: return
 the whole report in a field the workflow's schema defines for it (for example `report_markdown`),
 and write each finding into
 your checkpoint as you find it, so
 an agent stopped before it returns loses only the work since.
 
-- Start record, for a builder that closes its own work: before the first edit, run the `start` command
-  of post-task-review's `references/effort-weights.md` with your own slug, `<task slug>`; with a
-  record, a stop before your first change outside `.ai/`, `.specs/` and `tasks/` closes light, and a
-  hand-back that holds code is full either way.
-- Checkpoint: create `<the hand-off file, or a notes file not named like a report>` within your
-  first three tool calls and add to it after each finished item and at least every 15 tool calls,
-  each line by a command that prints its own time and slug:
+- Start record <only in a brief that starts a task>, for a builder that closes its own work: before
+  the first edit, a plan document included, run `review_weight.py start` with your own slug,
+  `<task slug>` (the whole command is in post-task-review's `references/effort-weights.md`, section
+  3). With a record, a stop before your first change outside `.ai/`, `.specs/` and `tasks/` closes
+  light, and a hand-back that holds code is full either way; at a stop that a later session will
+  close, a printed `Close weight: light` asks for Step 9, the checkpoint and the close line only.
+- Checkpoint: create `<the hand-off file, or a notes file not named like a report>` as soon as you
+  have read this brief; then log a line for every item you complete and ahead of any long step, a
+  gate run too, each line by a command that prints its own time and slug, so the command writes
+  the time and you never type one:
   `printf '%s %s %s\n' "$(date -u +%FT%TZ)" "<task slug>" 'STATUS' >> FILE` (single quotes round the
   status, because a code span between double quotes runs as a command, and no apostrophe in it,
   which would end the quote; a quoted heredoc writes `$(date)` as text, and in a shared file the
-  slug says whose line it is). Section 3 of the worker preamble says what it holds and how a stopped
-  worker is resumed from it.
+  slug says whose line it is). Section 3 of the worker preamble says what the checkpoint holds and
+  how a stopped worker is resumed from it. If a compaction happens, open this brief and your checkpoint,
+  confirm your last completed item with a command, then carry on. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
@@ -124,8 +144,8 @@ an agent stopped before it returns loses only the work since.
    whatever the size of the task (a hand-written review does not replace it), if you have not
    already run it. Both run BEFORE the handoff. A worker without the Skill tool reads the skill's
    steps and says so in its closing message.
-3. Lessons: run `lemmi-ai-kit-core:task-learnings`. If your brief bars the learnings store (your
-   file in `.ai/learnings/`), put the lesson drafts in your handoff and say so in your closing message.
+3. Lessons: a sub-agent runs no `lemmi-ai-kit-core:task-learnings`, in Step 8 either: its handoff holds
+   its lesson drafts and `Lessons: not run - drafted for <who started you>`. A session runs it.
 4. Save everything into the handoff (the report file or return note your brief names).
 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
    language, no internal ids, with the review's step list and the lessons result in it, and say
@@ -152,9 +172,11 @@ Rules of thumb:
   `../../agent-delegate/assets/worker-preamble.md`: that content is identical across every dispatch,
   and restating it inline was measured to change nothing (violated at 32/32 when restated vs 25/27
   when not, with the only clean transcripts being the ones pointed at a file). Inlining it also
-  crowds out the task-specific text that inlining is *for*. The one exception is the two harness
+  crowds out the task-specific text that inlining is *for*. The one exception is the three harness
   limits restated at the top of the template (a denied leading `NAME=value` assignment, a refused
-  report file): a worker meets them on its first command and its last write.
+  save of an unread file, a refused report file): a worker meets them on its first command, its
+  first save and its last write, and the pointer alone did not carry the second one (at least 8
+  workers that had it edited unread files).
 - **Definition of done must be checkable by the worker alone** — and re-checkable by you at merge
   time. "Looks good" is not a definition of done.
 - **The report is for a decision, not a story.** If the orchestrator can't accept/reject the
@@ -206,7 +228,9 @@ the brief: apply each one to the brief you are about to send.
   is a literal the delegate compares, and a surprise is a stop to re-derive, never a judgment call.
   A pinned value (a hash, a count) goes stale when you edit the file it measures: run every
   precondition again after your last edit of anything the brief names, and print the paste line
-  only when each prints its expected result. An instrument the brief hands over (a pin checker, a
+  only when each prints its expected result. A resumed worker is exempt from the hash of a file it
+  may write: its own edits changed it, so it takes the hash again and goes on (all three workers
+  resumed after one limit stop needed this). An instrument the brief hands over (a pin checker, a
   guard, a classifier) comes with the inputs it accepts and the ones it refuses; before the brief
   ships, run it once for each kind of input the receiver will pass, by the instrument's own command.
   A brief kept as a hand-off note can list its filled commands with `--list-commands` and one
@@ -227,6 +251,10 @@ the brief: apply each one to the brief you are about to send.
   its standing rules first; a kickoff with a section order of its own must do the same, because a
   rule inside a document the session reads in the same step as its state commands is read after
   them.
+- **Keep the skeleton's Start record line.** Without the record it asks for, every stop of the task
+  runs the full review, and one written later can miss the edits made before it and print `light`
+  falsely. Of 16 reviewers and verifiers in one run, those that ran every step after a `light` were
+  among the costliest.
 - **A kickoff that says "any other reply is a no" says what a plain affirmative means.** "Yes" is the
   likeliest reply. The brief lists what it permits (commits by explicit pathspec, say) and what stays
   the operator's (push, tag, release), so the delegate neither does everything nor stalls.
@@ -261,11 +289,25 @@ the brief: apply each one to the brief you are about to send.
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
+- **A commit message holds nothing that the push makes wrong.** Write it for a reader of the
+  repository: a check left out is `Not run: <check>`, never "CI after the push" or "not pushed yet"
+  (seven messages held such words, wrong or stale once pushed). What starts a check stands in the
+  project's workflow files (`on:`); a push of a branch with no pull request can start none, so a
+  session that needs the checks asks for the pull request. Before the push,
+  `git log <base>..<branch> --format=%B | grep -n -i -E 'push|CI after|session|developer'` finds
+  such words while an amend is still cheap.
+- **A brief closing on a commit or an in-browser walk of the app schedules the read-through and the
+  dependents search ahead of that**, or permits one replaced commit or a repeat walk: the Close
+  block runs after the last work step, and in one run its review cost a replaced commit and found
+  a second file to change, outside the worker's set; in another, a second walk (about 20 minutes).
 - **A rule pasted into every brief must hold for every worker and every project it reaches.**
   Name the kinds of worker it goes to (a native sub-agent, each external CLI) and put the fallback,
   or a pointer to the project's own value, in the rule itself: the close block once told external
   CLI workers, which have no Skill tool, to run a skill through it, and its hard-coded hand-off
-  marker `v3` drew 25 override sentences in the briefs of a consumer project that pins `v1`.
+  marker `v3` drew 25 override sentences in the briefs of a consumer project that pins `v1`. Check
+  every role's rules against that role's task too: a ban on opening the decisions, meant to keep the
+  readers blind, also went to the agent that had to compare their findings with those decisions, and
+  it left the comparison out. Give the comparing step rules of its own: blindness ends there.
 - **A brief that lists acceptance criteria names who ticks the boxes and who writes the Status
   line.** A worker that is not named edits no task file; the worker preamble says how it returns
   the criteria.
@@ -321,19 +363,28 @@ the brief: apply each one to the brief you are about to send.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
   in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
+- **Give workers who share a verdict table the rule for counting each verdict, not just its label.** Two
+  analysts marked layers as stays, changes or goes; one counted members added in a new layer as a
+  change and the other did not, so 7 stay and 5 change stood against 12 stay for two options that
+  read alike under either rule. Say, for example, that the layers below a new one stay and the new
+  one is listed apart.
 - **When an earlier layer of the same spec already has a lessons file, name the next free part in the
   brief (`<slug>--2.md`, then `--3.md`) and say that it replaces the path `learnings-file` prints:**
   that command hands the committed first file out again, so two layers append to one file and conflict
   in the stack.
 - **The brief is the whole task.** A Workflow sub-agent is shown the session's user request, and a
   probe told only to reply "ok" followed that request instead, running checks with Read and Bash.
-  Open every brief, a one-word probe's included, with a line that the brief is the whole task and a
-  relayed user request is not addressed to it, and name the paths it must not open.
+  So every brief, a one-word probe's included, opens with the skeleton's first line, and it names the
+  paths its reader must not open.
 - **Fence a trial agent's reads and audit its transcript before scoring.** Sub-agents start in the
   session's working folder: give each arm the same read-fence sentence, and list every tool call in
   each transcript for a path outside the run folder, fired at a planted violation before the first
-  run. By default a native sub-agent also starts with your instructions (every CLAUDE.md file your
-  session loads), so record its trial as "not isolated".
+  run. Where the brief allows a fixed list of calls, let the same script compare each agent's
+  `tool_use` blocks, except its hand-back call, with that list, and note next to each result PASS or
+  which calls it made: of 16 agents one had made 5 calls where 3 were allowed
+  ([where a transcript lies](../../agent-delegate/references/hand-back-and-stamps.md), and how to
+  copy the answer from it by script). By default a native sub-agent also starts with your
+  instructions (every CLAUDE.md file your session loads), so record its trial as "not isolated".
 - **A headless session or Workflow agent cannot write under `.claude/`** (rules, settings, skills):
   Claude Code asks first, and no allow rule, `--allowedTools` included, lets it (2.1.341). Plan an
   operator step for each such write, keep the session's intended bytes so the operator's copy can be
@@ -361,11 +412,35 @@ the brief: apply each one to the brief you are about to send.
   from the rule's words is a design change at that moment, never a routine choice. Give readers the
   spec's rule as their oracle and the settled readings as a list to check, and leave one reader with
   the spec alone.
+- **A reviewer judges your decisions, not only the worker's code.** Give it each decided item of the
+  brief with the reason, the alternative you rejected and the acceptance criterion it touches, and
+  let it run between the gate and the close. All three blockers that reviews found in one
+  project sat in decisions of that kind, although the brief had been followed, every test passed and
+  the orchestrator had read each changed file.
+- **A scout's return has a required `premise_problems` field** (item 3 of Report back), and you read
+  it before you write the spec: two waves of five and four read-only scouts returned 36 and 32. Give
+  scouts a product request sentence by sentence, as claims, before any acceptance scenario is
+  written (one request held three false premises). Each broken premise is written into the problem
+  statement, noting where it came from and whether code or data showed it; ask the requester only
+  where code cannot settle it.
 - **Resolve each pack's cache folder when writing the brief.** Each pack in the plugin cache has its
   own version folder, so a path typed with another pack's version does not exist: list the pack's
   folder and paste the resolved path.
 - **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
   file only as an "Only in" line.
+- **Phrase the scope check of a wave that writes one tree as "each changed path belongs to just one
+  row you declared"**, a row meaning one writer's folders and file patterns. No worker can show that
+  the status lists only its own files while siblings write (five of five workers reported it). Keep the rows in a
+  file a script reads, hash the dirty set at launch
+  ([12g](../../parallel-session-safety/references/shared-index-protocol.md)), and give every worker
+  the one command of your own script that lists each changed path in no row or in two, tried first
+  on a planted file in no row, on one inside a row (not listed) and on the clean tree; run it
+  yourself after the wave. Your own edits during the wave need a row, and a later fix pass has rows
+  and a baseline of its own.
+- **Word a check on test-case ids as "every id appears in the batch's files", and let a case that
+  the task splits list its parts.** "Each id in exactly one test" contradicted a task that asked for
+  three tests of one case, and a search of the whole test tree matched 10 files, 8 of them other
+  specs', because every spec numbers its own ids.
 - **Write a done line on counts as passed plus skipped equals collected**, with the skip reasons
   from `-rfEs` (a bare `-rs` drops the FAILED lines from the summary): a line of "at least the base
   count plus the new tests" cannot hold where tests skip by design.
@@ -374,4 +449,8 @@ the brief: apply each one to the brief you are about to send.
   and one narrowing hid a caller the design had missed.
 - **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
   copy** that writes nothing when a count differs, and compare the applied folder with the builder's
-  copy byte for byte before reading the diff.
+  copy byte for byte before reading the diff. For edits to shared documents, ask for new versions
+  under `edited/`, originals under `pristine/` and their hashes before a live file changes:
+  after a limit stop one coordinator saw that the live files still matched `pristine/`, reviewed the
+  difference and copied `edited/` over, rerunning nothing (observed once). Check a resumed worker's
+  files against such copies, not against its checkpoint.

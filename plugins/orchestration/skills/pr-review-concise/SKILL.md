@@ -18,7 +18,8 @@ metadata:
 ## When this skill activates
 
 - Reviewing a pull request or a stacked chain whose comments will be **posted for another human**
-- Re-reviewing a PR after a push (read the existing threads first — see step 7)
+- Re-reviewing a PR after a push (read the existing threads first — see step 7; for the delta of a stacked
+  layer: [what changed since the reviewed head](references/reading-the-change.md#on-a-re-review-what-changed-since-the-reviewed-head))
 - Closing the loop on a review this skill posted, once the human has submitted it (read-only — step 8)
 
 **GitHub only** (github.com or a GitHub Enterprise host): this skill reads and posts through `gh`.
@@ -49,6 +50,10 @@ built-in `/code-review`.
 **Versus the built-in `/review`.** That command reviews a GitHub PR too, and answers the same request
 — but with no length budget, no lane-based depth allocation, and no list of known false
 positives. Use this skill wherever the pack is installed; `/review` is the fallback where it is not.
+`/code-review` takes a pull-request number too. Given a bare one, with `gh` logged out and no remote in the
+working directory, it once reviewed the checked-out branch and its uncommitted diff instead, without saying so,
+until the usage limit stopped it: hand it the pull request's URL (once the operator has run `gh auth login`
+themselves) or start it in the clone, and see which diff it picked up before it burns the window.
 
 **Not `context: fork`,** deliberately: posting is an outward action that needs an operator approval
 loop in the main session (step 8). Finding-generation is read-only by instruction — do not edit files
@@ -233,6 +238,13 @@ Comments' `question` for "a potential concern but not quite sure".)
   never carries a recommendation without a test that would falsify it — name the test.
 - If a check is blocked by a missing tool or credential, report **UNKNOWN** and name what would
   retrieve the fact. Do not substitute a proxy's output.
+- **An author's red or mutant log counts for this commit only when the hashes it recorded match it.** The
+  script behind it records, before running, a sha256 taken over `git diff -- <tested paths>` (after `git add -N`
+  on a new file, which that diff leaves out otherwise) and over each file it swaps out; compare them with
+  `git diff <parent> <commit> -- <the same paths>` and `git show <commit>:<path>`, each piped to `sha256sum`.
+  On a match, quote the result as a run of this commit's tests. On a mismatch, or with no hashes, the log may
+  belong to an earlier draft: run it again where the change may be run
+  ([references/reading-the-change.md](references/reading-the-change.md)), else UNKNOWN.
 - **Sweep by CLASS, not by instance.** Once you have one instance of a defect, search for its
   *category* across the diff — not for the string you already found. A redaction verified with the
   pattern of its one known instance missed two more of the same class. This is also what turns a
@@ -289,7 +301,7 @@ Do not flag these. Each has cost a real round-trip.
 
 | # | Pattern | Why it is not a defect |
 |---|---|---|
-| 1 | Gate output quoted from the PR body | A gate's verdict is its log, never its exit code — a test runner returned exit 0 around `1 failed, 2260 passed`. Never accept "gates green". |
+| 1 | Gate output quoted from the PR body | A gate's verdict is its log, never its exit code — a test runner returned exit 0 around `1 failed, 2260 passed`. Never accept "gates green" or "red on purpose": [read the job's log](references/reading-the-change.md#a-claim-about-a-check-is-settled-by-the-jobs-log). |
 | 2 | Lint violations reported under a broader scope than the gate's | A run over more paths than the project's lint command (its AGENTS.md Commands section) finds violations the gate never covered, while the gate itself exits 0. Run the project's command, and name the scope of any count you quote. A defect the change introduces there is still a finding on its own evidence. |
 | 3 | Type errors in a path the type checker does not cover | The type checker's configuration (its include and exclude paths) sets that gate's scope, so an error outside it was never a gate failure. Read the configuration before you flag one, and name the scope. A defect the change introduces there is still a finding on its own evidence. |
 | 4 | "A file the code reads is missing from the repository", for a path the project keeps out of git on purpose | Some projects keep deployment artifacts out of git and load them at runtime from outside the repository. Check whether git tracks the path, and what the project's ignore rules and docs say about it, before you flag its absence: an absence the project does not document is still a finding. |
@@ -364,7 +376,7 @@ the next PR, the next push, or a second review pass — it once became ~15 commi
 two days, none re-authorized. Re-ask when the scope changes.
 
 **Route a comment to the PR that OWNS the code** (`.ai/git-stacked-pr-workflow.md`), not to whatever
-PR is open. Fixing it is `pr-comment-resolver`'s job — never collect fixes into a new top PR.
+PR is open. Fixing it is `pr-comment-resolver`'s job — never collect fixes into a new top PR. When this review leaves comments on the operator's own pull requests, the last line of the report to the operator offers the fix pass: `/lemmi-ai-kit-orchestration:pr-comment-resolver <PR URL>`, run in a clone of the pull request's repository or of a fork of it.
 
 **Do not claim a verdict you cannot hold.** Leave comments; approving or requesting changes on the
 operator's behalf is theirs.

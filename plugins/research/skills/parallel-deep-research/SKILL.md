@@ -62,9 +62,9 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
    pass only those to the planner, and list each angle left out as a coverage caveat in Phase 5. Simple fact-finding → 1; direct comparison / a few
    facets → 2–4; broad/complex → 4. Fanning out costs ~15× the tokens of a single pass, so only proceed
    at **≥2 owners**.
-   Write one line, `Decision: <what this report informs>`, and put it first in the planner prompt
-   (Phase 2) and in every owner prompt (Phase 3): a fan-out with no decision to inform has no point at
-   which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
+   Write one line, `Decision: <what this report informs>`, and put it in the planner prompt (Phase 2) and
+   in every owner prompt (Phase 3), right under the line that says the brief is the whole task: a fan-out
+   with no decision to inform has no point at which to stop. There is no pilot owner: the planner assigns every source first and Phase 3 starts all
    owners in one message, so read the usage window before Phase 3 where the host shows one (with no reading,
    say so in Phase 5's caveats) and lower the owner count if it cannot hold them.
    **If 1 owner suffices, STOP** and point the user at the built-in `deep-research` — this workflow

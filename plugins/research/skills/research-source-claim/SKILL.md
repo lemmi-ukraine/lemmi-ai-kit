@@ -90,8 +90,8 @@ manifest. The integrator reconciles these upgrades back into the manifest's `pro
 ### Step 4 — Dynamic pool (only if the manifest uses one)
 
 To take an `unclaimed` pool row, claim it with **`Edit`-as-compare-and-swap**: change its `claim_state`
-from `unclaimed` to `in-progress:<your id>`. **If the `Edit` fails** with "file modified since read",
-another owner already claimed it — re-read and move to the next unclaimed row. This is the only
+from `unclaimed` to `in-progress:<your id>`. **If the `Edit` fails** ("String to replace not found in file"; an older client: "file modified since
+read"), another owner already claimed it — re-read and move to the next unclaimed row. This is the only
 manifest write a consumer ever makes. Details + examples: [references/claim-protocol.md](references/claim-protocol.md).
 
 ### Step 5 — Late-discovered sources → hand off, never silently adopt
@@ -115,7 +115,7 @@ keep `id`s, provenance tags, and any refutations intact. Conflict rule if two ow
 `[verified: URL]` tags. Zero manifest edits. No other owner touches those sources.
 
 **Good (dynamic race):** two sessions see unclaimed `S-014`. Both try the CAS `Edit`. One succeeds
-(`in-progress:O3`); the other's `Edit` fails "modified since read" → it skips `S-014` and takes `S-015`.
+(`in-progress:O3`); the other's `Edit` fails (its `unclaimed` row is gone) → it skips `S-014` and takes `S-015`.
 `S-014` is analyzed once.
 
 **Bad (silent adoption):** `O3` finds a great new source mid-task and analyzes it without pooling it.

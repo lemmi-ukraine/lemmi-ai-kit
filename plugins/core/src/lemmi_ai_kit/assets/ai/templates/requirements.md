@@ -18,6 +18,10 @@
 > `UC-{nn}`, every NFR an `NFR-{nn}`. Downstream documents — the test plan above all — cite these
 > ids, and a citation to a scenario *title* dies silently the moment the title is reworded. Number
 > sequentially within the document and **never renumber**: retire an id rather than reusing it.
+> Write another spec's id only as `<slug>#<id>`. To renumber a draft nobody cites yet, have the script
+> skip ids with `#` in front, then compare each line it changed with a copy saved beforehand. In one case a
+> blanket run over every `AC-{nn}` made AC-30 of another spec's AC-28, and no reference check noticed, as this
+> spec had its own AC-30.
 >
 > **The id is `AC-{nn}`. The leading `@` is Gherkin tag syntax, not part of the id** — it is how a
 > Scenario carries its id inside a `.feature` block, and nothing else. Every citation, matrix row and
@@ -223,7 +227,7 @@ Feature: {Feature title — one capability area}
 
 ### In Scope
 
-- {Specific deliverable 1 — concrete and testable}
+- {Specific deliverable 1 — concrete and testable; a document such as a report states its file type}
 - {Specific deliverable 2}
 
 ### Out of Scope
@@ -233,6 +237,20 @@ Feature: {Feature title — one capability area}
 
 ## Dependencies and Constraints
 
+<!-- Prior art: pass this list to each sub-agent that does research for the document, and have each
+     return name the definitions it takes over or changes. In one case a draft omitted reports that
+     its own research had turned up, and gave a term a meaning unlike theirs: it came out only when
+     the plan review asked what had been delivered before. -->
+
 - {Existing feature or module this depends on}
+- Prior art: {past specs, reports and tools that took on this question, each with its definitions, whether anyone measured its effect, and the definition this work takes over or drops | "none found: searched {where}"}
 - {External service dependency and version/contract assumptions}
 - {Known technical constraint that limits implementation choices}
+- Rollback for changed data: {"none, fix forward" (the default when the user trusts the change) | "prepared, at a price the user accepted" | "N/A"}
+
+<!-- A prepared data rollback costs a migration, a runbook section, a rehearsal at production size, its
+     limits in writing and a review of all that. Before a requirement demands one, name this price and ask
+     if the user would use it at all: one was built in full, then struck out by one sentence once they
+     saw the price. Reverting code is separate and stays open: keep the migration and the mapping of the
+     entity in the commit that reverts, so that no database that got the migration is left unable to
+     migrate. -->

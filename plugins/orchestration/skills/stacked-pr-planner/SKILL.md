@@ -165,6 +165,18 @@ Ask per pair: *does B fail to compile, run, or make sense without A?* If no, B i
 trunk**, not a layer above A. Coming from the same initiative is not a dependency. Stacking
 independent work imports cascade cost, merge-train coupling and force-push blast radius for nothing.
 
+**Then ask it backwards: does A still build without B?** A layer must build without the ones above it, and the
+forward question misses a task that removes, renames or changes a member whose readers a later task rewrites. Run
+`git grep -n <member> <base>` for each such member, and for every reader note which task rewrites it; those tasks
+belong to the layer that takes the member away. Each layer also needs a compile check that covers the readers of
+what it changes (for a page that is the app build): in one plan lint, type check and tests would all have passed on a layer whose app did not build.
+
+**Choose the base of shared work (a change for trunk that a stack merges too) by that stack.** Cut at trunk's tip,
+it drags trunk's newer commits into the stack: in one run three commits (73 files), with a conflict in payment code.
+Run `git merge-tree --write-tree <stack top> <trunk>`. On a conflict, start the work from the commit that
+`git merge-base <trunk> <stack top>` prints, provided `git diff --stat <merge-base> <trunk> -- <paths you change>` is empty:
+such a branch merged cleanly into both.
+
 **In a multi-service initiative, ask per contract edge.** A pull request is based on a branch of its
 own repository, so repositories never stack: a pull request depends on one in another repository
 only along a changed contract. The consumers' pull requests follow the producer's that adds the new
@@ -197,6 +209,13 @@ it without being independently deployable.
 judgment of your reviewer". The layer that failed here failed on **composition — 7 mixed commit
 types — not size.** A line-ceiling rule would have passed it. (The widely-quoted 200–400 LOC figures
 come from a vendor marketing white paper, not peer-reviewed work; cite Google if you cite anything.)
+
+**Once the branches exist, try the other open pull requests before you call the layout free of conflicts** (how:
+`.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it*, in Core's packaged copy where an older one
+lacks it). In one run the plan's own 29 merged clean in every order tried, while 40 of the 112 others conflicted only
+because of the plan. Name the side that would have to resolve, should the other merge first. When another change could
+get in ahead of yours, put the files it has in common with the plan in top layers: a conflict there is solved a single time,
+while in a bottom layer it also climbs through all the layers above.
 
 ## Step 5 — Emit the layer table
 
@@ -381,16 +400,19 @@ later review pass. **A status cell is a claim with a date, not a memory.**
 
 ## Cross-cutting rules (all four stacked-PR skills carry these)
 
-- **Secrets:** a credential pasted into a chat transcript is already compromised. Use it **once** to
-  establish stored credentials (`gh auth login`), tell the operator to rotate, and never write it to
-  a file — not even a gitignored one. Repeating "please rotate" is not a mitigation.
+- **Secrets:** a credential pasted into a chat transcript is already compromised: do not log in with it,
+  and never write it to a file (not even a gitignored one) or on a command line. Ask the operator once to
+  revoke it and to run `gh auth login` themselves; what works without that login is in
+  `pr-comment-resolver`'s auth note. Repeating "please rotate" is not a mitigation.
 - **Durable vs ephemeral:** anything another session must act on lives in git or is reconstructible
   from something in git. The topology table is tracked. `.ai/tmp/` has been deleted mid-initiative
   with no copy anywhere; `.ai/handoffs/` is gitignored, so every handoff is a single copy and is a
   *pointer*, never the artifact.
 - **Authorization is scoped to the action it was granted for.** A one-time "go ahead and commit" does
   not generalize — it once became ~15 commits and 12 pushes across two days, none re-authorized.
-  Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision.
+  Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision. Before a
+  stack merges, ask for a class of push instead (`.ai/git-stacked-pr-workflow.md` § *Merging a stack*, in
+  Core's packaged copy where an older one lacks it).
 - **Branch hygiene:** never `git symbolic-ref` to switch branches — it moves HEAD without touching
   the working tree or index and leaves all three inconsistent. Use `/lemmi-ai-kit-core:branch-switch`. Run
   `git status` + `git stash list` before trusting any file; three sessions share this checkout.
@@ -441,7 +463,6 @@ change-request on the retry fix block the migration, which is F1 in a different 
 The example above is a re-plan of a known failure. This one is an **executed** run: this skill
 against its own initiative (`/lemmi-ai-kit-skill-authoring:skill-creation-workflow` Phase 8, on a live stacked base pinned by
 OID). It is the only record of the planner producing a table in anger.
-
 
 | Layer | Branch | Deliverable | Risk | Lane | Base | Audience |
 |---|---|---|---|---|---|---|

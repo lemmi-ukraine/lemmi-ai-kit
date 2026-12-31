@@ -7,12 +7,14 @@ The second is one more agent run, so it is kept for a round that rewrote claims;
 a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change; none, for a
 round that only fixes the Minors of a clean return). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
-each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test (2d)
-and when rounds over a parser stop and how to close a class of its misses (2e). Section 4 is a fourth
-rule of another kind: it says how a text that goes outward is written and read, so that it needs few
-rounds. A Small task closed by the first page of SKILL.md owes none of this: its fresh reader writes a
-new verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes
-no review and so no round.
+each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test,
+and what to leave when no test can run (2d), when rounds over a parser stop and how to close a class
+of its misses (2e), and who reads a text that sessions will obey, with the number of rounds a
+document gets (2f). Section 4 is a fourth rule of another kind: it says how a text that goes outward
+is written and read, so that it needs few rounds.
+A Small task closed by the first page of SKILL.md owes none of this: its fresh reader writes a new
+verdict after each fix, and after two rounds the open findings go to the person. A tiny change owes no
+review and so no round.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -36,19 +38,26 @@ finding built a late rule backwards. Read a file that another unit is fixing at 
 
 ## 2. A fresh reader, given a planted false claim
 
-When a fix round rewrote claims others will act on, a fresh reader runs the re-review: a new agent
-that re-derives each claim from the pinned source, not from the artifact's own citations, and is
-given one planted false claim to reject. A round that only fixes the Minors of a clean return, one that
-leaves open no Blocker or Major the operator has not ruled on, needs no new reader, whoever built the
-change: its author checks each claim it changed again by command and writes that beside the commit
-([effort-weights.md](effort-weights.md), section 1, step 7).
+When a fix round rewrote claims others will act on, a fresh reader runs the re-review (a document gets
+at most two rounds, note 2f): a new agent that re-derives each claim from the pinned source, not from
+the artifact's own citations, and is given one planted false claim to reject. A round that only fixes
+the Minors of a clean return, one that leaves open no Blocker or Major the operator has not ruled on,
+needs no new reader, whoever built the change: its author checks each claim it changed again by
+command and writes that beside the commit ([effort-weights.md](effort-weights.md), section 1, step 7).
 
 The agent that applied the fixes reads its own new wording as correct, and a second pass in the same
 context inherits that reading. A new agent has the source and the claims to check, not the author's
-memory of what each clause was meant to say. Its brief carries at most four real claims, plus the
+memory of what each clause was meant to say. Its brief starts by saying it is the whole job, and
+that the user's request, which may reach the reader relayed, is meant for another (observed once: a
+Workflow probe told only to reply "ok" followed that request instead).
+It carries at most four real claims, plus the
 planted one, so that the extra run stays short. The planted claim (a real claim with one fact
 changed, left unmarked) is the control: trust the reader's confirmations only if it rejected the
-planted claim, and treat a return that says nothing about it as unverified. Make the control false
+planted claim, and treat a return that says nothing about it as unverified. Weigh a verdict by its
+evidence line, whatever its word (observed once: a reader wrote TRUE to the planted claim, and its
+evidence gave the true value). When the control came back confirmed, re-derive the reader's other
+confirmations yourself, and check its findings one by one instead of dropping them (all ten of that
+reader's findings held). Make the control false
 in every part, one fact changed, no consequence drawn from it and nothing else claimed, so that a
 plain rejection (REFUTED) is the one verdict expected; when a control still comes back PARTLY, read
 its evidence before dropping the batch (observed once: both verifiers that drew a control with a true
@@ -74,10 +83,15 @@ Print the number of files searched beside the hits, list each hit in unedited te
 line, and fix any other hit first. The search cannot see a key worded some other way, so it checks
 the rule above and does not replace it: keep the launching script outside those paths.
 
-Search the reviewed document for the plant's subject too (its symbol or phrase): a hit means the
-document speaks to it, and a plant it answers is refuted by comparing two texts, which does not
-show the reader opened the source. Choose a plant whose deciding line is in the source and whose
-subject the document is silent on.
+Search the reviewed document for the plant's subject too (its symbol or phrase), and each input (the
+brief with its sweep list of old claims, the diff, that batch's real claims) for the plant's value,
+words and phrasing. A hit outside the plant's own line means that a text speaks to the
+plant, and a plant that a text answers is refuted by comparing two texts, which does not show the
+reader opened the source: reword it or move it to another batch (observed once: a real claim beside
+the plant said the opposite). Choose a plant whose deciding line is in the source, whose subject the
+document is silent on, and whose false value the document never held, before the fix included: the
+sweep list names that old value as the old claim and the diff shows it as a removed line (observed
+once: the reader rejected such a plant, which proved little).
 
 A round that claims to change words only gets a command before a reader: compare `ast.dump` of each
 Python file before and after, docstrings and string constants masked, beside a pair that does differ, and
@@ -93,6 +107,11 @@ claims stands.
   [rule-text-review.md, Searching for the old wording](rule-text-review.md#searching-for-the-old-wording) says. A fix round's contradictions sit in text the diff does not show, so a reader given
   only the diff cannot find them (observed once: a review found blocking contradictions in skills
   that the change had not edited).
+  State each rule in one place and point to it from the others. Where a copy has to remain (another
+  repository wants its own wording), grep all copies for the changed clause's topic before the round
+  ends, and list them all for the reader: a fix changes only the copies its finding names, and one it
+  does not name keeps the old order (observed once: a rule written out in five places differed again
+  for each of three readers in a row).
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
   search, put it into the brief and have the reader check each one (observed once: two fixes each reached
   only one of two twin functions, and both Blockers of that build came from fix rounds). When a git call
@@ -106,7 +125,9 @@ claims stands.
 - **A reader that plants mutants saves them as data.** Each is a (file, old text, new text) triple in
   one definitions file, so a fix round that only adds tests proves each new test by planting its
   mutant in the round's work copy and running the test, which a check that the test is red on a clone
-  before the fix cannot do when the code was already right. Before calling a test weak because its
+  before the fix cannot do when the code was already right. The mutant is the defect its finding
+  names: run the older tests on it first, because one that they already catch proves nothing about
+  the new test (observed once). Before calling a test weak because its
   mutant survived, re-plant the mutant against every test that names the case (observed once: the new
   tests caught 15 of the 16 testable mutants at once; the 16th survived because a second new test
   also named its case, and a stronger plant that renamed both tests was caught).
@@ -114,12 +135,23 @@ claims stands.
   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --project <dir>`.
   The file is TOML: `[run]` holds `tests`, `new_tests`, `import_roots` and `probe_module`; each `[[mutant]]` holds
   `id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind`, `expect_tests` and `expect_message`.
-  In a later round, first re-fire every earlier mutant and plant at the new tip, anchors updated, and cross
-  any new dimension (a hook in the shell's profile) with each old case. When a mutant now survives, suspect a
-  fixture the fix emptied before you call it harmless: three new rules of one round had each emptied one, so
-  3 of the 44 mutants that still applied survived. Write each plant's expected figure into the script before
-  the first run, and find a planted row by its text, not its index. Compare a planted hook's counts with and
-  without it, because a hook that never loaded also prints zero.
+  With another test runner, put each file back from a saved copy. A script that swaps the text back
+  cannot undo a deletion, because an empty text matches everywhere, nor two mutants applied together
+  that share text (observed once each): so anchor each mutant in untouched text before and after its
+  change, let mutants applied together share none of it, and first apply and undo each once, the tree
+  clean before and after.
+- **The saved mutants and plants run again at each new tip: first thing in a later round, and on the
+  final tree after the fix pass's last edit to the code.** A later fix can move a symptom or put a
+  filter in front of an older guard. Update the anchors, and cross any new dimension (a hook in the
+  shell's profile) with each old case. A mutant that survives, that another test than the one it names
+  (`expect_tests`) kills, or whose named test is not found is a test gap until a test pins it or you
+  have shown it equivalent ([claim-boundaries.md](claim-boundaries.md)). Before you call a survivor
+  harmless, suspect a fixture the fix emptied: three new rules of one round had each emptied one, so 3
+  of the 44 mutants that still applied survived. Observed once on a final tree: 2 of 86 mutants were
+  such gaps, and the gate and five reviews had shown neither (all 86, one after the other, took 34
+  minutes). Write each plant's expected figure into the script before the first run, and find a planted
+  row by its text, not its index. Compare a planted hook's counts with and without it, because a hook
+  that never loaded also prints zero.
 - **A fix with parts is answered part by part, and a probe run again gets new cases.** Apply or narrow
   each part of a suggested fix on its own, and write the words that narrow it into the change row: the
   coordinator's wording had named one of a fix's two clauses. Keep the probe's old cases, which test
@@ -180,6 +212,12 @@ the same tree found four behaviours no test could fail on: the write order of a 
 again of its way back, the copy chosen from an interrupted pair, and the message a refusal test
 matched, which a second message also fitted.
 
+When no test can run (the test environment will not start), run the gates that start no test (lint,
+types, test collection) and leave the proof of the tests ready: commit each test apart from its fix,
+the test first, mark both unverified, and write each owed run as a command with its expected result
+(the red test, then the green run) that a later session runs as is. Where the finding was a
+missing test, the new test is the whole fix, and its red run is a mutant that puts the defect back.
+
 ### 2e. When every round finds one more input shape
 
 Before another round over a parser of free text, count the last Major's shape in the real files, finding a
@@ -203,13 +241,42 @@ opens a new one that hides the next table. So take what ends a block from the re
 list every table a run reads, not only those it looks up. While the fix waits, a `grep` for the known
 odd shape before each run lets the run's numbers be used.
 
+### 2f. A text that sessions will obey gets a reader who obeys it
+
+An order that nobody can carry out, a word that closes a matter the operator never heard of and a case
+that no rule covers are not false claims, so a claim reader does not see them. A text that sessions
+follow (rules, a skill, a brief) gets one reader more, with a planted claim of its own, who plays such
+a session. It walks the text on paper through commit, push, a stack, merge,
+release and the time after the merge, runs the quoted read-only commands on real history, and returns
+each place where it would slip as a scenario with a replacement text (observed once: it rated 23 holes
+Major in a rules page that had passed three claim readers and two plan reviews; one was a command to
+list a merge's files that named none on five real merges).
+
+This adds a question, not a round. A document gets at most two rounds, with two different questions:
+for a text that sessions obey, first this reader, then the claim reader on the fixed text and its
+copies. Later rounds mostly find the copies the last fix left behind (observed in one project: 7
+rounds beyond the second, in 3 sessions and about 2 h 10 min). When the second round finds only
+Minors, fix them, re-derive each by command, and say in the report that nobody else read those fixes;
+when it still finds a Major or worse, stop and hand the operator the open findings, and start a third
+round only on their word ([effort-weights.md](effort-weights.md), section 1, step 7). The limit costs:
+there, at least three Majors would have passed it, so give the second reader a new question, not the
+first again. Plan-critic's two runs, section 4's limit for outward texts and the
+consolidation critic's fidelity read (a promoted paragraph passes only when its read lists no changed
+claim) stay as they are.
+
 ## 3. Order the checks by cost: the long validation last, once, on frozen files
 
 A fix made after a check voids that check. So run the change's checks from the cheapest to the
 dearest, and fix what each one finds before you start the next:
 
 1. lint and format;
-2. each claim in the change's documents and in its commit message, against the code, by command;
+2. each claim in the change's documents and in its commit message, against the code, by command; a
+   claim of coverage, by a test or by a manual case, against that test's assertions or that case's
+   steps, with a gap named as a gap and a run that has given no verdict called planned, never a check
+   (observed once: the messages of 4 of 23 fix commits claimed more coverage than there was, and a
+   fresh reader who got the messages as claims found them; the next reader found a fifth such claim, in
+   a message reworded to mend one of the four). Do it before the push: a pushed message changes only by
+   a force-push;
 3. the documentation and count sweeps: stale names, and every number recomputed;
 4. the fresh reader of section 2, for a round that rewrote text others act on and that section 2 does
    not let go without one, so that its findings are fixed on files the later checks then judge once:
@@ -237,10 +304,21 @@ references).
    text names the command and gives no number. What was checked, and how, comes from the review records,
    never from the plan's acceptance criteria: one text described a planted case that nobody had planted.
    A measured range (`-0.5 to +0.7 ms`) stays out even when a command prints it:
-   [claim-boundaries.md](claim-boundaries.md), the bullet on a range from a few runs.
+   [claim-boundaries.md](claim-boundaries.md), the bullet on a range from a few runs. Where a script
+   writes the file, a correction goes into the script, which then writes the file again; never edit the
+   generated file. After each correction, compare every block copied from an approved document with its
+   source, byte for byte.
 3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
    claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
-   command produced them.
+   command produced them. The reader of a pull-request body is also asked what the text leaves out, such
+   as a commit that no review has read. A runbook's reader also gets the cases as approved and its
+   proof files, and is asked for each step that destroys data (and whether the parts agree on when it runs), each
+   approved precondition the runbook restates, each command that, as it expands where the runbook runs
+   it (the folder, the `.env` read there, a pipe escaped for a table), differs from the line that was
+   proved, each check that would also pass on the wrong settings, and each alternative branch, walked
+   against what the tool expects (observed once: 19 gaps in a runbook of 37 command lines and some
+   120 claims, written from proved lines; none was in the blocks copied byte for byte, and one was a
+   re-seed that also deletes real rows).
 4. A second round runs only when the first found a Major or worse. For an outward text this replaces
    section 2's re-review: after a first round that found only Minors, the author re-derives by command
    each fact a fix changed. When the second round still finds a Major or worse, stop and hand the
@@ -249,3 +327,11 @@ references).
    whole text back to the reader: "the full suite was not run" stood beside a new line that said it had
    passed. When a layer of the stack moves, derive the range in every published text again
    (`git merge-base --is-ancestor`): one move made "includes #82 to #N" false in 11 of them.
+6. An agent asked to draft such a text gets the gate results and the merge facts word for word. It
+   returns two lists beside the text, the claims it dropped because it could not verify them and its
+   questions for the author, and leaves unticked each checklist box that is the author's judgement
+   (observed once, over 17 drafts: none claimed a check that had not run, and the lists caught two
+   errors in the coordinator's own notes). After the last push to the branch, read each draft again
+   against that push and the checks the host really runs, because either can make a sentence false.
+   Before anything is created, scan the drafts for machine paths, names of sessions, key-like
+   strings, a barred attribution line and cross-reference markers left unresolved.

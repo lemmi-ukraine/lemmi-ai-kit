@@ -15,8 +15,10 @@ Once structure mode exits 0, stop and send one message:
    finding with provenance `both`, then one whose answer other findings depend on, then by id.
    Each line gives the id and severity, then the anchor (the quote and its source, or where the
    statement belongs), then the question.
-4. How to decide: write `approve` or `decline` after `Decision:` for every finding, or tell you by
-   id in a message; `Rewrite` replaces the wording, `Note` adds a line, `Private note` stays in the
+4. How to decide, with three ways out for each finding: settle it now (with your `Proposal`, when
+   it has one, or an answer of their own), send its owner a question about it, or drop it. The first
+   two are `approve`, the last `decline`, written after `Decision:` or told to you by id in a
+   message; `Rewrite` replaces the wording, `Note` adds a line, `Private note` stays in the
    report. To change a severity, a destination or an addressee, they edit the field and add a line
    under Corrections, or tell you and you do both. A finding of their own goes in as `P-1`, `P-2`
    from the template in the comment at the top of the file, or they tell you and you write it in.
@@ -31,6 +33,17 @@ restate what they said or point at: a `Problem` drawn from their question, the s
 place they named, the quote you find there. Then show them the finding with those fields marked as
 yours, to confirm or change, run structure mode again, and leave its `Decision` empty until they
 state one: giving a finding is not deciding it.
+
+**A finding the person settles at the stop** is `approve` with a `Rewrite` and an `Answer`, both
+written now, from what they said: the one case in which `Answer` does not wait for the export
+([report-format.md](report-format.md), The person's fields and the open state). `Rewrite` tells the
+owner what was decided and asks them to object if it is wrong: the export never carries `Answer`, so
+without the `Rewrite` it asks a question that is already settled. `Answer` says who decided and when,
+and separates the person's own statements from a suggestion of yours that they merely let stand,
+so that no one later takes a default for their decision. The verdict still counts a settled blocker:
+say so beside the quoted `verdict` line. A question for the `developer` that the code already
+answers is `decline`, with the answer in `Private note`. In one review of 20 findings the person
+settled 15 at the stop, sent one on as an open question and dropped four.
 
 ## Designed against rubber-stamping
 

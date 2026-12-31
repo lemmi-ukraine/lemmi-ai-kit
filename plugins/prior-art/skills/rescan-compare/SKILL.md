@@ -188,7 +188,7 @@ the old analysis left out (scoring.md, sections 1 and 2). The steps, after the b
 
 Record the matcher and the judge in the run's `CHECKPOINT.md` agents table (role, model, output
 path, tokens as the host reports them). A sub-agent writes its output file, keeps a checkpoint in
-it from its first three tool calls, and returns the path and at most ten lines; the brief templates
+it once it has read its brief, and returns the path and at most ten lines; the brief templates
 are in `prior-art-review`'s [briefs.md](../prior-art-review/references/briefs.md).
 
 ## The scorer

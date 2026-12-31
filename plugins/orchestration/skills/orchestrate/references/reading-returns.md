@@ -1,4 +1,4 @@
-# Reading returns: what a note says about itself, what a worker says it did, and what a workflow's failures mean
+# Reading returns: what a note says about itself, what a worker says it did, what a workflow's failures mean, and what a push would publish
 
 A return can claim more than it has earned. Each case below is worth a check before you act on it.
 
@@ -52,6 +52,21 @@ A worker that needs a helper script writes one anyway, so give each worker a scr
 brief (the `Scratch folder` line of the Context section in [brief-template.md](brief-template.md))
 instead of "write nothing".
 
+## After a wave that read secrets, scan its kept transcripts
+
+A worker told never to print a key can still print one, and its transcript is kept. In each of two
+waves of seven read-only workers one transcript held key-shaped values, although the brief and the
+preamble said to count and never to print, and a masking read command given out after the first wave
+did not prevent the second (observed once). Where the files of a wave hold credentials, or values
+shaped like them:
+
+- Name those files in every brief, with a masking read command as the only way to open them.
+- After every wave scan the folder of its transcripts
+  ([where they lie](../../agent-delegate/references/hand-back-and-stamps.md)) and not only the notes
+  and the journals, which were clean both times: the values stand in the tool outputs. Fire the
+  scanner at planted values and at clean files first, and print file names and counts only.
+- A hit is a question to the value's owner, whether to rotate it: name the file, never the value.
+
 ## Read a workflow's failures before its findings
 
 Read a workflow's failures before its findings. A run whose verifier stage did not finish returns
@@ -100,3 +115,30 @@ status-line and verifier-stage rules were caught by the reader before they cost 
   "yes" whatever happened. A commit that removed bad content is the positive control of the scanner
   meant to catch it. Run a unit's script from `git show <sha>:<path>`, never from a worktree that
   may hold uncommitted edits.
+
+## Before a batch of delegated branches is pushed, read what the push publishes
+
+A push publishes every commit, its message and its removed lines, and an amend after it rewrites ids
+that others have noted. When the operator has allowed the push of branches that workers wrote, take
+these steps yourself, all but the reading of step 3:
+
+1. Extract for each branch the commit messages (authors by name only), the changed files and the diff
+   without context. For a branch that deletes a secret, keep just the additions, masked, since what it
+   deletes is that secret.
+2. Search the extracts for key shapes, e-mail addresses, local paths, names that only your workspace
+   uses, spec ids and an attribution line the project bars, with a search fired at planted cases first.
+   A value without the shape of a key slips past that search, so hold the removed values in memory,
+   hunt for each, and for every ten-character piece of it, in all messages and added lines, and print
+   only counts.
+3. Give read-only readers the extracts and nothing else. Each returns a verdict per branch, every
+   sentence that the push itself makes wrong ([brief-template.md](brief-template.md), "A commit message
+   holds nothing that the push makes wrong") and the last line it saw: when that is not the extract's
+   last line, the read is unfinished. Check in git each note that names a file, and decide every note
+   in writing.
+4. Check the git config for push settings, and prove you have write access with one dry-run push of a
+   single branch in each repository (it sends nothing). Then push by a script that stops when the branch tip, the remote
+   base or the absence of the name on the remote is not as expected, pushes one full ref with no force,
+   no tag and no upstream, and reads the remote tip back.
+
+Observed once, over eight branches: about 25 calls and three readers (390K tokens together), no
+secret, 23 notes on wording and no amend.

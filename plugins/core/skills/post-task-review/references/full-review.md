@@ -8,6 +8,8 @@ by path, so the host fills the name in nowhere here; write that folder in its pl
 Run this review at every completion event but that of a Small task or a tiny change, which the first page of `post-task-review` closes, at the weight `scripts/review_weight.py` prints ([effort-weights.md](effort-weights.md) § 3):
 
 - A task that is not small is finished (code, a plan, an audit, a report, a migration)
+- A session worked on past its latest review (fixes, lessons, pushes or merges), and that part has
+  had no review (seen twice: one late review found 26 gaps in such work, 4 of them blocking)
 - A task stops at a precondition it could not meet
 - A gate report or a hand-off is about to be written; inside a workflow skill, the review runs as
   its own top-level step after that workflow ends, since a workflow skill is never invoked from
@@ -18,7 +20,7 @@ A close with no changed files still runs every step at the task's close, reading
 diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under
 Important Notes allows. At a phase gate inside a workflow, Step 9 runs inline, as a step of the
 gate; the full review runs as its own top-level step after the workflow ends, and that run is the one
-that counts for any step a gate left out.
+that counts for any step a gate left out. Once a compaction hits this review, reread this page before continuing.
 
 ## Review Pipeline
 
@@ -45,15 +47,23 @@ git grep -n --untracked "<symbol>" -- <source-roots>        # every reader, per 
 ```
 
 Then, for each dependent, record one of: *checked and unaffected* · *checked and updated* ·
-**UNKNOWN**. An entry you did not open is `UNKNOWN`, never "assumed fine".
+**UNKNOWN**. An entry you did not open is `UNKNOWN`, never "assumed fine". When the change alters
+what a signal means or when it is set, read each reader of it starting at its function's comment, and
+check that comment too: it can describe the old condition without naming the signal, and then a
+search for the signal does not list it (seen once: it stayed wrong while the README beside it was
+updated). Search the old wording as well; that finds only a comment that repeats it.
+
+**Logic that moved and should behave as before is run, not read.** Name all public functions on the
+changed path and feed each the same inputs in its old source (`git show <base>:<path>`, run under its real
+module name in a process of its own) and in the new one; compare answers, counters and log records, and
+prove the comparator on an equal pair and a planted difference. 49 route tests passed while a public
+function had stopped counting one kind of input. Report it even when no route reaches it: a later caller will.
 
 **Why this is a step and not advice.** In one measured window a session changed a flag and reported:
 *"Four sites set `<flag>`; I checked two, assumed a third, never opened the fourth."* The outcome
-was a live production regression. In the same window a diff-driven impact tool was built for exactly
-this, honestly backtested from 0/10 to 7/10 answerability, probe-stamped — and **gated nothing**:
-the corpus's maintain interface ran **738×** against **5** impact queries, a 147.6:1 ratio (738 / 5) of
-maintaining the asset to consulting it. *Measured and wired in are independent properties, and only
-the second changes outcomes.* A dependency check that produces no artifact is not wired in.
+was a live production regression. An impact tool built for exactly this in the same window had its
+corpus maintained **738×** and was asked **5×**: *measured and wired in are independent properties, and
+only the second changes outcomes.* A dependency check that produces no artifact is not wired in.
 
 **State the instrument's limits next to its answer**, or the list will be read as complete when it
 is a floor:
@@ -78,14 +88,11 @@ the three commands above are the minimum.
    **The sharpest question is not "is my reasoning correct?" but "what did I not look at, and how do
    I know that list is complete?"** — [claim-boundaries.md](claim-boundaries.md)
    carries four measured cases where the reasoning was right about everything it examined and the
-   conclusion was still wrong, so re-reading confirmed it every time: an eliminate-the-candidates
-   argument that never enumerated the third candidate (the fix deleted a file rather than adding
-   one); two independent derivations that agreed on a value while **two of the consumer's three
-   inputs** were missing; a stated 40%-coverage caveat that sat beside its own headline instead of
-   gating it (re-measured, the effect collapsed and reversed); and a pytest **collection** error
-   generalised into "the tree does not import", written into a hand-off as verified state when the
-   application's own one-line import check exits 0. It also holds four shorter cases, where a
-   status word or a figure stood in for what it summarises.
+   conclusion was still wrong, so re-reading confirmed it every time: a candidate nobody enumerated,
+   two derivations that agreed while **two of the consumer's three inputs** were missing, a coverage
+   caveat that did not gate its own headline, and a pytest **collection** error written into a
+   hand-off as "the tree does not import". It also holds four shorter cases, where a status word or
+   a figure stood in for what it summarises, and what a quoted timing or a sweep's zero has to say.
    Three further verified traps: (a) any claim grounded in a NAMED config/settings field is
    unverified until the field's description/usage is read — a name that pattern-matches the claim
    ("tolerance" ≈ leniency) is a false friend; (b) every COUNT written into a ledger/changelog entry
@@ -111,8 +118,8 @@ the three commands above are the minimum.
    touches an N-boolean interaction, **enumerate the full 2^N truth table** and confirm test
    coverage for every cell — a bug report naming 2 of 4 quadrants tempts a fix-and-test-those-2
    response that leaves the rest unverified. (f) A behavioral claim documented in one place is very
-   likely echoed in a sibling doc — **grep the SAME claim across ALL docs** (feature README vs.
-   spec design.md) before considering a doc correction complete. (g) If the change **relocated a
+   likely echoed in a sibling doc — **grep the SAME claim across ALL docs** (feature README vs. spec design.md)
+   and, when users see it, across every repository of the feature (templates, stubs, browser scripts, test fixtures) before you call its correction or removal done. (g) If the change **relocated a
    validation gate** ahead of a charge/dispatch/side-effect point, enumerate every upstream cause
    that can now reach it and check the existing message still tells the truth for each — a gate that
    absorbs new causes inherits the duty to name them. Moving a completeness check
@@ -162,12 +169,13 @@ the three commands above are the minimum.
    **The probe answers "can this checker see?" and nothing about whether your FIXTURES model
    anything real — the measured ways a green probe certifies a wrong instrument are in
    [fixture-design.md](fixture-design.md):** a negative fixture that does not
-   *resemble* the target (one unbounded `sk-` pattern halted a pipeline on a branch name AND
-   silently rewrote 119 real paths); a probe aimed at the pure half while the network-adjacent half
-   held the API semantics (an empty-body APPROVE read as unanswered); fixture **decay**, where the
-   commit that fixes the defect is what breaks the fixture; **shared provenance**, where inverting
-   the match took a live count 16 → 51; a marker-gated linter's silent zero for files it never
-   opened; and a text-matching tool that must normalise CRLF before comparing.
+   *resemble* the target; a probe aimed at the pure half while the network-adjacent half held the API
+   semantics; fixture **decay**, where the commit that fixes the defect breaks the fixture; **shared
+   provenance**, where inverting the match took a live count 16 → 51; a marker-gated linter's silent
+   zero for files it never opened; and a text match that never normalised CRLF. Its § 8 is the reverse,
+   `UNUSABLE` on a checker that works: the probe counts printed lines, a summary line on a clean file
+   included. Before you change the pattern, print one line per finding and nothing else, or probe a
+   hits-only mode through `--cmd` (`--script` passes the file path alone).
    A positive must resemble the target too: plant the defect on a line shaped like its real lines.
    (k) **Reading your own side of a contract cannot establish what the other side populates.**
    Two claims about a resume-resolution contract were refuted this way: the producing side was never
@@ -176,12 +184,13 @@ the three commands above are the minimum.
    UNKNOWN with both quotes. (l) **A scoped edit can be unfixable inside its scope, and the fix for a
    scoping finding is what exposes it** — when the correct fix requires a file the task excluded, say
    so and escalate; do not ship the best edit available inside the boundary and report it as the fix.
-   (m) **A commit message written before the final git state is a prediction** — re-read it after any
-   rebase, amend, or restack; two claims in one were falsified by a rebase that ran after it was
-   drafted. (n) **In a reply you requested, the aside can be the finding** — a cross-repo answer's
-   parenthetical "do not confuse this with X" WAS the result, and was nearly missed because the reply
-   was read against the question list instead of read whole. Read a delegated answer for what it
-   volunteers, not only for what you asked.
+   (m) **A commit message, or a commit id in a record, is a prediction until the git state is final** — after any
+   rebase, amend, or restack re-read the message (a later rebase falsified two claims in one), and check
+   each id that a record cites with `git merge-base --is-ancestor <id> <pushed head>`, in that id's repository:
+   `git cat-file -e` still finds a reworded commit's old id, and one stood in two records. (n) **In a reply you
+   requested, the aside can be the finding** — a cross-repo answer's parenthetical "do not confuse this with X"
+   WAS the result, and was nearly missed because the reply was read against the question list instead of read
+   whole. Read a delegated answer for what it volunteers, not only for what you asked.
 5. **Document Findings and Implement Fixes** — Fix each issue found with clear reasoning.
    **The fix pass is not safer than the original work, and the review that produced the fixes does
    not certify them.** Measured three times independently: a stacked-PR research round where *each*
@@ -196,12 +205,11 @@ the three commands above are the minimum.
    **Before quoting any gate result, check you are reading the question you actually asked** —
    [reading-gate-output.md](reading-gate-output.md) carries measured cases
    where the command ran, exited as designed, printed a true statement, and answered the wrong
-   question, among them `--stat`'s proportional bars rescaling (nearly voided a clean 441-pass run), a torn-tree
-   check that cannot see what a test reads **off disk** (a parity test passed against another
-   branch's manifest), a long gate that **started before** the file it judged existed (where a clean
-   result is silent, so absence proves nothing — use the delta across runs), an `||`-chained redirect
-   that skipped its fallback and faked a data-loss alarm, and git-blob-vs-worktree comparison, which
-   is a **line-ending** test and reported 0 of 22 archived files identical when all 22 were perfect.
+   question, among them `--stat` bars that rescale, a test that reads another branch's file **off disk**, a gate
+   that **started before** the file it judged or ran on another commit than the one meant, an
+   `||`-chained redirect that faked a data-loss alarm, a blob-to-worktree comparison that is really a
+   **line-ending** test, a zero with no denominator, and a red that the unmodified base shows too: run
+   the failing ids there before you write "green", "clean" or "not mine". That page's § 7 lists command shapes that exit 0 and answer another question: look yours up before you quote its output.
 
 ### Step 7: Documentation Impact Analysis
 
@@ -275,16 +283,11 @@ For each doc that needs updating:
 
 #### 7e. Report Results
 
-In the review output, list:
-- Which docs were checked
-- Which docs were updated (and what changed)
-- Which docs needed no changes
-
-If no documentation was affected, explicitly state: "No documentation updates needed."
+Fill in section 7 of the report. If no documentation was affected, state: "No documentation updates needed."
 
 ### Step 8: Learnings Extraction & Changelog
 
-After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close).
+After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close; a sub-agent whose brief sends its lessons to the session that started it runs no `task-learnings` here and drafts as item 4 says).
 
 Invoke the `task-learnings` skill to:
 
@@ -327,15 +330,29 @@ Run all four, in order, and answer each in writing:
    denominator beside every zero. A green gate says nothing about a rule it does not encode: before asking for a push, measure each stated operator rule itself.
 4. **Name what you did not look at, and say how you know that list is complete.** If you cannot, the honest output is UNKNOWN plus what would settle it.
 
-Report the outcome in § 10 below. **A challenge that reports no findings is a valid result; a challenge that is skipped is not**,
+Report the outcome in § 9 below. **A challenge that reports no findings is a valid result; a challenge that is skipped is not**,
 and nothing else in this pipeline detects the difference — which is precisely why an operator had to type it 114 times.
 
 ## Output Format
 
-Present the review results using this structure:
+Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first, then the close line and the Step Inventory):
 
 ```
 ## Post-Task Review
+
+### 0. Close State and Step Inventory (REQUIRED — the operator reads this first)
+{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> --finished [--base <commit before the work>] [--running "<what still runs>"] [--scratch "<your scratch folder>"]` prints, pasted as printed with the line above it; `--finished` at the task's own close only, never at a stop before it ([effort-weights.md](effort-weights.md) § 3); `--paths` takes plain file or folder names, no patterns; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo "<its top folder>" --paths <its task paths>`, repeated, as Step 9 of `review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line goes above the Step Inventory or above one sentence naming which mandated steps ran and which did not, and never stands for the review}
+
+| Mandated step | Ran? | Evidence / why not |
+|---|---|---|
+| Dependency & blast radius (step 0) | yes/no | {dependents found / checked / UNKNOWN} |
+| Post-task review (steps 1–6) | yes/no | {the record that covers it, what was reviewed, and by whom: this session, or the named reviewer agents} |
+| Documentation impact (step 7) | yes/no | {files checked} |
+| Learnings extraction (step 8) | yes/no | {entries appended, or the word "none"} |
+| Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
+| Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
+| Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
+| Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 
 ### 1. High-Level Assessment
 {Summary of conceptual review findings}
@@ -365,42 +382,26 @@ Present the review results using this structure:
 - **Rules updated**: {list of files updated, or "None"}
 - **Summary**: {1-2 sentence summary of key learnings}
 
-### 9. Step Inventory (REQUIRED — the operator reads this first)
-| Mandated step | Ran? | Evidence / why not |
-|---|---|---|
-| Dependency & blast radius (step 0) | yes/no | {dependents found / checked / UNKNOWN} |
-| Post-task review (steps 1–6) | yes/no | {what was reviewed, and by whom: this session, or the named reviewer agents} |
-| Documentation impact (step 7) | yes/no | {files checked} |
-| Learnings extraction (step 8) | yes/no | {entries appended} |
-| Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
-| Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
-| Finished artifact read end to end (as it now stands, after the last edit) | yes/no | {what was read, whole} |
-
-### 10. Close Self-Challenge Results (REQUIRED — "none" is a valid answer, silence is not)
+### 9. Close Self-Challenge Results (REQUIRED — "none" is a valid answer, silence is not)
 - **What the challenge changed**: {findings, or "nothing"}
 - **Numbers re-derived**: {which commands were re-run at write time}
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
-
-{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> --finished [--base <commit before the work>] [--running "<what still runs>"] [--scratch "<your scratch folder>"]` prints, pasted as printed with the line above it; `--finished` at the task's own close only, never at a stop before it ([effort-weights.md](effort-weights.md) § 3); `--paths` takes plain file or folder names, no patterns; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo "<its top folder>" --paths <its task paths>`, repeated, as Step 9 of `review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
 ```
 
 ## Important Notes
 
 - Do NOT skip any step, even if the implementation seems perfect; only a light stop (effort-weights.md § 3) leaves Steps 0 to 8 to the task's close
-- Step 7 (docs) must read actual file content before deciding — never assume docs are up-to-date
-- Step 8 (learnings) should capture findings from the review itself, not just the implementation
-- **Section 9 exists because prose did not work.** Four surfaces were told on one day that this
-  review is mandatory, and the operator's rate of *demanding* it did not move — 27 sessions before,
-  27 after. The dominant operator interaction in the measured window was auditing whether a mandated
-  step actually ran, including auditing the retrospective itself; they asked "what is outstanding"
-  five times in one session and restated a question verbatim after the first answer did not land.
-  A step inventory is the cheapest thing that answers that question without being asked. Three rules
-  keep it honest: **a "no" row with a reason is a valid result** and far better than a missing table;
-  **"attempted, could not run" is its own state** — an environmental failure is neither a pass nor
-  an open finding, so record it as blocked with the error, never silently omit the row; and
-  **an informal self-review is not this gate** — reporting one as though it were satisfied the gate
-  in name only and the operator had to ask for the real thing.
+- **Section 0 exists, and comes first, because prose did not work.** Four surfaces were told on one
+  day that this review is mandatory, and the operator's rate of *demanding* it did not move — 27
+  sessions before, 27 after. In a later window, with the inventory ninth and the close line last, people
+  still typed requests for the review, the lessons or the close 29 times, across 23 of 92 sessions. When a
+  task runs under a workflow skill, report both progress and close by that skill's own list of steps, and
+  hold each step to its record before calling the task finished. Three rules keep it honest:
+  **a "no" row with a reason is a valid result** and far better than a missing table; **"attempted,
+  could not run" is its own state** — an environmental failure is neither a pass nor an open
+  finding, so record it as blocked with the error, never silently omit the row; and **an informal
+  self-review is not this gate** — reporting one as though it were satisfies the gate in name only.
 - **A staged delivery never fires the "task complete" event these gates hang off.** When work lands
   in phases behind approval gates, no single moment looks like completion, so the checklist silently
   never runs. Treat each approved stage as a completion for gate purposes, or say in the stage report
@@ -459,23 +460,23 @@ Present the review results using this structure:
   completion, preferring to edit the superseded text in place (a reader can stop at the first
   reply). A count-based check ("36/36 threads answered") passes while the content is wrong;
   content-matches-final-state is the gate, not count-of-threads-answered.
-- **Untracked-dependency check** (step 7): for every file the task created, ask whether a TRACKED
-  file now references it — a test asserting its existence, a rule naming its path, a doc linking
-  it. If yes, tracking it (or making the reference conditional) is a completion criterion, not a
-  staging preference: the pair passes every local gate and breaks on a fresh clone. Cheap check:
-  `git status --porcelain` for untracked artifacts, then grep the tracked tree for each one's path.
-  Two blind spots in that cheap check, each needing its own command. (1) `git status --porcelain`
-  **cannot see ignored paths** — `.ai/tmp/` and `.ai/handoffs/` are gitignored, so a tracked doc
-  citing a derived artifact there reads as a normal reference and fails silently and totally; run
-  `git check-ignore -q <path>; echo $?` (0 = ignored ⇒ do not cite as durable) and cite the tracked
-  module or the re-derivation contract instead of the scratch script that produced the number.
-  (2) "not ignored" is **not** "tracked" — `.specs/` and `tasks/` are trackable but routinely left
-  untracked, so `git check-ignore` reports a new file there durable while `git ls-files
-  --error-unmatch` reports it untracked. The two commands answer different questions and only the
-  second is the durability test. Run `git ls-files --error-unmatch` on every referenced path before
-  reporting completion; a green audit over a dirty tree is scope-limited and the report must say
-  so. The real question is not "is the new file present?" but "would this reference resolve in a
-  clone of HEAD?"
+- **Untracked-dependency check** (step 7): for every file the task created, ask whether a TRACKED file
+  now references it — a test asserting its existence, a rule naming its path, a doc linking it. If yes,
+  tracking it (or making the reference conditional) is a completion criterion, not a staging preference:
+  the pair passes every local gate and breaks on a fresh clone. Cheap check: `git status --porcelain` for
+  untracked artifacts, then grep the tracked tree for each one's path. It has two blind spots. (1) It
+  **cannot see ignored paths** (`.ai/tmp/`, `.ai/handoffs/`): run `git check-ignore -q <path>; echo $?`
+  (0 = ignored ⇒ do not cite as durable) and cite the tracked module or the re-derivation contract, not
+  the scratch script that produced the number. (2) "not ignored" is **not** "tracked" — `.specs/` and
+  `tasks/` are trackable but routinely left untracked. `git ls-files --error-unmatch` is the durability
+  test: run it on every referenced path before reporting completion; a green audit over a dirty tree is
+  scope-limited and the report must say so. The real question is "would this reference resolve in a clone
+  of HEAD?" **Look the other way too, right before you present a gate:** grep `.specs/` and `tasks/`
+  for this task's slug and its run folder's path (`git grep -n --untracked -F "<slug>"`, or
+  `--symbol <slug>` for `review_core.py`; ignored folders by hand). Seen once, minutes after the gate's
+  first search: a peer session's spec, which the session list did not show, called a figure unknown that
+  this task then produced, and cited a file in an ignored folder. Tell its owner, do not edit it; cite a
+  figure's value with its window and date, not a path that git ignores.
 - **Doc-retirement gate** (step 7): before deleting any doc, enumerate its EXECUTABLE artifacts
   separately from its knowledge — grep it for fenced code blocks and "Reproduce" / "How to find" /
   query sections, and relocate each VERBATIM next to the step that needs it, not into a summary. A

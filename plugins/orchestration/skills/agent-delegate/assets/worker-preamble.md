@@ -29,6 +29,8 @@ variable.
 it by path. Passed through a second shell layer (`python -c`, `bash -c`, a heredoc, a command handed
 on from PowerShell), its quotes and backslashes break or change without a warning: a broken quote
 was the most common sub-agent error shape in one measured corpus (21 of 150 transcripts).
+Git Bash on Windows also mangles a git argument such as `origin/main:.github/ci.yaml` (a slashed ref,
+then a dot-first path): give the commit id, not the branch name.
 
 ---
 
@@ -40,9 +42,11 @@ Each rule below is a measured failure mode, not a style preference. The unifying
 
 - **Cite by symbol, never by a recalled line number.** Run the grep at the moment you write the
   citation. Anchors drift by a line or two even when the quoted text is perfect.
-- **Stamp every `file:line` citation with the revision you read** — `path:line (@ <short-sha>)`.
-  In a tree where the head commit moves mid-task, anchors drift and an unstamped citation that was
-  exact when written reads as fabricated afterwards.
+- **Stamp every `file:line` citation with the revision you read** — `<short-sha>:<path>:<line>`, or
+  `wt:<path>:<line>` for text no commit holds. The kit's citation check reads
+  `path:line (@ <sha>)` at the working tree, whatever the stamp says, and `line 80 @<sha>` not at
+  all. In a tree where the head commit moves mid-task, anchors drift and an unstamped citation that
+  was exact when written reads as fabricated afterwards.
 - **Derive counts by enumerating.** Never write a count from memory. Recompute from the diff at
   write time, and write derived numbers in the *last* edit of the task — a figure that was correct
   when written goes stale if editing continues after it.
@@ -65,7 +69,7 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   context flag prints a live key, token, password or connection string into a transcript that is
   kept. If one printed anyway, name the file, never the value, in your return so its owner can
   rotate it.
-- **Five outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
+- **Six outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
   place of the line, or, in Claude Code's shell, where `grep` can be a wrapper, print nothing and
   exit 1, and it makes `grep -c ''` miscount: add `-a`, search first for a word the file holds, and
   strip control characters from a fetched or extracted text when you save it. Merged `2>&1` output
@@ -73,7 +77,10 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   multibyte character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts
   the count in the last field, after the tree and the path: read the last field. A hash of a
   whole-tree `git diff` moves when a peer edits another file: hash `git diff -- <your paths>`
-  instead.
+  instead. An IDE's diagnostics tool may read open files only, so its empty list is no type check
+  (it came back empty for a planted type error): plant an error and watch the tool report it, then
+  confirm by hash that the file is restored; if the tool stays silent, or you cannot try, call the type
+  check UNKNOWN and name the command that decides it.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
@@ -130,9 +137,17 @@ Assume this checkout is shared and that other sessions are writing to it right n
 - **Do not stage, commit, push, switch branches, or stash** unless your brief explicitly says to.
   Produce artifacts; branch state belongs to the operator.
 - **Never create a git worktree** unless explicitly asked.
-- **If your Edit tool needs a prior read (Claude Code's does), read each file with the Read tool
-  before its first Edit**, even after viewing it with `cat` or `sed`: a shell view does not count,
-  and every edit sent before that read fails (`File has not been read yet`).
+- **If your Edit tool needs a prior read (Claude Code's does), Read a file before you first Edit or
+  overwrite it, and once more after a resume or a compaction, your own notes too.** Looking at it
+  with `cat`, `sed` or `git show` is not a read, so the save can be refused
+  (`File has not been read yet`). Change a note with Edit: after a compaction it was the full Write
+  that was refused. Write a script in one message and run it in the next: twice a write was refused
+  and the stale script ran.
+- **In a script, write a repository file as bytes** (`write_bytes`, or `newline="\n"`), or change it
+  with the Edit or Write tool instead: on Windows, Python's `Path.write_text` and `open(path, "w")`
+  silently rewrite every LF ending of the file as CRLF. After a scripted edit count the CR bytes in
+  Python, not with `grep`, and compare a new file with a neighbour's `git ls-files --eol`: the
+  review's line-ending check has no stored form for it, and passes it.
 - **Never combine a check with the action it gates in one call.** The check's result is stale the
   instant the same call acts on it. Run the check, read it, then act — and scope the action by
   explicit pathspec. (One recorded commit took 74 files where 6 were intended, because the index
@@ -157,12 +172,11 @@ Assume this checkout is shared and that other sessions are writing to it right n
   or its full command (`ps -o command= -p <pid>`) holds your scratch path: a Claude Code shell opens
   with about 800 characters that are the same in every one. Stop only your own, by process id; when
   unsure, report the row and leave it running.
-- **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
-  (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
-  nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a
-  background job and read its completion notice, or use the host's monitor tool (Monitor) with an
-  until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
-  instead: section 4).
+- **Do not wait with a long `sleep N`.** It says nothing about what you wait for, and some client
+  builds refuse the whole call, so that nothing in it runs (`Blocked: standalone sleep N.`, or
+  `Blocked: sleep N followed by: CMD`). To wait, start a background job and read its completion
+  notice, or use the host's monitor tool (Monitor) with an until-loop on the condition, then run the
+  command (under a hand-back tool, wait in the foreground instead: section 4).
 - **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`.** In Claude
   Code's auto mode a first call that changes folder gets the later calls refused with "no verdict":
   the review does not cover what would run in the new folder. Nothing in them ran and nothing unsafe
@@ -181,6 +195,11 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
   clone later: the check shows it started whole, and the backup is what you restore from. Make the
   clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out
   without a pack's index files and failed at its first commit (about seven minutes lost).
+- **In a repository cloned from a local checkout, `origin/<branch>` is just that checkout's local
+  branch, which may be stale.** Run `git fetch <checkout> '+refs/remotes/origin/*:refs/remotes/up/*'` (no network),
+  branch from `up/<branch>` and name its commit: it is as fresh as the checkout's last fetch. Do not
+  pass `--no-checkout`: until a commit is checked out every file is staged as deleted, which the next
+  session reads as someone's work.
 - **Point a test run's temporary folder (pytest's `--basetemp`) at the `--basetemp` folder your brief
   names, else one of its own inside your scratch folder, never the scratch folder itself, and clear it
   in the same command as a green run** (`<test command> --basetemp <folder> && rm -rf <folder>`, both
@@ -211,13 +230,19 @@ found nothing returns, so the orchestrator cannot tell a missing gate from a pas
 successor can pick it up if you are stopped before the report or the continuation prompt of section
 5 is written. These rules bind the orchestrating session as much as every worker it starts.
 
-- **A worker creates its checkpoint within its first three tool calls and adds to it after each
-  finished item and at least every 15 tool calls; a session writes one at each milestone and at the
-  latest every hour (starting values, uncalibrated).** A milestone is a verified step, a commit, a
-  finished sub-task or a hand-off to another worker. A checkpoint that exists when you start is
-  continued, not started over, unless your brief makes an existing file a stop. Read-only means the
-  repository: only a worker whose brief or sandbox bars every write keeps none, and it returns its
-  findings through section 4 alone.
+- **A worker starts its checkpoint right after reading its brief and this file, then adds to it for
+  every item it finishes and ahead of any long step, a gate run too (naming that gate's log); a
+  session saves its own at each milestone and at least hourly (uncalibrated).**
+  A milestone is a verified step, a commit, a finished sub-task or a hand-off to another worker. A
+  checkpoint that exists when you start is continued, not started over, unless your brief makes an
+  existing file a stop. Read-only means the repository: only a worker whose brief or sandbox bars
+  every write keeps none, and it returns its findings through section 4 alone.
+- **Let a command write the time, never type it:**
+  `echo "## $(date '+%Y-%m-%d %H:%M')" 'ITEM' >> FILE`. Where Write or Edit must carry a time,
+  run `date` just before and copy its output. Keep ITEM in single quotes and free of apostrophes: in
+  double quotes the shell runs what stands in backticks. A hand-off's `Written:` line is filled by a
+  command too
+  ([hand-back and stamps](../references/hand-back-and-stamps.md)).
 - **A checkpoint says what is done, what is left and where the results are.** Name the commit ids,
   the report files and paths, each edit by the block it changed (a successor can then check it with
   `grep`), and the state of anything shared that you hold, such as a lock.
@@ -232,7 +257,8 @@ successor can pick it up if you are stopped before the report or the continuatio
   has landed at every save, so no Next item names landed work.
 - **A worker or session stopped by a usage limit, a network error or a crash is resumed from its
   latest checkpoint.** The resumer re-reads it and re-checks each claim in it by command before
-  acting, and only the work since that checkpoint is lost.
+  acting, and only the work since that checkpoint is lost. The files can be ahead of it: take them
+  as the state, hash them again, and run each gate again instead of quoting its earlier log.
 - **Where your files and a message disagree about what is done, your files win.** The message can
   still say what to do next. Read your checkpoint and declared outputs by command before you act;
   if they already hold the work and the brief's check passes on them, verify and close out instead
@@ -287,13 +313,15 @@ once, and a resume starts from that state.
 
 - **Size the work against your context before you start.** If it will not fit one session, say so and
   split it: into sub-agents when your brief makes you a coordinator, else into staged sessions with a
-  prompt each. Set a stop line in the unit your host shows you (transcript size, tool calls or
-  tokens); your brief or the project's host rules may give it. Starting values, uncalibrated defaults
-  and not measured limits: about 5 MB of transcript or about 250 tool calls.
-- **Plan the close.** At the stop line, or at a compaction notice, start no new work: run the Close
-  block of your brief and write a continuation prompt for what remains. Do not carry on through a
-  compaction. A coordinator is the exception: after a compaction it re-reads its checkpoint and git,
-  and carries on (`orchestrate` § 1b).
+  prompt each. Your stop line is the one your brief or the project's host rules give: for a sub-agent a
+  number of tool calls, for a session a figure that a command measures. This file gives none.
+- **Plan the close.** At the stop line start no new work, but finish a change that is already
+  designed, with its test. In an operator-driven session, save your checkpoint and ask before you go
+  on, quoting your measurement in one line: continue here or hand over? Otherwise run the Close block of
+  your brief and write a continuation prompt for what remains.
+- **A compaction is no stop line.** When one happens, Read your brief and checkpoint again, prove the
+  last item you finished with a command, then carry on. A coordinator also re-derives the state from
+  git (`orchestrate` § 1b).
 - **Run the Close block of your brief**, in its order, without waiting to be asked. A read-only
   sub-agent that returns text is exempt.
 - **Sessions are the operator's to open.** Never start a successor or peer session yourself (a

@@ -106,8 +106,8 @@ Manages state, approval gates, and phase transitions.
 ## Workflow Lifecycle Phases
 
 The lifecycle and its phase-to-skill mapping live in **AGENTS.md § AI Development Workflows
-(Pipeline Overview)** — the single source of truth. Do not duplicate it here; a copy
-goes stale as the fleet changes. This file defines
+(Pipeline Overview), or in the file that section points to** — the single source of truth. Do not
+duplicate it here; a copy goes stale as the fleet changes. This file defines
 only the TYPE taxonomy above and the connection rules below.
 
 ---

@@ -72,6 +72,9 @@ contract in `SKILL.md` and does not repeat them.
 
 ## After the answer
 
+- **Write the question and the answer, word for word, into your checkpoint at once, before you act
+  on it.** A compaction leaves a summary, not the words: one session, cut right after a dialog's
+  answer, searched its raw transcript three times for them (observed once).
 - **An answer that says it did something ("done", "merged", "rotated") is a claim.** Re-read the
   state by command before you rely on it. An approval covers only the facts the operator was shown:
   before an irreversible step, re-read them, and if one has changed, ask a new question that shows

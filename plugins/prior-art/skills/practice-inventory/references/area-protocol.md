@@ -51,7 +51,7 @@ target: it costs nothing and keeps the file checkable.
 
 ## 2. Checkpoint
 
-Written within the reader's first three tool calls, before any row, and rewritten at each
+Written once the reader has read its brief, before any row, and rewritten at each
 milestone (every 10 rows at the latest):
 
 - **Done:** rows written (ids), cards written, files of the area read so far.

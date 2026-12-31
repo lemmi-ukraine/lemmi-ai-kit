@@ -18,6 +18,15 @@ When the pull request's repository is not the checkout's, the call that compares
 `--hostname <host>` and the link's owner and repository in place of `{owner}/{repo}`, and § 4's
 `gh pr view` takes the link in place of `<n>`.
 
+What `gh` refuses on the way:
+
+- **`--slurp` with `--jq` or `--template`.** Write the `--paginate --slurp` output to a file, then count
+  or filter that file; `--jq` needs `--slurp` left off, and double quotes in a filter are mangled when
+  PowerShell wraps the call.
+- **A job's log**, until `--allow-escape-sequences` is passed
+  ([reading-the-change.md](reading-the-change.md#a-claim-about-a-check-is-settled-by-the-jobs-log)).
+- **`gh pr edit` with a token that lacks `read:org`**: `pr-comment-resolver`'s auth note says what works.
+
 ## 1. Check every anchor against the frozen patch, before the table
 
 For each inline comment, against the patch frozen with the input
@@ -81,6 +90,16 @@ the operator the new table and ask again, because the approval covered the old h
 head is the review's `commit_id`; left out, it defaults to the newest commit, and the host's
 documentation warns that a review on an older commit "may render your review comment outdated if a
 subsequent commit modifies the line".
+
+A stack that is being merged moves under the review: freeze each pull request again and repeat § 1, as
+above, right before its create call, and post on the live head; a layer merged in the meantime stops as
+above. In one run the replayed layers got fresh head ids while their patch stayed the same; layers already
+merged and retargeted to the trunk, with a larger diff, still showed the reviewed lines as added ones, so all 16
+anchors resolved. Of its 64 `COMMENT` reviews 31 went onto pull requests that were merged already: the host
+takes such a review, so only that stop keeps one off a merged layer. Where the trunk demands that
+conversations be resolved, let the person who merges know which layers will get inline comments: each open thread
+holds that merge until it is resolved or the operator says to merge over it, and in that run the admin
+override they had allowed covered only the review rule.
 
 If a review body already ends with this run's marker, an earlier attempt landed: do not post again,
 and go to § 6 with that review's id. The host's writes are not idempotent, and its own guidance
@@ -169,3 +188,5 @@ Run this later, read-only, when the operator asks to close the loop on a review 
   byte compare of bodies found nothing wrong in 14 inline comments, and the files listing left out
   `patch` for one large file on three pull requests. Whether `patch.diff` holds such a file's hunks,
   and whether the host accepts an inline comment on them, has not been run.
+- Reported by consumers' runs of December 2026 and not run by this kit: the refusals listed under "Before
+  any call", and § 4's paragraph on a stack that is being merged.

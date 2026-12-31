@@ -3,13 +3,13 @@ name: parallel-session-safety
 description: >
   Coordination rules for running several Claude Code sessions, sub-agents, or spec
   workstreams against ONE working tree. Covers file-ownership partitioning and its real
-  failure modes, shared repo-root artifacts a skill writes by default, "modified since
-  read" as a collision alarm, verify-don't-reapply, globally exclusive Docker suites,
+  failure modes, shared repo-root artifacts a skill writes by default, a file changed
+  under you as a collision alarm, verify-don't-reapply, globally exclusive Docker suites,
   and why a suite verdict or a hand-off's state list is untrustworthy in a contended
   checkout. Auto-loaded background knowledge when work is split across parallel
   sessions/agents, when a spec assigns files to workstreams, or when diagnosing a
-  torn-tree symptom (unexplained suite failures, stale-read Edit failures, files that
-  changed under you). Fires on the literal symptoms too: "HEAD switched under me",
+  torn-tree symptom (unexplained suite failures, files that changed under you, an older
+  client's "modified since read"). Fires on the literal symptoms too: "HEAD switched under me",
   "committed under me", "two things just changed under me", a branch that switched
   mid-task, a suite reporting failures in files this session never touched, or tens of
   uncommitted files appearing from another session's work.
@@ -24,7 +24,7 @@ metadata:
 
 - A spec, plan, or user request splits work across parallel sessions, workstreams, or sub-agents
 - You are about to run a partitioned build where each session owns a set of files
-- An `Edit` fails "modified since read" on a file you believed you owned
+- A file you believed you owned changed under you: a client note, `git diff` or a failed `Edit` shows it
 - A test suite reports failures that point at production wiring you did not touch
 - You are writing or picking up a hand-off brief that enumerates tree state
 - You are about to run the Docker test suites and another session may be active
@@ -37,15 +37,12 @@ them produces an error that names the real cause.
 ## 1. Disjoint file ownership is necessary, not sufficient
 
 The orientation claim "disjoint file ownership ⇒ parallel runs are safe in one working tree"
-holds only under an unstated precondition: **each session id runs at most once**.
+holds only under an unstated precondition, to be named whenever you state it: **each session id runs
+at most once**. Launching a session twice is the realistic break.
 
-Ownership disjointness does not protect a session from *itself*. A duplicate run of the same
-session id collides on its OWN files. Observed shape: a workstream read its 5 owned files,
-drafted edits, and every `Edit` failed "modified since read" — the re-read showed all 5
-already at the exact target end-state, written by a concurrent run of the same session.
-
-**Qualify the guarantee whenever you state it**: disjoint ownership is safe *assuming each
-session id runs once*. Launching a session twice is the realistic break.
+Ownership disjointness does not protect a session from *itself*. A duplicate run of the same session id collides
+on its OWN files. Observed shape: a workstream read its 5 owned files, drafted edits, and every `Edit` was refused
+(an older client, §3): all 5 were already at the exact target end-state, written by a concurrent run of the same session.
 
 **And disjointness is a guarantee about BYTES, not about meaning.** Measured: the write sets held
 perfectly — no file was written by two sessions, every gate stayed green — while a new check added
@@ -88,12 +85,15 @@ Re-snapshot at every wave boundary by content hash, not by status rows (12g), an
 snapshot rather than the session's first, and classify each hit by owner (the initiative's ownership register; being live does not make a peer the author of a dirty path, [12l](references/shared-index-protocol.md))
 before calling anything a violation. A check that cannot distinguish a violation from a neighbour is not a gate.
 
-## 3. "Modified since read" is a collision alarm, not an annoyance
+## 3. A file that changed under you is a collision alarm, and it rings no error
 
-Treat a stale-read failure on an **owned** file as possible pre-completion:
+Current clients let an `Edit` pass over another writer's fresh change unless your `old_string` is gone (0 of 5,754
+refused as stale from 2.1.356 on, 6 of them over such a change; older ones refused, "modified since read"). A full
+`Write` passes too and wipes that change: the client refuses it only for a file you have not read since the last
+context cut. Expect no error: act on the client's notice that a file changed, and look at the file once more, or
+run `git diff -- <path>`, before you save. Treat a change you did not make in an **owned** file as possible pre-completion:
 
-- **Re-read** the file.
-- **Verify** current state against the spec / source-of-truth.
+- **Re-read** the file and **verify** its state against the spec / source-of-truth.
 - If it already satisfies the target: **VERIFY-don't-reapply.** Re-applying the drafted edit
   overwrites concurrent work and can clobber a cleaner version.
 - Still run the required gate and a fresh final-state grep — the files mutated under you.
@@ -106,12 +106,10 @@ Treat a stale-read failure on an **owned** file as possible pre-completion:
 Section 3 catches a peer editing the file under you. The costlier version is a peer who **already
 fixed it, on a branch you are not on** — and no amount of grepping the working tree can see that.
 
-Measured: a session found a false capability claim in two skills, swept the tree for every phrasing,
-found five sites, and rewrote them all. A peer branch pushed the previous day had already rewritten
-two of those five **and shipped the working tool the claim said was impossible**. The tree-wide sweep
-was correct and still missed it — the fix was one commit away on an unmerged branch, so every
-`grep -r` over the worktree returned the unfixed text. Both branches then owned the same two files,
-guaranteeing a merge conflict, and the duplicate half had to be reverted.
+Measured: a session swept the tree for a false capability claim and rewrote all five sites it found.
+A peer's branch, pushed a day earlier, had redone two of them **and shipped the working tool that the
+claim called impossible**: one commit away, on an unmerged branch that no `grep -r` over the worktree
+sees. With both branches now holding those two files, the repeated half was reverted.
 
 - **Before editing any shared skill, rule, or always-loaded doc, ask whether the fix already exists
   elsewhere:** `git log --all -m -S'<distinctive symbol or phrase>' --oneline`. One call. It surfaces
@@ -134,10 +132,13 @@ makes the run safe usually never assigned that file to anyone.
 will touch.** If contended: redirect to a session-local location (or keep the verdict in the
 session's report) and let the convergence session produce the canonical artifact.
 
-> The standing example was a review skill that wrote its report under one fixed name to the repo
-> root by instruction, which put 14 records at root in a fortnight (12 later deleted). Writing
-> to a per-run `{date}-{slug}` path under `.ai/` fixed that instance. The class is not fixed —
-> check any new skill's default output path.
+> Example: a review skill wrote its report under one fixed name to the repo root (14 records in a
+> fortnight) until it got a per-run `{date}-{slug}` path. Check any new skill's default output path.
+
+**Scripts that a running job uses are shared surfaces as well, so never change one where it lies:** bash
+reads as it goes, so an edit takes effect mid-run (one run misparsed its own summary). Change a copy and
+move it into place between runs, or let the script execute a copy of itself. Poll a lock every 2 seconds: a 90-second
+wait that polled every 10 lost three times in a row to a peer's back-to-back runs, and 2 ended that.
 
 ### 4a. The partition never exempts the completion checklist
 
@@ -153,7 +154,7 @@ CLI's `lint` subcommand detects the duplicate-header/spliced-entry artifacts a m
 in scope, for every session, regardless of the partition — state this explicitly in each brief rather than relying
 on the worker to infer the exception. A scope rule that does not name its own exceptions gets read as exempting the
 obligations too. If the project or the plan bars workers from them, the brief names one writer for each entry, and any
-other worker returns its drafts as not done, naming that writer (`orchestrate`, item 5).
+other worker returns its drafts as not done, naming that writer (`orchestrate`, item 5). A sub-agent's lessons always go that way, to the session that started it (`orchestrate`, item 9).
 
 ## 5. A Docker test stack that pins a name or a port is globally exclusive
 
@@ -177,10 +178,8 @@ independently of the project name. Both have to go for `-p` isolation to actuall
 A suite run while other sessions edit the checkout samples a **torn state that no commit ever
 contained**, and the failure is unreproducible by the time you read it. A starved machine voids a verdict too: [suite verdicts](references/suite-verdicts.md).
 
-Observed shape: 30 failed / 36 errors, all `TypeError: <Class>.__init__() missing
-1 required positional argument` raised from *production* wiring. Nothing was broken — one
-file had gained a required field while its caller had not yet been saved. Minutes later both
-were consistent.
+Observed shape: 30 failed / 36 errors, all a `TypeError` from *production* wiring. Nothing was broken:
+one file had gained a required field and its caller was not saved yet. Minutes later both agreed.
 
 **Protocol:**
 - Snapshot `git diff HEAD --stat` **before and after** any suite run whose result you will report, and hash the
@@ -188,13 +187,15 @@ were consistent.
 - `git status --short` under-reports: uncommitted work in a subsystem you are not reviewing
   is invisible without `git diff HEAD --stat -- <dir>`.
 - **`git diff HEAD --stat` is blind to UNTRACKED files — which is exactly where your own new work
-  sits.** A brand-new test file is untracked until staging, so the prescribed snapshot reports a
-  stable tree while the file under test is being edited, and it reports stable again afterwards.
-  The single-path form has the same hole in a worse shape: `git diff --quiet HEAD -- <path>` exits
-  **0** for an untracked file, so it is silent for two opposite reasons and cannot tell them apart
-  (the same trap as `git status --untracked-files=no`). Pair every snapshot with
+  sits.** A new test file is untracked until staging, so the snapshot reads stable while it is being
+  edited. `git diff --quiet HEAD -- <path>` exits **0** for an untracked file too, silent for two
+  opposite reasons (the same trap as `git status --untracked-files=no`). Pair every snapshot with
   `git status --porcelain --untracked-files=all -- <dir>`, and settle "is this file tracked?" with
   `git ls-files --error-unmatch <path>`.
+- **Locking the run leaves the earlier checkout unprotected.** Two jobs each checked out their own branch in
+  one clone and only then took the lock. A commit id printed ahead of the lock was correct; the test count
+  alone gave away that one suite had run the other tree (338 tests where its branch has 341). Give each live job
+  its own clone, or do every checkout under the lock, print the commit id and confirm the test count matches that branch.
 - Arrange an explicit "no one edits while this runs" hand-off for anything reported as a gate.
   Isolate the writers as §11 says (the project's rule, and a declared disjoint file set each); in one
   shared checkout the hand-off (or sequential dispatch) is the available mechanism.
@@ -297,12 +298,12 @@ Not `"branch x is already merged"`. A prose state claim in a hand-off you author
 defect as trusting one you receive, and it has shipped false: a brief asserted "already
 merged/committed" when it was not, and the delegate acted on it.
 
-Before the hand-off ships, list its commands with `--list-commands`, give each `<placeholder>` a
-stand-in (`--stand-in NAME=VALUE`), run each that neither writes nor bills in the shell the receiver
-will use, and name in `## Status` any not run and why. The listing runs nothing and exits 0; it marks
-an unfilled placeholder `UNRESOLVED`. The first line below lints one hand-off (leave out `<file>` for
-all of them), the second lists its commands. A relative `<file>` resolves against the project root.
-Set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack prerequisites say.
+Before the hand-off ships, list its commands with `--list-commands`, give each `<placeholder>` a stand-in
+(`--stand-in NAME=VALUE`), run each that neither writes nor bills in the shell the receiver will use, and name in
+`## Status` any not run and why; then have a successor prompt longer than a screen read cold, once (`agent-delegate`,
+cross-session mode). The listing runs nothing and exits 0; it marks an unfilled placeholder `UNRESOLVED`. The first
+line below lints one hand-off (leave out `<file>` for all of them), the second lists its commands. A relative `<file>`
+resolves against the project root. Set `KIT_CORE_PLUGIN_ROOT` and `KIT_PROJECT_ROOT` as the pack prerequisites say.
 
 ```sh
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint handoffs <file> --project "${KIT_PROJECT_ROOT}"
@@ -372,7 +373,6 @@ the chain, and everything in §6 (torn-tree verdicts) applies.
   push of that branch, updates `origin/<branch>`, `git ls-remote` does **not**, and after a cascade
   rewrite the stale refs satisfy the OID comparison too. The trunk is that of the pull requests'
   repository: in a fork's clone, read it as `branch-diff-review` step 1 does.
-
 - **Moved base or plan mismatch ⇒ stop and report.** Never rebase unilaterally, never build on a
   stale base. A failing precondition before the first edit is the cheap outcome; a layer built on
   a rewritten base is §6's unreproducible failure with extra steps.
@@ -486,7 +486,7 @@ it with the blob that lands (12a); re-derive anything else at write time (§7, �
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
 > per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date", amend, rebase and reset (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o), merging a moved base into a branch while the checkout is dirty (12p). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md); its last section covers a session whose HEAD moved or whose checkout lags `origin/main`.
+> (12i), file hand-back (12j), create collision (12k), naming a peer, who holds a task and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o), merging a moved base into a branch while the checkout is dirty (12p). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md); its last section covers a session whose HEAD moved or whose checkout lags `origin/main`.
 
 ---
 

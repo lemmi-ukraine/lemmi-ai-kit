@@ -85,6 +85,8 @@ Proceeding with: {direct implementation | lightweight spec + tasks + test plan |
 
 If the user disagrees, accept their override without argument.
 
+Then, before the task's first file (a spec document counts), record the review's start: `review_weight.py start --slug <task slug>` of `post-task-review` (its `references/effort-weights.md`, section 3, has the whole command). With no record every stop runs the full review, the spec's own gates included.
+
 ## Step 1.5 — External Dependency Research (when applicable)
 
 Before writing any spec document, if the task involves integrating **new external services or AI providers**, perform upfront research:
@@ -100,9 +102,16 @@ Before writing any spec document, if the task involves integrating **new externa
 
 Skip this step if the task uses only providers already integrated in the codebase.
 
-## Step 1.6 — Ambiguity Scan (Medium and Large tasks only)
+## Step 1.6 — Ambiguity Scan (Medium and Large tasks; for a Small one the last row only)
 
-Before writing any spec document, scan for blocking ambiguities. Skip this step entirely for Small tasks.
+Before writing any spec document, check the request's premises and scan for blocking ambiguities.
+Skip this step for Small tasks, all but the last row of the table.
+
+Read each sentence of a product request as a claim and check it, in the code or on data, before an
+acceptance scenario rests on it. Put a false one in the Problem Statement with how it was found (read
+in the code, or measured), and put to the requester only what the code leaves open. One request held
+three false premises; two waves of read-only scouts, whose return had a required `premise_problems`
+field (what in their brief did not hold), brought back 36 and 32.
 
 Ask at most **2 clarifying questions** to the user when **any** of these triggers apply:
 
@@ -113,8 +122,9 @@ Ask at most **2 clarifying questions** to the user when **any** of these trigger
 | An existing interface is touched and backward compatibility is unclear | "update endpoint X" — must existing consumers keep working? |
 | A scope or ownership assumption is being made | placing work in feature Y without confirmation |
 | The request names a sample, population or case set, and the work would go beyond it | the request names 11 cases to validate on; the plan adds 5 more |
+| A fix would switch off, delete or reset something the person uses | what do they want to keep? Ask it in one line before any plan of that fix, and meanwhile plan the fixes it has no bearing on, each the least change that serves new cases: of seven fixes fully planned ahead of the question, two were dropped, four shrunk and one built as planned |
 
-Cap: ask the 2 most architecture-impacting questions if more triggers apply.
+Cap: ask the 2 most architecture-impacting questions if more triggers apply, the last row's always among them.
 
 Do NOT ask about: naming, code style, error messages, test structure, or anything resolved by project convention. These are Minor plan-critic findings, not user questions.
 
@@ -144,6 +154,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
    - Files to Create/Modify (from `.ai/templates/design.md`)
    - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; `references/human-docs.md` in the `post-task-review` skill says how to fill it)
    - Risk Assessment (from `.ai/templates/design.md`)
+   - Dependencies and Constraints, with its Prior art and Rollback lines (from `.ai/templates/requirements.md`)
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
 4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
@@ -161,6 +172,8 @@ Create three documents (spec, tasks, test plan); a design document is added only
 ### Large Tasks — Full Spec
 
 Create four documents, with a user approval gate after each. Requirements and design are strictly sequential. **Tasks and the verification plan are authored in parallel** — both derive from the same approved design, and neither is an input to the other until they are reconciled at the end.
+
+**Before a stage of several review rounds, or a build the person waits for, say its plan:** the rounds you expect, the finish time of the next gate and of the whole spec or build, not of the next wave (from a measured run like it, else called a guess), the point where it can stop (required reviews done, scripted checks green, a round turning up Minors alone), what stopping there forgoes, and the costliest optional parts with the time each would free. Repeat the finish time with each status, and offer the stop when you reach it. In two specs the person had to ask how long it would take, and in a third they asked for more speed twice, the second ask following the cut of two parts.
 
 1. **Requirements**: Create `.specs/{task-name}/requirements.md`
    - Use `.ai/templates/requirements.md` as the starting template
@@ -182,24 +195,29 @@ Create four documents, with a user approval gate after each. Requirements and de
    - Derive tasks from the design document
    - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code
    - Identify parallel groups and dependencies
-   - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM.**
-     Task-to-cause mapping is assumed at planning time and rarely re-checked, so a plan can be
-     internally consistent and still leave its largest bucket unaddressed. Measured: a 41% funnel
-     loss decomposed into three causes; the task written as the fix for the biggest one delivered a
-     machine-readable reason on the API's event payload and error body — and **the front end
-     rendered neither**, so it changed nothing user-visible. It was correctly derived from the root
-     cause and still could not move it. A task whose
-     mechanism terminates in another team's repo is **enablement, not a fix**: label it so and name
-     who owns the other half. Run this as an explicit audit, not as trust in the
-     requirements-to-task derivation.
-   - **Any post-review amendment re-opens the completeness dimension.** Plan-critic's "every
-     adopted item → a task" check passed *when it ran*; sections, riders and decisions adopted in
-     prose afterwards silently re-open it with nobody re-running the review. Two shapes seen
-     together: a rider adopted in discussion with **no implementing task**, and a measurement
-     contract promising a detector **no task builds**. After adding any section, rider or decision,
-     immediately tick it against `tasks.md` — a new task, or an explicit "no task because…" — and
-     re-check every instrument the spec promises against a building task. Cheap form: end every
-     spec-amending turn with "does each new noun have a task?"
+   - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM,** as an
+     explicit audit: a plan correctly derived from its root causes can still leave the largest one
+     unaddressed. Measured: the task written for the biggest of three causes of a 41% funnel loss
+     delivered a machine-readable reason on the API's event payload and error body, **the front end
+     rendered neither**, and nothing user-visible changed. A task whose mechanism terminates in
+     another team's repo is **enablement, not a fix**: label it so and name who owns the other half.
+   - **Name in each task who reads what it changes: the route, the answer, the folder of tools.**
+     Stubbing a route breaks the tests that drive it, and a new member of an answer breaks every
+     test that pins the exact member list, so the task lists each such test with what it keeps (moved
+     and marked as waiting for the real route, updated in the same change, or retired). The contract
+     tests show them: grep them for "exactly" and for the member names.
+   - **Before the gate, try out every task that copies a tool folder to a tracked place:** search the
+     code to copy for each path it reads or writes (`open`, `read_text`, path constants), run one copy in
+     a temporary directory and `git check-ignore` its output folders, and list on the task's Files lines
+     what was missing: files, ignore rules, path fixes. Five review rounds of one plan overlooked a README
+     read by the copied selftest, a hard-coded path, output folders left unignored and a script that three
+     more tasks had to extend; only opening the files showed them.
+   - **Any post-review amendment re-opens the completeness dimension:** plan-critic's "every adopted
+     item → a task" check passed *when it ran*, and nobody re-runs it for what prose adopts later.
+     Seen together: a rider with **no implementing task**, and a measurement contract promising a
+     detector **no task builds**. After adding any section, rider or decision, tick it against
+     `tasks.md` at once (a new task, or an explicit "no task because…"), and end every spec-amending
+     turn with "does each new noun, and each instrument the spec promises, have a task?"
    - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
    - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
@@ -212,9 +230,7 @@ Create four documents, with a user approval gate after each. Requirements and de
      A second copy of a Gherkin scenario is a second source of truth that drifts on the first edit,
      and nothing in this pipeline cross-checks the two
    - Every case gets exactly one owning level, and every expected result cites the id it derives
-     from. An uncited expected value is a document defect, not a formatting nit — a model asked to
-     fill an expected-result column produces something plausible, specific, and wrong, and
-     plausibility is exactly what survives review
+     from: an uncited expected value is a document defect, for the reason test-planner's Step 4 gives
    - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — verification pass, within its
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
@@ -230,13 +246,18 @@ changes). Say so explicitly rather than silently omitting it.
 
 ## Stage Approval Protocol
 
-Every STOP gate in the pipeline above expects one of three responses from the user:
+**Ask in the person's words, not the process's.** Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
+
+Every STOP gate in the pipeline above expects one of four responses from the user:
 
 | Response | Action |
 |----------|--------|
 | Explicit approval of the documents shown ("approved", "looks good", "proceed") | Record it in `overview.md` as a dated event naming who approved, give the decisions of this gate the same event, then advance to the next stage; a "proceed" is never the pick of an open `Q-` question, so ask each one in the dialog and record only the explicit pick |
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
-| Silence or ambiguous response | Ask explicitly: "Do you approve this document, or would you like changes?" |
+| Silence or ambiguous response | Ask again, in the words above, whether they approve or want changes |
+| The gate handed over ("decide it without me") | With the Orchestration pack, a panel that is given the code, not only the documents. First gate: plan-critic's run 2 reader with its planted false claim (a fresh reader for a Medium spec too), then 3 judges (product, engineering, adversary) plus an arbiter; each later gate: that reader as the challenger, and one judge. Without Orchestration, that one reader gets the code and you decide on its findings. In one spec the two panels cost 1.7M and 0.9M sub-agent tokens, and even the smaller one caught four Majors missed by the author and both of the drafters. Record an answer as `decided <date>` and an approval as `approved <date>`, both `by the panel on <who>'s delegation` (without Orchestration `by the session on <who>'s delegation`), never as the user's own |
+
+**Read the free text of every dialog answer before going on.** Four such answers in two specs changed the scope or a rule: log each as a revision of the document shown, or, when it changes an approved one, as a `design` or `scope` row ([the three kinds](references/overview-and-changes.md#the-three-kinds)), agreed by that answer. An option left unticked is an open question: ask once more with concrete alternatives, and neither drop nor apply it. Use the dialog from the first stop, no more than three questions per go (a long message of numbered questions was not read as questions), and list the simplest path, with its measured cost, among the options, so nobody must counter with a question to get it.
 
 ### Review Cycle
 
@@ -248,7 +269,7 @@ When the user requests a change:
 
 ### Challenge Protocol
 
-When a requested change is technically questionable — it conflicts with existing project architecture, reverses a decision approved in an earlier stage of this spec, removes the only mitigation for an identified risk, or would add implementation code to the spec — raise the concern before applying anything:
+When a requested change is technically questionable — it conflicts with the project's architecture conventions, reverses a decision approved in an earlier stage of this spec without explanation, removes the only mitigation for an identified risk, or would add implementation code to the spec — raise the concern before applying anything:
 
 1. **State the conflict clearly**: name the specific constraint it violates (e.g., one of the project's architecture conventions, the earlier approved decision, the risk entry in the spec).
 2. **Propose an alternative** if one exists.
@@ -257,13 +278,6 @@ When a requested change is technically questionable — it conflicts with existi
    - If they provide justification: accept the change, apply it, re-present.
    - If they simply insist without new information: apply the change, add a D row to the overview whose Approval reads `user override <date>`, re-present.
 5. **Never challenge the same point twice.** Once the user has responded, the discussion is closed.
-
-### What the AI challenges
-
-- Changes that contradict the project's architecture conventions
-- Changes that reverse an earlier stage's approved decision without explanation
-- Changes that remove the only mitigation for a risk already identified in the spec
-- Changes that add implementation code to spec documents
 
 ### What the AI does NOT challenge
 
@@ -279,17 +293,14 @@ When a requested change is technically questionable — it conflicts with existi
   tactic prose as implementation hints, resolve any divergence in the scenario's favor, and record
   the interpretation in the overview's Changes after approval at execution time.
 - **A parenthetical "reuse X's exact type" loses to the spec's own NAMED PRECEDENT.** When a spec
-  gives both an implementation detail to copy *and* a named precedent function for the same
-  behavior, verify the parenthetical actually produces the required outcome before trusting it —
-  the named precedent is likelier to have been chosen because it is the one that works. Measured:
-  a spec said the new endpoint's ownership check should "mirror `bulk_update_orders`'s existing
-  check; reuse its exact exception type" (a bare `PermissionError`), while its own Security NFR
-  anchored the endpoint to "same pattern as `GET /orders/{id}`". `PermissionError` is a
-  builtin with **no entry in `handle_order_request`'s exception→HTTP map**, so raising it would
-  have fallen through as an unhandled 500 instead of the required 403 — and the named precedent
-  (`OrderService.get_order_detail`) raises `OrderAccessDeniedError`, which IS wired to 403.
-  Grep the decorator/middleware exception map before copying an exception type, and record the
-  resolution as a `CH-` row in the overview with **both** readings, not only the one taken.
+  gives both a detail to copy *and* a named precedent for the same behavior, verify that the detail
+  produces the required outcome before trusting it: the precedent is likelier to be the one that
+  works. Measured: a spec told the new endpoint's ownership check to reuse a neighbour's "exact
+  exception type" (a bare `PermissionError`), while its Security NFR named `GET /orders/{id}` as the
+  pattern. The builtin has **no entry in the exception→HTTP map**, so it would have surfaced as an
+  unhandled 500 instead of the required 403, to which the precedent's `OrderAccessDeniedError` IS
+  wired. Grep that map (a decorator or middleware holds it) before copying an exception type, and
+  record the resolution as a `CH-` row in the overview with **both** readings, not only the one taken.
 - **Resuming mid-pipeline: every "Done" status line in `tasks.md` is a prior session's CLAIM, and
   one entry can mix true and fabricated claims** — so neither blanket-trust nor blanket-redo is
   right. Before building on a load-bearing "Done", grep for each claim's concrete artifact (test
@@ -357,20 +368,19 @@ after the workflow ends, and that run is the one that counts for any step a gate
 
 ### Context Handoff Rules
 
-- The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases
-- Never depend on the AI remembering details from a previous phase's conversation
-- After each phase, update tasks.md with task completion status and discoveries, and the overview's Changes after approval with any change
+- The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases, never the conversation: after each phase, tasks.md gets the completion status and discoveries, and the overview's Changes after approval any change
 - If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`, never an agreement)
 
 ## During Implementation
 
 When implementing from a spec (phased or non-phased):
 
+- No record of the review's start yet (Present Classification, above)? Make it before the first code edit: one made later can print `light` over code committed before it
 - Work through tasks in dependency order, and run the nearest tests after each step; the whole area waits for the end (which tests, `references/tests-by-area.md` in the `post-task-review` skill, "2. When")
 - Mark each task as complete in the tasks document when done; a task that carries a row of the spec's Documentation Impact table updates that doc as built, not as designed (`references/human-docs.md` in the `post-task-review` skill)
 - If implementation reveals that the spec needs changes, sort each change into one of three kinds and log it in the overview's Changes after approval ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): a detail is only logged, a design change edits the approved text under a marker and waits for the reviewer's agreement (in a class of decisions the reviewer delegated it goes on, its Agreed cell `delegated (<ruling, date>)`), a scope change stops the work. A change that touches an AC-, UC- or NFR- id, a Files NOT to modify entry or the text of an approved document is never a detail. Before you log a detail, search the approved documents for what the change alters (same reference). A spec that passed a gate before it had an overview keeps logging in its tasks.md Deviations Log
 - If scope grows beyond the original spec, stop and discuss with the user
-- Optional and untried: a task may run in two execution lanes, development and tests, joined by a red-then-green gate; see [references/execution-lanes.md](references/execution-lanes.md)
+- Optional: a task may run in two execution lanes, development and tests, joined by a red-then-green gate, also over a stack of layers; see [references/execution-lanes.md](references/execution-lanes.md)
 
 ## Closing a Spec — self-review, then retire
 
@@ -408,36 +418,26 @@ will land across more than one PR names its layer there rather than discovering 
 - **State location:** `.specs/{task-name}/`
 - **State files:** `overview.md`, `requirements.md`, `design.md`, `tasks.md`, `spec.md`, `test-cases.md`, `test-plan.md`
 - **State transitions:** draft → reviewed (plan-critic) → approved (user) → implementing → completed
-- **Cleanup:** owned by `initiative-cleanup`, not by this skill. Note its rules are the **inverse** of
-  the intuitive ones this line used to state: a spec whose work **shipped** is *deleted* when the project records `Shipped specs: delete` or no choice at all (the code and
-  its tests are the truth; relocate anything durable to the code-adjacent home and leave a changelog
-  pointer, or it becomes a second source that drifts) and **not** deleted under any other recorded choice, while a spec that was **parked or abandoned**
-  is *kept*, because it carries the decision **not** to build — which is what stops the next
-  initiative re-deriving it. Both dispositions are gated on § Closing a Spec's two checks; § Spec Storage Convention names the choices.
+- **Cleanup:** owned by `initiative-cleanup`, not by this skill, and gated on § Closing a Spec's two
+  checks; the last bullet of § Spec Storage Convention says what is deleted, what is kept, and why
 
 ## Spec Storage Convention
 
 - All specs live in `.specs/{task-name}/` at the project root
 - `{task-name}` is the task's slug, as the Task documents section of AGENTS.md defines it (e.g., `voice-recording-upload`)
 - **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". `references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice" has the table of what each label means and the warning about `delete`.
-- **Track the spec — but commit it WITH the implementing code, never ahead of it.** Writing under
-  `.specs/` does not track it: the directory is not gitignored, but a new file there stays untracked
-  until `git add`, and an untracked spec is a single copy with no history. So it must reach a commit.
-  **The timing is the part that is not negotiable:** a `.specs/` commit lands together with, or
-  after, the code it specifies. A spec committed ahead of its implementation publishes a plan as
-  though it were a decision that shipped, and the next session reads it as the state of the tree.
-  Verify at the point the code commit is prepared:
-  `git ls-files --error-unmatch .specs/{task-name}/spec.md` → exit 0.
+- **Track the spec — but commit it WITH the implementing code, never ahead of it.** `.specs/` is not
+  gitignored, yet a new file there stays untracked until `git add`, and an untracked spec is a single
+  copy with no history, so it must reach a commit. **The timing is the part that is not negotiable:**
+  together with, or after, the code it specifies. Committed ahead, a spec publishes a plan as though
+  it were a decision that shipped, and the next session reads it as the state of the tree. Verify
+  when the code commit is prepared: `git ls-files --error-unmatch .specs/{task-name}/spec.md` → exit 0.
   > **A project may override this and keep `.specs/` untracked entirely** (`.gitignore`, or
   > `.git/info/exclude` for a local-only ruling). Check the project's own rules before planning a
   > spec commit — where such a ruling exists it wins, and this bullet is the thing to stop
   > following. Say which you are under.
 - **A multi-service spec is the exception to that timing.** It lives once, in the workspace's tracked location, never in a service repository, and is committed once, when all its documents are approved and the user asks for it, before development starts. [references/multi-service.md](references/multi-service.md) has the rule and its reason, and says when to stop because git does not track that location
-- **Disposition at the end is `initiative-cleanup`'s call, and it inverts the intuition:** a spec
-  whose work SHIPPED gets deleted under the `delete` choice or when none is recorded (relocate anything durable to the code-adjacent home, leave a
-  changelog pointer), and is not deleted under any other recorded choice; a spec that was ABANDONED or parked is KEPT, with its revival trigger. See
-  § Closing a Spec. Never delete a spec whose work was not implemented, and never delete one without
-  first repointing every inbound reference
+- **Disposition at the end is `initiative-cleanup`'s call, and it inverts the intuition:** a spec whose work SHIPPED gets deleted under the `delete` choice or when none is recorded (the code and its tests are the truth; relocate anything durable to the code-adjacent home and leave a changelog pointer, or it becomes a second source that drifts), and is not deleted under any other recorded choice; a spec that was ABANDONED or parked is KEPT, with its revival trigger, because it carries the decision **not** to build, which stops the next initiative re-deriving it. See § Closing a Spec. Never delete a spec whose work was not implemented, and never delete one without first repointing every inbound reference
 
 ## Spec Quality Checklist
 

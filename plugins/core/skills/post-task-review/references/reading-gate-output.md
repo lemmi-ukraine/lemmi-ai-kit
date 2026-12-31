@@ -87,6 +87,17 @@ A stopped run can hold a verdict too. Before you call one unfinished, read the `
 its progress lines and name those tests: a run stopped at 69% had shown three failures at 21%, and
 three reviews followed before anyone read them.
 
+**A check in a second clone can judge the wrong commit.** Measured: the commits to check sat on the
+working clone's detached HEAD, so `git fetch <remote>` in the checking clone brought nothing (it
+fetches branches), and `git switch --detach <commit>` failed unseen, its output lost to `/dev/null`.
+Two later scripts built, linted and tested the previous head and exited 0. Only the log showed it: 143
+tests where 151 were due, a format step with no file, and the script's line saying the commit
+to check "is an ancestor: NO".
+
+> A check in another clone stops unless `git rev-parse HEAD` prints the commit it was asked for.
+> Fetch a detached tip by name first (`git fetch <remote> HEAD`), and compare the run's test count
+> and context lines with what that commit should give before you quote the exit code.
+
 ## 4. An `||`-chained redirect can skip its fallback and produce a false data-loss alarm
 
 ```bash
@@ -184,6 +195,7 @@ Measured instances. Every row below produced a confident wrong answer that drove
 |---|---|---|
 | `grep -E 'a\|b'` | alternation | `\|` inside `-E` is a **literal pipe**; `-E` wants a bare `\|`. Four "0 files untracked" results in one sweep were silent zeros |
 | `git grep 'def name\b'`, plain or with `-E` | word-boundary match | whether `\b` is read depends on the build: a plain one once reported **29 real tests ABSENT**, and Apple Git 2.54 finds 0 files with `-E` where the plain form finds 44. Use `-P`, or `-w -F 'def name'`, and fire it at a name you know is there first |
+| `grep -E '^ +[×✓] <test name>'` in Git Bash, `git grep -E` too | finds a test's pass or fail line | with `LANG` and `LC_ALL` unset a bracket matches one byte, and `×` has two, `✓` three, so a bracket with fixed text on both sides finds nothing: a guard that had failed under its mutant read as one that had not. Match the whole character (`grep -F -e '×' -e '✓'`, or an alternation), never in a bracket; `LC_ALL=C.UTF-8` mends `grep` and not `git grep -E` (measured on git 2.55). Arrows and dashes behave the same |
 | `git grep <pat> HEAD` | searches your fix | searches the **commit**, so your just-applied worktree fix reads as still-broken |
 | `git grep <pat>` (no rev) | searches the committed tree | searches the **worktree**, so a "has it landed?" gate passes on a peer's uncommitted edit |
 | `git grep -n "<symbol>"` or `git diff --name-only --no-renames HEAD` as the sweep of a task's files | every reader, every changed file | **tracked** files only: a file the task created and has not added is invisible to both, so the sweep is silent about the files you wrote. `git grep -n --untracked` adds them and still skips ignored files; `git ls-files --others --exclude-standard` lists them. Git refuses `--untracked` with a revision, so a ref-based "did it land?" grep stays as it is. Every sweep for readers of a symbol, a claim or an old name counts untracked files (the Untracked-dependency check reads the tracked tree on purpose). Say which form ran next to the count |
@@ -197,6 +209,7 @@ Measured instances. Every row below produced a confident wrong answer that drove
 | a pattern for a line's start (`^[\|] [0-9]`) over `git diff` output, or a check that reads a hunk header's line number | the changed lines that start so; the place of the insertion | every content line of a diff opens with `+`, `-` or a space, so the pattern never matches: it printed 0 on a diff that changed a table row, where `^[-+][\|] [0-9]` printed 2. A hunk header under the default three lines of context starts three lines above the insertion, so such a check passes `-U0`. Fire both at a planted change before you trust a zero |
 | the added and removed counts of two diff tools | one pair of numbers | each tool aligns lines its own way, so the counts can differ while the net (added minus removed) is the same: the lines `a b a` changed to `b c a` count +1 -1 in git and +2 -2 in Python's difflib. Re-check with the same tool or by the net; writing the command beside the count is the rule in [claim-boundaries.md](claim-boundaries.md) |
 | `git diff --stat` (paths) | full paths | long paths are **abbreviated** with `...`, so grepping its output for a directory reports "only READMEs changed" for exactly the deep files you were looking for |
+| `git branch --format='%(refname:short)'` before and after the work, to show that no branch was added | the branches | in a clone on a detached HEAD it also lists `(HEAD detached at <id>)`, so the two lists can differ with no branch added. `git for-each-ref --format='%(refname:short)' refs/heads` lists branches only |
 | `git log -- <path> --invert-grep --grep=X` | excludes X | flags after `--` are **pathspecs**, so it counts instead of excluding |
 | `git log --since=@<T> --stat <branch>`, or `git log -1 --before=@<T> <branch>` (`<T>` in epoch seconds) | what the branch gained since T; the commit it held at T | the first prints no files for a merge and drops side commits older than T: it listed 0 files where the diff of the two tips listed 113. The second walks every ancestor by date, and named a side branch's commit that was not on the branch then. Take the commit at T with `git log -1 --first-parent --before=@<T> <branch>`, and what the branch gained with `git diff --stat=200 <that commit> <later commit>` (without a width `--stat` shortens long paths). Test both with a side branch committed before T and merged after it. Commit dates are not landing dates: after a fast-forward or a rebase the form names a commit the branch did not hold at T, so read the branch's reflog (`git reflog show <branch>`) or the host's merge record |
 | `gh pr list --json number --jq length` | the number of open pull requests | it stops at **30** and says nothing: it read 30 while 41 were open. Pass a bound above any likely count (`--limit 1000`) wherever you count or list them, and print the lowest and highest number beside the count |
@@ -217,6 +230,24 @@ Measured instances. Every row below produced a confident wrong answer that drove
 The general rule underneath all of them: **run the command against a case whose answer you already
 know before you trust it on a case whose answer you don't.** Every row here would have been caught
 by a single known-positive/known-negative pair.
+
+---
+
+## 8. A red gate says nothing about your change until you know what the base shows
+
+**Measured.** A suite read `5 failed, 298 passed` on two layers of a change. Run by
+themselves on the unmodified base, those five failed too, for one reason: each launches the app as a
+subprocess, which on that host did not answer its health check
+inside 90 seconds. The base also failed the same 7
+script tests as every layer, printed the same 5 type warnings, and its documentation gates held
+findings of their own. So "the suite is green" and "the gate is clean" could not be met literally.
+
+> Before you write either, run the named failing tests, or the gate, on the unmodified base (for a
+> layer of a stack, its own tip before the change). Run them alone: the five took 8 minutes, the
+> whole suite about 14, so do not rerun a suite to learn this. Note each failure's id. To compare
+> two tips, match those ids, or the finding texts once you strip line numbers, ages and commit ids;
+> report `pre-existing: N, new: M`. The criterion a change can meet is: no finding that its base did not
+> show.
 
 ---
 

@@ -149,7 +149,12 @@ git checkout {target-branch}
 If the branch doesn't exist locally:
 1. Check if it exists on remote: `git branch -r | grep {target-branch}`
 2. If remote exists: `git checkout -b {target-branch} origin/{target-branch}`
-3. If not found anywhere: ask user if they want to create a new branch
+3. If not found anywhere: ask user if they want to create a new branch. Cut it with
+   `git switch -c {target-branch} --no-track origin/{base}` and push it by name
+   (`git push -u origin {target-branch}`). Without `--no-track` the new branch tracks the base, and
+   a bare `git push` is then refused when `push.default` is unset (git's `simple`) or goes to the
+   base when it is `upstream`. Run `git config --show-origin push.default` before you write what a
+   bare push would do: one such claim, made without it, was wrong and stood in three records
 
 If checkout fails due to remaining uncommitted changes, report the error and suggest
 either committing or force-stashing.

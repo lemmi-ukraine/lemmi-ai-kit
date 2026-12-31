@@ -2,9 +2,9 @@
 
 Read this before you message a sub-agent that a scripted run is driving, hand a stage of such a run
 to another session, let a worker wait on a background run, launch helpers from inside a sub-agent,
-set a run's width, read its result, stop or resume a run, write a loop in which one stage fixes and
-another verifies, or trust a run's final summary. A workflow here is the harness feature that runs
-scripted sub-agents and keeps a journal of what each stage returned.
+set a run's width, wait for its end, read its result, stop or resume a run, write a loop in which one
+stage fixes and another verifies, or trust a run's final summary. A workflow here is the harness
+feature that runs scripted sub-agents and keeps a journal of what each stage returned.
 
 - **Never message a running workflow agent.** A message to a sub-agent that a workflow was still
   running started a second live copy of it, so two writers worked at once (observed once). To change
@@ -40,6 +40,14 @@ scripted sub-agents and keeps a journal of what each stage returned.
   and each agent's own return is in the run's `journal.jsonl`: read the journal when the file is
   empty or has no `result`. Write a small digest script before the first read that prints one line
   per item of the result (for a review, agent, verdict and fix) and not the payload.
+- **Only the completion notice says that a run is over, never a count of `result` rows.** The journal
+  has no row for the end (724 journals on one machine held `launched`, `started`, `result` and
+  `failed` rows and no other), an agent can leave no closing row (of about 4,000 agents in one
+  machine's journals 88 left a `failed` row and about 950 nothing after `started`), and a later stage
+  may depend on a condition, so how many results will come is not known ahead: a loop that waited for
+  two ended while a later agent still worked, and two more waits ran into their time limit (observed once).
+  Do other work until the notice comes; a wait that must be a command watches the task's output file,
+  with a ceiling. For an early result read the journal once, one line per row, with no loop around it.
 - **Check the journal for a stage with no result.** A verifier stage that returned no commit id
   was skipped without an error, so nothing flagged it (observed once). A restart of the Claude
   Code process ends a background run even when the session goes on, and the journal then keeps
@@ -58,6 +66,14 @@ scripted sub-agents and keeps a journal of what each stage returned.
   results by a stable key (an id, never the order they finished in), so a resume builds the same
   prompt and the cached call still matches. Replace each finished call that wrote files with a stub
   that points at its saved record before you resume, so a resume can never re-apply an edit.
+  Behind a `pipeline()` or a limiter a later stage is called when an earlier agent ends, so the
+  order of the calls differs from run to run: a stopped review got 6 of its 18 saved results back,
+  the scouts called in a fixed order, and eight finished deep reviews ran again (observed once). In a
+  fan-out that could run past a usage window, fix each agent's label at launch and carry the run on
+  by label instead: find in the journal the labels with no `result` (a `started` row carries the
+  label and the agent id, a `result` row the id), and launch a script that runs only those, each with
+  its brief unchanged, from its file or else from the agent's transcript (look in one of its first
+  two user rows for `The computed task text follows:`; below it each line is indented two spaces).
 - **Never stop a running workflow to change its pace.** A stop ends every agent in flight (observed
   once in a consumer project: six agents ended within 0.07 s of each other with no result, about an
   hour of agent time), and the bullet above says what a resume then repeats. Choose the pool, the

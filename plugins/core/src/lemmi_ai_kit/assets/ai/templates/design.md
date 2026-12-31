@@ -30,7 +30,7 @@
 
 | File Path | Reason to Preserve |
 |-----------|-------------------|
-| `backend/app/...` | {Why this file must not change} |
+| `backend/app/...` | {The part that must not change, and why; a whole file only if no part of it may be edited} |
 
 ## Documentation Impact
 

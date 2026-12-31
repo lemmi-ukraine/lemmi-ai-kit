@@ -27,8 +27,8 @@ and `claim_state` is `unclaimed` (late-discovered or genuinely uncertain sources
 one Sources table means a consumer's whole-row CAS `Edit` always matches the same column shape.
 
 A consumer claims such a row via `Edit`-as-compare-and-swap: change `claim_state` `unclaimed` →
-`in-progress:<owner>` and stamp `owner` in the **same** edit. If the `Edit` fails ("modified since
-read"), another owner won it — move on. Append late-discovered sources as **new rows in ## Sources**
+`in-progress:<owner>` and stamp `owner` in the **same** edit. If the `Edit` fails (the old row is
+no longer found), another owner won it — move on. Append late-discovered sources as **new rows in ## Sources**
 with empty `owner` and `claim_state: unclaimed`.
 
 ## Change log (append-only, dated)

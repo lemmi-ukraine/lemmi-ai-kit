@@ -1,28 +1,72 @@
 # Limit recovery and wave sizing
 
 Read this before you start or resume a wave of sub-agents or a heavy local lane (a test suite, a
-type check), and when a usage limit stops one.
+type check), and when a usage limit stops one. Before a first start leave "After a stop or a stall"
+and "A background session" for their event; in two more sections, "Sleep, reboots and power loss" and
+"When a limit stops the wave", you then need only the bullets on what the window had held, a headless
+session, an operator who goes away, a script's null result, sleep and OS temp.
 
 It adds to the usage preflight of [`SKILL.md` § 1b](../SKILL.md) and to "Resuming a worker" in the
 [`agent-delegate` skill](../../agent-delegate/SKILL.md), and repeats neither. Each number below is a
 starting value, uncalibrated, unless its sentence says it was observed: replace it with your own
 measurement. None is a cap the kit sets; a project that states its own cap (§ 1b) uses that one.
 
+## Set a wake-up with the first wave
+
+- **As you launch the first wave, day or night, schedule a one-shot wake-up five hours past the
+  first call this session made after the most recent reset; note its time and purpose in your
+  checkpoint and in the plan the operator sees.** A stopped session can set nothing any more, and
+  without a wake-up the run waits until someone types: with one set, work resumed 5 and 10 minutes past
+  the reset; without one, only after 28 and 100 minutes; and in one session 4 of the operator's 9
+  turns only restarted a stopped run (observed). Where another session's call opened the window
+  earlier, this wake-up comes late. A time from the operator, or a printed reset time plus some slack,
+  takes precedence. In Claude Code it is a `CronCreate` job with `recurring: false`: it wakes this session only,
+  it is lost when the session exits, and one set on :00 or :30 can fire up to 90 seconds early, so add
+  a few minutes. Arm none on an account with no usage window.
+- **A wake-up set on an estimate reads the state first and starts no work before it has found a
+  printed reset time that is past** (the exception to "never from an estimate" in "After a stop, a
+  scheduled continuation" below). When a wake-up finds agents that a limit stopped, go on from the
+  reset time their messages print, as "When a limit stops the wave" says, so write into the text of
+  each, when you arm it, that it may do this and what stays forbidden (push, merge, spending). Each
+  wake-up serves one stop: arm its successor once it has fired, or after a resume, and only while some
+  agent is still running or awaiting a reset; delete it once none is, or at the close. Say in the
+  status line when it fires and that nothing else restarts the session without a message.
+
 ## Size the wave in tokens
 
 - **Size a wave in tokens, not agents, and state its cost shape before any wave.** The cost shape
   is the start cost times the number of agents, plus the work each one does, set against what is
   left of the window. A fresh sub-agent costs about 54K tokens of fixed context before it does
-  anything (observed, 2026-11-04), and three fresh read-only sub-agents cost 363K to 479K tokens
-  each over 30 to 37 minutes (observed, 2026-11-04). A spawned session's start cost is measured in
+  anything (observed, 2026-11-04), and in another project about 100K (observed, 2026-12-16), so
+  batch small items into one agent: four agents read 44 short texts for 103K to 137K each, where one
+  agent a text would have cost several million. What each kind of worker has cost stands in
+  [fan-out-budget.md](fan-out-budget.md), section 3. A spawned session's start cost is measured in
   [dispatch-economics § 4](../../initiative-planner/references/dispatch-economics.md).
+- **Give each reader and refuter a number of tool calls that fits its input, and size the wave by
+  calls times context.** Every call reads the agent's whole context again from the cache; those reads
+  are most of what an agent uses, and the token figure a run prints hides them. Two waves of one
+  review, counted from the agents' own transcripts (observed once, 2026-12-12): 37 agents at high
+  effort with no limit on calls made 80 to 350 each and read 764M cached tokens, and the usage limit
+  stopped 21 of them after about 25 minutes; 43 at medium effort with 20, 35 or 50 calls by the size
+  of their input and an instruction to read several ranges in each Bash call, in big pieces, read 143M,
+  all finished, and they found no less. The printed figures were 8.0M and 6.5M. In a long run, sum the cache reads from
+  the transcripts ([where they lie](../../agent-delegate/references/hand-back-and-stamps.md); count
+  each `message.id` once) to see the limit coming.
 - **Until you have measured your own, spend no more than about 4 M sub-agent tokens per 5-hour
   window per account (starting value, uncalibrated).** Every session on the account draws on the
-  same window.
+  same window, headless ones too, and a Workflow's agents draw on the account of the session that
+  launched it. So count sessions as well as agents, and set a large workflow against the week's limit
+  too. Run first the session or check whose result unblocks an outward step, and chain the long job
+  after it, never beside it: three headless Opus sessions with sub-agents of their own spent a window
+  in 57 minutes, and finished after the reset with the long one chained behind; a document workflow of
+  2.9M tokens started beside a pre-push check cost that check all four verifiers as well as the
+  synthesis; the weekly limit then stopped its resume (each observed once).
 - **Reserve the verification budget first, then run builders no wider than the cap you derived
   ([`initiative-planner` step 4](../../initiative-planner/SKILL.md)) and verifiers in sub-waves.**
   Builders that start first spend the window the verifiers needed, and work that nobody verified
-  cannot ship.
+  cannot ship. Final checks that a script can run (builds, browser scripts, screenshots) need no
+  agent: one build stayed inside its window only because its coordinator ran them itself (observed
+  once). Send their output to a log file, so that they do not fill your context instead.
 - **Before a wave, read the share of the usage window and its reset time from the newest headless
   run's record (the `rate_limit_event` line of a `--output-format stream-json --verbose` run, where
   `utilization` and `resetsAt` are optional), or ask the operator for what `/usage` prints, and write
@@ -32,7 +76,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   the critical path does not use. Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to
   2026-12-03 (the 2026-12-03 retrospective), and that run's own 39-agent wave, started at once, lost
   23 of them. Read it before a run that must not be repeated too, and hold that run until the reset
-  when the window is nearly spent.
+  when the window is nearly spent. Ahead of every Workflow with three agents or more, print what the
+  pilot cost and how full the window is, or "unknown": a session that had such a rule loaded still
+  started six Opus readers at once, without a pilot, and none returned (observed once). A mode in which token
+  cost is no constraint does not lift the account's window.
 - **Shape a research wave so that one limit stop does not discard all of it: cap each agent's
   scope, make each result usable alone, and run the synthesizer last, as a later run.** Keep the
   results in the journal, so that a resume replays them from cache
@@ -52,8 +99,7 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   14 or 15 Opus agents over 112 items stopped on the 5-hour limit at 1.37M to 1.99M tokens, most
   agents before saving a result; the same challenge pass over 99 items then finished with 3
   agents, each reading one compact card file of about 70,000 characters, for 0.67M tokens and no
-  stop. Analysts allowed to write their own probes spent about 34K to 60K tokens an entry and two
-  returned nothing, while a budgeted brief with a precomputed branch index finished 72 entries and
+  stop. A budgeted brief with a precomputed branch index finished 72 entries and
   64 hypothesis rows for 2,866,860 tokens with no stop (all observed in the kit's own runs). When
   one model's bucket stops, do not assume a second model's is free: once, a Sonnet run and an Opus
   run stopped together with the same printed reset time.
@@ -122,11 +168,13 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   cost.
 - **Trust the probe over a printed reset time, but read its answer as "this model accepts a small
   call now", not as room for a wave.** A limit printed a reset time that the bucket had already
-  passed, and the one-word probe answered within minutes (observed once). In another run, one-word
-  probes answered on every model tried about a minute after each of two stops, and the wave resumed unchanged
-  ran about 30 minutes and stopped again (observed once, 2026-11-29; why a probe passes right after
-  a stop was not established). Right after a stop, resume only work that checkpoints, narrow the
-  wave or move it to a model that was not stopped, and plan for a second stop.
+  passed, and the one-word probe answered within minutes (observed once); in another run a probe sent
+  on the operator's word was accepted after each of four stops, two to three hours before the printed
+  reset. In a third, one-word probes answered on every model tried about a minute after each of two
+  stops, and the wave resumed unchanged ran about 30 minutes and stopped again (observed once,
+  2026-11-29; why a probe passes right after a stop was not established). Right after a stop, resume
+  only work that checkpoints, narrow the wave or move it to a model that was not stopped, and plan for
+  a second stop.
 - **Size a wave against what each bucket has spent since its last reset, not against a probe.** On
   three days probes answered on every model and a wave then lost its last agents to a limit: start
   the agents whose results gate the next step first, put review lenses on the bucket with the most
@@ -140,13 +188,22 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 ## When a limit stops the wave
 
-- **Read each failure's own message, not only the first.** A second and longer limit can follow the
-  first within minutes, so a resume timed from the first can stop again: probe as the section above
-  says before you resume (observed in two hand-off notes of a consumer project and in one of the
-  kit's own runs, 2026-11-16 to 2026-11-30).
+- **Read each failure's own message, not only the first.** A Workflow gives it in its completion
+  notice, while the result shows only `null`. A second and longer limit can follow the first within
+  minutes, so a resume timed from the first can stop again: probe as the section above says before
+  you resume (observed in two hand-off notes of a consumer project and in one of the kit's own runs,
+  2026-11-16 to 2026-11-30).
 - **Write the checkpoint's next wake condition before you wait.** A session stopped during the wait
   leaves its successor the one fact it needs, what it was waiting for
   ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3).
+- **At a stop, write down what the window had held:** the sum of the sub-agent tokens that each run
+  printed (keep it running in your checkpoint), the time since the window's first call and the models,
+  in the file where the next orchestrator will look. With no usage reading this sum is your
+  measurement, and it takes the place of the starting value above. It is a floor for the account's
+  ceiling, because it holds neither your own tokens nor another session's: plan below it by the share
+  the other live sessions need. In one project such sums were about 2M to 3M (four or five builders),
+  3.2M with a second session at work, and 10.4M after about 3.5 hours (observed), so one reading does
+  not settle it. It hides the cache reads too: write their sum beside it when you have counted them.
 - **On a printed reset time, first look whether the host waits for you.** An open terminal session of Claude
   Code 2.1.234 or later, signed in with a claude.ai subscription, prints `Continuing automatically at <time>`
   and goes on by itself, three times at most until somebody types a prompt, and it still stops at a permission
@@ -160,20 +217,32 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   has no printed reset time yet: arm for it the wake-up on an estimate that the next bullet allows, which past
   the reset you expect looks at the state first. A sub-agent is not restarted by a notice, so it stays in its
   turn instead ([runtime hazards](../../agent-delegate/references/runtime-hazards.md)).
-- **A scheduled continuation is set from the printed reset time plus a margin, never from an
-  estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
-  did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
-  moved (2026-12-03 retrospective). A wake-up that only looks at the state and starts no work may
-  stand on an estimate ([Waiting on background work](#waiting-on-background-work)).
-  It wakes the session that set it and no other: a job that lives in the session (Claude Code's
-  CronCreate) is gone when that session ends, so never count one as the continuation of work that
-  may outlive the session. Near the context limit, only the checkpoint and the hand-off note carry
-  the work on: keep them complete enough for a new session to go on from them alone, and tell the
-  operator that somebody has to open it.
+- **After a stop, a scheduled continuation is set from the printed reset time plus a margin, never
+  from an estimate, and one job stands per stop.** It replaces the
+  [wake-up set with the first wave](#set-a-wake-up-with-the-first-wave), the one job whose time is
+  reckoned, because no reset is printed before a stop: that wake-up only looks at the state and starts
+  no work until it finds a printed reset time that is past. Two scheduled runs started inside the
+  limit window and did nothing, and two sessions created, deleted and recreated their resume jobs as
+  the reset time moved (2026-12-03 retrospective). It wakes the session that set it and no other: a
+  job that lives in the session (Claude Code's CronCreate) is gone when that session ends, so never
+  count one as the continuation of work that may outlive the session. Near the context limit, only
+  the checkpoint and the hand-off note carry the work on: keep them complete enough for a new session
+  to go on from them alone, and tell the operator that somebody has to open it.
+- **A headless `claude -p` session that the limit stops looks like a crash: the launch exits 1, and
+  only the notice "You've hit your 5-hour limit" (it names the reset time) tells you.** Write each
+  session's id into your checkpoint at launch (`claude --session-id <uuid>` sets it;
+  `launch_session.py` passes it on from `--cli "claude --session-id <uuid>"`). After the reset,
+  `claude -p --resume <session id> "<prompt>"` goes on in the same session, with its context and with
+  its cut-off Workflow runs in the cache (`resumeFromRunId` works in no other session). The prompt
+  names the checkpoint to re-check, what is left, the runs to resume by id and the figure for this
+  window. Three sessions stopped by one limit all went on so, one of them twice. Overnight, put them
+  under a wrapper you write, which sleeps until the reset time printed and then resumes each with a
+  standing prompt (both observed, 2026-12-16).
 - **When the operator says they will be away, offer, unasked, one one-shot continuation per
   expected reset while they are gone,** each from a printed reset time plus a margin, and write each
-  into the checkpoint with what it will do. Eight such continuations were set in four sessions and
-  none fired before its reset, but each was set only because the operator asked.
+  into the checkpoint with what it will do; the wake-up that already stands is one of them. Eight
+  such continuations were set in four sessions and none fired before its reset, but each was set only
+  because the operator asked.
 - **A job set for just after a reset can restart your peers too.** Message only the sessions of this
   initiative whose last record is the usage-limit message and that have not gone on by themselves a few
   minutes after the reset, and leave every other stopped session to the operator. Keep the machine
@@ -201,19 +270,27 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   new session, give that paste line and the unfinished steps, and nothing else. Several replies in a
   row once told the operator to reopen a session of about 393,000 tokens, for one lost check,
   although its note had named a new session.
-- **In a Workflow script, an agent's null result is a refusal until shown otherwise.** Guard every
-  later stage that reads it (two refused verifiers once crashed a run's overlap and completeness
-  stages and cost its whole tail), send each null item again on a second model whose bucket a
-  one-word probe shows open, and log each refusal with its model.
+- **In a Workflow script, an agent's null result is a refusal until shown otherwise, and no proof
+  that it changed nothing.** Guard every later stage that reads it (two refused verifiers once
+  crashed a run's overlap and completeness stages and cost its whole tail), send each null item again
+  on a second model whose bucket a one-word probe shows open, and log each refusal with its model.
+  Before you record what a failed agent did, or send its item again, read its notes and list the
+  changes in its write scope (found by file times, `git status` and a diff from its starting copy), and
+  give the next stage those files for review: a fix agent stopped by an access error had written three
+  of its four fixes, but its notes showed nothing done, the coordinator recorded that nothing was
+  applied, and the next stage found them about an hour later, reviewed by nobody (observed once).
 - **When a workflow reports an agent stopped by a limit, read that agent's checkpoint folder before
   you relaunch it or wait for the reset: its result may already be there.** Three agents, two
-  readers and a fix builder, each briefed to keep a checkpoint from its first three tool calls
+  readers and a fix builder, each briefed to keep a checkpoint from the start
   ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3), stopped at the
   5-hour limit and the workflows returned nothing for them, yet their checkpoint folders held the
   readers' confirmed findings and the builder's finished fix, and none was relaunched (observed,
   2026-12-01). Before you finish a stopped builder's work, check that no process still writes its
   folder (a stopped mutant runner can still be planting mutants) and that its files equal its
   saved green copy byte for byte, then build the patch yourself.
+
+## Launch the wave so that a stop costs it little
+
 - **Write each brief of a wave to a file before you launch it, so that a relaunch reuses the same
   words.** A workflow script that builds each prompt from template strings keeps no brief outside
   the run, so give the script a stub for `agent()` that records the prompts it would send. In a
@@ -227,17 +304,28 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   half-empty clone) and nothing fails. Move the broken one aside (`mv <path> <path>-stopped-<UTC time>`)
   and make the new one in its place. When a path has to change, first search everything that holds the old
   one (rendered briefs, checker arguments, tables).
+- **Brief every worker so that a stop costs it little:** it makes its output file, as a stub, with its
+  first checkpoint, writes each finding there in full as it finds it and its verdict before its last
+  check, commits each verified step where it may commit, and tries changes to a shared document on a
+  copy. Of eight workers of one task that the limit stopped, those with a stub lost the least and the
+  one working in copies lost only its return. A wave of six that had written no file yet lost all its
+  work, and its second run, three at a time and each file made first, finished. A reader whose notes
+  held only verdicts and a count lost all twelve of its findings, and one with every check done lost
+  its verdict (observed).
 - **A workflow agent's id does not resume it.** `SendMessage` to a stopped workflow agent answered
   "No transcript found", and two readers' long structured returns were cut off mid-stream before the
   limit, so nothing was recoverable from their transcripts: have every worker write its findings to
   a file as soon as they are drafted, keep returns compact, and relaunch from a brief that points at
   the checkpoint folder.
-- **A Workflow run cut off mid-run finishes from its run id.** Read the run's journal first, then
-  edit only the first unfinished agent's prompt to point at its checkpoint and say to re-check each
-  listed finding by command, and resume with the same script from the run id; finished agents come
-  from cache.
-- **A failed Workflow agent leaves no journal row**, so a wait on the journal hangs: arm the wait on
-  the task's output file, with a ceiling.
+- **A Workflow run cut off mid-run finishes from its run id only where its script calls the agents in a
+  fixed order; write that id into your checkpoint at launch.** Read the run's journal first, then edit
+  only the first unfinished agent's prompt to point at its checkpoint and say to re-check each listed
+  finding by command, and resume in the same session with the same script from the run id; the agents
+  before that one come from cache. Behind a `pipeline()` or a limiter continue by label instead
+  ([runtime hazards](../../agent-delegate/references/runtime-hazards.md), "A resume replays only the
+  unbroken prefix of cached calls"). After a session restart the
+  opt-in that Workflow runs need was off (observed in two sessions): ask for it again, or run what is
+  left as Agent-tool sub-agents from the brief files.
 - **A stalled agent can hold its workflow open for hours with no notice.** One retried "response cut
   off" turns for 2 h 26 min while the workflow reported running. Write down at launch when its
   checkpoint or tree should first change, compare those file times with `date` at each wake-up,
@@ -265,12 +353,14 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   has its own name, checkpoint, tree and done file, none of these places lies inside another
   worker's tree, and no done file is a checkpoint: one worker's writes would hide the other's
   death, so the script refuses such a register.
-- **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
-  [worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3, asks for the first
-  checkpoint within three tool calls and one at least every 15 tool calls after: write the measured
-  minutes of 15 tool calls for that kind of work, or of the first three calls plus the worker's
-  start-up when that is longer (a starting value, uncalibrated: replace it with your own
-  measurement).
+- **Take `interval_minutes` from measured gaps between writes, not from a feeling: 10 minutes, until
+  you have your own figure.** Across 165 workers, the longest gap each one left between writes was 12.7
+  minutes at the 90th percentile and 26.9 at the maximum (observed), so the three intervals that make a worker
+  STALLED lie above all of them; an interval reckoned from 15 tool calls would have called 64 of
+  these healthy workers stalled. The [worker preamble](../../agent-delegate/assets/worker-preamble.md),
+  section 3, ties checkpoints to events (the brief read, an item finished, a long step ahead), not to
+  a clock: for a brief with a step that writes nothing for longer than 10 minutes, take that step's
+  time.
 - **Wait on the watcher with one Monitor.** From it, re-run
   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
   at an interval well under the shortest `interval_minutes`, on a ceiling you state, and stop
@@ -293,6 +383,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   invalid. Also remove the table of a worker that must wait (for a limit's reset, the owner, or a
   Workflow run that goes on), because its STALLED line would end every wait at once and hide the next
   stall, and put it back, with a new dispatch time, when it runs again.
+- **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
+  split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
+
+## After a stop or a stall
+
 - **Only the dispatching session acts, and only on a STALLED worker.** When all running workers read
   STALLED at once, or the machine was [asleep](#sleep-reboots-and-power-loss), wait one interval and
   run it again first. Then stop the original: a sub-agent by its task id, a headless peer by its
@@ -301,12 +396,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   [runtime hazards](../../agent-delegate/references/runtime-hazards.md), and launch no copy while
   the run goes on. Read the worker's files first, as "After a stop you made" in the
   [`agent-delegate` skill](../../agent-delegate/SKILL.md) says, and only then append a dated
-  `reclaimed by <session> at <UTC time>` line to the checkpoint, which makes it the newest file. A
-  native sub-agent is resumed in place with `SendMessage`, from its files read by command; a fresh
-  copy is launched only when that resume is refused, when the worker is a Workflow agent, or when it
-  ended near its window, and the copy gets its own checkpoint and output paths.
-- **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
-  split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
+  `reclaimed by <session> at <UTC time>` line to the checkpoint, which makes it the newest file. Then
+  resume it or launch a fresh copy as that skill's "Resuming a worker" says (a Workflow agent always
+  gets a copy), and give a copy its own checkpoint and output paths.
 - **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
   run a minute before an edit to the file it checked: print each check output's mtime beside its
   subject's and re-run any check that is older.
@@ -364,21 +456,16 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Wait on a completion notice, not on hand polls or a long `sleep`.** Start the job with
   `run_in_background` and let its notice wake you: about 140 hand polls ran in three sessions and a
   sub-agent that had a notice coming, three of the four with a Monitor armed as well (observed,
-  2026-11-08). The harness refuses a long sleep alone (`Blocked: standalone sleep N.`) or before a
-  command (`Blocked: sleep N followed by: CMD`): a 30-second sleep before a command was refused
-  and a 5-second one ran (observed, 2026-11-09).
+  2026-11-08). Whether the harness refuses a long sleep (`Blocked: standalone sleep N.`, or
+  `Blocked: sleep N followed by: CMD`) depends on its build: a 30-second one before a command was
+  refused on 2026-11-09, and in one project 15 were refused in December 2026, the last on the 16th,
+  and 41 of 41 ran from the 20th to the 25th (observed).
   The notice can come too late: sub-agents ended at a usage limit while the coordinator's turn was
   over, and their notices arrived only when the operator typed, 7.5 hours later (observed,
   2026-12-08; test it again on a newer host version). So stay in the turn when the next step needs
   the agents. Otherwise, before you end a turn with agents running, arm a wake-up for the printed
-  reset time plus a margin or, with none printed, past the next reset you expect: that one reads the
-  state first and starts no work before it has found a printed reset time that is past (the exception
-  to "never from an estimate" in "A scheduled continuation" above). When either finds agents that a
-  limit stopped, go on from the reset time their messages print, as "When a limit stops the wave" says,
-  so write into the text of each, when you arm it, that it may do this and what stays forbidden (push,
-  merge, spending). Arm the next only while an agent still runs or waits for a reset, delete it when
-  none does, and arm none on an account with no usage window. It wakes this session only. Say in the
-  status line when it fires and that nothing else restarts the session without a message.
+  reset time plus a margin or, with none printed, past the next reset you expect, as
+  [Set a wake-up with the first wave](#set-a-wake-up-with-the-first-wave) says.
 - **A Monitor watch expires, so snapshot the state you wait on at each re-arm.** One session armed
   a Monitor 14 times, 7 of them after an expiry, and missed a verdict that arrived in a gap
   (observed once).
@@ -391,13 +478,16 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   suite, read the command lines it matched (`pgrep -fl` on macOS, `pgrep -fa` on Linux): a peer's
   loop without the bracket still matches. For your own run keep its process id instead
   (`kill -0 "$pid"`), because the pattern finds a neighbour's too. A loop that waits for a pull
-  request's checks wants every result of that name to be SUCCESS, because one whose base changed
-  reports each check twice.
+  request's checks asks `gh pr checks <n>` and goes on waiting while it exits 8, a check being
+  pending: it keeps the newest run of each check name and workflow, so a run that a later one
+  replaced, which can stay listed as cancelled or failed, does not turn the answer red.
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
 - **End a turn that waits on background work with what runs and when its result is due.**
-  Give the time as an estimate from a `date` reading and measured durations, never a guess. A
-  milestone line posted earlier does not cover the wait that follows it: in one build session, 5 of
-  11 operator turns asked about its state, 3 of them during waits on background workflows or gate
-  runs, after milestone lines had been posted, asking whether anything was running, how much was
-  done and what was left, and how long it would wait (observed, 2026-12-01).
+  Give the time from a `date` reading and name the measured run it rests on; for a kind of work with
+  no such run, mark the time "a guess", and never leave it out (in one project, 5 of 5 times that
+  named such a run held, and guesses for new kinds of work moved up to six times, observed December
+  2026). A milestone line posted earlier does not cover the wait that follows it: in one build
+  session, 5 of 11 operator turns asked about its state, 3 of them during waits on background
+  workflows or gate runs, after milestone lines had been posted, asking whether anything was
+  running, how much was done and what was left, and how long it would wait (observed, 2026-12-01).

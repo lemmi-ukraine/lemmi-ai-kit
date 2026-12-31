@@ -244,6 +244,16 @@ manual says the index must generally match HEAD) and
 protection: when measured (git 2.55) the flag refused a fast-forward merge but not a
 non-fast-forward one. Otherwise use 12e or coordinate, and never stash a peer's staged files (12b).
 
+**In a clone you may not write at all, `merge-tree` is out too**, because it writes objects. Take the
+base (`git merge-base <a> <b>`) and the files that `git diff --name-only <base> <a>` and
+`git diff --name-only <base> <b>` both list, write each file's three versions into a scratch folder
+with `git show <commit>:<path>`, and run `git merge-file -p <ours> <base> <theirs>` on them: the exit
+code is the number of conflicts, 0 is clean, and 255 is an error (a binary or a missing file), never
+a count. Over one set of five branches it agreed with `merge-tree`, and it can model a squash merge
+too. It sees no renames: say so beside the result. The other ways to try a merge are in
+`.ai/git-stacked-pr-workflow.md` § *Trying a merge before making it* (where an older copy lacks that
+section, Core's packaged copy as in 12n).
+
 ### 12i. A file a peer holds staged: edit on top of it only with the holder's consent
 
 A held index is a stop for staging (12b). When a file you must change is staged by a peer, rehearse
@@ -296,6 +306,23 @@ last written, how large it is, how many tool calls it holds, or a count of one l
 (`grep -c`), which prints a number and no text. Never print the first message of a peer's
 transcript: it is where an operator's paste lands, so printing it copies whatever was pasted (a
 token, a credential) into your own transcript, where it stays on disk.
+
+**To find who holds a task, read the checkpoints: no list of sessions names a task.** `ListAgents` gives
+just name, state and age. `claude agents --json` prints (client 2.1.358) one object for each live
+session, interactive or background, with its `sessionId`, `cwd`, `name` and status (`--all` adds finished
+background ones); the id is the file name of the session's transcript. A memory index can call a running step
+"not started", because its session writes memory only at its close. Before you act on a hand-off or a
+pasted prompt, list the checkpoints by write time in every folder where the project's sessions keep
+them (`.ai/tmp/*/checkpoint.md` and `.specs/*/checkpoint.md`, say: a listing of the first alone misses
+a live one in the second) and read the newest. A session that has written none yet shows only in its
+transcript, so run `grep -l '<task slug>'` over the transcripts written in the last hour
+(`~/.claude/projects/<project folder>/*.jsonl`): it prints file names, each a session id, and no text.
+Each hit but your own is a candidate, not proof, since a session can name a task it does not hold; it is
+live when `claude agents --json` prints its id. Where the client prints no ids, a listed name's transcript
+is the one that holds the line `This session is <name>` (`grep -l` again), once that session has called
+`ListAgents` itself. If your task is held by a live session, tell the operator, then
+step back or ask to have the work divided, before you touch a clone, a branch or a thread: twice in two days
+one task had gone to two sessions minutes apart.
 
 A checkpoint's write time is not a peer's liveness: a session can work for hours before its next
 checkpoint, and one called stalled from its checkpoint's age had resumed and written a draft report

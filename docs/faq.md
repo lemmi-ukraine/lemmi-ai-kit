@@ -288,6 +288,12 @@ installation. `claude plugin install` alone reports an already installed pack
 without refreshing it. On Codex, `codex plugin add <plugin-id>@lemmi` refreshes
 the pack. Check your client's `plugin --help` for other scopes and versions.
 
+On Claude Code one such command moves one install of one pack. Only that of Core adds packs, those
+[split off from it](migrating-to-1.6.0.md#the-core-plugin-is-split), and none takes a step that a
+change asks of your project. To bring everything up to date, ask a session to
+"update the kit": `kit-setup` then follows
+[its update page](../plugins/core/skills/kit-setup/references/updating-plugins.md).
+
 Claude Code does not update the kit by itself until you turn auto-update on for its
 marketplace: in a session in the terminal, run `/plugin`, go to the **Marketplaces**
 tab, select `lemmi` and turn auto-update on ([the host's

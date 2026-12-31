@@ -85,6 +85,18 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   use the changed data and on backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
   questions 4, 5 and 7)? Minor, report-only.
 
+**Who Reads What Changes**
+- Who reads this type? For every call from one task's code into another's, a dialog's close handler
+  included, does the plan set the type the producer holds beside the signature the consumer
+  declares? One design named `rename(card, name)` for a dialog whose data held an id and a name but
+  no card: the builder found it, and the repair was a change to the approved design.
+- Who reads this sentence? When a decision removes or rewords a claim that users see, does the plan
+  name the claim and each place that shows it, grepped for its wording across all the repositories of
+  the feature (templates, stubs, browser scripts, test fixtures), and mark each hit to be fixed, or
+  kept with its reason? One decision named a single backend file: the claim stayed in the page's
+  own template and in three test copies, and every check passed, because each read only the files the
+  decision named.
+
 **Database & Data Layer**
 - Does this add, modify, or remove schema elements? Is there a migration?
 - Is the migration reversible? Will it lock tables under production load (e.g., `ALTER TABLE` on a large table)?
@@ -92,7 +104,8 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 **Deployment & Rollout**
 - Does this require infrastructure changes not captured in the plan (env vars, secrets, Docker, cloud deployment config)?
-- Is there a rollback path? (migration downgrade, feature flag, old endpoint preserved?)
+- Is there a rollback path (migration downgrade, feature flag, old endpoint preserved), or a stated
+  `none, fix forward` for a schema or data change the user is sure of?
 - For a change that touches a schema, an API contract or a message or event format, or that the
   design scores High impact, is a rollback rehearsal planned, and is a production check named, with
   the signal it reads and its time window? Minor, report-only.
@@ -313,6 +326,17 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   instead. A check that "every other line is unchanged" compares with the commit the branch starts
   from, not the one the plan was read at. Where a total is needed, name its commit, and settle a
   difference by comparing the two commits' `--collect-only` ids.
+- **A checker or a query reused by name** reaches no further than the constants inside it, whatever
+  its name, its docstring or the design says. One plan relied on an earlier run's two checkers to
+  prove a contract on every new file, and three author passes and a fresh reader let it stand, though
+  one compared with a fixed list of ten statements and the other ran one fixed set of statements over
+  four tables it seeds itself, so neither could take the new shape. A plan may rely on one only after a grep
+  of its constants, plus either one trial on a file in the new shape or a list of any shape it cannot handle.
+  An exact count on a list that each wave extends needs a list for each wave. Read a query that an
+  exploring agent proposed against the approved definitions and limits before a design names it: of 28
+  named unrun, one paired records by a rule of its own, one held another threshold and two broke the
+  approved query limits. State the rule once in the design, list what the query lacks as additions,
+  let the specification rewrite it, and seed the test data with the cases where the two disagree.
 - **A sentence that defers a question to a later gate** is false while another pass of the skill
   still asks it at the earlier one: grep for every pass that asks it and defer each, or put the
   leftover to the owner.
@@ -338,10 +362,13 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   that should have stopped them and ask why it did not: one "read first" rule had been skipped
   because it cost about 74 readers for one clean-up, so the plan changed the size of the read. Tell
   the approver any figure that speaks against the cheaper form.
-- **Reading cite-check.** It reads only `path:line` citations from the repository root, so a bare file
-  name, a line-only citation or a line cited in prose is invisible to it (`CITE-CHECK NOT MEASURED`
-  for a document with none); an abbreviated path reads as resolved to a person and as missing to the
-  checker. A plain citation resolves at the working tree and passes when that line exists there:
+- **Reading cite-check.** It reads `path:line` citations from the repository root. The bare name of a
+  file below the root draws `ambiguous` (`missing-file` when git does not track it), and a follow-up
+  line number that carries no path (`:220`) draws `bare-line`, so write the full path each
+  time: one task file drew 14 findings on its first run, 13 of them for these two. A line cited in
+  prose is invisible to it (`CITE-CHECK NOT MEASURED` for a document with none it reads); an
+  abbreviated path reads as resolved to a person and as missing to the checker. A plain citation
+  resolves at the working tree and passes when that line exists there:
   cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
   plain citation is at that commit, and pin a second tree's citations in a checking copy (a tree
   with a root of its own gets a run of its own, SKILL.md Step 2.9). An untracked spec file is

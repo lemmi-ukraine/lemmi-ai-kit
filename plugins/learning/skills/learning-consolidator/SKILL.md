@@ -419,7 +419,7 @@ here (one owner, multiple callers); Phase 6.5 keeps its Steps 6 and 8:
 **7a. Append changelog entry** — Read the `ai-changelog` skill and append a
 `CONSOLIDATION` entry to `.ai/ai-changelog.md` summarizing all promotions, new skills,
 rule additions, and archives from this consolidation run, with counts derived at the frozen tree (each difference from the approved plan named), the legacy buffer and the store files together, with the archived entries counted apart. Use the grouped format documented
-in the ai-changelog skill, with its `- **Drained:** N entries` line, N the entries removed from the whole store (0 if the run drained none).
+in the ai-changelog skill, with its `- **Drained:** N entries` line, N the entries removed from the whole store (0 if the run drained none), and, under What, the run's cost in hours of session time and in the operator's minutes (a guess marked as one), which `task-learnings` quotes when it offers the next drain.
 
 **7b. Record improvement hypothesis** — Read the `ai-improvement-tracker` skill
 and evaluate whether the consolidation warrants improvement hypotheses (e.g., promoted rules

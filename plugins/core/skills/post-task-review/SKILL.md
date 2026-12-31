@@ -3,9 +3,8 @@ name: post-task-review
 metadata:
   type: workflow
 description: >
-  Post-task review of code, conventions, documentation and learnings. Use before the first edit
-  of a task, and at every completion event but a tiny change's: a finished task, a precondition
-  stop, a gate report, a hand-off.
+  Reviews code, conventions, documentation and learnings. Use before a task's first edit, and at every completion event
+  but a tiny change's: a finished task, work after review, a precondition stop, a gate report, a hand-off.
 ---
 
 # Close a task
@@ -74,10 +73,10 @@ What the change does outranks the closing command, which knows only names and si
 somebody else counts once it is written: put its link and verdict in the report file. If one is promised, write `Waiting for: <who>` there and start no
 agent.
 
-Start one agent that took no part in the work. Give it the person's words, the base commit, the changed files and the path of its report,
+Start one agent with no part in the work. Give it the person's words, the base commit, the changed files and its report's path,
 `.ai/tmp/readers/<slug>.md` in the main checkout. Add no opinion. Its brief:
 
-> List the changed files yourself (`git diff --name-only <base>`, and untracked ones); one the author did not name is a finding. Read the diff and the code around it against the request. Try to show that it is wrong, unsafe or incomplete: run it, follow every printed step in a scratch folder, look for what is left out, and for a test or case left old, weakened or bent to the code. Text that people or agents follow: act it out in the plain case, in a neighbouring case it does not name, and a second time. Change nothing. Report for each changed file what you checked; each finding with its proof and who it hurts; as the last line `Verdict: pass`, or `Verdict: open - <what is wrong>` when a defect would make someone do the wrong thing.
+> This brief is your whole task. List the changed files yourself (`git diff --name-only <base>`, and untracked ones); one the author did not name is a finding. Read the diff and the code around it against the request. Try to show it wrong, unsafe or incomplete: run it, follow every printed step in a scratch folder, look for what is left out, and for a test or case left old, weakened or bent to the code. Text that people or agents follow: act it out in the plain case, in a nearby case it does not name, and a second time. Change nothing. Report what you checked in each changed file; each finding with its proof and who it hurts; last line `Verdict: pass`, or `Verdict: open - <what is wrong>` when a defect would make someone do the wrong thing.
 
 Cannot start one? Ask for a new session or a waiver. Fix what it proves, or send it your proof against a finding. Only the reader writes the verdict,
 and a new one after every later edit. After two rounds the open findings go to the person. Only a person may waive the reader:

@@ -32,7 +32,7 @@ Follow these steps in order at the close of every task but a tiny or Small one a
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
 is not yet a finding and may wait if the report names it; a finding already settled is appended
-now, and Step 5's rule that the append itself is never deferred stands.
+now, and Step 5's rule that the append itself is never deferred stands. Once a compaction hits this run, reread this page before continuing.
 
 ### Step 0: Measure the Task's Sessions (Core counts by itself, interaction entries gated)
 
@@ -72,17 +72,15 @@ Step 0, and otherwise they run items 1 to 8.
 
 **The measurement** (items 1 to 5 as the first paragraph says; items 6 to 8 unless the gate holds):
 
-1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is
-   empty, take the id from the name of this session's transcript file
-   (`<SESSION-ID>.jsonl`) in the project's folder under `~/.claude/projects/`, from a task-output
-   path, or from a workflow journal's `sessionId`, and confirm it by the first user message the
-   extractor prints. **Never take it from the scratchpad path:** in one harness the folder that
-   holds the scratchpad was not the session id, and the extractor, given that folder's name, failed closed
-   (`ERROR: no session matching id`, exit 2). Pass
-   that id explicitly; do **not** pass `current`. `current` resolves by newest-mtime, and this
-   checkout routinely runs parallel sessions: verified 2026-08-14, **four** transcripts had been
-   written within 180s and newest-mtime pointed at an entirely unrelated session. The extractor
-   fails closed (exit 4) rather than guess, but the explicit id avoids the ambiguity outright.
+1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is empty, take the id from
+   the name of this session's transcript file (`<SESSION-ID>.jsonl`) in the project's folder under
+   `~/.claude/projects/`, from a task-output path, or from a workflow journal's `sessionId`, and confirm it by the first
+   user message the extractor prints. **Never take it from the scratchpad path:** in one harness the folder that holds
+   the scratchpad was not the session id, and the extractor, given that folder's name, failed closed
+   (`ERROR: no session matching id`, exit 2). Pass that id explicitly; do **not** pass `current`. `current` resolves by
+   newest-mtime, and this checkout routinely runs parallel sessions: verified 2026-08-14, **four** transcripts had been
+   written within 180s and newest-mtime pointed at an entirely unrelated session. The extractor fails closed (exit 4)
+   rather than guess, but the explicit id avoids the ambiguity outright.
 
    > **If you are a SUB-AGENT, native (Agent tool) or started by the Workflow tool, Step 0 does not
    > apply to you — skip it and say so.** Your transcript sits under the parent's session, whose own
@@ -130,40 +128,34 @@ Step 0, and otherwise they run items 1 to 8.
    out for it (with no other note, this session is measured alone), and say in your report that
    the chain's earlier sessions were not measured.
 
-   **The output dir is scoped BY SESSION ID, and that is load-bearing — do not collapse it back
-   to `.ai/tmp/task-learnings/`.** The extractor clears stale transcripts under its own output
-   dir, so a fixed shared path makes this mandatory step **self-colliding by construction** in a
-   checkout that routinely runs parallel sessions. Measured: one run printed
-   `Clearing 1 stale transcript file(s) from a previous run` — deleting another session's
-   transcripts — and ~7 minutes later a second session replaced `interaction-digest.md` wholesale
-   (109 tool calls, one session, replaced by 187 tool calls from another on a different branch).
-   The clobber is silent and bidirectional: the "Clearing ..." line reads as routine progress and
-   the replaced digest carries no marker. The danger is specific — step 6's rule 3 requires every
-   count you write to be locatable in the digest, so a session re-reading it to confirm a figure
-   can read **another session's numbers and attribute them to itself**. The session id is already
-   mandatory above (item 1), so scoping costs nothing.
-   A task digest goes there too: the folder is the running session's, never one per task.
+   **The output dir is scoped BY SESSION ID, and that is load-bearing — do not collapse it back to `.ai/tmp/task-learnings/`.**
+   The extractor clears stale transcripts under its own output dir, so a fixed shared path makes this mandatory step
+   **self-colliding by construction** in a checkout that routinely runs parallel sessions. Measured: one run printed
+   `Clearing 1 stale transcript file(s) from a previous run` — deleting another session's transcripts — and ~7 minutes
+   later a second session replaced `interaction-digest.md` wholesale (109 tool calls, one session, replaced by 187 tool
+   calls from another on a different branch). The clobber is silent and bidirectional: the "Clearing ..." line reads as
+   routine progress and the replaced digest carries no marker. The danger is specific — step 6's rule 3 requires every
+   count you write to be locatable in the digest, so a session re-reading it to confirm a figure can read
+   **another session's numbers and attribute them to itself**. The session id is already mandatory above (item 1), so
+   scoping costs nothing. A task digest goes there too: the folder is the running session's, never one per task.
 
    Also **never `.ai/tmp/retro/`**, which a running retrospective owns.
 
-3. **Verify the pick before trusting the digest.** A one-session run prints the resolved id and
-   the session's `first user message` on stderr. If that message is not one YOU received, you
-   measured someone else's session — stop and re-run with the correct id. A task digest's header
-   names the task (from the hand-off's `Task:` line) and every id it was given: check both
-   against the notes you received. When the first message prints empty, search the transcripts for a
-   string only this session produced, such as the id of a commit it made, and never for the prompt's
-   path: a peer's transcript held that path too, and the peer was measured instead.
+3. **Verify the pick before trusting the digest.** A one-session run prints the resolved id and the session's
+   `first user message` on stderr. If that message is not one YOU received, you measured someone else's session — stop
+   and re-run with the correct id. A task digest's header names the task (from the hand-off's `Task:` line) and every id
+   it was given: check both against the notes you received. When the first message prints empty, search the transcripts
+   for a string only this session produced, such as the id of a commit it made, and never for the prompt's path: a
+   peer's transcript held that path too, and the peer was measured instead.
 
-4. **Exit codes:** `0` digest written · `1` the session dir could not be derived (the working
-   directory is not the project root: pass the session dir as the first argument) · `4` ambiguous
-   `current` (re-run with the explicit id) · `3` leak gate tripped and the digest was deleted →
-   write **no** interaction entries · `5` a listed session could not be measured (no transcript
-   in this project's session folder, unreadable, or a processing error): the digest is kept and
-   covers the others; write **nothing** about the unmeasured ids, and name each in your report ·
-   `2` usage error, a hand-off with no `Sessions:` line (run again without the bracketed part),
-   or the session had no analyzable content; "no session matching id" after the shell moved into a
-   repository below the launch folder: pass the folder of `~/.claude/projects/` that holds
-   `<SESSION-ID>.jsonl` as the first argument.
+4. **Exit codes:** `0` digest written · `1` the session dir could not be derived (the working directory is not the
+   project root: pass the session dir as the first argument) · `4` ambiguous `current` (re-run with the explicit id) ·
+   `3` leak gate tripped and the digest was deleted → write **no** interaction entries · `5` a listed session could not
+   be measured (no transcript in this project's session folder, unreadable, or a processing error): the digest is kept
+   and covers the others; write **nothing** about the unmeasured ids, and name each in your report · `2` usage error, a
+   hand-off with no `Sessions:` line (run again without the bracketed part), or the session had no analyzable content;
+   "no session matching id" after the shell moved into a repository below the launch folder: pass the folder of
+   `~/.claude/projects/` that holds `<SESSION-ID>.jsonl` as the first argument.
 
 5. **Any failure falls through to Steps 1–8.** A measurement failure must never block the
    learnings append — but do **not** write interaction entries from recollection to compensate.
@@ -416,8 +408,16 @@ Fifteen days later the identical defect blocked the pipeline again.
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
    run /lemmi-ai-kit-learning:learning-consolidator`. When your list of skills does not hold that skill, its plugin is off or not installed: end the
    line with `(install the plugin lemmi-ai-kit-learning@lemmi)` and go on. Never refuse or defer the append itself (a lost learning is worse
-   than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
+   than a fat store) — up to 100 entries the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
    cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
+   **Above 100 entries (a starting value) ask as well, once:** one store went from 38 entries to 360 as 13 sessions in
+   14 days printed the line, none starting a drain, since a drain waits for the operator's yes: the one plan
+   written was never approved, and no session had asked in a question dialog. The session that talks to the operator puts
+   the drain to them as a decision, naming its cost in the sessions' hours and in minutes of the operator's own (from the last
+   drain, else called a guess), and records the answer under its date in the same `.ai/ai-changelog.md`: a
+   `CONSOLIDATION` entry with `- **Drained:** 0 entries`, which no reader takes for a drain. While the answer there is under
+   7 days old, show the line but skip the question; a sub-agent or a headless run only prints it. A plan that waited
+   for approval is stale once the intake has grown: draw up a new one for the next drain.
    At the close say too, whether or not that line is due, how many of the store's lessons no commit holds
    ([§ The Store](references/learnings-format.md#the-store), Committing).
 5. **At a hand-off, the note's `Lessons:` line (hand-off contract v3) says what this session did

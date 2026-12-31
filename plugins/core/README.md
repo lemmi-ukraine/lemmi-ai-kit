@@ -302,9 +302,10 @@ S is the scope of the copy that runs. With Core installed at two scopes, the com
 update the copy that does not run, and the line would never end. Run the commands in the project's
 folder. Until the last step an open window goes on with the old build, and `/clear` does not change that.
 
-Each line names Core alone, and the arm reads no other pack's build. To update every pack, or to turn
-auto-update on and not see the second line again, use `/plugin` in the terminal, the Marketplaces
-tab, `lemmi`.
+The arm reads Core's build alone, no other pack's. To update every pack and every
+install of it, follow kit-setup's [updating-plugins.md](skills/kit-setup/references/updating-plugins.md).
+To turn auto-update on and not see the second line again, use `/plugin` in the terminal, the
+Marketplaces tab, `lemmi`.
 
 The second line is not printed for a marketplace that is pinned to a branch or a tag, or whose
 auto-update switch is on. The arm reads that switch only: with `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`
