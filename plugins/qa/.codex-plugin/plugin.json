@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-qa",
-  "version": "1.5.0+codex.20261231105942",
+  "version": "1.5.0+codex.20261231124015",
   "description": "Plan the tests of a spec or a ticket, review requirements and test cases that others wrote, keep a library of screen parts, have a visible change walked through before its merge, and see what a release has not verified. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
