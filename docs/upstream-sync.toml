@@ -648,6 +648,7 @@ note = [
     "Local override, 2026-12-30 (what a claim and a check prove): three printed revisions in references/landing-queue.md and references/shared-index-protocol.md have quotes, which Windows PowerShell needs. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): references/suite-verdicts.md counts the test runs inside a container engine too, with docker ps, because the process list does not show them. Re-apply on the next sync.",
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): references/shared-index-protocol.md, 12k, covers the next free number and a folder that somebody calls old, and 12l an agent of another maker; references/landing-queue.md gains three bullets under Peers, hand-offs; references/suite-verdicts.md asks for listeners alone when a port is checked; scripts/landing_gate.py prints the whole path of the message; the pointer in SKILL.md, section 12, names the number. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (closing a session): references/landing-queue.md, Peers, says what a session stops when it hands over and that one woken later looks for its successor by session id. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -792,6 +793,7 @@ note = [
     "Local override, 2026-12-31 (teams, clones and shared records): references/review-checklist.md has a row in Step 7 for a service of a team, the pull request offered as a link in its task with the words to say after the merge; references/doc-impact-matrix.md asks that a page for newcomers is tried once from an empty folder by somebody without the kit, or that the report says nobody did. Re-apply on the next sync.",
     "Local override, 2026-12-31 (specs, briefs and charters): references/fix-rounds.md has the reader begin with the claims without which the request falls; point 8 in references/human-docs.md asks for one look at the rendered page, with a drawing held against the code. Re-apply on the next sync.",
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): scripts/review_core.py takes --tip, a commit or a tree, and reviews it in a copy of its own without the person's hooks, filter programs and file watcher; references/full-review.md says when to use it, and references/fresh-context-review.md has the brief name the work by an id; references/claim-boundaries.md reads the count of notes that the newest form judged. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (closing a session): the new page references/closing-a-session.md, with a pointer to it in references/full-review.md and in references/effort-weights.md section 3. Re-apply on the next sync.",
 ]
 
 [[skills]]

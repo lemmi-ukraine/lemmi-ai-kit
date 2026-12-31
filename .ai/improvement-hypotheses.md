@@ -27,6 +27,21 @@
 - **Risk:** A count by file name and program takes a run of an older form of a command for a run of this one, so a command that changed after its last run passes; each such command is named beside the count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
+### [SKILL-MODIFIED] a request to close the session has its steps on a page, and a session that hands over stops what would wake it
+- **Category:** Quality
+- **Hypothesis:** With the steps of a session's end on a page that the closing review leads to, we expect people to type a closing request less often, because a session that has stopped its watches, stored its lessons and written its note at the end of the work leaves nothing to ask for. On record before the change: 7 of 32 sessions that a person had opened without a brief (22 %).
+- **Signal:** Among sessions that a person opened without a brief, on a build whose `post-task-review` folder holds `closing-a-session.md`: the share in which the person still types a request to close, extract the lessons or prepare the end. Read by the session that runs the look back over sessions due by 2027-01-22, or the first one after it with thirty such sessions. Confirmed when the share is lower than 22 %; refuted when it is not. Counted beside it and deciding nothing: of the sessions that were asked, how many answered with the closing line only (11 of 23 before), and how many opened the page.
+- **Risk:** No session opens the page, because the skill's first page does not lead there, and the share moves for another reason; or a session asked to close reviews again what was reviewed, noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a request to close the session has its steps on a page, and a session that hands over stops what would wake it
+
+### [SKILL-MODIFIED] two scripts for a wave: one lists what each helper of a scripted run returned, one keeps the person's usage figures where a session can read them
+- **Category:** Quality
+- **Hypothesis:** With one script that lists a run's results, named where the notice of a run comes in, we expect fewer sessions to read a run's output file as data and fail, and fewer to write a journal reader of their own, because the list is one command away. On record before the change: 4 such failures in one look back, and own readers in 84 calls of 21 sessions of 2026-12-20 to 12-25 (an upper bound, work on the kit is in it).
+- **Signal:** The look back over sessions due by 2027-01-22, or the first one after it that holds sessions on a build with `workflow_results.py`: sessions that failed on a run's output file read as data, and sessions with a call that names `journal.jsonl` and parses JSON without the script, for each six days. Read by the session that runs that look back. Confirmed by fewer than four failures and fewer than 21 sessions with an own reader; refuted when either count has not fallen. Counted beside it and deciding nothing: waves whose checkpoint names a usage reading younger than ten minutes (0 of 4 before), and whether anybody entered the status line.
+- **Risk:** The host changes the journal's form and the script ends with exit 2, so sessions go back to readers of their own; each exit 2 is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — two scripts for a wave: one lists what each helper of a scripted run returned, one keeps the person's usage figures where a session can read them
 
 ### [SKILL-MODIFIED] the guide for skill authors loads where the shell is refused, a new skill is tried beside a run without it, and the review's checklist marks what the audit command reads
 - **Category:** Quality
