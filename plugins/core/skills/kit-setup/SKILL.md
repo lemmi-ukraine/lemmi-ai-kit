@@ -293,6 +293,8 @@ and a later refresh both see the gap.
 
 In the `commands` block, write the test command and the line on tests in CI as
 [The test command and CI](references/project-facts.md#the-test-command-and-ci) says.
+For a project with screens, the `conventions` block names the browser that agents steer and the place where it may
+run, as [The browser that agents steer](references/project-facts.md#the-browser-that-agents-steer) says.
 
 On the line above every other command that only checks, write what it is, as in
 `# lint`, `# format check` or `# type check`: `post-task-review`'s Step 6 runs only
