@@ -1,7 +1,7 @@
 # Post-Task Review Checklist
 
 Quick-reference checklist for the review process, Step 0 through Step 9. Use this to verify
-completeness. **It is the whole pipeline or it is not a review** (the light stop of `effort-weights.md` § 3 is the one exception) — this checklist previously
+completeness. **It is the whole pipeline or it is not a review** (the light stop of `effort-weights.md` § 3 is the one exception; a Small task owes the six checks of the first page of SKILL.md instead, and a tiny change owes no review) — this checklist previously
 listed only Steps 1–8, so the blast-radius step and the mandatory CLOSE self-challenge were
 invisible to anyone working from it.
 
@@ -65,7 +65,7 @@ invisible to anyone working from it.
 
 ### Step 6: Linting
 - [ ] `read_lints` run on ALL modified files
-- [ ] Each command of AGENTS.md § Commands run once, after the last fix, on the tree the review reads (none on a close with no change, as SKILL.md's Step 6 defines it; inside a batch, the batch's two gate runs cited instead: `effort-weights.md` § 1), or listed as not run with the reason, decided in this order:
+- [ ] Each command of AGENTS.md § Commands run once, after the last fix, on the tree the review reads (none on a close with no change, as full-review.md's Step 6 defines it; inside a batch, the batch's two gate runs cited instead: `effort-weights.md` § 1), or listed as not run with the reason, decided in this order:
   - Is it marked as a check? The section's words must say that it is one, or which kind (a linter, a type check, a format check, a test suite, a CI gate): a heading or a sentence above it, a label (`Test command:`, `Lint:`) or a comment (`# type check`). The command alone, even `uv run ruff check .`, marks nothing. Not marked: not run
   - What does it do? When it only names a script or a target (`npm run lint`, `make check`), read what that runs, down to the tools. For a test suite, search the tests and their set-up for containers, compose files and outside addresses
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
@@ -76,7 +76,7 @@ invisible to anyone working from it.
 ## Step 7: Documentation Impact
 
 - [ ] All modified files listed
-- [ ] When the work implements a spec: each row of the spec's Documentation Impact table is ticked in its Done column or reported as a finding, before the doc impact matrix is consulted; an unticked row is never skipped, because its update was approved with the spec (`references/human-docs.md` in the spec-driven-dev skill, "When: the five moments")
+- [ ] When the work implements a spec: each row of the spec's Documentation Impact table is ticked in its Done column or reported as a finding, before the doc impact matrix is consulted; an unticked row is never skipped, because its update was approved with the spec (`references/human-docs.md` in the `post-task-review` skill, "When: the five moments")
 - [ ] Doc impact matrix consulted for each modified path
 - [ ] Each potentially affected doc read and evaluated
 - [ ] Stale information corrected
@@ -91,8 +91,8 @@ invisible to anyone working from it.
 
 ### 7c-extra: checks 4 and 5
 
-Checks 4 and 5 of the prompt cross-reference sweep (SKILL.md, step 7c-extra, run when prompt files
-were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or added.
+Checks 4 and 5 of the prompt cross-reference sweep (full-review.md, step 7c-extra, run when prompt files
+were modified). Checks 1 to 3 are in full-review.md and cover a feature removed or added.
 
 4. When a rule is added or strengthened, re-read its own exceptions and every example that speaks its phrasing: sharpening a rule can turn a tolerated exception into a contradiction, and examples outweigh instructions.
 5. A pointer from one prompt part to another must contain the rule it names, not only resolve to a heading, and that rule must have the scope of the text the pointer replaces, exceptions included. `AGENTS.md` and skill text are prompt files, so before a rule's text in either becomes a pointer, compare the scope of the two texts word by word: a pointer to a narrower rule is a rule change, not a trim, and a byte budget never justifies one.
@@ -119,7 +119,8 @@ were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or add
 - [ ] When this session received a hand-off: right after this step, the task's last note was written (`<date>-<slug>--close.md`, or over the successor stub when this session holds one) and the received note's Status points at it: after a close with every step done, a received note still said `in-progress`, with a prompt that restarts finished steps
 - [ ] The `close_state.py` line printed beside the Step Inventory, or one sentence naming which mandated steps ran and which did not: in 24 sessions of one retrospective the line alone was read as "the review ran"
 - [ ] `pushed` in the `close_state.py` line was taken only from a run in the checkout whose HEAD is the task's tip, with the branch named beside it, and the lesson count from where the lessons were written. In a clone of a local checkout `pushed` speaks of that checkout: `origin`'s address was read (masked, because an address can hold a token), and the server asked with `git ls-remote --heads <server URL> <branch>`
-- [ ] A task that changed several repositories (a team project and its services) printed one line over all of them, each repository its own group: `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --repo "<absolute team project folder>" --paths <its task paths> --repo "<absolute service folder>" --paths <its task paths> [--running "<what still runs>"] [--scratch "<your scratch folder>"]`. Each `--paths` takes plain file or folder names, no patterns, relative to the `--repo` before it, and none stands before the first `--repo` (exit 2). The line names each repository by its folder name, or by its path from the working folder where two share a name; no fetch runs, so each push note reads `(cached, not fetched)`; a repository git cannot read is `state unknown` and makes the line `no`; the lesson count is the store of the working folder's kit project
+- [ ] A task that changed several repositories (a team project and its services) printed one line over all of them, each repository its own group: `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --repo "<absolute team project folder>" --paths <its task paths> [--base <commit before the work>] --repo "<absolute service folder>" --paths <its task paths> [--base <commit before the work>] --finished [--running "<what still runs>"] [--scratch "<your scratch folder>"]`, `--finished` at the task's own close only, never at a stop before it. Each `--paths` takes plain file or folder names, no patterns, relative to the `--repo` before it, and none stands before the first `--repo` (exit 2). The line names each repository by its folder name, or by its path from the working folder where two share a name; no fetch runs, so each push note reads `(cached, not fetched)`; a repository git cannot read is `state unknown` and makes the line `no`; the lesson count is the store of the working folder's kit project
+- [ ] A `Reader:` line of the `--finished` close was acted on, also where a `Size:` line asked for this full review: the reader's verdict, or a person's waiver, stands in the report beside the line
 - [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it
 - [ ] A coordinator ran this review as the last step of its per-task loop, after the commit; a review deferred to a phase's end is named in the progress note with the events it covers
 - [ ] A page the operator decides from got a claim check at the coordinator's close: for each claim a command that could show it false, one planted false claim, every number a peer sent recounted, and each count behind a recommendation made to cover everything the recommendation names. Eleven builds had passed their reviews while the page and its hand-off note held six errors, two of them Major

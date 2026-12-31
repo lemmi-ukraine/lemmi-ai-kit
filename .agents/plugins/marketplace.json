@@ -17,6 +17,66 @@
       "category": "Developer Tools"
     },
     {
+      "name": "lemmi-ai-kit-planning",
+      "source": {
+        "source": "local",
+        "path": "./plugins/planning"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "lemmi-ai-kit-qa",
+      "source": {
+        "source": "local",
+        "path": "./plugins/qa"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "lemmi-ai-kit-operations",
+      "source": {
+        "source": "local",
+        "path": "./plugins/operations"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "lemmi-ai-kit-team",
+      "source": {
+        "source": "local",
+        "path": "./plugins/team"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "lemmi-ai-kit-learning",
+      "source": {
+        "source": "local",
+        "path": "./plugins/learning"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    },
+    {
       "name": "lemmi-ai-kit-python",
       "source": {
         "source": "local",

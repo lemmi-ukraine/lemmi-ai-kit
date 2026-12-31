@@ -4,10 +4,10 @@ description: >
   Seed or refresh this project's AI configuration (AGENTS.md, CLAUDE.md, .ai/
   scaffolding) from the lemmi-ai-kit plugin templates, with every placeholder
   filled from the ACTUAL project — detected commands, conventions, and structure —
-  instead of TODO stubs. Generated blocks are wrapped in markers so they stay
-  editable and can be refreshed later. Also works out which language
-  packs the project needs and recommends them with the exact command for the
-  detected host — it installs nothing itself. Its workspace mode sets up a team
+  instead of TODO stubs. The generated blocks stay
+  editable and can be refreshed later. Also recommends the language packs the
+  project needs, with the exact command for the host; it installs nothing
+  itself. Shows or changes the kit's settings. Its workspace mode sets up a team
   project for services in several repositories or a monorepo, with its team map
   and the steps to publish, share and join it. Use right after
   installing the lemmi-ai-kit plugin, when the user says "set up the kit", "kit
@@ -21,28 +21,23 @@ metadata:
 
 # Kit Setup — fill placeholders from the project, keep them editable
 
-Seeds the project-owned files the kit's skills rely on. The plugin is the only
-way the kit is installed: skills load from the plugin cache and are never copied
-into the project; this skill places only the files the project owns and edits.
+Seeds the project-owned files the kit's skills rely on. The plugin is the only way the kit is installed: skills load from the plugin cache and are never copied into the project; this skill places only the files the project owns and edits.
 
-Three modes:
+Four modes:
 
 - `/lemmi-ai-kit-core:kit-setup` — first-time seed (or complete missing files).
-- `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked
-  generated blocks in existing files, leaving everything else untouched.
-- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several
-  service repositories: index them, write the team map and the workspace overview,
+- `/lemmi-ai-kit-core:kit-setup refresh` — re-detect and update ONLY the marked generated blocks in existing files, leaving everything else untouched.
+- `/lemmi-ai-kit-core:kit-setup settings` — see or change a setting: do [this page](references/settings.md), and nothing below.
+- `/lemmi-ai-kit-core:kit-setup workspace` — in a parent folder that holds several service repositories: index them, write the team map and the workspace overview,
   and set up the one parent project ([Workspace mode](#workspace-mode)).
 
 ## Step 0 — Establish the host, then scaffold the files
 
 ### Which host is this? Test `PLUGIN_ROOT`, not `CLAUDE_PLUGIN_ROOT`
 
-Both hosts set a plugin-root variable, and testing them in the obvious order
-gets the answer wrong: **Codex sets BOTH** `PLUGIN_ROOT` and
+Both hosts set a plugin-root variable, and testing them in the obvious order gets the answer wrong: **Codex sets BOTH** `PLUGIN_ROOT` and
 `CLAUDE_PLUGIN_ROOT`, the second for compatibility, so a check that looks at the
-Claude variable first reports Codex as Claude. The discriminator runs the other
-way round:
+Claude variable first reports Codex as Claude. The discriminator runs the other way round:
 
 ```bash
 # PLUGIN_ROOT set -> Codex. Otherwise Claude Code. NOT the reverse: Codex sets both.
@@ -209,7 +204,12 @@ printing a command, and update it when a pack is added.
 | Detected in Step 1 | Recommend | Note |
 |---|---|---|
 | any project at all | `lemmi-ai-kit-core` | already installed — you are running from it |
-| `pyproject.toml`, `setup.cfg`, or top-level `*.py` | `lemmi-ai-kit-python` | Python coding and testing conventions |
+| an idea to shape, or a change that needs a spec | `lemmi-ai-kit-planning` | Requires core; Claude Code 2.1.331 or newer installs it with core, where core is on |
+| a test plan, a review of requirements or cases, a release decision | `lemmi-ai-kit-qa` | Requires core; Claude Code 2.1.331 or newer installs it with core, where core is on |
+| logs to analyse, a flow to map, a metric to check | `lemmi-ai-kit-operations` | Requires core; Claude Code 2.1.331 or newer installs it with core, where core is on |
+| a team project, in workspace mode | `lemmi-ai-kit-team` | Requires core; Claude Code 2.1.331 or newer installs it with core, where core is on |
+| saved lessons to turn into rules, or a retrospective requested | `lemmi-ai-kit-learning` | Requires core; Claude Code 2.1.331 or newer installs it with core |
+| `pyproject.toml`, `setup.cfg`, or top-level `*.py` | `lemmi-ai-kit-python` | Python coding and testing conventions, backends laid out by feature |
 | source planning or parallel research requested | `lemmi-ai-kit-research` | Standalone research workflows |
 | delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 1.4.0 or newer |
 | creating or reviewing skills requested | `lemmi-ai-kit-skill-authoring` | Requires core 0.2.0 or newer |
@@ -315,8 +315,8 @@ next heading of the same or a higher level):
   installation record.* Offer the block in its place, but first show each list item
   there that names no skill in the kit's full catalog, the `name` of every `[[skills]]`
   table in `${KIT_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml` (an installed
-  Core ships that file whole but prints only the packs its payload holds, so a line
-  for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
+  Core ships that file whole but prints only itself and the packs that come with it, so a
+  line for another pack's skill, which a `CLAUDE.md` seeded from a clone of the kit holds,
   is the kit's and is replaced, not carried), because a project adds its own skills to this
   section, and `audit-skills` reports a project-local skill missing from it as MAJOR
   registration drift. Compare names as `audit-skills` reads them (an item's first word,

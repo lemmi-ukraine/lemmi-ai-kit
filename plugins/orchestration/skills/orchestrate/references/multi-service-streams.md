@@ -13,7 +13,7 @@ and `stacked-pr-planner` read the same tables for the concurrency cap and for th
   started inside that folder drops that name, and one started at a monorepo's top folder keeps the
   path as written.
 - **The spec side needs no Orchestration skill.** The sections of `design.md`, the task fields, the
-  two tables and `spec-check` are written and checked with the Core pack alone. Spec-driven-dev's
+  two tables and `spec-check` are written and checked with the Core and Planning packs. Spec-driven-dev's
   multi-service reference describes them; this page names that reference and never links it,
   because the packs install apart. This page is the part that hands the streams to sessions.
 
@@ -144,4 +144,4 @@ edge, and one file holds the whole plan:
   predecessor in another repository (payments, when the plan has a task there).
 - The file is committed with the spec, once, when every spec document is approved and the user
   asks for the commit, before development starts, because the code lands in other repositories.
-  Spec-driven-dev's multi-service reference, in the Core pack, has that rule.
+  Spec-driven-dev's multi-service reference, in the Planning pack, has that rule.

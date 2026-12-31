@@ -2215,7 +2215,7 @@ def test_a_doc_without_the_heading_of_the_changes_is_named(
 
 # --- the templates of the skill -------------------------------------------------------------
 
-TEMPLATES = Path(__file__).parents[1] / "plugins/core/skills/team-docs/references"
+TEMPLATES = Path(__file__).parents[1] / "plugins/team/skills/team-docs/references"
 AS_OF_RE = re.compile(r"^- As of: .*$", re.MULTILINE)
 
 

@@ -3,7 +3,9 @@
 
 WHY THIS EXISTS
 ---------------
-The post-task review runs at every completion event. A stop before the task's close that changed
+The post-task review runs at every completion event. A tiny change (a typo, a comment, formatting,
+as the first page of `post-task-review` defines it) is none, and nothing here tells it apart: it
+runs no command of this script. A stop before the task's close that changed
 nothing outside `.ai/`, `.specs/` and `tasks/` (a hand-off, a gate report, a precondition stop) can
 close with Step 9, a checkpoint and the close line, and leave Steps 0 to 8 for the task's close. A
 light mode the session chooses for itself becomes the default, so the weight is computed here, from
@@ -99,9 +101,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NamedTuple, NoReturn, cast
 
 GIT_SECONDS = 60
 VERSION = 1
@@ -515,11 +519,11 @@ def _fields(value: object, what: str) -> dict[str, object]:
     return fields
 
 
-def _folder(value: object, what: str) -> Path:
+def _folder(value: object, what: str, exists: bool = True) -> Path:
     if (
         not isinstance(value, str)
         or not os.path.isabs(value)
-        or not os.path.isdir(value)
+        or (exists and not os.path.isdir(value))
     ):
         raise Unmeasured(
             f"the record's {what} is not an absolute existing folder: {value!r}"
@@ -533,7 +537,9 @@ def _object_id(value: object, what: str) -> str:
     return value
 
 
-def load(path: Path, slug: str) -> Start:
+def load(path: Path, slug: str, *, folders_exist: bool = True) -> Start:
+    """The record at `path`. With `folders_exist` off, as the size reads it, a folder the record names
+    need not exist any more: another session may have removed its worktree since the start."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
@@ -559,14 +565,14 @@ def load(path: Path, slug: str) -> Start:
     result = Start(slug, started, float(epoch))
     for item in _items(body.get("repos"), "repos"):
         repo = _fields(item, "repo")
-        common = _folder(repo.get("common_dir"), "repo folder")
+        common = _folder(repo.get("common_dir"), "repo folder", folders_exist)
         found: list[tuple[Path, str | None]] = []
         for entry in _items(repo.get("worktrees"), "worktrees"):
             fields = _fields(entry, "worktree")
             head = fields.get("head")
             found.append(
                 (
-                    _folder(fields.get("path"), "worktree"),
+                    _folder(fields.get("path"), "worktree", folders_exist),
                     None if head is None else _object_id(head, "worktree HEAD"),
                 )
             )
@@ -588,7 +594,7 @@ def load(path: Path, slug: str) -> Start:
             str(name) for name in _items(fields.get("entries"), "workspace entries")
         ]
         result.workspaces.append(
-            (_folder(fields.get("path"), "workspace folder"), names)
+            (_folder(fields.get("path"), "workspace folder", folders_exist), names)
         )
     if not result.repos:
         raise Unmeasured("the record holds no repository")
@@ -847,6 +853,837 @@ def check(args: argparse.Namespace) -> int:
         return 1
     print("Close weight: light")
     return 0
+
+
+# --- the size at the close -----------------------------------------------------------------------
+# `close_state.py --finished` measures here how many lines a finished task changed outside its tests,
+# so that the size stands in one place. `start` and `check` above do not use it.
+
+SIZE_LIMIT = 300  # lines outside tests from which a task is more than a small one (effort-weights.md)
+NOT_COUNTED = re.compile(
+    r"^(\.ai|\.specs|tasks)/|(^|/)CHANGELOG\.md$"
+    r"|(^|/)(uv|poetry|Pipfile|Cargo|composer)\.lock$"
+    r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum)$",
+    re.I,
+)
+TEST_FILE = re.compile(
+    r"(^|/)(test_[^/]*|[^/]*_test)\.\w+$|(^|/)[^/]*\.(test|spec)\.\w+$"
+    r"|(^|/)[^/]*Tests?\.(cs|java|kt|swift)$"
+    r"|(^|/)conftest\.py$|(^|/)(fixtures?|__snapshots__|testdata)/",
+)
+# A test file in a test folder is tried on nothing; one outside such a folder still is (`reader_kind`).
+TEST_FOLDER = re.compile(r"(^|/)(tests?|__tests__|spec)/")
+SETTINGS_FILE = re.compile(r"\.(json|toml|ya?ml|cfg|lock)$")
+BINARY_PROBE = 8000  # bytes git reads for a NUL before it calls a file binary
+GIVE_BASE = "give --base <commit before the work>"
+
+
+class Size:
+    """The lines a task changed outside its tests, and the file that holds most of them; and, for
+    the fresh reader, the paths it changed."""
+
+    def __init__(
+        self,
+        changed: bool,
+        lines: int,
+        top: str,
+        top_lines: int,
+        touched: bool = False,
+        paths: Sequence[str] = (),
+        tried: Sequence[str] = (),
+        tests: bool = False,
+        ignored: Sequence[str] = (),
+    ) -> None:
+        self.changed = changed  # a file whose lines count differs
+        self.lines = lines
+        self.top = top
+        self.top_lines = top_lines
+        self.touched = touched  # anything at all differs, tests and uncounted files too
+        # Every path that differs, tests and uncounted files too; those the reader's list is
+        # tried on (`reader_kinds`); whether a test or its data differs; and what git ignores in
+        # the task paths, a folder as `dir/`.
+        self.paths = list(paths)
+        self.tried = list(tried)
+        self.tests = tests
+        self.ignored = list(ignored)
+
+
+def counted(path: str) -> bool:
+    """Whether the lines of `path` count: not a test or its data, and not `.ai/`, `.specs/`,
+    `tasks/`, a changelog or a lock file. A text file and a tool in a test folder count."""
+    return not TEST_FILE.search(path) and not NOT_COUNTED.search(path)
+
+
+def only_version(folder: Path, base: str, tip: str | None, path: str) -> bool:
+    """Whether every changed line of a settings file is a version line."""
+    if not SETTINGS_FILE.search(path):
+        return False
+    revisions = [base] if tip is None else [base, tip]
+    raw = git(  # the user's colours, external diff and text filters would change the lines
+        folder,
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-U0",
+        *revisions,
+        "--",
+        f":(literal){path}",
+    )
+    body = [
+        line
+        for line in text(raw).split("\n")  # splitlines() also cuts at a lone CR
+        if line[:1] in ("+", "-") and line[:3] not in ("+++", "---")
+    ]
+    old = [line[1:] for line in body if line[0] == "-"]
+    new = [line[1:] for line in body if line[0] == "+"]
+    return len(old) == len(new) > 0 and all(
+        '"version"' in line or line.lstrip().startswith("version")
+        for line in (*old, *new)
+    )
+
+
+def named_uncounted(folder: Path, paths: Sequence[str]) -> bool:
+    """Whether no file the task paths can name ever counts, by the names alone: each a file that
+    `counted` leaves out, or a folder all of whose files it leaves out (`.specs/x`, `tasks`); true
+    for no path. A folder named `tests` is not one: a tool in it counts. `os.path.isdir`, because
+    `Path.is_dir` raises before Python 3.14 for a path behind a folder that cannot be entered."""
+    return all(
+        not counted(f"{path.rstrip('/')}/x" if os.path.isdir(folder / path) else path)
+        for path in paths
+    )
+
+
+def committed_since(folder: Path, base: str, pathspecs: list[str]) -> bool:
+    """Whether a file in the pathspecs differs between `base` and HEAD: something of the task there
+    is committed since the base, so the base is the task's and not one its work already left."""
+    return bool(
+        git(
+            folder,
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            base,
+            "HEAD",
+            "--",
+            *pathspecs,
+        )
+    )
+
+
+def new_file_lines(folder: Path, name: str) -> int:
+    """The lines of a file git does not hold yet, as `git diff --numstat` would count it: a link is
+    its target, one line."""
+    path = folder / name
+    try:
+        if path.is_symlink():
+            return 1
+        data = path.read_bytes()
+    except OSError as exc:
+        raise Unmeasured(f"{name} cannot be read: {exc.strerror}") from exc
+    if b"\0" in data[:BINARY_PROBE]:
+        return 0
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def ignored_paths(folder: Path, pathspecs: list[str]) -> list[str]:
+    """What git ignores in the task paths: a whole ignored folder as `dir/`, so that a folder such
+    as `.venv` is not listed file by file. When every task path lies deeper inside an ignored
+    folder than its top, git 2.54 stops with an internal error at `--directory`; then the files are
+    listed, which the task paths bound."""
+    listing = ["ls-files", "-z", "--others", "--ignored", "--exclude-standard"]
+    try:
+        return nul_fields(git(folder, *listing, "--directory", "--", *pathspecs))
+    except Unmeasured:
+        return nul_fields(git(folder, *listing, "--", *pathspecs))
+
+
+def measure(
+    folder: Path, base: str, pathspecs: list[str], tip: str | None = None
+) -> Size:
+    """The counted lines (added plus removed, renames as a removal and an addition) between `base`
+    and `tip`, or, without `tip`, the working tree with its untracked files that git does not
+    ignore. Only the `pathspecs` are measured; none means the whole repository."""
+    revisions = [base] if tip is None else [base, tip]
+    rows = nul_fields(
+        git(
+            folder,
+            "diff",
+            "--numstat",
+            "-z",
+            "--no-renames",
+            *revisions,
+            "--",
+            *pathspecs,
+        )
+    )
+    found: dict[str, int] = {}
+    paths: list[str] = []
+    tried: list[str] = []
+    tests = False
+    for row in rows:
+        added, removed, path = row.split("\t", 2)
+        paths.append(path)
+        if TEST_FILE.search(path):
+            tests = True
+            if not TEST_FOLDER.search(path):
+                tried.append(path)
+            continue
+        if only_version(folder, base, tip, path):  # neither counted nor tried
+            continue
+        tried.append(path)
+        if counted(path):
+            found[path] = 0 if added == "-" else int(added) + int(removed)
+    new: list[str] = []
+    ignored: list[str] = []
+    if tip is None:
+        new = nul_fields(
+            git(
+                folder,
+                "ls-files",
+                "-z",
+                "--others",
+                "--exclude-standard",
+                "--",
+                *pathspecs,
+            )
+        )
+        for path in new:
+            if not path.endswith("/"):
+                paths.append(path)
+                if TEST_FILE.search(path):
+                    tests = True
+                if not TEST_FILE.search(path) or not TEST_FOLDER.search(path):
+                    tried.append(path)
+            if not counted(path):
+                continue
+            if path.endswith(
+                "/"
+            ):  # git lists a repository inside this one so, and not its files
+                raise Unmeasured(
+                    f"{path.rstrip('/')} is another repository: give it its own --repo"
+                )
+            found[path] = new_file_lines(folder, path)
+        if pathspecs:  # a prompt that git ignores still counts (`reader_kinds`)
+            ignored = ignored_paths(folder, pathspecs)
+    top = min(found, key=lambda path: (-found[path], path), default="")
+    return Size(
+        bool(found),
+        sum(found.values()),
+        top,
+        found.get(top, 0),
+        bool(rows or new),
+        paths,
+        tried,
+        tests,
+        ignored,
+    )
+
+
+# --- who gets a second reader -------------------------------------------------------------------
+# The one list of "The fresh reader" on the first page of `post-task-review`, as far as a name or the
+# size shows it. What a change does outranks it there and only adds: a reader this list asks for stays
+# owed, and the page asks for one that no name shows (personal data has no name at all).
+
+READER_LINES = 100  # lines outside tests above which a small task owes a reader (effort-weights.md)
+OWED_FULL = "Owed: the full closing review"
+AGENT_TEXT = "text that agents follow"
+_SCRIPT_FILE = r"\.(py|sh|bash|ps1|js|mjs|ts|rb|go|sql)$"
+# Each kind with its pattern, in the order of the list: the first kind found is the one printed.
+# A word also ends where a small letter meets a capital (`word_ends`), and starts after a dot.
+READER_KINDS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "sign-in or permissions",
+        re.compile(
+            r"(^|[/_.-])(o?auth2?|authn|authz|authenticat(e|ion|or)|authori[sz](e|ation|er)|log[-_]?in|logout"
+            r"|sign[-_]?(in|up|out|on)|passwords?|passkeys?|jwt|sso|permissions?|roles?)([/_.-]|$)",
+            re.I,
+        ),
+    ),
+    ("secrets", re.compile(r"(^|/)\.env|secret|credential", re.I)),
+    (
+        "money",
+        re.compile(
+            r"(^|[/_.-])(payments?|billing|invoices?|checkout|pricing)([/_.-]|$)", re.I
+        ),
+    ),
+    ("deletion", re.compile(r"(^|[/_-])(delete|purge)[^/]*" + _SCRIPT_FILE, re.I)),
+    (
+        "a change of already stored data",
+        re.compile(
+            r"(^|/)(migrations?|alembic/versions|db/migrate)/|(^|[/_-])migrate[^/]*"
+            + _SCRIPT_FILE,
+            re.I,
+        ),
+    ),
+    (
+        AGENT_TEXT,
+        re.compile(
+            r"(^|/)(AGENTS|CLAUDE)(\.[^/]+)?\.md$|(^|/)SKILL\.md$|(^|/)skills/.*\.md$"
+            r"|(^|/)\.claude/.*\.md$"
+            r"|(^|/)\.ai/(review-rules\.md$|templates/)"
+        ),
+    ),
+    (
+        "hooks",
+        re.compile(
+            r"(^|/)\.?(git)?hooks?/|(^|/)\.husky/|(^|/)(hooks\.json|\.pre-commit-config\.ya?ml)$"
+            r"|(^|/)\.claude/settings[^/]*\.json$"
+        ),
+    ),
+    (
+        "pipeline and deploy",
+        re.compile(
+            r"^\.(github|circleci)/|(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile|docker-compose[^/]*"
+            r"|compose(\.[^/]+)?\.ya?ml|cloudbuild[^/]*\.ya?ml|\.gitlab-ci\.yml|azure-pipelines[^/]*\.ya?ml"
+            r"|Jenkinsfile|[^/]*\.tf(vars)?)$|(^|/)(deploy|infra|terraform|k8s|helm)/",
+            re.I,
+        ),
+    ),
+    (
+        "dependency files",
+        re.compile(
+            r"(^|/)(pyproject\.toml|package\.json|requirements[^/]*\.txt|requirements/[^/]*\.txt"
+            r"|go\.mod|Cargo\.toml|[^/]*\.csproj|pom\.xml|(build|settings)\.gradle(\.kts)?"
+            r"|composer\.json|Gemfile|Pipfile|setup\.(py|cfg))$"
+            r"|(^|/)(uv|poetry|Pipfile|Cargo|composer|Gemfile|bun)\.lock$"
+            r"|(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|bun\.lockb)$"
+        ),
+    ),
+)
+# A test file owes nothing for itself, but its place or name can still make it a secrets file, a
+# migration, a hook, a pipeline or a dependency file (`docker-compose.test.yml`,
+# `requirements_test.txt`), or a prompt (`in_prompt_folder`). The words of sign-in, money and
+# deletion, and the names of text that agents follow, are what a test checks or holds: not tried.
+_KIND = dict(READER_KINDS)
+TEST_KINDS: dict[str, re.Pattern[str]] = {
+    "secrets": re.compile(r"(^|/)\.env", re.I),
+    "a change of already stored data": re.compile(
+        r"(^|/)(migrations?|alembic/versions|db/migrate)/", re.I
+    ),
+    "hooks": _KIND["hooks"],
+    "pipeline and deploy": _KIND["pipeline and deploy"],
+    "dependency files": _KIND["dependency files"],
+}
+# A React hook is no hook of git or of a host.
+REACT_HOOK = re.compile(r"(^|/)use[A-Z][^/]*\.(ts|tsx|js|jsx)$")
+PROMPT_LINE = re.compile(r"\s*(?:[-*+]\s+)?(\*\*|__)?Prompt folders:(?(1)\1)(.*)")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+
+
+def word_ends(path: str) -> str:
+    """`path` with a dash where a word ends inside a name: `AuthController` gives
+    `Auth-Controller`, `SSOLogin` gives `SSO-Login`."""
+    path = re.sub(r"([a-z0-9])([A-Z])", r"\1-\2", path)
+    return re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1-\2", path)
+
+
+def unfenced_lines(lines: Iterable[str]) -> Iterator[str]:
+    """The lines outside fenced code blocks, the markers left out: a block opens at three or more
+    backquotes or tildes and closes only at a marker of the same sign that is at least as long, so
+    a shorter one or one of the other sign inside it is a line of the block. The reader's report is
+    read by the same rule (`close_state.unfenced`)."""
+    for _, line in unfenced_numbered(lines):
+        yield line
+
+
+def unfenced_numbered(lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """`unfenced_lines`, each line with its index in `lines`."""
+    fence = ""
+    for number, line in enumerate(lines):
+        opened = FENCE.match(line)
+        if opened is None:
+            if not fence:
+                yield number, line
+            continue
+        mark = opened[1]
+        if not fence:
+            fence = mark
+        elif mark[0] == fence[0] and len(mark) >= len(fence):
+            fence = ""
+
+
+def prompt_folders(top: Path) -> list[str]:
+    """The folders that the lines `Prompt folders: <folder>/, <folder>/` of the `AGENTS.md` at
+    `top` name, from the top of the repository: anywhere outside a fenced code block, with a list
+    marker, backquotes and a bold label allowed, several lines read together. None without the file; a file
+    that is there and cannot be read cannot be measured."""
+    try:
+        lines = (
+            (top / "AGENTS.md")
+            .read_text(encoding="utf-8", errors="replace")
+            .splitlines()
+        )
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        raise Unmeasured(f"{top / 'AGENTS.md'} cannot be read: {exc.strerror}") from exc
+    folders: list[str] = []
+    for line in unfenced_lines(lines):
+        named = PROMPT_LINE.fullmatch(line.replace("`", ""))
+        if named is None:
+            continue
+        for each in named[2].split(","):
+            folder = each.strip().removeprefix("./").strip("/")
+            if folder and folder != ".":
+                folders.append(folder)
+    return list(dict.fromkeys(folders))
+
+
+def in_prompt_folder(path: str, folders: Sequence[str]) -> bool:
+    """Whether `path` lies in one of `folders`; a folder that git lists as `dir/` lies there
+    when it holds one."""
+    for folder in folders:
+        if path.startswith(f"{folder}/") or path == folder:
+            return True
+        if path.endswith("/") and f"{folder}/".startswith(path):
+            return True
+    return False
+
+
+def reader_kind(path: str, prompts: Sequence[str] = ()) -> str | None:
+    """The first kind of the list that `path` is by its name, or that its prompt folder makes it;
+    None for none. A test file is tried on `TEST_KINDS` only, and a test in a test folder and a
+    version line are left out before (`measure`)."""
+    split = word_ends(path)
+    test = TEST_FILE.search(path) is not None
+    for kind, pattern in READER_KINDS:
+        if kind == "hooks" and REACT_HOOK.search(path):
+            continue
+        tried = TEST_KINDS.get(kind) if test else pattern
+        if tried is not None and (tried.search(split) or tried.search(path)):
+            return kind
+        if kind == AGENT_TEXT and in_prompt_folder(path, prompts):
+            return kind
+    return None
+
+
+def reader_kinds(
+    size: Size, prompts: Sequence[str] = (), named: Sequence[str] = ()
+) -> list[tuple[str, str]]:
+    """Each kind with its path that the paths of `size` show: every changed path but a test in a
+    test folder and a settings file that changed only its version line, counted or not; and what
+    git ignores, which git cannot measure: a path that a task path (`named`) names itself, such as
+    `.env` or `.claude/settings.local.json`, tried on the whole list, and a prompt. Other ignored
+    files in a named folder are tried on the prompt folders only, so that `--paths .` does not owe
+    a reader for every `.env` that lies there untouched."""
+    found = [
+        (kind, path) for path in size.tried if (kind := reader_kind(path, prompts))
+    ]
+    deepest = [  # git can list a folder and one inside it: the inner one says more
+        path
+        for path in size.ignored
+        if not any(other != path and other.startswith(path) for other in size.ignored)
+    ]
+    whole = [path.strip("/") for path in named]
+    order = [kind for kind, _ in READER_KINDS]
+    for path in deepest:
+        # Git lists a folder that it ignores whole as `dir/`; the kind is printed with git's name,
+        # which the age of the report looks up, and found by the task paths it is or holds.
+        inner = [
+            each
+            for each in whole
+            if each == path.rstrip("/")
+            or (path.endswith("/") and each.startswith(path))
+        ]
+        kinds = [kind for each in inner if (kind := reader_kind(each, prompts))]
+        if not kinds and in_prompt_folder(path, prompts):
+            kinds = [AGENT_TEXT]
+        if kinds:
+            found.append((min(kinds, key=order.index), path))
+    return found
+
+
+def owed_reason(
+    kinds: Sequence[tuple[str, str]], lines: int, tests_only: bool
+) -> str | None:
+    """Why a small task owes a reader by names and size, as the brackets of `Reader: owed (…)`
+    give it: the first kind of the list with its first path, the lines from 101 on, or `only
+    tests`; None when nothing on the list is there."""
+    order = [kind for kind, _ in READER_KINDS]
+    if kinds:
+        kind, path = min(kinds, key=lambda each: (order.index(each[0]), each[1]))
+        return f"{kind}: {path}"
+    if lines > READER_LINES:
+        return f"{lines} lines"
+    return "only tests" if tests_only else None
+
+
+# --- the settings of a project at the close ------------------------------------------------------
+# `close_state.py --finished` asks here what the team's and the person's settings add: they only
+# add to the list above, never take a reader away. See the page `references/settings.md` of the
+# `kit-setup` skill.
+
+# --- kit settings: begin (the same text in each file that has it; tests/test_settings.py)
+SETTINGS = {  # each setting, and what it takes
+    "small-tasks": '"short", "reader" or "full"',
+    "risk-paths": "a list of paths",
+    "locked": 'a list of names such as ["small-tasks"]',
+    "remind-lessons": 'a whole number or "off"',
+    "remind-retrospective": 'a whole number of days or "off"',
+    "close-steps": 'when = ["<path>"] and do = "<one line>"',
+}
+SETTINGS_PERSON = ("small-tasks", "remind-lessons", "remind-retrospective")
+
+
+class KitSettings(NamedTuple):
+    """The lines that can be used, and the others in words."""
+
+    team: dict[str, Any]
+    person: dict[str, Any]
+    problems: list[str]
+    unsure: bool  # a line of the team's file cannot be used: its wish is not known
+
+    def value(self, name: str, kit: Any = None) -> tuple[Any, str]:
+        """The value that counts, and whose it is. `kit` is the kit's own."""
+        if self.unsure and name == "small-tasks":
+            return "full", "the team's file has a mistake"
+        locked = self.unsure or name in self.team.get("locked", ())
+        if name in self.person and not locked:
+            return self.person[name], "yours"
+        if name in self.team:
+            return self.team[name], "the team's"
+        return kit, "the kit's own"
+
+
+def settings_match(path: str, pattern: str) -> bool:
+    """`*` is any text; without one: that file, or all that is below that folder. The parts
+    between the stars are looked for from the left, each once, so that no pattern can make the
+    match take longer than one pass over the path."""
+    path = path.lower()
+    pattern = pattern.strip().removeprefix("./").strip("/").lower()
+    if "*" not in pattern:
+        return f"{path}/".startswith(f"{pattern}/")
+    first, *middle, last = pattern.replace("**/", "*").split("*")
+    end = len(path) - len(last)
+    if end < len(first) or not path.startswith(first) or not path.endswith(last):
+        return False
+    at = len(first)
+    for part in middle:
+        found = path.find(part, at, end)
+        if found < 0:
+            return False
+        at = found + len(part)
+    return True
+
+
+def _settings_fit(name: str, value: object) -> bool:
+    if name == "small-tasks":
+        return value in ("short", "reader", "full")
+    if name.startswith("remind-"):
+        return value == "off" or (type(value) is int and value >= 0)
+    some = cast("list[object]", value) if isinstance(value, list) else [""]
+    if name == "locked":
+        return all(one in SETTINGS_PERSON for one in some)
+    if name == "close-steps":
+        return all(map(_settings_step, some))
+    return all(isinstance(one, str) and one.strip("./ ") != "" for one in some)
+
+
+def _settings_step(step: object) -> bool:
+    fields = cast("dict[str, object]", step) if isinstance(step, dict) else {}
+    do = fields.get("do")
+    if not isinstance(do, str) or not do.isprintable() or not do.strip():
+        return False
+    return _settings_fit("risk-paths", fields.get("when"))
+
+
+def _settings_read(
+    path: str, shown: str, names: Iterable[str], problems: list[str], link: bool = True
+) -> dict[str, Any]:
+    """The lines below `[settings]` that can be used; the others go into `problems`. Only a regular
+    file is read, opened without waiting, so that a named pipe or a device never holds a script;
+    with `link=False` a link is refused too. The text is UTF-8 without a byte-order mark, as the
+    commands of a team project read it."""
+    if not os.path.lexists(path):
+        return {}
+    if not link and os.path.islink(path):
+        problems.append(f"{shown}: is a link; only the file itself is read")
+        return {}
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        with open(os.open(path, flags), "rb") as file:
+            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                raise OSError(0, "not a regular file")
+            text = file.read().decode("utf-8")
+        whole = tomllib.loads(text)
+    except (OSError, ValueError, RecursionError) as error:
+        problems.append(f"{shown}: {getattr(error, 'strerror', None) or error}")
+        return {}
+
+    def refuse(name: str, why: str) -> None:
+        # The line of the key: a table's head, a key, or a key of an inline table, never a value.
+        key = rf"{re.escape(name)}['\"]?\s*"
+        found = (
+            rf"\s*\[+\s*['\"]?(settings\.)?{key}[\].]"
+            rf"|\s*['\"]?(settings\.)?{key}[=.]"
+            rf"|.*[{{,]\s*['\"]?{key}[=.]"
+        )
+        lines = enumerate(text.split("\n"), 1)
+        at = next((n for n, one in lines if re.match(found, one)), "?")
+        problems.append(f"{shown}, line {at}: {name!r:.40} {why}")
+
+    found = whole.pop("settings", {})
+    table = (
+        cast("dict[str, Any]", found) if isinstance(found, dict) else {"settings": 0}
+    )
+    for name in whole:
+        if name not in ("release", "packs", "docs-home"):
+            refuse(name, "is not known here")
+    good: dict[str, Any] = {}
+    for name, value in table.items():
+        if name not in names:
+            refuse(name, "is not known here")
+        elif not _settings_fit(name, value):
+            refuse(name, f"takes {SETTINGS[name]}")
+        else:
+            good[name] = value
+    for step in good.get("close-steps", ()):
+        for name in sorted(step.keys() - {"when", "do"}):
+            refuse(name, "is not known here")
+    return good
+
+
+def load_settings(kit_project: str) -> KitSettings:
+    """Both files, read anew at each call. It does not raise for what a file holds."""
+    problems: list[str] = []
+    shown, own = ".ai/team-kit.toml", "~/.lemmi-ai-kit.toml"
+    # A link's target can change where git sees no change of the team's file: refused.
+    team = _settings_read(f"{kit_project}/{shown}", shown, SETTINGS, problems, False)
+    unsure = bool(problems)
+    person = _settings_read(os.path.expanduser(own), own, SETTINGS_PERSON, problems)
+    return KitSettings(team, person, problems, unsure)
+
+
+# --- kit settings: end
+
+
+def settings_at_close(
+    kit_project: str, changed: list[str], shown_as: str = ""
+) -> tuple[list[str], str]:
+    """For one repository: the lines to print, and why a setting owes a reader, or "". `changed`
+    holds its changed files from its top; `shown_as` goes before a path in the reason, as the
+    closing lines name the repository."""
+    settings = load_settings(kit_project)
+    at = f"Setting ({os.path.basename(kit_project)}):"
+    lines = [f"{at} does not count: {problem}" for problem in settings.problems]
+    value, whose = settings.value("small-tasks", "short")
+    team = settings.team.get("small-tasks", "short")
+    if value == "full":
+        lines.append(f"{at} small-tasks = full ({whose}). {OWED_FULL}")
+    elif value != team and team != "short":
+        lines.append(
+            f"{at} small-tasks = {value} ({whose}; the team's file says {team})"
+        )
+    # Who changes the team's file can take a check away, so that file always owes a reader.
+    rows = [("the team's settings", "*.ai/team-kit.toml")]
+    rows += [("risk-paths", one) for one in settings.team.get("risk-paths", ())]
+    for why, pattern in rows:
+        for path in changed:
+            if settings_match(path, pattern):
+                return lines, f"{why}: {shown_as}{path}"
+    return lines, "" if value == "short" else f"small-tasks = {value}, {whose}"
+
+
+def project_steps(
+    kit_project: str, changed: list[str], shown_as: str = ""
+) -> list[str]:
+    """The project's own sentences (`close-steps` of the team's file) for these files, one line
+    for each step that a changed file matches. Nothing is started here. `shown_as` goes before
+    the path, as the closing lines name the repository."""
+    lines: list[str] = []
+    for step in load_settings(kit_project).team.get("close-steps", ()):
+        hit = [
+            path
+            for path in changed
+            if any(settings_match(path, one) for one in step["when"])
+        ]
+        if hit:
+            more = f" and {len(hit) - 1} more" if len(hit) > 1 else ""
+            lines.append(
+                f"Project step ({shown_as}{hit[0]}{more}): {step['do']} Say what came of it."
+            )
+    return lines
+
+
+TEAM_FILES = ":(glob)**/.ai/team-kit.toml"
+
+
+def team_file_changes(folder: Path, base: str) -> list[str]:
+    """Each team's file (`.ai/team-kit.toml`) of the repository `folder` that differs from `base`,
+    committed or not, taken away, or new and not ignored, from its top. Who changes one can take a
+    check away, so the close looks for it whatever the task paths name. With a start record older
+    than a change that others merged, that change counts too."""
+    # `base` is the size's own base, never the merge base of HEAD and the default branch: for work
+    # committed on the default branch and pushed, that merge base is HEAD, and a lowered value
+    # would not be seen.
+    found = nul_fields(
+        git(folder, "diff", "--name-only", "-z", "--no-renames", base, "--", TEAM_FILES)
+    )
+    found += nul_fields(
+        git(
+            folder, "ls-files", "-z", "--others", "--exclude-standard", "--", TEAM_FILES
+        )
+    )
+    return list(dict.fromkeys(found))
+
+
+def uncommitted_team_file_changes(folder: Path) -> list[str]:
+    """Each team's file of the repository `folder` that is not as committed, taken away, or new and
+    not ignored, from its top: what can still be told where the base is not known."""
+    options = ("--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    found = nul_fields(git(folder, "status", *options, "--", TEAM_FILES))
+    return [entry[3:] for entry in found]
+
+
+def kit_team_file_changes(project: Path) -> list[str]:
+    """The team's file of a kit project that no measured place holds (a team project in its own
+    repository), when it differs: uncommitted, new and not ignored, or committed since HEAD left
+    the default branch, when git can tell where. Raises Unmeasured when git cannot read it."""
+    shown = ".ai/team-kit.toml"
+    found = nul_fields(
+        git(
+            project, "status", "--porcelain", "-z", "--untracked-files=all", "--", shown
+        )
+    )
+    try:
+        branch = default_branch_ref(project)
+        fork = text(git(project, "merge-base", "HEAD", branch)).strip()
+    except Unmeasured:
+        # No known default branch, or no commit shared with it, as in a shallow clone: only what
+        # is not committed can be told.
+        return [shown] if found else []
+    found += nul_fields(
+        git(project, "diff", "--name-only", "-z", "--no-renames", fork, "--", shown)
+    )
+    return [shown] if found else []
+
+
+def default_branch_ref(folder: Path) -> str:
+    """The remote-tracking ref that `refs/remotes/origin/HEAD` names, never guessed."""
+    named = text(
+        git(folder, "for-each-ref", "--format=%(symref)", "refs/remotes/origin/HEAD")
+    ).strip()
+    if not named.startswith("refs/remotes/origin/"):
+        raise Unmeasured(f"the default branch of origin is not known; {GIVE_BASE}")
+    return named
+
+
+def commit_of(folder: Path, word: str) -> str:
+    """The commit `word` names; a word that starts with `-` would be read as an option."""
+    try:
+        if word.startswith("-"):
+            raise Unmeasured(word)
+        return text(
+            git(folder, "rev-parse", "--verify", "--quiet", f"{word}^{{commit}}")
+        ).strip()
+    except Unmeasured as exc:
+        raise Unmeasured(f"git knows no commit {word}") from exc
+
+
+def main_worktree(folder: Path) -> Path | None:
+    """The main worktree of the repository `folder` is in; None for a folder git does not read, a
+    bare repository and a submodule, whose git folder is not named `.git`."""
+    try:
+        common = Path(common_dir(folder))
+    except Unmeasured:
+        return None
+    return common.parent if common.name == ".git" else None
+
+
+def record_places(folder: Path, slug: str, elsewhere: Sequence[Path]) -> list[Path]:
+    """Where section 3 of effort-weights.md puts the task's start record for `folder`: the main
+    worktree of its repository; else that of each folder in `elsewhere` (another repository of
+    the task, where `start --repo` ran, and the kit project, where a listed service with no `.ai/`
+    keeps it), there also in a folder named for this repository."""
+    own = main_worktree(folder)
+    names = list(dict.fromkeys(each.name for each in (folder, own) if each is not None))
+    places = [] if own is None else [own.joinpath(*RECORD_DIR, f"{slug}.json")]
+    for other in elsewhere:
+        for top in dict.fromkeys(
+            each for each in (main_worktree(other), other) if each is not None
+        ):
+            places.append(top.joinpath(*RECORD_DIR, f"{slug}.json"))
+            places += [
+                top.joinpath(*RECORD_DIR, name, f"{slug}.json") for name in names
+            ]
+    return list(dict.fromkeys(places))
+
+
+def started_at(
+    folder: Path, slug: str, elsewhere: Sequence[Path] = (), fork: str = ""
+) -> str | None:
+    """The HEAD of this worktree in the first start record of the task that names it, looked for
+    where `record_places` says; None where no record names it. Raises Unmeasured for a record that
+    is there and cannot be read, and for one that holds this repository but not this worktree (one
+    added since the start) when work can be missing: `fork`, where the branch left the default
+    branch, is neither a commit the record holds nor an ancestor of one, so the start it holds would
+    be dropped without a word. Other folders a record names need not exist any more."""
+    here = real(folder)
+    common: str | None = None
+    held = False
+    without: Path | None = None
+    for place in record_places(folder, slug, elsewhere):
+        try:
+            place.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as exc:
+            raise Unmeasured(
+                f"the record {place} cannot be read ({exc.strerror})"
+            ) from exc
+        for repo in load(place, slug, folders_exist=False).repos:
+            for path, head in repo.trees:
+                if real(path) != here:
+                    continue
+                if head is not None:
+                    return head
+                held = True  # this worktree had no commit at the start
+            if without is None and not held:
+                common = common if common is not None else real(common_dir(folder))
+                if repo.common == common and not any(
+                    holds(folder, fork, each)
+                    for each in {*repo.refs.values(), *(h for _, h in repo.trees if h)}
+                ):
+                    without = place
+    if without is not None and not held:
+        raise Unmeasured(
+            f"the start record {without} does not hold this worktree; {GIVE_BASE}"
+        )
+    return None
+
+
+def holds(folder: Path, older: str, newer: str) -> bool:
+    """Whether `newer` holds the commit `older`; false for a commit that is gone."""
+    try:
+        return text(git(folder, "merge-base", older, newer)).strip() == older
+    except Unmeasured:
+        return False
+
+
+def size_base(
+    folder: Path, given: str | None, slug: str, elsewhere: Sequence[Path] = ()
+) -> tuple[str, str]:
+    """The commit the size is measured from, and the name of what it is compared with: `--base`;
+    else where HEAD left the default branch, or the commit of the task's start record (looked for
+    in `folder` and `elsewhere`, see `record_places`) when that is older on the same line (an
+    ancestor), so that the task's work already on the default branch counts, and so do others'
+    changes in the same paths since the start."""
+    if given is not None:
+        return commit_of(folder, given), "given by hand"
+    branch = default_branch_ref(folder)
+    fork = text(git(folder, "merge-base", "HEAD", branch)).strip()
+    start = started_at(folder, slug, elsewhere, fork)
+    if start is not None and start != fork:
+        try:
+            older = text(git(folder, "merge-base", start, fork)).strip() == start
+        except (
+            Unmeasured
+        ):  # the recorded commit is gone, or shares no history with the branch
+            older = False
+        fork = start if older else fork
+    return fork, branch.removeprefix("refs/remotes/")
 
 
 class _Parser(argparse.ArgumentParser):

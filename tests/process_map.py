@@ -9,9 +9,10 @@ It takes no option: it reads the registry, writes the part of the page between i
 and prints one line. It exits 2 and changes nothing when a marker is missing or stands there
 twice, when the registry has a defect, or when a drawing would be over a limit.
 
-A repository-only helper: no user needs it. One function reads `manifest.toml` and each `SKILL.md`
-into plain records; `problems` names the defects of those records and `render` draws them. Both
-take plain values, so the tests hand them made-up records and patch nothing.
+A repository-only helper: no user needs it. One function reads `manifest.toml` and each `SKILL.md`,
+with the pages of its own `references/` that it links, into plain records; `problems` names the
+defects of those records and `render` draws them. Both take plain values, so the tests hand them
+made-up records and patch nothing.
 """
 
 from __future__ import annotations
@@ -40,6 +41,8 @@ COMMAND = "uv run python -B tests/process_map.py"
 
 _WORKFLOW = "workflow"
 _REGISTRY = "manifest.toml"
+# A link of a SKILL.md to a page of its own references/ folder, with or without a heading.
+_LINKED_PAGE = re.compile(r"\]\((references/[\w.-]+\.md)(?:#[\w-]*)?\)")
 
 # The two marker lines of the page. The first one goes on with words for a person.
 _BEGIN = "<!-- process-map:begin"
@@ -68,7 +71,7 @@ class Phase:
 
 @dataclass(frozen=True)
 class Skill:
-    """One skill as the map sees it: its registry row and what its own `SKILL.md` says."""
+    """One skill as the map sees it: its registry row and what its own text says (`skill_text`)."""
 
     name: str
     aliases: tuple[str, ...]
@@ -121,12 +124,25 @@ def _names(row: Mapping[str, object], key: str, label: str) -> tuple[str, ...] |
     raise ValueError(f"{label}: write {key} as a list of names in {_REGISTRY}")
 
 
+def skill_text(folder: Path) -> str:
+    """The text of a skill as the map reads it: its `SKILL.md` below the front matter, and each
+    page of its own `references/` folder that `SKILL.md` links. A short first page may send a
+    task to a longer page, and the skills a workflow runs are then named there."""
+    lines = (folder / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    body = "\n".join(lines[below_front_matter(lines) or 0 :])
+    pages = [body]
+    for link in dict.fromkeys(_LINKED_PAGE.findall(body)):
+        page = folder / link
+        if page.is_file():
+            pages.append(page.read_text(encoding="utf-8"))
+    return "\n".join(pages)
+
+
 def _skill(entry: SkillEntry, row: Mapping[str, object]) -> Skill:
     folder = skill_dir(entry)
     text = (folder / "SKILL.md").read_text(encoding="utf-8")
     fields, _ = parse_frontmatter(text)
     metadata = (fields or {}).get("metadata")
-    lines = text.splitlines()
     path = (folder / "SKILL.md").relative_to(repository_root()).as_posix()
     return Skill(
         name=entry.name,
@@ -139,7 +155,7 @@ def _skill(entry: SkillEntry, row: Mapping[str, object]) -> Skill:
         pack=entry.pack,
         link=f"../{path}",
         summary=entry.summary,
-        text="\n".join(lines[below_front_matter(lines) or 0 :]),
+        text=skill_text(folder),
     )
 
 
@@ -224,8 +240,9 @@ def _skill_problems(skill: Skill, skills: Mapping[str, Skill]) -> list[str]:
             )
         elif not _names_the_skill(skill.text, name):
             found.append(
-                f"{skill.name}: runs names {name!r}, but its SKILL.md does not; take it "
-                "out of runs, or name it in the text"
+                f"{skill.name}: runs names {name!r}, but neither its SKILL.md nor a page "
+                "of its references/ that SKILL.md links does; take it out of runs, or name "
+                "it in the text"
             )
     return found
 

@@ -40,8 +40,13 @@ from test_usage_ledger import (  # the usage runs' aggregate and session store
 )
 
 _CORE_SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
-_FLOW_SCRIPTS = _CORE_SKILLS / "flow-mapping" / "scripts"
-_RETROSPECTIVE = _CORE_SKILLS / "session-retrospective" / "scripts"
+_FLOW_SCRIPTS = (
+    _CORE_SKILLS.parents[1] / "operations" / "skills" / "flow-mapping" / "scripts"
+)
+_LEARNING_SKILLS = (
+    Path(__file__).resolve().parents[1] / "plugins" / "learning" / "skills"
+)
+_RETROSPECTIVE = _LEARNING_SKILLS / "session-retrospective" / "scripts"
 _CLEAN_UP = _CORE_SKILLS.parents[1] / "orchestration/skills/initiative-cleanup/scripts"
 _TIMEOUT_SECONDS = 120
 _DATE = "2031-02-20"
@@ -133,7 +138,7 @@ _CASES: dict[str, _Case] = {
     "buffer_table": _Case(
         {".ai/learnings.md": _LESSON.format(title="Asked about")},
         lambda root: _script(
-            _CORE_SKILLS / "learning-consolidator" / "scripts",
+            _LEARNING_SKILLS / "learning-consolidator" / "scripts",
             "buffer_table.py",
             *("--project", str(root), "--today", _DATE),
         ),
@@ -652,7 +657,7 @@ def _kit(*args: str) -> Callable[[Path], list[str]]:
     return lambda root: ["-m", "lemmi_ai_kit", *args, "--project", str(root)]
 
 
-_DRAIN = _CORE_SKILLS / "learning-consolidator" / "scripts" / "drain_audit.py"
+_DRAIN = _LEARNING_SKILLS / "learning-consolidator" / "scripts" / "drain_audit.py"
 _MARKET = {"name": "m", "plugins": [{"name": "core", "source": "./plugins/core"}]}
 _PACK = json.dumps({"name": "core", "version": "1.0.0"})
 # Each run that passes because the repository it asks holds what the case tracks. The drain audit

@@ -7,7 +7,7 @@ description: >
   Extract and record project learnings after task completion. Captures architecture
   decisions, pitfalls, patterns, and convention gaps discovered during implementation.
   Automatically updates the learnings store and relevant project rules. Use at the close of
-  every task, whatever its kind or size (code, documentation, a plan, an audit, a report),
+  every task but a tiny or Small one (code, documentation, a plan, an audit, a report),
   at a stop or hand-off before it (a light stop that a later session will close leaves it to that close), and when the AI
   discovers something non-obvious about the project.
 ---
@@ -18,7 +18,7 @@ description: >
 
 Run the learnings extraction process when any of these occur:
 
-- A task of any kind or size is completed, or stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
+- At the close of every task but a tiny or Small one (a Small task answers the lesson question on the first page of `post-task-review`), or when a task stops at a gate or a hand-off (a light stop that a later session will close defers the extraction to that close; a finding already settled is still appended now)
 - A surprising or non-obvious behavior is discovered in the codebase
 - The human corrects the AI's approach or assumption
 - An external API or service behaves unexpectedly
@@ -27,7 +27,7 @@ Run the learnings extraction process when any of these occur:
 
 ## Learnings Extraction Process
 
-Follow these steps in order at the close of every task and at each event above:
+Follow these steps in order at the close of every task but a tiny or Small one and at each event above:
 
 A run that finds nothing new is a valid result, not a skipped step: say so in one line. When
 `post-task-review` runs, its Step 8 is this run. At a stop, a candidate that waits on an answer
@@ -44,7 +44,7 @@ how the human and the agent actually interacted.
 **In Claude Code, Core counts every session by itself, after it ended. This step only adds the task's
 name:** at a hand-off, and at the close of a task that has a spec or a hand-off, run the extractor
 (items 1 to 5) and usage append (the Counts paragraph after item 5), whatever the gate below decides.
-The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither (item 1's note).
+The gate is for the INTERACTION entries (items 6 to 8). A sub-agent runs neither (item 1's note). A Small task that the first page of `post-task-review` closes answers that page's lesson question and runs no Step 0: Core's own count, or the usage sweep of a later retrospective, records its sessions.
 
 **Gate — skip the interaction entries (items 6 to 8) when ALL of these hold** (no digest is read):
 
@@ -114,7 +114,7 @@ Step 0, and otherwise they run items 1 to 8.
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```
@@ -414,7 +414,8 @@ Fifteen days later the identical defect blocked the pipeline again.
    `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
    entry in that kit project's `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
-   run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
+   run /lemmi-ai-kit-learning:learning-consolidator`. When your list of skills does not hold that skill, its plugin is off or not installed: end the
+   line with `(install the plugin lemmi-ai-kit-learning@lemmi)` and go on. Never refuse or defer the append itself (a lost learning is worse
    than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
    cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
    At the close say too, whether or not that line is due, how many of the store's lessons no commit holds

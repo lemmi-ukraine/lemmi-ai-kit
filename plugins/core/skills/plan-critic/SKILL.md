@@ -14,6 +14,12 @@ description: >
 
 # Implementation Plan Critic & Challenger
 
+**A skill or a page you are sent to is not there?** Its plugin is off or not installed. Write `Not run: <step>. It needs the plugin
+<plugin>: claude plugin install <plugin>@lemmi` (Codex: `codex plugin add <plugin>@lemmi`) in your report and go on. Skip
+nothing silently. `spec-driven-dev` is in
+`lemmi-ai-kit-planning`, `test-planner` in `lemmi-ai-kit-qa`. A spec whose
+`overview.md` holds that line for its test plan is not asked for `TC-` ids.
+
 ## Role
 
 You are an AI Platform Architect performing a self-review of a plan you just wrote.
@@ -45,7 +51,8 @@ Run this skill **before presenting any plan document to the user**:
   last, gets that diff with the findings it answers before the reviewer is asked: there it found 2 more
   Majors in 78 fixes.
 
-Do NOT run this skill after implementation. The post-task-review skill covers that.
+Do NOT run this skill after implementation, nor on the plan lines of a Small task, which stand in the
+reply and are no plan document. The post-task-review skill covers both: its first page for a Small task.
 
 **Self-challenge is per-ARTIFACT, not per-task.** A second proposal written after the first one was
 challenged needs its own pass — the earlier challenge does not cover it, and treating one
@@ -413,6 +420,10 @@ line it changed, and states the diff's result: eight fixing runs' records descri
   keyed on one label format, compare its count with each reviewer's own stated totals.
 
 See [references/finding-format.md](references/finding-format.md) for severity definitions and output format.
+
+[requirements-guide.md](references/requirements-guide.md) (how requirements are written), [spec-folder.md](references/spec-folder.md)
+(which file of a spec goes where) and [scenario-probe.md](references/scenario-probe.md) (the brief of a blind reader) are here
+for the skills that write and review requirements, because every plugin that needs them has Core.
 
 ---
 

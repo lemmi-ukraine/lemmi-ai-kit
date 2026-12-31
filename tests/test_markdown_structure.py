@@ -74,10 +74,10 @@ _TABLE_ROOT_FILES: tuple[str, ...] = ("README.md", "CONTRIBUTING.md")
 
 # Files no other file of their skill names, on purpose. Path -> the one-line reason.
 _UNNAMED_ON_PURPOSE: dict[str, str] = {
-    "plugins/core/skills/flow-mapping/assets/probe-project/scripts/fixtures/flow_projection/unread-file.md": (
+    "plugins/operations/skills/flow-mapping/assets/probe-project/scripts/fixtures/flow_projection/unread-file.md": (
         "the projection generator's refusal fixture; only tests/test_flow_mapping.py runs it"
     ),
-    "plugins/core/skills/flow-mapping/assets/probe-project/scripts/fixtures/flow_projection/wrong-row.md": (
+    "plugins/operations/skills/flow-mapping/assets/probe-project/scripts/fixtures/flow_projection/wrong-row.md": (
         "the projection generator's --certify positive fixture; only tests/test_flow_mapping.py runs it"
     ),
 }

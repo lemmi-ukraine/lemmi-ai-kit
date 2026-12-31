@@ -49,6 +49,7 @@ _SCRIPT = _SKILL / "scripts" / "review_core.py"
 _MATRIX = _SKILL / "references" / "doc-impact-matrix.md"
 _CHECKLIST = _SKILL / "references" / "review-checklist.md"
 _SKILL_MD = _SKILL / "SKILL.md"
+_FULL_REVIEW = _SKILL / "references" / "full-review.md"
 
 _KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
 _UNKNOWN = "UNKNOWN"
@@ -1500,10 +1501,10 @@ def _opening_paragraph(text: str) -> str:
 
 
 def test_the_skill_pointer_names_the_seventh_section() -> None:
-    text = _SKILL_MD.read_text(encoding="utf-8")
-    paragraph = _opening_paragraph(text)
+    paragraph = _opening_paragraph(_FULL_REVIEW.read_text(encoding="utf-8"))
     assert _POINTER_NEW in paragraph
     assert _POINTER_OLD not in paragraph, "the old pointer is still there"
+    text = _SKILL_MD.read_text(encoding="utf-8")
     assert len(text.splitlines()) <= checks.MAX_SKILL_LINES, (
         f"over the skill audit's cap of {checks.MAX_SKILL_LINES} lines"
     )
@@ -1512,7 +1513,7 @@ def test_the_skill_pointer_names_the_seventh_section() -> None:
 def test_the_pointer_markers_survive_a_re_wrapped_paragraph() -> None:
     """The planted positive: re-wrapped at 30 columns the paragraph splits its first sentence, so
     a plain search for the marker fails (the control) and the folded paragraph is unchanged."""
-    text = _SKILL_MD.read_text(encoding="utf-8")
+    text = _FULL_REVIEW.read_text(encoding="utf-8")
     region = _between(text, _PARAGRAPH_START, "### Step 0:")
     paragraph = textwrap.fill(
         " ".join(region.split()),

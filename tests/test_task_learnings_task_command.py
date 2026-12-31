@@ -45,7 +45,7 @@ from test_printed_commands import (
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
 _TASK_LEARNINGS = _SKILLS / "task-learnings" / "SKILL.md"
-_EXTRACTOR = _SKILLS / "session-retrospective" / "scripts" / "extract_sessions.py"
+_EXTRACTOR = _SKILLS / "task-learnings" / "scripts" / "extract_sessions.py"
 _STEP_0 = "### Step 0"
 _HEADING = re.compile(r"^(#{1,6})\s")
 _OPTIONAL = re.compile(r"\[([^\[\]]*)\]")
@@ -156,7 +156,7 @@ def _store(root: Path) -> _Store:
             json.dumps(row) + "\n", encoding="utf-8", newline="\n"
         )
     plugin_root = home / ".claude" / "plugins" / "cache" / "kit"
-    scripts = plugin_root / "skills" / "session-retrospective" / "scripts"
+    scripts = plugin_root / "skills" / "task-learnings" / "scripts"
     scripts.mkdir(parents=True)
     shutil.copyfile(_EXTRACTOR, scripts / "extract_sessions.py")
     return _Store(home, project, plugin_root)

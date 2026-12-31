@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-core",
-  "version": "1.5.0+codex.20261229225946",
-  "description": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and a learning loop that turns lessons into AGENTS.md rules. The other packs are optional.",
+  "version": "1.5.0+codex.20261231011150",
+  "description": "Start here. Set up a project, review each plan before code and each result after it, run the tests a change can reach, and save the lessons for the next task. Holds the pages and commands that the other packs share; they are optional.",
   "author": {
     "name": "lemmi-ukraine",
     "url": "https://github.com/lemmi-ukraine"
@@ -14,21 +14,19 @@
     "codex",
     "agent-skills",
     "ai-coding-agent",
-    "spec-driven-development",
     "code-review",
-    "qa",
-    "requirements-review",
-    "test-case-review",
-    "release-readiness",
+    "plan-review",
     "agents-md",
-    "learnings"
+    "learnings",
+    "project-setup",
+    "commit-message"
   ],
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Lemmi AI Kit Core",
     "shortDescription": "Start here: plan before code, review the result, keep the lessons",
-    "longDescription": "Start here. Plan before code, review what came out, keep the lessons: spec-driven development with approval gates, code review, QA review of requirements, test cases and release candidates, log analysis, flow mapping, and a learning loop that turns lessons into AGENTS.md rules. The other packs are optional.",
+    "longDescription": "Start here. Set up a project, review each plan before code and each result after it, run the tests a change can reach, and save the lessons for the next task. Holds the pages and commands that the other packs share; they are optional.",
     "developerName": "lemmi-ukraine",
     "category": "Developer Tools",
     "capabilities": [

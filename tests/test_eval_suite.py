@@ -44,7 +44,9 @@ import pytest
 
 _THIS_FILE = Path(__file__).resolve()
 _CONVERTER = _THIS_FILE.with_name("eval_suite.py")
-_REAL_SKILL = _THIS_FILE.parents[1] / "plugins" / "core" / "skills" / "flow-mapping"
+_REAL_SKILL = (
+    _THIS_FILE.parents[1] / "plugins" / "operations" / "skills" / "flow-mapping"
+)
 
 _SKILL = "demo-skill"
 
@@ -748,7 +750,7 @@ _REPO_ROOT = _THIS_FILE.parents[1]
 _SHIPPED_EVAL_FILES = "plugins/*/skills/*/evals/evals.json"
 # TC-01 plants its unknown key in a copy of test-case-review's eval file.
 _TCR = "test-case-review"
-_TCR_SKILL = _REPO_ROOT / "plugins" / "core" / "skills" / _TCR
+_TCR_SKILL = _REPO_ROOT / "plugins" / "qa" / "skills" / _TCR
 
 # Two assertion sentences, each with a marker word the other lacks.
 _ALPHA = "The answer never names alpha-file."

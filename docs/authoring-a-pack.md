@@ -1,8 +1,7 @@
 # Authoring a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own manifest for
-each host, its own `skills/` tree. The existing Core, Research, Orchestration,
-Skill Authoring, Python and Prior Art families all use this shape.
+each host, its own `skills/` tree. Every pack of the kit has this shape.
 
 This document is the **mechanics** — the command, the files, the verification.
 Two policy questions are settled elsewhere and are not restated here, because a
@@ -243,10 +242,15 @@ the README it writes, left the full suite with 0 failures, `publish-check` passe
 
 The template's example skill is a skeleton with `TODO` markers, and the skeleton
 encodes one rule worth repeating: **a core skill must never name a skill in your
-pack.** Core routes by role — "the installed coding-conventions skill" — so a
+language pack.** Core routes by role — "the installed coding-conventions skill" — so a
 project that installs a different language pack still resolves. This is enforced;
 `tests/test_pack_boundaries.py` fails a core asset that hardcodes a pack skill's
 name.
+
+Core may name a skill of the kit's own workflow packs, such as Planning or QA, with its full
+name, because such a pack can be off: the text then says what happens without it. No pack links
+into another pack's folder. It names the page, `references/x.md` in the `y` skill, and a page or
+script that two packs need lives in Core; `tests/test_pack_links.py` fails otherwise.
 
 The reverse direction is fine for packs that require Core: their skills may
 name core skills. Keep a standalone Research or Python skill independent of
@@ -287,8 +291,7 @@ failure is readable rather than a surprise.
 
 Step 3 of registration asks for a **profile**. The manifest records a skill's
 profile and `pack_for_profile()` resolves it to the native plugin that ships the
-skill. The approved families now map one-to-one: `core`, `research`,
-`orchestration`, `skill-authoring`, `python`, and `prior-art`. Keep this mapping explicit so
+skill. The approved families map one-to-one: each profile has its pack's name. Keep this mapping explicit so
 the manifest remains the source of truth for skill ownership.
 
 For a new pack, **add one profile named after your pack** to `PROFILES`:

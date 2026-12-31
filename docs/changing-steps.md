@@ -15,6 +15,7 @@ source of 0.180.0; only the lines that switch one skill off were run, with a tes
 | switch a whole pack off | one command; on Codex two lines in a file | the same, then commit | the host does it |
 | switch one skill off | one line in your settings; on Codex three | the same line in the team's settings; not on Codex | Claude cannot start it; a person who types it still can, except a skill that only Claude starts |
 | add a step of my own | two files | two files (one repository), then commit | a sentence |
+| have something done whenever certain files change | not alone, only as a sentence | three lines in `.ai/team-kit.toml` ([settings](faq.md#can-i-change-how-the-kit-behaves)), then commit | the closing command shows the sentence each time; that it was done is the agent's word |
 | add something to a kit step | one sentence | one sentence, then commit | a sentence |
 | put my own skill in place of a kit skill | a skill, a sentence and the "off" line | the same, then commit | the kit's skill is stopped (for a team: not on Codex); that yours runs is a sentence |
 
@@ -29,7 +30,7 @@ Sentences go here:
 
 ## Switch a pack off
 
-Core cannot go alone: Orchestration, Skill Authoring and Prior Art need it and do not load without it. Switching Core off also switches
+Core cannot go alone: each pack but Python and Research needs it and does not load without it. Switching Core off also switches
 off its hooks and its file search, so nothing stops an agent from removing entries from your lesson files any more
 ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
 
@@ -49,6 +50,8 @@ wins over your general settings. The team sees it on that person's computer: in 
 off then has `"enabled": true` and `"projectEnabled": false`. A pack that the team's file does not name shows the same two values, so read the
 list beside that file. The plain list says only "enabled". Keep `--scope` on each line, also where Claude Code suggests a command without it:
 without it, the change can go into the file your team shares ([FAQ](faq.md#how-do-i-remove-the-kit-from-a-project)).
+Where Core is installed for one project only, commit the line with `false` before your members update: the update can write `true` into a
+person's own file, and that wins.
 
 **Codex** (not run here): the team writes this into `.codex/config.toml` in the repository. It counts only for a person who trusts the project:
 
@@ -84,7 +87,7 @@ in this project, `~/.claude/settings.json` for you everywhere.
 
 ```toml
 [[skills.config]]
-name = "lemmi-ai-kit-core:session-retrospective"
+name = "lemmi-ai-kit-learning:session-retrospective"
 enabled = false
 ```
 
@@ -120,7 +123,7 @@ Below them stand the steps in plain sentences:
 
 - Name the kit's skill that comes before or after yours, not a number or a phase of the map: those may change.
 - Give the skill a name that says what it does and that no kit skill has. Codex by default shows the model only the names, so for Codex write a
-  kit skill's full name in the sentence, such as `lemmi-ai-kit-core:release-readiness` ([why](../README.md#in-codex-name-the-skill-you-want)).
+  kit skill's full name in the sentence, such as `lemmi-ai-kit-qa:release-readiness` ([why](../README.md#in-codex-name-the-skill-you-want)).
 - `claude plugin validate .claude/skills` checks the file. If that folder holds a link, run
   `claude plugin validate .agents/skills` instead: through a link a broken skill passes.
 - **Codex** reads `.agents/skills/<name>/SKILL.md` instead (for you alone: `~/.agents/skills/<name>/SKILL.md`). For both hosts keep one copy and a link
@@ -151,9 +154,8 @@ A new skill, a changed one or one that goes away is a pull request to the kit: s
 
 ## What does not work yet
 
-- **No settings file for steps,** for a team or a person. A `[steps]` table in `.ai/team-kit.toml` is ignored, and nothing tells you.
-- **No lock that the kit checks,** and no message when a step you chose did not run.
+- **No setting switches a single step off or puts another in its place.** The kit has [a few settings](faq.md#can-i-change-how-the-kit-behaves), for a
+  team and for a person, and a lock for them; a step is not among them.
+- **No message when a step you chose did not run.**
 - **Your own steps are not on the map,** and nothing records that you have filled one of the missing steps.
-- **Learning from past work, planning, the reviews of requirements and test cases, the release check, log analysis and the team tools are in
-  Core.** You cannot switch one of these groups off alone.
 - **On Codex a team cannot switch one skill off.**

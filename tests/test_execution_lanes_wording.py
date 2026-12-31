@@ -28,7 +28,7 @@ from typing import NamedTuple
 import pytest
 
 _REPO = Path(__file__).resolve().parents[1]
-_SKILL_DIR = _REPO / "plugins" / "core" / "skills" / "spec-driven-dev"
+_SKILL_DIR = _REPO / "plugins" / "planning" / "skills" / "spec-driven-dev"
 _PAGE = _SKILL_DIR / "references" / "execution-lanes.md"
 _JOIN_GATE = "## Join gate"
 _TEMPLATE_DIR = (

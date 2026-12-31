@@ -80,7 +80,7 @@ says `delete` or there is no line.
   (the commit body when there is no PR), and say in the report where they went. A spec written
   before the overview existed has no such rows.
 - **A diagram or a domain table that exists only in the spec**: a `mermaid` block in one of its
-  documents, a file in its `diagrams/` folder, or a terms or data sources table (as spec-driven-dev's
+  documents, a file in its `diagrams/` folder, or a terms or data sources table (as the `post-task-review` skill's
   `references/human-docs.md` defines them), that no project doc holds. Move it, brought up to what
   was built, to the project doc it explains (the spec's Documentation Impact table names that doc,
   when the spec has one), or drop it on purpose. The report names each one and which of the two

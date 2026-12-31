@@ -11,17 +11,17 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-core:kit-setup` — Seed or refresh project-owned AGENTS.md/CLAUDE.md/.ai files from plugin templates, placeholders filled from the detected project
 - `/lemmi-ai-kit-core:commit-message` — Generate conventional commit messages from the working diff
 - `/lemmi-ai-kit-core:branch-switch` — Safely stash, switch branch, and re-apply with conflict detection
-- `/lemmi-ai-kit-core:spec-driven-dev` — Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates
-- `/lemmi-ai-kit-core:test-planner` — Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR
+- `/lemmi-ai-kit-planning:spec-driven-dev` — Spec-driven development pipeline with task-size detection and requirements/design/tasks/verification gates
+- `/lemmi-ai-kit-qa:test-planner` — Derive a verification plan from an approved spec, or the lightest verification artifact for one ticket: conditions by id, one owning test level per case, a verification method per NFR
 - `/lemmi-ai-kit-core:post-task-review` — Post-task review pipeline: blast radius, code review, documentation impact, learnings extraction, and a mandatory close self-challenge
-- `/lemmi-ai-kit-core:learning-consolidator` — Periodically drain the learnings store's intake into rules, skills, READMEs, and comments
-- `/lemmi-ai-kit-core:session-retrospective` — Analyze Claude Code session history for behavioral patterns and workflow friction
-- `/lemmi-ai-kit-core:product-brief` — Shape a product idea into a team-readable task brief with assumption challenges and UX content
-- `/lemmi-ai-kit-core:requirements-review` — Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts
-- `/lemmi-ai-kit-core:test-case-review` — Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts
-- `/lemmi-ai-kit-core:release-readiness` — Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides
-- `/lemmi-ai-kit-core:team-progress` — Change where a team's task stands by asking, show or refresh the progress page, compare tasks with their pull requests; each change is one pull request, opened after a yes
-- `/lemmi-ai-kit-core:team-docs` — Add or change a doc a whole team shares: search first, check the facts against each service's code, one pull request after a yes; name the docs that may be out of date
+- `/lemmi-ai-kit-learning:learning-consolidator` — Periodically drain the learnings store's intake into rules, skills, READMEs, and comments
+- `/lemmi-ai-kit-learning:session-retrospective` — Analyze Claude Code session history for behavioral patterns and workflow friction
+- `/lemmi-ai-kit-planning:product-brief` — Shape a product idea into a team-readable task brief with assumption challenges and UX content
+- `/lemmi-ai-kit-qa:requirements-review` — Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts
+- `/lemmi-ai-kit-qa:test-case-review` — Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts
+- `/lemmi-ai-kit-qa:release-readiness` — Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides
+- `/lemmi-ai-kit-team:team-progress` — Change where a team's task stands by asking, show or refresh the progress page, compare tasks with their pull requests; each change is one pull request, opened after a yes
+- `/lemmi-ai-kit-team:team-docs` — Add or change a doc a whole team shares: search first, check the facts against each service's code, one pull request after a yes; name the docs that may be out of date
 - `/lemmi-ai-kit-skill-authoring:skill-creator` — Interactive guide for building new Claude Code skills
 - `/lemmi-ai-kit-skill-authoring:skill-creation-workflow` — Research-backed skill creation pipeline (research, build, structural and content review)
 - `/lemmi-ai-kit-skill-authoring:skill-reviewer` — Audit skills against the Agent Skills spec and determine workflow placement
@@ -42,9 +42,9 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-orchestration:pr-review-concise` — Adversarially review a pull request under an enforced comment-length budget: severity-labelled inline findings routed to the PR that owns the code, posted in one atomic call
 - `/lemmi-ai-kit-orchestration:initiative-planner` — Plan an initiative of several slices before work starts: level-1 charter (PDR or ADR), typed slice decomposition, derived concurrency, capability-tier routing, and the operator-only blockers
 - `/lemmi-ai-kit-orchestration:stacked-pr-planner` — Plan branch/PR topology before the first commit: classify each deliverable by risk class and review lane, assign it to exactly one layer, emit a checkable layer table with re-plan triggers
-- `/lemmi-ai-kit-core:flow-mapping` — Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings
-- `/lemmi-ai-kit-core:analyze-logs` — Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation
-- `/lemmi-ai-kit-core:metric-validity-check` — Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT
+- `/lemmi-ai-kit-operations:flow-mapping` — Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings
+- `/lemmi-ai-kit-operations:analyze-logs` — Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation
+- `/lemmi-ai-kit-operations:metric-validity-check` — Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT
 
 ### Auto-Loaded by Claude (background knowledge)
 - ai-docs-lookup — Fetch official AI provider docs before answering questions about model internals

@@ -22,8 +22,8 @@ The commands are written for Claude Code. In Codex, ask for the skill by its ful
 
 ### Turn an idea into a team task
 
-- **Skill:** Core · [product-brief](../plugins/core/skills/product-brief/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:product-brief <your idea>`
+- **Skill:** Planning · [product-brief](../plugins/planning/skills/product-brief/SKILL.md)
+- **You type:** `/lemmi-ai-kit-planning:product-brief <your idea>`
 - **You get:** A codebase-grounded brief with challenged assumptions, and UX copy unless the feature is backend-only
 
 <details><summary>See the flow</summary>
@@ -47,8 +47,8 @@ the Orchestration pack the brief is still complete: plan one bounded slice of it
 
 ### Check requirements others wrote before building on them
 
-- **Skill:** Core · [requirements-review](../plugins/core/skills/requirements-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:requirements-review <ticket, epic or spec>`
+- **Skill:** QA · [requirements-review](../plugins/qa/skills/requirements-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-qa:requirements-review <ticket, epic or spec>`
 - **You get:** Findings on requirements others wrote, and questions ready for you to post
 
 <details><summary>What it produces</summary>
@@ -59,8 +59,8 @@ Findings anchored in the sources and addressed to the role that can answer them,
 
 ### Check test cases others wrote against their requirements
 
-- **Skill:** Core · [test-case-review](../plugins/core/skills/test-case-review/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:test-case-review <test cases and their requirements>`
+- **Skill:** QA · [test-case-review](../plugins/qa/skills/test-case-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-qa:test-case-review <test cases and their requirements>`
 - **You get:** A coverage matrix and findings you decide, with comments ready to post
 
 <details><summary>What it produces</summary>
@@ -71,8 +71,8 @@ A blind coverage baseline from the requirements, a coverage matrix, findings on 
 
 ### Decide whether a release candidate may go out
 
-- **Skill:** Core · [release-readiness](../plugins/core/skills/release-readiness/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:release-readiness <build, version or commit range>`
+- **Skill:** QA · [release-readiness](../plugins/qa/skills/release-readiness/SKILL.md)
+- **You type:** `/lemmi-ai-kit-qa:release-readiness <build, version or commit range>`
 - **You get:** An outcome for the candidate, computed against your written release standard
 
 <details><summary>What it produces</summary>
@@ -83,13 +83,13 @@ An outcome computed against your written release standard from results on the ca
 
 ### Agree what to build before coding
 
-- **Skill:** Core · [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:spec-driven-dev <the change>`
+- **Skill:** Planning · [spec-driven-dev](../plugins/planning/skills/spec-driven-dev/SKILL.md)
+- **You type:** `/lemmi-ai-kit-planning:spec-driven-dev <the change>`
 - **You get:** A spec sized to the change, with approval gates and a test plan
 
 <details><summary>What it produces</summary>
 
-Specs sized to the change, approval gates and a verification plan; [test-planner](../plugins/core/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases
+Specs sized to the change, approval gates and a verification plan; [test-planner](../plugins/qa/skills/test-planner/SKILL.md) can also plan tests from an approved design, or the lightest verification for one ticket: a fix verification, a checklist, or written test cases
 
 </details>
 
@@ -121,7 +121,7 @@ recorded choice, deleting it when none is recorded.
 ### Keep an API request collection beside the code
 
 - **When:** A service exposes an HTTP API that QA or agents call
-- **Skill:** Core · [spec-driven-dev](../plugins/core/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](../plugins/core/skills/spec-driven-dev/references/bruno-collection.md)
+- **Skill:** Planning · [spec-driven-dev](../plugins/planning/skills/spec-driven-dev/SKILL.md), with its [Bruno recipe](../plugins/core/skills/post-task-review/references/bruno-collection.md)
 - **You type:** One line under `### Project rules` in your `AGENTS.md`, such as `API collection: bruno, docs/api-collection`, with its reason on the next line; then plan endpoint changes as usual. The first time, the agent asks whether to create the collection
 - **You get:** One request file per endpoint, added, edited or deleted in the same pull request as the endpoint, and a removed endpoint listed in the design's API Changes
 
@@ -145,14 +145,14 @@ ran on a synthetic service and is untried on a real one.
 ### Keep the status of a team's tasks
 
 - **When:** A team project holds the team's tasks, and you want to change where one stands or see where all of them stand
-- **Skill:** Core · [team-progress](../plugins/core/skills/team-progress/SKILL.md)
+- **Skill:** Team · [team-progress](../plugins/team/skills/team-progress/SKILL.md)
 - **You type:** Ask in your own words, such as *"start the refund task"* or *"which merged tasks are not marked done"*
 - **You get:** One small pull request for each change, opened after your yes; a progress page, `PROGRESS.md`, built from the tasks; and a list of tasks that disagree with their pull requests on `github.com`
 
 ### Write a doc the whole team shares
 
 - **When:** Something concerns several services: how a payment runs, a user journey, a table of statuses, a decision
-- **Skill:** Core · [team-docs](../plugins/core/skills/team-docs/SKILL.md)
+- **Skill:** Team · [team-docs](../plugins/team/skills/team-docs/SKILL.md)
 - **You type:** *"Document how a refund runs"*, or *"which docs may be out of date"*
 - **You get:** The doc that exists already, or a new one in its place, with the commit of each service it was compared with and a word on what could not be checked; one pull request after your yes
 
@@ -190,17 +190,18 @@ remain subject to your authorization.
 
 ### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
+- **When:** Work at any completion event: a finished task (not a tiny change such as a typo), a precondition stop, a gate report, a hand-off; a Small task closes on the skill's first page, with six written checks and a fresh reader only where its risk list asks; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
 - **Skill:** Core · [post-task-review](../plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
-- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
+- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git; for a Small task, the six checks answered in writing, a fresh reader's verdict when one is owed, and the same line
 
 <details><summary>See the flow</summary>
 
 ```mermaid
 flowchart TB
-    w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
+    w["review weight, printed by a script from git"] -- "full: the close of a task that is not small, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
     w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
+    s["a Small task: six checks, and a fresh reader where its risk list asks"] --> g
     l --> g
     a --> b["code and convention review, with fixes"]
     b --> c["documentation impact, with doc updates"]
@@ -212,7 +213,7 @@ flowchart TB
 
 It runs through without stopping for your approval, with one exception: when a second or later round of
 fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
-on your word. You read the report's step inventory first,
+on your word. You read the report's step inventory first (for a Small task, its six answers),
 and its last line is printed by a script that reads git, pasted as printed.
 
 </details>
@@ -319,22 +320,22 @@ step of its own, through Orchestration's `initiative-planner`.
 ### Map how a subsystem behaves
 
 - **Your question:** “How does this subsystem behave?”
-- **Skill:** Core · [flow-mapping](../plugins/core/skills/flow-mapping/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:flow-mapping <subsystem>`
+- **Skill:** Operations · [flow-mapping](../plugins/operations/skills/flow-mapping/SKILL.md)
+- **You type:** `/lemmi-ai-kit-operations:flow-mapping <subsystem>`
 - **You get:** Runtime scenarios, callers, invariants, cross-flow links and a risk register when findings exist
 
 ### Find out why something failed
 
 - **Your question:** “Why did this fail?”
-- **Skill:** Core · [analyze-logs](../plugins/core/skills/analyze-logs/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:analyze-logs <log file>`
+- **Skill:** Operations · [analyze-logs](../plugins/operations/skills/analyze-logs/SKILL.md)
+- **You type:** `/lemmi-ai-kit-operations:analyze-logs <log file>`
 - **You get:** Reconstructed event sequences and findings checked against the code
 
 ### Test whether a metric tracks what users see
 
 - **Your question:** “Does this score track user outcomes?”
-- **Skill:** Core · [metric-validity-check](../plugins/core/skills/metric-validity-check/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:metric-validity-check <metric>`
+- **Skill:** Operations · [metric-validity-check](../plugins/operations/skills/metric-validity-check/SKILL.md)
+- **You type:** `/lemmi-ai-kit-operations:metric-validity-check <metric>`
 - **You get:** Outcome linkage, a separation test and an explicit verdict on what the metric supports
 
 ### Check what an AI API supports today
@@ -353,20 +354,20 @@ reader was unsure of, or one on which two readers disagree; one owner for each s
 correctness. Use ordinary search for a simple lookup. Research needs no Orchestration pack.
 
 **Flow mapping:** documents and project overrides stay in your repository; validators
-stay in the plugin. [What each language gets](../plugins/core/README.md#flow-mapping).
+stay in the plugin. [What each language gets](../plugins/operations/README.md#flow-mapping).
 
 ## Improve the process and create skills
 
 ### Understand recurring agent mistakes
 
-- **Skill:** Core · [session-retrospective](../plugins/core/skills/session-retrospective/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md)
+- **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
 - **You get:** A behavioral report grounded in Claude Code session history
 
 ### See which kit skills your sessions use
 
-- **Skill:** Core · [session-retrospective](../plugins/core/skills/session-retrospective/SKILL.md), from the counts Core records after each session
-- **You type:** `/lemmi-ai-kit-core:session-retrospective <period>`
+- **Skill:** Learning · [session-retrospective](../plugins/learning/skills/session-retrospective/SKILL.md), from the counts Core records after each session
+- **You type:** `/lemmi-ai-kit-learning:session-retrospective <period>`
 - **You get:** A table of the kit skills and commands used in the period, by main thread, sub-agents and Workflow agents; how many closed tasks loaded each mandated skill; the skills nobody loaded; and a Tokens part with the ledger's token figures
 
 <details><summary>What it records</summary>
@@ -391,8 +392,8 @@ records in one of its repositories, with a CI check that keeps them append-only:
 
 ### Turn accumulated lessons into durable rules
 
-- **Skill:** Core · [learning-consolidator](../plugins/core/skills/learning-consolidator/SKILL.md)
-- **You type:** `/lemmi-ai-kit-core:learning-consolidator`
+- **Skill:** Learning · [learning-consolidator](../plugins/learning/skills/learning-consolidator/SKILL.md)
+- **You type:** `/lemmi-ai-kit-learning:learning-consolidator`
 - **You get:** Reviewed promotions into rules, skills and module docs; nothing promoted or removed before you approve
 
 <details><summary>See the flow</summary>
@@ -440,8 +441,8 @@ These support the entry points above; some intentionally do not appear in the sl
 
 | Area | Supporting skills |
 |---|---|
-| Planning and implementation | Core's [plan-critic](../plugins/core/skills/plan-critic/SKILL.md) challenges specs and checks the line citations in them; [vertical-slice](../plugins/core/skills/vertical-slice/SKILL.md) guides Python backend structure. Python adds [python-conventions](../plugins/python/skills/python-conventions/SKILL.md) and [test-conventions](../plugins/python/skills/test-conventions/SKILL.md). |
-| Learning loop | Core's [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](../plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](../plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. [hypothesis-validator](../plugins/core/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](../plugins/core/skills/consolidation-critic/SKILL.md) audits promoted rules. |
+| Planning and implementation | Core's [plan-critic](../plugins/core/skills/plan-critic/SKILL.md) challenges specs and checks the line citations in them. Python's [vertical-slice](../plugins/python/skills/vertical-slice/SKILL.md) guides backend structure. Python adds [python-conventions](../plugins/python/skills/python-conventions/SKILL.md) and [test-conventions](../plugins/python/skills/test-conventions/SKILL.md). |
+| Learning loop | Core's [task-learnings](../plugins/core/skills/task-learnings/SKILL.md) captures findings; [ai-changelog](../plugins/core/skills/ai-changelog/SKILL.md) records infrastructure changes; [ai-improvement-tracker](../plugins/core/skills/ai-improvement-tracker/SKILL.md) records testable predictions. Learning's [hypothesis-validator](../plugins/learning/skills/hypothesis-validator/SKILL.md) checks the evidence, and [consolidation-critic](../plugins/learning/skills/consolidation-critic/SKILL.md) audits promoted rules. |
 | Shared working trees | Orchestration's [parallel-session-safety](../plugins/orchestration/skills/parallel-session-safety/SKILL.md) governs ownership, exclusive resources and verification across sessions. |
 | Skill authoring | [skill-researcher](../plugins/skill-authoring/skills/skill-researcher/SKILL.md) supplies domain research; [skill-content-reviewer](../plugins/skill-authoring/skills/skill-content-reviewer/SKILL.md) checks substance alongside the structural audit. |
 

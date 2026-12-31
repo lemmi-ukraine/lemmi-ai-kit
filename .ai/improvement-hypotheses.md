@@ -29,6 +29,62 @@
 
 ## 2026-12-28
 
+### [INFRA-ADDED] Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving twelve skills out of Core into four packs of their own and Python, we expect a session with Core alone to carry 8,902 fewer characters (4,284 in place of 13,186) of skill descriptions without a skill going missing after an update, because the four packs come with Core on Claude Code 2.1.331 or newer and the update line names every kit plugin.
+- **Signal:** The questions and reports about a missing kit skill after an update (an issue in the repository, or a session read by `hypothesis-validator` that shows a skill not found or a `Not run:` line for a moved skill's plugin), from the merge commit that lands this change until 2027-03-31; baseline: none such for the release before. Confirmed: at most one such case, and it was settled by the steps of `docs/migrating-to-1.6.0.md`. Refuted: three or more cases, or one that those steps did not settle. Otherwise INCONCLUSIVE.
+- **Risk:** People on Codex or an older Claude Code update Core alone and lose the moved skills until they read the page; a project that switches Core off gets none of the four.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
+
+### [SKILL-MODIFIED] the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team name its own close steps in `.ai/team-kit.toml` and printing each matching one as a `Project step` line right above the last closing line, we expect the agent's report at the close to say what came of each such step, because the sentence stands where every finished task ends and asks for exactly that.
+- **Signal:** The `Project step (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes whose report says what came of the step. There is no baseline, because no close step existed before. Confirmed: at least 3 closes with a `Project step` line, and in at least 9 of 10 of them the report says what came of it. Refuted: a line printed and nothing said about it in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets a close step or a reminder, and the block in three files is code to keep; or a team lists a step for every change and nobody reads the lines.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the settings switch the two reminders at a session start, and a team's own close steps print their sentence at the close
+
+### [INFRA-ADDED] the retrospective and the lesson consolidation move into a pack of their own, Learning
+- **Category:** Cognitive Load
+- **Hypothesis:** By moving the retrospective, the consolidation and the two skills they run out of Core into a pack of their own, we expect a session with Core alone to carry 2,669 fewer characters of skill descriptions without losing a lesson, because saving lessons and the session reader stay in Core and only the four descriptions leave its list.
+- **Signal:** From the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator`: the characters of the descriptions at the heads of Core's skills at that commit against its parent (expected: 2,669 fewer, measured by the kit's skill audit), and among the closed tasks of this repository's transcripts in that window the closes whose lesson append failed or that ended with the install line of the routed reminder, against the closes in the same number of weeks before the merge.
+- **Risk:** People who update on Codex or on an older Claude Code do not install the pack and lose the retrospective without noticing; or old `deny` and `ask` rules with the Core prefix stop acting and a switched-off skill runs again.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — the retrospective and the lesson consolidation move into a pack of their own, Learning
+
+### [SKILL-MODIFIED] settings for a team and a person, the command that shows them, and their lines at the close
+- **Category:** Quality
+- **Hypothesis:** By letting a team set `small-tasks` and `risk-paths` in `.ai/team-kit.toml`, and naming every value and every line that does not count on a `Setting` line at the close, we expect a team that finds the short way too light to set it stricter itself and see it act, because the setting is one line that a script reads at the moment it acts, and a mistake makes the close stricter, never lighter.
+- **Signal:** The `Setting (` lines that `close_state.py --finished` prints in this repository and in the adopter projects whose sessions are read, from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the closes that print one, and among them the closes where the reader or the full review it owes was done. There is no baseline, because no setting existed before. Confirmed: at least 3 closes with a setting, and in at least 9 of 10 of them the owed reader or review was done. Refuted: a setting printed and its owed reader skipped in more than 3 of 10. Otherwise, or with fewer than 3 such closes by the date: INCONCLUSIVE.
+- **Risk:** Nobody sets anything and the block is code to keep; or a team sets `full` everywhere and every typo-sized fix takes the long way.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — settings for a team and a person, the command that shows them, and their lines at the close
+
+### [SKILL-MODIFIED] post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+- **Category:** Quality
+- **Hypothesis:** By giving a tiny or small task a first page of under 8,700 bytes with four questions, plan lines in the reply, six written checks and a reader only where its risk list asks, in place of the whole review, we expect small tasks to close with the six answers and the closing lines in their report, because the page holds everything such a task must read and the whole review no longer stands in front of it.
+- **Signal:** The closes of Small tasks in this repository from the merge commit that lands this change until 2027-03-31, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose report holds the plan lines, the six answers and the closing lines as printed, and the share that opened `references/full-review.md` although no line asked for it. There is no baseline, because no short close existed before. Confirmed: over at least 20 such closes, at least 8 in 10 hold all three parts and at most 1 in 10 opened the full review unasked. Refuted: fewer than 5 in 10 hold all three. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** Six checks miss what the full review would catch, and a tiny change judged tiny too readily skips every check; the reader the list asks for is the only second look.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — post-task-review opens with a short first page for tiny and small tasks, and the whole review moves to references/full-review.md
+
+### [SKILL-MODIFIED] a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+- **Category:** Quality
+- **Hypothesis:** By having `close_state.py --finished` print a `Reader:` line from one list of names and the size, and say `no` until a fresh reader passes or a person waives, we expect the Small tasks the list names to be read by a second agent before they are called finished, because the closing line no longer says `yes` without that verdict.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec and printed `Reader: owed`, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share that end with `Reader: pass` or a waiver before the task is reported finished. There is no baseline, because no close asked before. Confirmed: over at least 20 such closes, at least 9 in 10. Refuted: fewer than 6 in 10. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** A list of names is never complete: a change to sign-in in a file no name shows owes no reader by the script, and only the page's text catches it; a reader that passes too easily makes the line green without a real read.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — a fresh reader at a small task's close, and small tasks point to the first page of post-task-review
+
+### [SKILL-MODIFIED] four questions size a task, and the close measures its lines
+- **Category:** Quality
+- **Hypothesis:** By sizing a task with four questions (area, blast radius, uncertainty, risk) in place of a count of files, and having `close_state.py --finished` measure its lines at the close, we expect few tasks that went the small way, with no spec, to end as more than a small task, because the questions ask before the first edit what a count of files cannot see.
+- **Signal:** The closes in this repository from the merge commit that lands this change until 2027-03-31 that ran `close_state.py --finished` for a task with no spec, read by the session that runs `hypothesis-validator` from the sessions' transcripts: the share whose line reads `Size: ... more than a small task`. There is no baseline, because no close measured before. Confirmed: over at least 20 such closes, at most 1 in 10 more than a small task. Refuted: more than 1 in 4. Otherwise, or below 20 closes by the date: INCONCLUSIVE.
+- **Risk:** An agent that answers the questions carelessly starts too early; the person sees the plan with its list of what depends on the change, but may see it late, and the size line comes only at the close.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-28 — four questions size a task, and the close measures its lines
+
 ### [INFRA-ADDED] Core counts each Claude Code session by itself, after it ended
 - **Category:** Coverage
 - **Hypothesis:** By counting each Claude Code session at the next start in its project, we expect at least nine in ten of the sessions a `usage sweep` reads to have a record before the sweep runs, where one maintainer's project had 24 of 191 before this change.

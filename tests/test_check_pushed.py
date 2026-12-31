@@ -99,7 +99,7 @@ _CHECKER_AND_ITS_TABLES = (
     "tests/test_assets.py",
     "tests/test_content_safety.py",
     "tests/test_commit_message_hygiene.py",
-    "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+    "plugins/core/skills/task-learnings/scripts/extract_sessions.py",
 )
 
 # The imported tables, scopes and allowlists the checker must use, by name: a name that is

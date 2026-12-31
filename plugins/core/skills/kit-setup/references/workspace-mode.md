@@ -175,12 +175,12 @@ project uses itself, such as `tasks` or `AGENTS.md`. The commands below refuse a
 renames the folder, or names another one. What is in a folder that exists stays as it is, and none of it
 counts as a team doc until someone gives it the header lines that `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
 `docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
-the list, before the second command, which stops when the file names another folder. A last line
+the list, above its first line in square brackets, before the second command, which stops when the file names another folder. A last line
 `not recorded:` in its report says that no team kit file names the docs home, and what to do.
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --team-pack team --docs-home "<docs home>" --dry-run
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --team-pack team --docs-home "<docs home>"
 ```
 
 Show the lead the files the first command lists, and run the second on their yes. `--docs-home` makes
@@ -192,8 +192,8 @@ written, when a place cannot be made, and says why. A service named `tasks` is s
 the team map names it: then leave `--docs-home` out of both commands, which place the kit's own files
 only.
 
-Give one `--team-pack` for each pack the team lead chose in Step 2 (`core`, `python`, `research`,
-`orchestration`, `skill-authoring`, `prior-art`). The scaffold then also seeds the team kit file,
+Give one `--team-pack` for each pack the team lead chose in Step 2 (a plugin's name from
+[packs-and-hosts.md](packs-and-hosts.md) without `lemmi-ai-kit-`, such as `core`). The scaffold then also seeds the team kit file,
 `.ai/team-kit.toml`, with the release part of the installed kit's version and those packs; it never
 overwrites one that is there. The lead edits its `release` line to move the team, and every member's
 `team-project` status check and `service-index` run compare their own kit with it.
@@ -251,7 +251,7 @@ stop reading `AGENTS.md`, the pointer to the team map included, unless you set
 
 **The API request collection, optional.** After step 4's run, ask the team lead once whether this
 project's services use an API request collection. The rules for it are in
-[human-docs.md](../../spec-driven-dev/references/human-docs.md), "Request collections". When step 3 was
+[human-docs.md](../../post-task-review/references/human-docs.md), "Request collections". When step 3 was
 declined, say that the option needs step 4 and ask nothing. Otherwise read the tracked location's
 `AGENTS.md` with the two commands those rules give, before asking:
 

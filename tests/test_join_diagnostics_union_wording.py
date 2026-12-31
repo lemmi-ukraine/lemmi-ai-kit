@@ -13,7 +13,7 @@ from pathlib import Path
 _REFERENCE = (
     Path(__file__).resolve().parents[1]
     / "plugins"
-    / "core"
+    / "operations"
     / "skills"
     / "metric-validity-check"
     / "references"

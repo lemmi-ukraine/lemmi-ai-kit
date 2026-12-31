@@ -324,7 +324,7 @@ them when reading; never add NEW entries under a non-canonical section.
 
 The store (the files of `.ai/learnings/`, with the legacy buffer `.ai/learnings.md` until drains
 empty it) is a **lean intake buffer**, not a knowledge store. Entries accumulate
-between consolidations; then `/lemmi-ai-kit-core:learning-consolidator` (~weekly, whenever any entries have
+between consolidations; then `/lemmi-ai-kit-learning:learning-consolidator` (~weekly, whenever any entries have
 accumulated — do NOT wait for the store to grow large) drains each entry to its home:
 
 - **Universal convention or anti-pattern** → `AGENTS.md`

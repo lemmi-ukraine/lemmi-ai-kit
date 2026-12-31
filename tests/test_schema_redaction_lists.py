@@ -44,9 +44,17 @@ from typing import NamedTuple, cast
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_SKILL_DIR = _REPO_ROOT / "plugins" / "core" / "skills" / "session-retrospective"
+_SKILL_DIR = _REPO_ROOT / "plugins" / "learning" / "skills" / "session-retrospective"
 _SCHEMA = _SKILL_DIR / "references" / "extractor-output-schema.md"
-_EXTRACTOR = _SKILL_DIR / "scripts" / "extract_sessions.py"
+_EXTRACTOR = (
+    _REPO_ROOT
+    / "plugins"
+    / "core"
+    / "skills"
+    / "task-learnings"
+    / "scripts"
+    / "extract_sessions.py"
+)
 
 
 def _load(script: Path, name: str) -> ModuleType:

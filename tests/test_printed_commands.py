@@ -116,7 +116,7 @@ _ASSET_SUFFIXES = frozenset({".md", ".toml", ".txt", ".json", ".yaml", ".yml"})
 _DRAIN_AUDIT = (
     _REPO_ROOT
     / "plugins"
-    / "core"
+    / "learning"
     / "skills"
     / "learning-consolidator"
     / "scripts"
@@ -778,6 +778,18 @@ def _script_problems(text: str) -> list[tuple[str, str]]:
                     "space splits into two words, and in single quotes a `${VAR}` is not expanded",
                 )
             )
+        if text[: run.start()].endswith(_SCRIPT_FORM) and "/../" in (
+            "/" + run["target"].replace("\\", "/")
+        ):
+            problems.append(
+                (
+                    "parent-step",
+                    "steps up with `..` in the script path: the FAQ's `ask` rule "
+                    "`Bash(uv tool run *..*)` matches it, so the run asks, and is refused where "
+                    "nobody can answer; reach a skill of the same pack through "
+                    "`${CLAUDE_PLUGIN_ROOT}/skills/<skill>`",
+                )
+            )
     return problems
 
 
@@ -874,7 +886,7 @@ _PRINT_A_COMMAND: tuple[str, ...] = (
     "plugins/core/skills/ai-improvement-tracker/SKILL.md",
     "plugins/core/skills/kit-setup/SKILL.md",
     "plugins/core/skills/kit-setup/references/workspace-mode.md",
-    "plugins/core/skills/session-retrospective/SKILL.md",
+    "plugins/learning/skills/session-retrospective/SKILL.md",
     "plugins/core/skills/task-learnings/SKILL.md",
     "plugins/orchestration/README.md",
     "plugins/skill-authoring/README.md",
@@ -885,7 +897,7 @@ _PRINT_A_COMMAND: tuple[str, ...] = (
 # Files the scan must contain whether or not they print a command.
 _MUST_BE_SCANNED: tuple[str, ...] = (
     "plugins/core/skills/task-learnings/references/learnings-format.md",
-    "plugins/core/skills/session-retrospective/references/report-template.md",
+    "plugins/learning/skills/session-retrospective/references/report-template.md",
     "plugins/skill-authoring/skills/skill-reviewer/references/review-checklist.md",
     "plugins/orchestration/skills/agent-delegate/SKILL.md",
     "plugins/orchestration/skills/branch-diff-review/SKILL.md",
@@ -1054,8 +1066,8 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     ("relative-project", _CORE, _fence(f"{_UV} audit-skills --project .")),
     (
         "relative-project",
-        "plugins/core/skills/hypothesis-validator/SKILL.md",
-        _fence(f"{_UV} lint hypotheses --project ."),
+        "plugins/learning/skills/hypothesis-validator/SKILL.md",
+        _fence(f"{_UV_OTHER} lint hypotheses --project ."),
     ),
     (
         "file-after-option",
@@ -1141,6 +1153,11 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
         _CORE,
         _fence(f"{FORM} ${{CLAUDE_SKILL_DIR}}/scripts/x.py <file>"),
     ),
+    (
+        "parent-step",
+        _CORE,
+        _fence(f'{FORM} "${{CLAUDE_SKILL_DIR}}/../other-skill/scripts/x.py" <file>'),
+    ),
 )
 
 _CLEAN: tuple[tuple[str, str], ...] = (
@@ -1174,8 +1191,8 @@ _CLEAN: tuple[tuple[str, str], ...] = (
         '   lemmi_ai_kit audit-skills --project "<absolute project root>"`) now.\n',
     ),
     (
-        "plugins/core/skills/hypothesis-validator/SKILL.md",
-        _fence(f'{_UV} lint hypotheses --project "<absolute project root>"'),
+        "plugins/learning/skills/hypothesis-validator/SKILL.md",
+        _fence(f'{_UV_OTHER} lint hypotheses --project "<absolute project root>"'),
     ),
     (
         _OTHER,
@@ -1229,7 +1246,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
         ),
     ),
     (
-        "plugins/core/skills/flow-mapping/SKILL.md",
+        "plugins/operations/skills/flow-mapping/SKILL.md",
         _fence(
             f'{FORM} "$FLOW_SKILL/scripts/validate_flow_map.py" '
             '--project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md'
@@ -1284,6 +1301,7 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
         "bare-script",
         "script-form",
         "unquoted-path",
+        "parent-step",
     }, "a rule of the scan has no planted positive, or a planted positive names no rule"
 
 
@@ -1753,8 +1771,8 @@ def test_the_sweep_and_table_lines_parse_and_their_plants_are_caught() -> None:
 # before pushing. `--project` is the team repository's top folder, printed absolute as every
 # `usage` line's is, and `--base` the branch a pull request targets. The parser requires both, so
 # a line without `--base` is a `parse` finding.
-_USAGE_CHECK = f'{_UV} usage check --project "<absolute team repository root>" --base <base branch>'
-_KIT_USAGE = "plugins/core/skills/session-retrospective/references/kit-usage.md"
+_USAGE_CHECK = f'{_UV_OTHER} usage check --project "<absolute team repository root>" --base <base branch>'
+_KIT_USAGE = "plugins/learning/skills/session-retrospective/references/kit-usage.md"
 
 
 def test_the_usage_check_line_parses_and_one_without_base_is_caught() -> None:
@@ -1768,7 +1786,8 @@ def test_the_usage_check_line_parses_and_one_without_base_is_caught() -> None:
     project = _raw_project(_USAGE_CHECK)
     assert project is not None and _ABSOLUTE_ROOT.match(project), project
     clean = [
-        _render(_CORE, finding) for finding in _findings(_CORE, _fence(_USAGE_CHECK))
+        _render(_KIT_USAGE, finding)
+        for finding in _findings(_KIT_USAGE, _fence(_USAGE_CHECK))
     ]
     assert not clean, f"clean text was flagged: {_USAGE_CHECK!r}\n" + "\n".join(clean)
     assert _KIT_USAGE in _walked_surface(), f"the walk lacks {_KIT_USAGE}"
@@ -1780,7 +1799,7 @@ def test_the_usage_check_line_parses_and_one_without_base_is_caught() -> None:
     assert shipped == [_USAGE_CHECK], shipped
     planted = _USAGE_CHECK.replace(" --base <base branch>", "")
     assert planted != _USAGE_CHECK, "the plant did not remove --base"
-    found = _findings(_CORE, _fence(planted))
+    found = _findings(_KIT_USAGE, _fence(planted))
     assert [finding.rule for finding in found] == ["parse"], (planted, found)
     assert "--base" in found[0].message, found[0].message
 
@@ -2096,7 +2115,7 @@ def test_the_pending_list_is_compared_in_both_directions_and_by_number() -> None
 # by the words of the sentence that asks for it; every other printed `lint learnings` is a count.
 _VERDICT_USES: dict[str, re.Pattern[str]] = {
     "plugins/core/skills/task-learnings/SKILL.md": re.compile(r"read\s+the\s+verdict"),
-    "plugins/core/skills/learning-consolidator/SKILL.md": re.compile(
+    "plugins/learning/skills/learning-consolidator/SKILL.md": re.compile(
         r"\(zero\s+findings\s+required\),\s+then\s+re-read"
     ),
 }
@@ -2226,7 +2245,7 @@ _SCRIPT_SOURCE = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/.+\.py$")
 _USAGE_PRINTS_A_RUN: tuple[str, ...] = (
     "plugins/core/skills/post-task-review/scripts/mutant_run.py",
     "plugins/core/skills/post-task-review/scripts/review_core.py",
-    "plugins/core/skills/test-case-review/scripts/check_case_review.py",
+    "plugins/qa/skills/test-case-review/scripts/check_case_review.py",
     "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
 )
 _LEADS_A_COMMAND = re.compile(r"(?:uv|python3?)(?:\s|$)")
@@ -2411,8 +2430,8 @@ _SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
 # with the project's Python on purpose; the extractor's test keeps the old printed form as a sample
 # it must still count as a script run.
 _RAW_EXCEPTIONS: dict[str, int] = {
-    "plugins/core/skills/spec-driven-dev/references/bruno-collection.md": 1,
-    "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py": 1,
+    "plugins/core/skills/post-task-review/references/bruno-collection.md": 1,
+    "plugins/core/skills/task-learnings/scripts/test_extract_sessions.py": 1,
 }
 _VENDOR_BINARY = re.compile(r"^plugins/core/vendor/fff/fff-mcp-[\w.-]+$")
 

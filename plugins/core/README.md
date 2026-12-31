@@ -1,6 +1,7 @@
 # Lemmi AI Kit Core
 
-Development, planning, verification and the project learnings loop.
+Project setup, the review of plans and of finished work, which tests to run, commit messages, branch switches and the lessons
+saved at each close. Every pack that requires Core finds its shared pages, scripts and commands here.
 
 Install `lemmi-ai-kit-core@lemmi` with the host plugin manager. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.
@@ -34,36 +35,6 @@ FFF retains its normal user cache locations and Git-root discovery. Existing use
 FFF registrations may take precedence over this plugin; removing such a registration
 through the host's MCP manager opts into the bundled version.
 
-## Flow mapping
-
-Invoke `lemmi-ai-kit-core:flow-mapping` to document scenarios, callers, invariants
-and cross-flow dependencies. The [skill](skills/flow-mapping/SKILL.md) includes
-its schema, validation tools for Python, C#, Go and TypeScript code and synthetic
-self-check fixtures. Pass the consumer project root and code directory; project
-documents and overrides stay in the project. Existing installations need a Core
-update and a new agent session.
-
-Python is read with the standard library and downloads nothing. C#, Go and TypeScript
-are read by tree-sitter parsers in a helper script that `uv` runs, so the first flow
-check over code in one of them needs the network, unlike the FFF launcher above: `uv`
-fetches four packages from PyPI, pinned in a lock file beside the script and checked
-against its SHA-256 digests (about 9 MB in uv's cache), and downloads a CPython 3.11
-to 3.14 when none is installed. Later runs reuse uv's cache, offline too. `uv` keeps
-one script environment per installed copy of the plugin, and `uv cache prune` removes
-the old ones. A first run without the network, a missing `uv` or a lock that no
-longer matches its script leaves C#, Go and TypeScript unread, as does a language no
-parser reads: a symbol that depends on unread code is reported NOT CHECKED with
-exit 2, never as a pass, and so is a diagram word that resolves nowhere while any
-code is unread. `--languages python` makes the flow validator, the register
-validator and the projection generator read Python only, as they did before the other
-parsers. `uv` is looked for in the absolute folders on the PATH only, never in the
-current folder or a relative PATH entry, so a `uv` in the analysed repository is not
-found through either.
-
-Python gets symbol and comment-token checks. C#, Go and TypeScript get symbol checks, read by
-parsers that `uv` fetches on the first run. A structural pass does not prove runtime claims.
-Optional comment cleanup and parallel work require Orchestration.
-
 ## Hooks
 
 Core registers seven command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
@@ -80,7 +51,7 @@ script through `uv`, which must be available to the agent client, as for the res
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -104,6 +75,14 @@ that is not bare keeps its git folder elsewhere under the name `.git`, a worktre
 its lessons stay with the folder above.
 The compaction card hook looks in the folder the session started in first, and in a linked
 worktree in its main worktree next ([its section](#the-compaction-card-hook)).
+
+### Settings
+
+A team sets a few things for everybody in the table `[settings]` of `.ai/team-kit.toml`, and a person for
+all their projects in `~/.lemmi-ai-kit.toml`. The person's value counts, unless the team's `locked` names the
+setting. Without either file nothing changes. `/lemmi-ai-kit-core:kit-setup settings` shows every setting with
+its value and whose it is, and changes one; [the page behind it](skills/kit-setup/references/settings.md)
+explains each. No setting switches off a guard, a permission rule or a skill.
 
 ### Hooks per host
 
@@ -236,11 +215,15 @@ already has the hook registered on its next shell call.
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
 prints at most one line per arm, three arms under one switch. The drain arm speaks
 when the learnings store is due for a drain:
-`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-core:learning-consolidator`.
+`intake at N entries, last drain D days ago -> run /lemmi-ai-kit-learning:learning-consolidator
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
 The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
 none:
-`no retrospective in D days -> run /lemmi-ai-kit-core:session-retrospective`, or
-`no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective`.
+`no retrospective in D days -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`, or
+`no retrospective recorded -> run /lemmi-ai-kit-learning:session-retrospective
+(missing? install the plugin lemmi-ai-kit-learning@lemmi)`.
+Both skills are in the pack Learning, which is installed apart from Core.
 When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
@@ -254,7 +237,9 @@ run that comes too soon after the newest report, and no skill says that a retros
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
-`{"enabled": true}`; the file is read at every session start, so a change takes effect at the next
+`{"enabled": true}`, or until [a setting](#settings) switches one of the first two arms on. The update arm speaks
+when at least one of the two is on. A line of the settings that does not count gives one message to the person, with
+the hook off too: `lemmi-ai-kit: a setting does not count: ` and the first such line. The files are read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
 warning message says what is wrong with the file, and nothing else is checked.
@@ -271,8 +256,8 @@ With no drain recorded the age rule stays quiet, and a store over the entry coun
 `no drain recorded` in place of the age. A part of the store it cannot read (a file it cannot open,
 a file where the folder `.ai/learnings/` should be, a folder it cannot list) is never counted as
 empty or skipped: the drain arm prints `intake not counted: <path> cannot be read` for the first
-such part in that order, and no count. It reads no stash, branch or backup copy of the store, and a
-project cannot change these numbers.
+such part in that order, and no count. It reads no stash, branch or backup copy of the store. The setting
+`remind-lessons` puts one number in place of both.
 
 The retrospective arm reads the file names in `.ai/retrospectives/`, where `session-retrospective`
 writes `{date}-retrospective.md`. Only a name of that form, `YYYY-MM-DD-retrospective.md` with a
@@ -280,7 +265,7 @@ real day, dates a report, and the newest date wins; the modification time is nev
 copy or a checkout gives every file one. Any other name is ignored, a dated one too (a kit report a
 consumer project sent, or the skill's own `{date}-kit-report.md`), and a date in the future counts
 as today. The arm
-speaks when the newest report is 14 days old or more, the default window of `session-retrospective`,
+speaks when the newest report is 14 days old or more (or as old as the setting `remind-retrospective` says), the default window of `session-retrospective`,
 and a test fails when the hook or this section disagrees with it. A folder that is missing, empty or
 without such a name counts as no report. A folder it cannot list (the path is a file, for
 example) silences this arm alone: the drain line is still printed and the exit code is still 0.
@@ -301,14 +286,18 @@ somebody asks for an update. This arm says when to ask, from four files under Cl
 folder and with no network call:
 
 - `kit update waiting: Core A is loaded, B is fetched -> run claude plugin update
-  lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when the
+  lemmi-ai-kit-core@lemmi --scope S and every other @lemmi plugin that claude plugin list
+  shows, each at its own scope, then /reload-plugins or restart Claude Code`, when the
   marketplace's copy of Core is another build than the one that runs. Installing one more pack is enough
   to get there: it fetches the marketplace and leaves Core as it is.
 - `kit not checked for updates in D days -> run claude plugin marketplace update lemmi, then claude
-  plugin update lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when
+  plugin update lemmi-ai-kit-core@lemmi --scope S and every other @lemmi plugin that
+  claude plugin list shows, each at its own scope, then /reload-plugins or restart
+  Claude Code`, when
   the marketplace was last fetched 14 or more days ago. It does not know whether there is an update. The
   check resets it, also when nothing is new.
 
+Every kit plugin is updated, not Core alone: an older pack can name skills that Core no longer has.
 S is the scope of the copy that runs. With Core installed at two scopes, the command without it can
 update the copy that does not run, and the line would never end. Run the commands in the project's
 folder. Until the last step an open window goes on with the old build, and `/clear` does not change that.
@@ -391,7 +380,7 @@ To check that it fires: after a session saves a memory note, its transcript hold
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
 debug log (`--debug-file`) shows a `Hooks: PostToolUse:<Tool>` line for each launcher start. Both
 were seen in the live trial, for a Write and for an Edit of a note. Over many sessions,
-`session-retrospective` ships `skills/session-retrospective/scripts/memory_routing_join.py`, which
+`session-retrospective`, in the pack Learning, ships `scripts/memory_routing_join.py`, which
 counts a project's memory-note writes in its transcripts and how many of them got the line. Not
 established: whether a session acts on the line, which is one sentence in its context.
 

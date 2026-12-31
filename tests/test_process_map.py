@@ -21,6 +21,7 @@ from process_map import (
     problems,
     read_records,
     render,
+    skill_text,
     write,
 )
 
@@ -269,6 +270,42 @@ def test_each_defect_is_named_once(
 )
 def test_an_allowed_entry_is_no_defect(skills: Sequence[Skill]) -> None:
     assert problems(_PHASES, skills, _GAPS) == []
+
+
+def _skill_folder(root: Path) -> Path:
+    """A made-up skill whose short first page links one page of its references and not another."""
+    (root / "references").mkdir(parents=True)
+    (root / "SKILL.md").write_text(
+        "---\nname: make-plan\n---\n\n# Make a plan\n\n"
+        "Anything more than a small plan: [the whole way](references/whole-way.md#steps).\n",
+        encoding="utf-8",
+    )
+    (root / "references" / "whole-way.md").write_text(
+        "# The whole way\n\n## Steps\n\nRun check-plan.\n", encoding="utf-8"
+    )
+    (root / "references" / "notes.md").write_text("Run end-task.\n", encoding="utf-8")
+    return root
+
+
+def test_a_skill_named_on_a_page_the_skill_md_links_counts(tmp_path: Path) -> None:
+    text = skill_text(_skill_folder(tmp_path / "make-plan"))
+
+    assert problems(_PHASES, _with_skill("make-plan", text=text), _GAPS) == []
+
+
+def test_a_skill_named_only_on_a_page_the_skill_md_does_not_link_is_named(
+    tmp_path: Path,
+) -> None:
+    text = skill_text(_skill_folder(tmp_path / "make-plan"))
+
+    found = problems(
+        _PHASES,
+        _with_skill("make-plan", runs=("check-plan", "end-task"), text=text),
+        _GAPS,
+    )
+
+    assert len(found) == 1, found
+    assert "'end-task'" in found[0] and "name it in the text" in found[0]
 
 
 # --- the command -----------------------------------------------------------------------------
@@ -555,8 +592,13 @@ def test_the_changing_page_names_only_what_the_kit_has() -> None:
     assert len(read) >= 4
     assert unknown == []
 
-    wrong = page.replace("-core:release-readiness", "-research:release-readiness")
+    wrong = page.replace("-qa:release-readiness", "-research:release-readiness")
     assert _full_names(wrong)[1] == ["lemmi-ai-kit-research:release-readiness"]
+    # The four learning skills are in the pack Learning: only its prefix and its install name are right for them.
+    moved = "lemmi-ai-kit-learning:session-retrospective lemmi-ai-kit-learning@lemmi"
+    assert _full_names(moved)[1] == []
+    old = moved.split()[0].replace("-learning:", "-core:")  # the name it had in Core
+    assert _full_names(old)[1] == [old]
 
 
 # --- the README ------------------------------------------------------------------------------

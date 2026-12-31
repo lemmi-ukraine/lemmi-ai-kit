@@ -139,8 +139,8 @@ To check and clear that state:
 
 ```bash
 uv run python -B -m lemmi_ai_kit publish-check     # exit 0 clean, 1 blocked, 2 could-not-measure
-git clean -Xdn -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # preview
-git clean -Xdf -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # remove
+git clean -Xdn -- plugins  # preview
+git clean -Xdf -- plugins  # remove
 ```
 
 Gate on `!= 0`, not on `== 1`: exit 2 means the check could not measure and is **not** a pass.
@@ -240,7 +240,7 @@ The first notes below describe `pre-commit`; the last two cover both hooks.
   of that branch: `test_publication_hygiene.py`, `test_assets.py`, `test_content_safety.py`
   and `test_commit_message_hygiene.py` from `tests/`, the package
   `plugins/core/src/lemmi_ai_kit/`, and
-  `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`. Python looks in
+  `plugins/core/skills/task-learnings/scripts/extract_sessions.py`. Python looks in
   `tests/` first for every import, so any new file there can run too. Check out a branch you
   do not trust, a fork's pull request for example, only in a clone that has not opted in, or
   first read that branch's diff of `.githooks/`, of `tests/` and of those two places in
@@ -411,9 +411,8 @@ raise, which fails a large part of the suite at once rather than pointing at wha
 you did.
 
 1. Create `plugins/<owning-pack>/skills/<name>/SKILL.md` with frontmatter whose
-   `name:` is `<name>`. Choose Core for shared foundation workflows, Research,
-   Orchestration, Skill Authoring or Prior Art for those optional workflows, or
-   Python for Python-specific conventions.
+   `name:` is `<name>`. Choose the pack whose work it belongs to, and
+   Core for what every task needs.
    Put anything long in `references/` and link to it, rather than growing one
    file — the loader reads `SKILL.md` first and follows links only when needed.
    A script the skill ships is printed as
@@ -467,11 +466,39 @@ you did.
    not see is how "35 language-agnostic skills" stayed on the landing page,
    wrong, with the suite green.
 
+## Adding a setting
+
+A setting costs everybody one more thing to understand, so ask first, and answer in the pull request:
+
+- **Who would write this line this month, and for what?**
+- **Which script acts on it?** Without one it is a sentence in a project's `AGENTS.md` and no setting.
+- **What does the kit do without it?** Exactly what it did before.
+- **Can it take a check away?** Then the closing lines must say so each time. No setting switches off a guard hook, a
+  permission rule, a skill, or the second reader for a risky change.
+
+Then, in this order:
+
+1. **The test.** In `tests/test_settings.py`, a row in `EFFECTS`: the name, two values, and what the script that acts on it
+   gives for each. The two results must differ. Put the name into `NAMES` too: that list is written by hand on purpose, so
+   that a new setting is seen in the review.
+2. **The name** in the block of `plugins/core/src/lemmi_ai_kit/settings.py`, between the lines `# --- kit settings: begin` and
+   `# --- kit settings: end`: in `SETTINGS` with what it takes, in `SETTINGS_PERSON` when a person may set it alone, and its
+   check in `_settings_fit`. Copy the block into every other file of the list `COPIES` in the test. Below the block, the kit's
+   own value in `KIT_VALUES`, which the command `settings` shows.
+3. **The script** asks `value, whose = load_settings(<kit project>).value("<name>", <the kit's own value>)` at the moment it
+   acts, and keeps nothing. A script without the block gets a copy, with its imports, and a place in `COPIES`; never a
+   `gate_*` hook.
+4. **The text:** one sentence in `MEANING`, below the block in `settings.py`; the same words in a row of the table in
+   `plugins/core/skills/kit-setup/references/settings.md`, and there a paragraph with what goes wrong when it is set badly.
+
+`uv run pytest -q tests/test_settings.py` names what is missing. Then the version stamp and the changelog entry, as for every
+change of a pack. To take a setting out, remove the same places; a line that a project still has is then named as unknown.
+
 ## Contributing a pack
 
 A **pack** is a plugin: its own directory under `plugins/`, its own per-host
-manifests, its own `skills/` tree. The repo serves Core, Research,
-Orchestration, Skill Authoring, Python and Prior Art that way.
+manifests, its own `skills/` tree. The repo serves
+each row of its marketplace catalogs that way.
 
 Read [You probably do not need to author a
 pack](docs/adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack) first.
@@ -486,7 +513,7 @@ than in a pull request.
 
 | | |
 |---|---|
-| Directory | `plugins/<pack>/`, a sibling of the six existing families |
+| Directory | `plugins/<pack>/`, a sibling of the existing families |
 | Skills | `plugins/<pack>/skills/<name>/SKILL.md` — same frontmatter rules as any other skill |
 | Registration | the manifest in the **core** pack registers the skills of *every* pack, so [Adding a skill](#adding-a-skill) above applies unchanged |
 | Catalogs | both marketplace manifests, `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`, list every pack |
@@ -545,7 +572,7 @@ what they enforce is **shape, not substance**:
   contract](#the-hygiene-contract--why-a-prose-only-pr-can-fail-ci);
 - the version agrees across every manifest, and every pack's declared source path
   resolves to a directory that exists;
-- no core skill names a pack skill.
+- no core skill names a skill of a language pack.
 
 Not one of those reads what a skill tells an agent to *do*. **The checks cannot
 tell whether a skill's advice is correct, whether the commands it instructs are
