@@ -28,7 +28,7 @@
 
 ### INFRA-MODIFIED: a search finds the hand-offs, the closing review names members in more languages, and the context meter is right after a compaction
 - **What:**
-  - `scaffold` seeds `.ai/.ignore`, which opens `.ai/handoffs/` and `.ai/retrospectives/` to an agent's search, key files apart, and `.ai/ruff.toml`, which keeps ruff out of both and extends the project's own settings. The scratch folder stays shut, because a line that opens a folder outranks the ignore rules of every clone in it;
+  - `scaffold` seeds `.ai/.ignore`, which opens `.ai/handoffs/` and `.ai/retrospectives/` to an agent's search, key files apart, and `.ai/ruff.toml`, which keeps ruff out of both and extends the project's own settings. The scratch folder stays shut, because a line that opens a folder outranks the ignore rules of every clone in it, and each key name stands behind one of the two folders, because a search that starts in such a clone reads the file too;
   - `review_core.py`: section 3 reads members by their modifiers in TypeScript, JavaScript, C#, Java and Kotlin (`--max-symbols` 150, names of test files alone last, a common member's readers as a count); section 4 judges a new file against its neighbours; section 5 reads a Commands section in plain words. `probe_checker.py` shows the line it counted;
   - `lint learnings FILE` lints one file of the store, and `task-learnings` prints it that way;
   - `context_meter.py` takes the size from after the last compaction and says where it read it; it prints what an answer adds and how many still fit. `orchestrate`'s `references/limit-recovery.md` says how far each of the two can be trusted;
