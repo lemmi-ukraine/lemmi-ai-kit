@@ -300,7 +300,9 @@ def _stopped_merge(tmp_path: Path) -> tuple[Path, dict[str, bytes]]:
 def test_files_that_a_stopped_merge_left_unmerged_are_named_and_can_be_restored(
     tmp_path: Path,
 ) -> None:
+    """Started in a subfolder, by a user whose diffs show only what lies below the current folder."""
     repo, left = _stopped_merge(tmp_path)
+    _git(repo, "config", "diff.relative", "true")
     (repo / "below").mkdir()
     done = _backup(repo / "below")
     assert done.returncode == 0, done.stderr
@@ -413,14 +415,53 @@ def test_a_tree_with_nothing_of_another_session_gets_no_such_line(
     assert _NOT_YOURS not in done.stdout
 
 
+def test_a_second_mine_adds_to_the_first(tmp_path: Path) -> None:
+    """Else the files behind the first one count as another session's, and the person is asked about
+    this session's own work."""
+    repo = _shared_repo(tmp_path)
+    done = _backup(repo, mine=("mine.txt", "--mine", "theirs.txt"))
+    assert done.returncode == 0, done.stderr
+    assert _not_yours(done) == ["untracked: notes/theirs new.txt"]
+
+
+def test_a_file_changed_inside_a_submodule_is_no_unsaved_file_here(
+    tmp_path: Path,
+) -> None:
+    """A plain switch or stash of this repository leaves it alone, so nobody is asked about it. Once
+    the submodule stands on another commit, that is a change here."""
+    repo = _shared_repo(tmp_path)
+    inner = _init(repo / "inner")
+    (inner / "part.txt").write_text("one\n", encoding="utf-8")
+    for place in (inner, repo):
+        _git(place, "add", "." if place == inner else "inner")
+        _git(place, "commit", "-q", "-m", "a part")
+    (inner / "part.txt").write_text("their work\n", encoding="utf-8")
+    assert b" M inner\n" in _git(repo, "status", "--porcelain").stdout, "control"
+    done = _backup(repo, mine=("mine.txt",))
+    assert done.returncode == 0, done.stderr
+    assert _not_yours(done) == [
+        "changed: theirs.txt",
+        "untracked: notes/theirs new.txt",
+    ]
+
+    _git(inner, "commit", "-q", "-a", "-m", "their work")
+    done = _backup(repo, mine=("mine.txt",), stamp="20260102T030405Z")
+    assert done.returncode == 0, done.stderr
+    assert "changed: inner" in _not_yours(done), done.stdout
+
+
 def test_a_name_that_is_no_unsaved_file_is_said_and_hides_nothing(
     tmp_path: Path,
 ) -> None:
-    """A misspelt name must not pass for a file that was looked at."""
+    """A misspelt name must not pass for a file that was looked at, nor may the first letters of
+    a file that is unsaved or of its folder."""
     repo = _shared_repo(tmp_path)
-    done = _backup(repo, mine=("mine.txt", "calm.txt", "their.txt"))
+    (repo / "notes" / "mine.txt").write_text("my note\n", encoding="utf-8")
+    names = ("mine.txt", "notes/mine.txt", "calm.txt", "their.txt", "mine", "not")
+    done = _backup(repo, mine=names)
     assert done.returncode == 0, done.stderr
-    assert "not unsaved here: calm.txt, their.txt" in done.stdout
+    said = "--mine names what is not unsaved here: calm.txt, their.txt, mine, not"
+    assert said in done.stdout.splitlines(), done.stdout
     assert len(_not_yours(done)) == 2, done.stdout
 
 
@@ -504,19 +545,21 @@ def test_the_backup_of_a_linked_worktree_outlives_it(tmp_path: Path) -> None:
     assert b"in the worktree" in (printed / "unstaged-tracked.patch").read_bytes()
 
 
+@pytest.mark.parametrize(("loose", "more"), [(60, 43), (18, 1)])
 def test_many_files_are_cut_short_and_the_whole_list_is_in_the_folder(
-    tmp_path: Path,
+    tmp_path: Path, loose: int, more: int
 ) -> None:
+    """Twenty are printed. With one file more than that, that one is spoken of too."""
     repo = _shared_repo(tmp_path)
-    for number in range(60):
+    for number in range(loose):
         (repo / "notes" / f"{number:02}.txt").write_text("loose\n", encoding="utf-8")
     done = _backup(repo)
     assert done.returncode == 0, done.stderr
-    assert f"{_NOT_YOURS}: 63 unsaved" in done.stdout
-    assert "notes/59.txt" not in done.stdout
-    assert "43 more in unsaved-files.txt" in done.stdout
+    assert f"{_NOT_YOURS}: {loose + 3} unsaved" in done.stdout
+    assert "notes/theirs new.txt" not in done.stdout
+    assert f"  and {more} more in unsaved-files.txt" in done.stdout.splitlines()
     whole = (_folder(repo) / "unsaved-files.txt").read_text(encoding="utf-8")
-    assert "?? notes/59.txt\0" in whole and " M theirs.txt\0" in whole
+    assert "?? notes/theirs new.txt\0" in whole and " M theirs.txt\0" in whole
 
 
 def _runs_as_a_hook(done: "subprocess.CompletedProcess[str]") -> list[str]:
@@ -532,13 +575,14 @@ def _runs_as_a_hook(done: "subprocess.CompletedProcess[str]") -> list[str]:
     return [line.strip() for line in listed]
 
 
-def _hook(repo: Path, settings: str, command: str) -> None:
-    """Let the host run `command` before each tool call, by the settings file of that name."""
-    hook = {"type": "command", "command": command}
+def _hook(repo: Path, settings: str, command: str, says: str = "") -> None:
+    """Let the host run `command` before each tool call, by the settings file of that name, and show
+    the words `says` meanwhile."""
+    hook = {"type": "command", "command": command, "statusMessage": says}
     text = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}
     file = repo / ".claude" / settings
     file.parent.mkdir(exist_ok=True)
-    file.write_text(json.dumps(text), encoding="utf-8")
+    file.write_text(json.dumps(text, ensure_ascii=False), encoding="utf-8")
 
 
 def _loose(repo: Path, *names: str) -> None:
@@ -572,6 +616,11 @@ def test_a_file_that_the_host_runs_as_a_hook_is_named_whoever_made_it(
         "bash -c '${{CLAUDE_PROJECT_DIR}}/{file}'",
         'python "%CLAUDE_PROJECT_DIR%\\{file}"',
         "python '{top}/{file}'",
+        "python {file}; echo done",
+        "python {file}&& echo done",
+        "python {file}|tee log",
+        "python {file}>log",
+        "(python {file})",
     ],
 )
 def test_a_hook_that_git_ignores_is_named_by_the_path_in_its_command(
@@ -587,6 +636,54 @@ def test_a_hook_that_git_ignores_is_named_by_the_path_in_its_command(
     done = _backup(repo / "notes")
     assert done.returncode == 0, done.stderr
     assert _runs_as_a_hook(done) == ["local/guard.py (git ignores it)"]
+
+
+@pytest.mark.parametrize(
+    ("command", "local"),
+    [
+        ('python "{outside}"', "python local/guard.py"),
+        ('python "{outside}" local/guard.py', "cat calm.txt"),
+    ],
+    ids=["in-a-command-of-its-own", "in-the-same-command"],
+)
+def test_a_hook_outside_the_repository_hides_none_inside_it(
+    tmp_path: Path, command: str, local: str
+) -> None:
+    repo = _shared_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_text("local/\n", encoding="utf-8")
+    _loose(tmp_path, "everywhere.py")
+    _loose(repo, "local/guard.py")
+    outside = (tmp_path / "everywhere.py").as_posix()
+    _hook(repo, "settings.json", command.format(outside=outside))
+    _hook(repo, "settings.local.json", local)
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    assert _runs_as_a_hook(done) == ["local/guard.py (git ignores it)"]
+
+
+def test_the_settings_are_read_as_utf_8_whatever_the_system_reads_by_itself(
+    tmp_path: Path,
+) -> None:
+    """Windows has a code page of its own, and elsewhere the locale decides. Read with one that lacks
+    a letter of the hook's words, the whole file would count as naming no hook."""
+    repo = _shared_repo(tmp_path)
+    _loose(repo, "tools/guard.py")
+    _hook(repo, "settings.json", "python tools/guard.py", says="Идёт проверка с начала")
+    plain = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    done = _backup(repo, {**os.environ, **plain})
+    assert done.returncode == 0, done.stderr
+    assert _runs_as_a_hook(done) == ["tools/guard.py"]
+
+
+def test_an_ignored_hook_with_a_name_outside_ascii_is_named(tmp_path: Path) -> None:
+    """It is looked for by the name in the settings, so one read wrongly is the name of no file."""
+    repo = _shared_repo(tmp_path)
+    (repo / ".git" / "info" / "exclude").write_text("local/\n", encoding="utf-8")
+    _loose(repo, "local/сторож.py")
+    _hook(repo, "settings.json", "python local/сторож.py")
+    done = _backup(repo)
+    assert done.returncode == 0, done.stderr
+    assert _runs_as_a_hook(done) == ["local/сторож.py (git ignores it)"]
 
 
 def test_a_tree_whose_hooks_are_all_committed_gets_no_such_line(tmp_path: Path) -> None:
