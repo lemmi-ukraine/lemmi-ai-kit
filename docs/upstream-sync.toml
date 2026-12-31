@@ -485,6 +485,7 @@ note = [
     "Local override, 2026-12-30 (denied commands tried once): references/dispatch-economics.md, section 2, has a session see each denied command refuse its harmless form before anybody relies on the rule. SKILL.md unchanged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): SKILL.md says that the Agent tool has an effort parameter and that CLAUDE_CODE_EFFORT_LEVEL outranks it and a script; references/execution-plan-template.md has the person see a row's first action before it starts, as a notice and no gate, and references/operating-rules.md points there. Re-apply on the next sync.",
     "Local override, 2026-12-31 (specs, briefs and charters): a falsifier's row in references/charter-template.md names who reads it by which day and what undoing costs then, doing nothing gets its best case, and a goal of several parts a count for each; SKILL.md and that page list the sections Decisions and Result of a product brief. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (branches, pull requests and hand-offs): references/execution-plan-template.md names lint plans, to be run before a plan is presented, with what its exit codes say. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -646,6 +647,7 @@ note = [
     "Local override, 2026-12-30 (the rules file written once more): the bullet on work that nobody seems to own says which searches reach `.ai/handoffs/` and which rule of AGENTS.md it resembles, and section 12 asks for the yes to a backup commit when the run starts. Re-apply on the next sync.",
     "Local override, 2026-12-30 (what a claim and a check prove): three printed revisions in references/landing-queue.md and references/shared-index-protocol.md have quotes, which Windows PowerShell needs. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): references/suite-verdicts.md counts the test runs inside a container engine too, with docker ps, because the process list does not show them. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (branches, pull requests and hand-offs): references/shared-index-protocol.md, 12k, covers the next free number and a folder that somebody calls old, and 12l an agent of another maker; references/landing-queue.md gains three bullets under Peers, hand-offs; references/suite-verdicts.md asks for listeners alone when a port is checked; scripts/landing_gate.py prints the whole path of the message; the pointer in SKILL.md, section 12, names the number. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -789,6 +791,7 @@ note = [
     "Local override, 2026-12-31: references/review-checklist.md gains one item at the end of Step 3 on a hook that a change adds to the project (the script found through the project folder, the tracked settings file with a test, each way out run once, the project's own instructions searched for the shape that it refuses). Re-apply on the next sync.",
     "Local override, 2026-12-31 (teams, clones and shared records): references/review-checklist.md has a row in Step 7 for a service of a team, the pull request offered as a link in its task with the words to say after the merge; references/doc-impact-matrix.md asks that a page for newcomers is tried once from an empty folder by somebody without the kit, or that the report says nobody did. Re-apply on the next sync.",
     "Local override, 2026-12-31 (specs, briefs and charters): references/fix-rounds.md has the reader begin with the claims without which the request falls; point 8 in references/human-docs.md asks for one look at the rendered page, with a drawing held against the code. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (branches, pull requests and hand-offs): scripts/review_core.py takes --tip, a commit or a tree, and reviews it in a copy of its own without the person's hooks, filter programs and file watcher; references/full-review.md says when to use it, and references/fresh-context-review.md has the brief name the work by an id; references/claim-boundaries.md reads the count of notes that the newest form judged. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -815,6 +818,7 @@ note = [
     "Local override, 2026-12-30: Step 3 runs the tests that the joined diff reaches on all layers' fixes merged onto the top of the stack, once, in place of the whole suite that the 2026-12-27 override asked for. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the question names the rewrite): the stop before the cascade asks by name for the rewrite and the force-push of the branches, and whether another session works on them, because a yes to the fixes is no yes to that. It keeps link and unstack of 2026-12-27. The file has as many lines as before. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): the three endings of a fault stand in the verdict rules, and a thread marked OUT-OF-SCOPE is resolved for older code's fault only. The file has as many lines as before. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (branches, pull requests and hand-offs): the two lists of branches come from git for-each-ref, because git branch lists the checkout of a detached HEAD as well, and are compared in Git Bash on Windows. The file has as many lines as before. Re-apply on the next sync.",
 ]
 
 [[skills]]
