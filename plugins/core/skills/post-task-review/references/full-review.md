@@ -15,6 +15,7 @@ Run this review at every completion event but that of a Small task or a tiny cha
   its own top-level step after that workflow ends, since a workflow skill is never invoked from
   inside another
 - The human explicitly requests a review
+- A person asks to close the session, also as a question: [closing-a-session.md](closing-a-session.md) holds the steps, and this review is one of them
 
 A close with no changed files still runs every step at the task's close, reading the report's claims where there is no
 diff, and always Step 9; a stop before it whose weight prints light runs Step 9, the checkpoint and the close line only. A stage report may defer a gate only as the staged-delivery note under

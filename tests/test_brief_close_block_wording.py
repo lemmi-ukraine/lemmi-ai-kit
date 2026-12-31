@@ -16,6 +16,8 @@ What each remaining test asserts:
 * `test_the_tree_scan_sees_a_planted_path_and_skips_near_misses`: Fired at a planted tree: a file under each root that holds the old path, spelled apart from the constant the scan looks for, is found; a near-miss (the two halves of the path far apart), a file outside the two roots and a compiled file under `__pycache__` are not.
 * `test_the_old_path_scan_sees_a_planted_path_and_near_misses`: The scan is fired at a sentence that names the old path, spelled apart from the constant it looks for, and at near-misses: the sentence that took its place, and the two halves of the path far apart.
 * `test_the_two_closing_sentences_agree`: the two closing sentences agree
+* `test_the_page_on_a_sessions_end_names_the_same_steps_in_the_same_order`: The page for a session that a person closes without a brief names the steps of both Close blocks, each once and in their order. Two steps changed about, a step left out and a step too many are each seen.
+* `test_the_pages_that_order_a_close_lead_to_the_page_on_a_sessions_end`: Each of the two pages links to it.
 """
 
 import re
@@ -29,6 +31,10 @@ _ORCHESTRATE = _REPO_ROOT / "plugins" / "orchestration" / "skills" / "orchestrat
 _SKILL = _ORCHESTRATE / "SKILL.md"
 _TEMPLATE = _ORCHESTRATE / "references" / "brief-template.md"
 _WORKER_PAGE = _ORCHESTRATE.parent / "agent-delegate" / "assets" / "worker-preamble.md"
+_REVIEW_PAGES = (
+    _REPO_ROOT / "plugins" / "core" / "skills" / "post-task-review" / "references"
+)
+_SESSION_PAGE = _REVIEW_PAGES / "closing-a-session.md"
 
 _EM = chr(0x2014)
 _SKILL_CLOSE_LEAD = f"**Close {_EM} run in this order, do not wait to be asked.**"
@@ -612,3 +618,37 @@ def test_the_two_closing_sentences_agree() -> None:
     assert skill and skill == template, (
         f"the closing sentences differ: SKILL.md {skill!r} against the template {template!r}"
     )
+
+
+def _misnamed(names: list[str], steps: list[str]) -> list[int]:
+    """The 1-based numbers of the steps that lack the name at their place, or that one side lacks.
+    Hyphens do not count: one page writes `Hand-off`, the others `handoff`."""
+    plain = [_words(step).replace("-", "") for step in steps]
+    named = [_words(name).replace("-", "") for name in names]
+    return [
+        number
+        for number in range(1, max(len(named), len(plain)) + 1)
+        if number > min(len(named), len(plain))
+        or named[number - 1] not in plain[number - 1]
+    ]
+
+
+def test_the_page_on_a_sessions_end_names_the_same_steps_in_the_same_order() -> None:
+    """The third copy of the steps, for a session that a person closes without a brief."""
+    names = re.findall(
+        r"^\d+\. \*\*([^*.]+)\.?\*\*", _read(_SESSION_PAGE), re.MULTILINE
+    )
+    assert names, "the page on a session's end holds no named step"
+    for place in _PLACES:
+        steps = _close_steps(place)
+        assert not _misnamed(names, steps), f"{place}: {names} against {steps}"
+        assert _misnamed([names[1], names[0], *names[2:]], steps) == [1, 2]
+        assert _misnamed(names[:-1], steps) == [len(names)]
+        assert _misnamed([*names, "Push"], steps) == [len(names) + 1]
+
+
+@pytest.mark.parametrize("page", ["full-review.md", "effort-weights.md"])
+def test_the_pages_that_order_a_close_lead_to_the_page_on_a_sessions_end(
+    page: str,
+) -> None:
+    assert f"]({_SESSION_PAGE.name})" in _read(_REVIEW_PAGES / page)
