@@ -42,6 +42,13 @@
 - **Risk:** The host changes the journal's form and the script ends with exit 2, so sessions go back to readers of their own; each exit 2 is noted beside the count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-31 — two scripts for a wave: one lists what each helper of a scripted run returned, one keeps the person's usage figures where a session can read them
+### [SKILL-MODIFIED] a changed product prompt is read with questions, and whoever writes one has nine rules
+- **Category:** Quality
+- **Hypothesis:** With a page of questions at the step for prompts, we expect reviews of a changed product prompt to report faults of the prompt itself (its order, its empty answer, its variables, its subject), because the step so far asked only for leftovers of a changed behaviour. On record before the change: nobody counted.
+- **Signal:** The next five reviews of a changed product prompt that opened `prompt-review.md`, in the look back over sessions due by 2027-01-22 or at the fifth such review, whichever is later, read by somebody who wrote none of the five: how many report a fault of a kind that the page asks for, and how many of all their findings are taste (no sentence "Given ..., the model will ..." fits). Confirmed by at least two such reviews with fewer than half of the findings taste; refuted when either fails; with fewer than five such reviews by 2027-03-31, inconclusive.
+- **Risk:** A long table is ticked off without reading, and taste is dressed up as a fault. The verdict therefore quotes one finding of each of the five beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a changed product prompt is read with questions, and whoever writes one has nine rules
 
 ### [SKILL-MODIFIED] the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
 - **Category:** Quality

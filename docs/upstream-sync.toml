@@ -795,6 +795,7 @@ note = [
     "Local override, 2026-12-31 (specs, briefs and charters): references/fix-rounds.md has the reader begin with the claims without which the request falls; point 8 in references/human-docs.md asks for one look at the rendered page, with a drawing held against the code. Re-apply on the next sync.",
     "Local override, 2026-12-31 (branches, pull requests and hand-offs): scripts/review_core.py takes --tip, a commit or a tree, and reviews it in a copy of its own without the person's hooks, filter programs and file watcher; references/full-review.md says when to use it, and references/fresh-context-review.md has the brief name the work by an id; references/claim-boundaries.md reads the count of notes that the newest form judged. Re-apply on the next sync.",
     "Local override, 2026-12-31 (closing a session): the new page references/closing-a-session.md, with a pointer to it in references/full-review.md and in references/effort-weights.md section 3. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (a product's prompts): the new pages references/prompt-review.md and references/writing-a-prompt.md; step 7c-extra in references/full-review.md leads to both and starts for prompt text in code and in drafts too; references/review-checklist.md has a longer check 4 and checks 6 to 10. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1082,6 +1083,7 @@ note = [
     "Local override, 2026-12-30 (both hosts' skill folders): the extend-or-create check of Phase 1 looks into .agents/skills beside .claude/skills, and says what to do with a skill that an update replaces: a sentence in the project's rules, or a skill beside it that says whose text wins. Re-apply on the next sync.",
     "Local override, 2026-12-30 (one page on a project's differences): the extend-vs-create check in SKILL.md points at references/project-overrides.md of kit-setup in place of its own two answers. Re-apply on the next sync.",
     "Local override, 2026-12-31 (guide for skill authors): SKILL.md holds no live injected command (the example stands in Pattern 7 only), has a condition rest on what the agent can see, a page opened by its step, invented examples and a table of what three kinds of skill hold beside the request, lets the model start a workflow, and sends the conventions of a copied kit to references/skill-patterns.md; Phase 5 starts the skill once with nothing given and saves trigger tests in the host's form, which replaces the clause of the 2026-12-07 override on step 7. references/skill-patterns.md gives that form with its folder and command, dates one figure on compaction and loses the note on extended thinking and the example with an argument. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (a product's prompts): references/skill-patterns.md, Pattern 1, has a long job over like items stop once, after its first batch. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1314,6 +1316,7 @@ note = [
     "Local override, 2026-12-23 (project-specific examples): worked examples and lessons that named one project's code, files, commands, branches, settings or data use generic names, each keeping its lesson. A sync that brings such names back removes them again. Re-apply on the next sync.",
     "Local override, 2026-12-22: the Storage Layer list gains four rules: a repository read or change of a user-owned record takes the owner id and filters by it (work across owners gets a separate, named method), a unique constraint on a soft-deletable table covers only the rows not deleted unless a deleted record's key must stay reserved, a status column has no default that decides an outcome, and a create guard's existence query names the statuses that block. Re-apply on the next sync.",
     "Local override, 2026-12-28 (split of Core): moved to the python pack (plugins/python/skills/vertical-slice), unchanged. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (a product's prompts): the Prompt-as-View section leads to references/writing-a-prompt.md in the post-task-review skill, puts the score last in an answer that judges, and has a test compare a template's names with the fields of its request model in both directions. Re-apply on the next sync.",
 ]
 
 # --------------------------------------------------------------------------------------
