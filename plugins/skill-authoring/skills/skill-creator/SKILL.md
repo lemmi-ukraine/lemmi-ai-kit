@@ -120,21 +120,8 @@ upload to claude.ai as a unit. Write the multi-stage pipeline as non-skippable S
 name`) so generated outputs inline only the sections they use.
 
 When the deliverable is a **copy-installable kit** (a whole loop another workspace installs, not one
-skill), four conventions make it safe and maintainable:
-
-1. Inside the kit, skills live under `skills/<name>/` — **never** a nested `.claude/skills/`, or the
-   host repo's Claude discovers duplicate skill names and one silently shadows the other.
-2. Ship the scaffold as a **mirrored tree** (`scaffold/.ai/…`) copy-able in one step. Root-anchored
-   `.gitignore` patterns with an internal slash (`.ai/tmp/`) don't match nested copies, so it commits
-   cleanly; give the scaffold's own ignore file the self-ignoring `*` + `!.gitignore` idiom.
-3. Keep ported scripts **byte-verbatim except deltas**, each commented `kit delta` AND listed in a
-   README "Deltas from upstream" table — that table doubles as the future manual-sync merge guide.
-4. Open the README install checklist with a **name-collision check** against the target repo's
-   existing skills.
-
-Verify the empty-state tooling passes on the scaffold (a fake-repo install exercise) before
-shipping, and remember the fleet audit does not reach the kit path — see the `skill-reviewer` note
-on out-of-tree skills.
+skill), open "Copy-Installable Kit" in [references/skill-patterns.md](references/skill-patterns.md) before you
+create a folder, and follow its four conventions.
 
 #### Step 2: Write the frontmatter
 
