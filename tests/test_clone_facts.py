@@ -14,8 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from lemmi_ai_kit import workspace
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.service_index import HELD
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 
 LONG = f"src/{'d' * 60}/{'e' * 50}.py"  # 118 characters
 CONTRACT = "openapi: 3.0.0\ninfo:\n  title: kept\n  version: v1\n"
@@ -354,6 +356,51 @@ def test_a_folder_around_one_that_cannot_be_listed_is_not_left_out(
     with closed(apps):
         lines = index()[1]
         assert any(x.startswith(below) for x in lines)
+
+
+def below_mode_644(odd: Path) -> Path:
+    """A folder in `odd`, which can be listed then and not entered, as `chmod -R 644` leaves it."""
+    (odd / "below").mkdir()
+    odd.chmod(0o644)
+    return odd / "below"
+
+
+def link_to_itself(odd: Path) -> Path:
+    link = odd / "openapi.yaml"
+    try:
+        link.symlink_to(link.name)
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+    return link
+
+
+@pytest.mark.parametrize("plant", [below_mode_644, link_to_itself])
+def test_a_path_that_the_system_does_not_describe_is_named_and_stops_nothing(
+    team: Path, index: Index, plant: Callable[[Path], Path]
+) -> None:
+    """The system refuses to say of such a path whether it is a folder. The run names it, gets to
+    the next one, a folder that can be left out by name, and writes the map."""
+    odd = service(team, "billing", "a.txt") / "odd"
+    odd.mkdir()
+    old = team / "orders" / "old output"
+    old.mkdir()
+    try:
+        path = plant(odd)
+        try:
+            workspace.is_folder(path)
+        except CouldNotMeasure:
+            pass
+        else:
+            pytest.skip("this account enters every folder: counted, never a pass")
+        with closed(old):
+            code, lines = index("--write")
+    finally:
+        odd.chmod(0o755)
+    named = f"billing/odd/{path.name}: could not measure: "
+    assert code == 2 and any(line.startswith(named) for line in lines), lines
+    offers = [line for line in lines if "--leave-out " in line]
+    assert len(offers) == 1 and '"orders/old output"' in offers[0], lines
+    assert "service billing" in map_file(team).read_text(encoding="utf-8")
 
 
 def test_a_folder_that_can_be_listed_is_not_left_out(team: Path, index: Index) -> None:
