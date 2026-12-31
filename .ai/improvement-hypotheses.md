@@ -19,6 +19,14 @@
 
 ## 2026-12-31
 
+### [SKILL-MODIFIED] one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+- **Category:** Quality
+- **Hypothesis:** With a command that compares a spec's hand-kept lists at each gate, we expect a reader of a larger spec to find no wrong row in them after a clean run, because ids that differ are found by reading both lists whole and a person reads one. On record before the change: on one spec, wrong rows in each of three rounds, and 3 of 36 change rows and one matrix row still wrong after the last. Read so far: 0 specs.
+- **Signal:** The next three specs with ten or more tasks or cases for which a run of `spec-lists` ended in exit 0, in the look back over sessions due by 2027-01-22 or at the third such spec, whichever is later, read by somebody who wrote none of them: how many change rows, matrix rows, cases and tasks disagree in a way the command compares, and how many of the findings it printed before that were false. Confirmed by no such row in all three and at most a quarter of the findings false; refuted by one such row, or when half of the findings are false; otherwise, or with fewer than three such specs by 2027-03-31, inconclusive. Counted beside it and deciding nothing: runs that ended in exit 2, with what they could not read.
+- **Risk:** A run that could not measure is taken for a clean one, or a list is bent to the other until they agree, whichever was right. The verdict therefore names for each spec the exit code of every run, and for each repaired finding which of the two places was changed.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+
 ### [SKILL-MODIFIED] a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
 ### [SKILL-MODIFIED] the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
 - **Category:** Quality

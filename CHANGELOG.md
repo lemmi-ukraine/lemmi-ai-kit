@@ -37,6 +37,18 @@ blocks.
 
 ## 2026-12-31
 
+### SKILL-MODIFIED: one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+- **What:**
+  - A new command, `spec-lists --spec <folder>`, reads the overview, the requirements, the tasks, the cases and the test plan of one spec and names each place where two lists disagree: a change whose row and whose entry in the tasks name different tasks, a change logged as a `detail` that edited a document of the spec, a matrix row that misses a case, a requirement with neither a row nor a place under Non-Coverage, a case that no task cites, a cited case that nobody wrote. Exit 1 with findings, 0 when the lists agree, 2 for a form it cannot read, which is never clean. It writes nothing.
+  - What is often right as it stands is a `note:` and sets no exit code: a task without the tag of its change, a row that lists a case whose Source names other ids, a matrix written by condition, and, in one line, the files that the criteria name and no Files line covers.
+  - The plan review runs it as Step 2.10, and the spec skill names that step where the cases meet the tasks and at the close.
+  - `spec-check` takes several test paths in a contract's Contract test cell, with commas between them. A merge step may wait for a pull request that another spec merges, marked `payments#9 (outside)`: the run prints it as declared, not checked. An unmarked one that the table lacks still stops the run.
+- **Why:** on one spec with 15 tasks and 178 cases three rounds of fixes drew 53, 27 and 6 findings from fresh readers, and the lists that people keep by hand came back each time.
+- **Limits:** no session has tried the command's step. Over 14 specs of one project it named 42 places, each judged by somebody who wrote none of them: 41 right by the kit's written rules, 24 of them a change logged too low. A case without a task, a cited case that nobody wrote and a requirement with no row were never seen on a real spec, only on planted ones. Eight of the 14 end in exit 2, five of them because their case tables name no Source. The note on files names a real gap in about one task of three. It compares ids only: two lists that agree can both be wrong.
+- **Files:** core: `plugins/core/src/lemmi_ai_kit/` (`spec_lists.py` (new), `cli.py`, `assets/manifest.toml`, `spec_check.py`, `spec_tables.py`, `plan_board.py`), `plan-critic/` (`SKILL.md`, `references/finding-format.md`); planning: `spec-driven-dev/` (`SKILL.md`, `references/multi-service.md`); `tests/test_spec_lists.py` (new), `tests/test_spec_check.py`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** `plan-critic`, at a Large spec's tasks gate, at each gate of the verification plan and on a revised Medium or Large spec (Step 2.10); `spec-driven-dev`, where the cases meet the tasks and at the close; whoever runs `spec-check` on a spec over several services
+- **Adopter action:** none; in a spec over several services, a second test folder that a paragraph under the contract table names can move into the cell, and a merge that waits for what another spec merges can say so in the table, marked `(outside)`
+
 ### SKILL-MODIFIED: a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
 ### SKILL-MODIFIED: the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
 - **What:**
