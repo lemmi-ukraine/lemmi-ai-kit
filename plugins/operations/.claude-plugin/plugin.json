@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-operations",
   "displayName": "Lemmi AI Kit Operations",
-  "version": "1.5.0+codex.20261231101502",
+  "version": "1.5.0+codex.20261231101654",
   "description": "Understand what runs: find the cause of a fault in logs, map how a flow goes through the code, and test whether a number says anything about users. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
