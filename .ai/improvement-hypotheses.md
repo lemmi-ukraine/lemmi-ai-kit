@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-29
+
+### [INFRA-MODIFIED] the lessons guard decodes its input as UTF-8, and a file that another program holds for a moment no longer ends a write in an error
+- **Category:** Quality
+- **Hypothesis:** By trying a swap again while another program holds the old file, we expect no kit command on a build with this change to end in a `PermissionError` at a file swap. Today there is no count: the kit's records hold no measured case of a real run that stopped so, only planted runs.
+- **Signal:** The look back over sessions due by 2027-01-22: kit commands run on a build with this change (the plugin folder their call names) whose output shows a `PermissionError` at the swap or removal of a finished file; read by the session that runs that look back. Refuted by one such case. None found proves little, because nobody counted before.
+- **Risk:** A program that holds a file longer than a third of a second still ends the command in the error, and that case counts against the prediction although the change did what it says; the file and the program are named in the verdict.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-29 — the lessons guard decodes its input as UTF-8, and a file that another program holds for a moment no longer ends a write in an error
+
 ## 2026-12-28
 
 ### [INFRA-ADDED] Core is now several plugins: Planning, QA, Operations and Team leave Core, and vertical-slice goes to the Python pack
