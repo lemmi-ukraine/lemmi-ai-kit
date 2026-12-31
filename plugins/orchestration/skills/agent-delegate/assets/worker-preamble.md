@@ -238,7 +238,7 @@ successor can pick it up if you are stopped before the report or the continuatio
   existing file a stop. Read-only means the repository: only a worker whose brief or sandbox bars
   every write keeps none, and it returns its findings through section 4 alone.
 - **Let a command write the time, never type it:**
-  `echo "## $(date '+%Y-%m-%d %H:%M')" 'ITEM' >> FILE`. Where Write or Edit must carry a time,
+  `echo "## $(date -u +%FT%TZ)" 'ITEM' >> FILE`. Where Write or Edit must carry a time,
   run `date` just before and copy its output. Keep ITEM in single quotes and free of apostrophes: in
   double quotes the shell runs what stands in backticks. A hand-off's `Written:` line is filled by a
   command too
