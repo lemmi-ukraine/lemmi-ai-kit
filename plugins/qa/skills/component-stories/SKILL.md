@@ -135,6 +135,9 @@ its own. **Before you write or change the pipeline's job** for them, read
 **A part was added, renamed or left out of the count?** [Every public part has an example](references/coverage.md) says
 what the project's coverage test reads and what it must fail on.
 
+**A stored picture is new, should change, or differs for no reason you know?** Read
+[Stored pictures](references/stored-pictures.md) before you renew or delete one.
+
 When an example fails, find out first which side is wrong. The part stopped doing what the steps expect: repair the
 part. The steps wait for a fixed time, or check what a browser cannot show: repair the steps. What an example
 *checks* changes only where the order changes the behavior.
