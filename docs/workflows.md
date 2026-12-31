@@ -190,17 +190,18 @@ remain subject to your authorization.
 
 ### Review your own finished work
 
-- **When:** Work at any completion event: a finished task of any size, a precondition stop, a gate report, a hand-off; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
+- **When:** Work at any completion event: a finished task (not a tiny change such as a typo), a precondition stop, a gate report, a hand-off; a Small task closes on the skill's first page, with six written checks and a fresh reader only where its risk list asks; a stop that changed nothing outside `.ai/`, `.specs/` and `tasks/` since the task's recorded start closes light, by a script's verdict (files that were already changed at the start make every stop a full one)
 - **Skill:** Core · [post-task-review](../plugins/core/skills/post-task-review/SKILL.md)
 - **You type:** `/lemmi-ai-kit-core:post-task-review`
-- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git
+- **You get:** Code and convention review, documentation impact and captured learnings, and a “Safe to close” line worked out from git; for a Small task, the six checks answered in writing, a fresh reader's verdict when one is owed, and the same line
 
 <details><summary>See the flow</summary>
 
 ```mermaid
 flowchart TB
-    w["review weight, printed by a script from git"] -- "full: the task's close, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
+    w["review weight, printed by a script from git"] -- "full: the close of a task that is not small, or a stop the script calls full (work outside .ai/, .specs/ and tasks/, or could not measure)" --> a["blast radius"]
     w -- "light: a stop before the close that changed only those folders" --> l["close self-challenge and checkpoint"]
+    s["a Small task: six checks, and a fresh reader where its risk list asks"] --> g
     l --> g
     a --> b["code and convention review, with fixes"]
     b --> c["documentation impact, with doc updates"]
@@ -212,7 +213,7 @@ flowchart TB
 
 It runs through without stopping for your approval, with one exception: when a second or later round of
 fixes still leaves a Major finding or worse, you get the open findings, and a further round starts only
-on your word. You read the report's step inventory first,
+on your word. You read the report's step inventory first (for a Small task, its six answers),
 and its last line is printed by a script that reads git, pasted as printed.
 
 </details>

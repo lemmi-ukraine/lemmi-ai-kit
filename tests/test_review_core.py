@@ -1573,12 +1573,15 @@ def test_the_summary_line_counts_sections_not_checked_and_skipped(tasked: _Run) 
 
 
 def test_the_skill_points_at_the_script_in_at_most_three_added_lines() -> None:
-    lines = (_SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
+    full_review = _SKILL / "references" / "full-review.md"
     pointer = [
-        line for line in lines if "${CLAUDE_SKILL_DIR}/scripts/review_core.py" in line
+        line
+        for line in full_review.read_text(encoding="utf-8").splitlines()
+        if "${CLAUDE_SKILL_DIR}/scripts/review_core.py" in line
     ]
-    assert pointer, "SKILL.md must name the script by its skill-relative path"
+    assert pointer, "full-review.md must name the script by its skill-relative path"
     assert _SCRIPT.is_file()
+    lines = (_SKILL / "SKILL.md").read_text(encoding="utf-8").splitlines()
     assert len(lines) <= checks.MAX_SKILL_LINES, (
         f"{checks.MAX_SKILL_LINES} lines by `wc -l` is the most the skill audit allows"
     )

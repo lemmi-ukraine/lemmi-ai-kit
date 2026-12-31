@@ -65,7 +65,7 @@ invisible to anyone working from it.
 
 ### Step 6: Linting
 - [ ] `read_lints` run on ALL modified files
-- [ ] Each command of AGENTS.md § Commands run once, after the last fix, on the tree the review reads (none on a close with no change, as SKILL.md's Step 6 defines it; inside a batch, the batch's two gate runs cited instead: `effort-weights.md` § 1), or listed as not run with the reason, decided in this order:
+- [ ] Each command of AGENTS.md § Commands run once, after the last fix, on the tree the review reads (none on a close with no change, as full-review.md's Step 6 defines it; inside a batch, the batch's two gate runs cited instead: `effort-weights.md` § 1), or listed as not run with the reason, decided in this order:
   - Is it marked as a check? The section's words must say that it is one, or which kind (a linter, a type check, a format check, a test suite, a CI gate): a heading or a sentence above it, a label (`Test command:`, `Lint:`) or a comment (`# type check`). The command alone, even `uv run ruff check .`, marks nothing. Not marked: not run
   - What does it do? When it only names a script or a target (`npm run lint`, `make check`), read what that runs, down to the tools. For a test suite, search the tests and their set-up for containers, compose files and outside addresses
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
@@ -91,8 +91,8 @@ invisible to anyone working from it.
 
 ### 7c-extra: checks 4 and 5
 
-Checks 4 and 5 of the prompt cross-reference sweep (SKILL.md, step 7c-extra, run when prompt files
-were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or added.
+Checks 4 and 5 of the prompt cross-reference sweep (full-review.md, step 7c-extra, run when prompt files
+were modified). Checks 1 to 3 are in full-review.md and cover a feature removed or added.
 
 4. When a rule is added or strengthened, re-read its own exceptions and every example that speaks its phrasing: sharpening a rule can turn a tolerated exception into a contradiction, and examples outweigh instructions.
 5. A pointer from one prompt part to another must contain the rule it names, not only resolve to a heading, and that rule must have the scope of the text the pointer replaces, exceptions included. `AGENTS.md` and skill text are prompt files, so before a rule's text in either becomes a pointer, compare the scope of the two texts word by word: a pointer to a narrower rule is a rule change, not a trim, and a byte budget never justifies one.

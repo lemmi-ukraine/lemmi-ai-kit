@@ -7,20 +7,27 @@ What each remaining test asserts:
 * `test_the_log_analysis_pointer_lists_one_kind_per_example`: the log analysis pointer lists one kind per example
 * `test_the_post_task_review_pointer_counts_both_groups_of_cases`: the post task review pointer counts both groups of cases
 * `test_every_count_of_the_dimensions_is_the_number_the_reference_holds`: every count of the dimensions is the number the reference holds
+* `test_the_short_page_lints_the_lesson_it_asks_for`: the lesson check of the short closing page, run as its words say, lints the project's lesson file: a planted entry without its category fails, the full entry passes
 """
 
 import re
+import shlex
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CORE = "plugins/core/skills"
 
 _ANALYZE_LOGS = f"{_CORE}/analyze-logs/SKILL.md"
 _ANALYSIS_EXAMPLES = f"{_CORE}/analyze-logs/references/analysis-examples.md"
-_POST_TASK_REVIEW = f"{_CORE}/post-task-review/SKILL.md"
+_POST_TASK_REVIEW = f"{_CORE}/post-task-review/references/full-review.md"
 _CLAIM_BOUNDARIES = f"{_CORE}/post-task-review/references/claim-boundaries.md"
 _PLAN_CRITIC = f"{_CORE}/plan-critic/SKILL.md"
 _REVIEW_DIMENSIONS = f"{_CORE}/plan-critic/references/review-dimensions.md"
+_SHORT_PAGE = f"{_CORE}/post-task-review/SKILL.md"
 
 
 _NUMBER_WORDS = (
@@ -141,3 +148,77 @@ def test_every_count_of_the_dimensions_is_the_number_the_reference_holds() -> No
     assert heading.group(1).lower() == _word(held), (
         f"the Step 2 heading says {heading.group(1)}, the reference holds {held}"
     )
+
+
+_LESSON_COMMAND = re.compile(r"`(uv run [^`]*\blearnings-file\b[^`]*)`")
+_LINT_SENTENCE = re.compile(
+    r"Run `lint learnings` the same way(?P<options>(?:,? (?:with|and) `--[\w-]+`)*)\."
+)
+_OPTION = re.compile(r"`(--[\w-]+)`")
+_ENTRY_ITEMS = (
+    "- **Context**: lesson-lint-check",
+    "- **Finding**: the page's lesson lands in the project",
+    "- **Impact**: lint the project's own file",
+    "- **Category**: pitfall",
+    "- **Entity**: none",
+)
+
+
+def _page_commands(root: Path) -> tuple[Path, list[str], list[str]]:
+    """The working folder and the arguments of the lesson check's two commands, as the page words them."""
+    page = _raw(_SHORT_PAGE)
+    commands = _LESSON_COMMAND.findall(page)
+    assert len(commands) == 1, f"{len(commands)} learnings-file commands on the page"
+    words = shlex.split(
+        commands[0]
+        .replace("${CLAUDE_PLUGIN_ROOT}", str(_ROOT / "plugins/core"))
+        .replace("<absolute project root>", str(root))
+        .replace("<slug>", "lesson-lint-check")
+    )
+    folder = Path(words[words.index("--directory") + 1])
+    lesson = words[words.index("lemmi_ai_kit") + 1 :]
+    sentence = _LINT_SENTENCE.search(page)
+    assert sentence is not None, "the page no longer says how to run `lint learnings`"
+    lint = ["lint", "learnings"]
+    for option in _OPTION.findall(sentence.group("options")):
+        lint += [option, lesson[lesson.index(option) + 1]]
+    return folder, lesson, lint
+
+
+def _cli(folder: Path, arguments: list[str]) -> subprocess.CompletedProcess[str]:
+    """One kit command run from `folder`, as `uv run --directory` runs it."""
+    return subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", *arguments],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize(
+    ("left_out", "expected"), [("- **Category**: pitfall", 1), (None, 0)]
+)
+def test_the_short_page_lints_the_lesson_it_asks_for(
+    tmp_path: Path, left_out: str | None, expected: int
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    folder, lesson, lint = _page_commands(root)
+    made = _cli(folder, lesson)
+    assert made.returncode == 0, made.stdout + made.stderr
+    target = root / made.stdout.strip()
+    items = [item for item in _ENTRY_ITEMS if item != left_out]
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "## Common Pitfalls\n\n### [2026-12-28] the lesson is linted where it lands\n\n"
+            + "\n".join(items)
+            + "\n"
+        )
+    linted = _cli(folder, lint)
+    output = linted.stdout + linted.stderr
+    assert linted.returncode == expected, output
+    if left_out is not None:
+        assert target.name in output and "Category" in output, output
