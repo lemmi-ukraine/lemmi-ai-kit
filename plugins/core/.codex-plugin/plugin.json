@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-core",
-  "version": "1.5.0+codex.20261231100439",
+  "version": "1.5.0+codex.20261231122635",
   "description": "Start here. Set up a project, review each plan before code and each result after it, run the tests a change can reach, and save the lessons for the next task. Holds the pages and commands that the other packs share; they are optional.",
   "author": {
     "name": "lemmi-ukraine",
