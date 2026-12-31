@@ -669,6 +669,11 @@ MATRIX = "## Traceability Matrix"
         (
             "test-cases.md",
             "## Non-Coverage\n",
+            "## Non-Coverage\n\n- the job at night: covered elsewhere by TC-07\n",
+        ),
+        (
+            "test-cases.md",
+            "## Non-Coverage\n",
             "## Non-Coverage\n\n- the job at night: covered elsewhere by\n  TC-07 and its log\n",
         ),
         (
@@ -708,6 +713,7 @@ MATRIX = "## Traceability Matrix"
         "the-cover-in-a-row",
         "the-cover-in-a-row-that-wraps",
         "the-cover-in-an-item",
+        "the-cover-in-an-item-that-wraps",
         "the-cover-in-an-item-below-another",
         "the-cover-in-a-column",
         "the-cover-in-a-sentence",
@@ -869,6 +875,7 @@ def test_a_title_that_opens_with_a_status_word_is_told_from_a_status(
         ("TC-06 (retired)", True),
         ("~~TC-06~~ dropped 2026-01-13", True),
         ("TC-06, after a dropped call", False),
+        ("TC-06, for fines#TC-40 (dropped)", False),
     ],
 )
 def test_a_row_is_gone_where_its_first_cell_puts_the_status_beside_the_id(
@@ -887,26 +894,40 @@ def test_a_row_is_gone_where_its_first_cell_puts_the_status_beside_the_id(
 
 
 @pytest.mark.parametrize(
-    "form",
+    ("form", "unread"),
     [
-        "- **TC-10**: the letter says no (`AC-02`)",
-        "| Case | Expected | Source |\n|---|---|---|\n| TC-10 | the letter says no | `AC-02` |",
-        "| ID | Expected | Source |\n|---|---|---|\n| TC-10, TC-11 | two letters say no | `AC-02` |",
-        "#### The letter says no (TC-10)",
-        "#### Dropped calls (TC-10)",
-        "#### Dropped: a call at night (TC-10)",
+        ("- **TC-10**: the letter says no (`AC-02`)", "TC-10"),
+        (
+            "| Case | Expected | Source |\n|---|---|---|\n"
+            "| TC-10 | the letter says no | `AC-02` |",
+            "TC-10",
+        ),
+        (
+            "| ID | Expected | Source |\n|---|---|---|\n"
+            "| TC-10, TC-11 | two letters say no | `AC-02` |",
+            "TC-10, TC-11",
+        ),
+        ("- **TC-07** and `TC-10`: the letter says no", "TC-10"),
+        ("| Cases | Level |\n|---|---|\n| TC-07 to TC-10 | unit |", "TC-10"),
+        ("#### The letter says no (TC-10)", "TC-10"),
+        ("#### TC-08, TC-10 \u2014 Two letters say no", "TC-10"),
+        ("#### Dropped calls (TC-10)", "TC-10"),
+        ("#### Dropped: a call at night (TC-10)", "TC-10"),
     ],
     ids=[
         "an-item",
         "a-table-headed-otherwise",
         "a-row-for-two",
+        "beside-one-that-is-read",
+        "in-a-range-with-others",
         "a-heading-that-ends-with-it",
+        "a-heading-for-two",
         "a-heading-that-opens-with-a-status-word",
         "a-status-word-that-is-not-beside-the-id",
     ],
 )
 def test_a_case_in_a_form_that_is_not_read_is_never_clean(
-    tmp_path: Path, form: str
+    tmp_path: Path, form: str, unread: str
 ) -> None:
     """No task and no row of the matrix cites it, which is the very gap this command looks for."""
     spec = planted(
@@ -914,7 +935,7 @@ def test_a_case_in_a_form_that_is_not_read_is_never_clean(
     )
     got = run(spec)
     line = line_of(spec, "test-cases.md", "TC-10")
-    what = "TC-10 stands in a line that is neither a case's row nor its block"
+    what = f"{unread} stands in a line that is neither a case's row nor its block"
     assert (got.code, got.lines[:-1]) == (
         2,
         [
@@ -959,6 +980,18 @@ def test_a_line_that_opens_with_a_case_accounted_for_is_no_unread_form(
     spec = planted(
         tmp_path, ("test-cases.md", "## Non-Coverage\n", f"{text}\n\n## Non-Coverage\n")
     )
+    assert run(spec) == Run(0, CLEAN_LINES)
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["14 days overdue, a loan is closed at night", "What TC-10 of old left open"],
+    ids=["a-number", "another-case"],
+)
+def test_the_title_of_a_case_names_no_second_one(tmp_path: Path, title: str) -> None:
+    """A dash and a number behind the id are no range, and a case that a title speaks of may be gone."""
+    new = f"#### TC-07 \u2014 {title}"
+    spec = planted(tmp_path, ("test-cases.md", TC_07_TITLE, new))
     assert run(spec) == Run(0, CLEAN_LINES)
 
 
