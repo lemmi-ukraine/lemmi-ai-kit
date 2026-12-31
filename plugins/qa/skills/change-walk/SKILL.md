@@ -126,6 +126,10 @@ text that this commit holds and the one before it does not.
 A tag, a file name or "I have just built it" is no proof. Without proof the walk is **not run**: a careful look at
 yesterday's build says nothing about today's.
 
+**The rows are walked by the project's script, or it is about to get one?** Read
+[What the script has to do](references/runner-contract.md) before you write, change or trust it. It has the three
+planted cases that a new script must catch, and what a green run does not show.
+
 ## Step 4: Walk row by row
 
 In the order of the list, for each row:
