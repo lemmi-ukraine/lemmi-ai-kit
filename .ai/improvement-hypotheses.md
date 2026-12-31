@@ -19,6 +19,46 @@
 
 ## 2026-12-31
 
+### [SKILL-MODIFIED] one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+- **Category:** Quality
+- **Hypothesis:** With a command that compares a spec's hand-kept lists at each gate, we expect a reader of a larger spec to find no wrong row in them after a clean run, because ids that differ are found by reading both lists whole and a person reads one. On record before the change: on one spec, wrong rows in each of three rounds, and 3 of 36 change rows and one matrix row still wrong after the last. Read so far: 0 specs.
+- **Signal:** The next three specs with ten or more tasks or cases for which a run of `spec-lists` ended in exit 0, in the look back over sessions due by 2027-01-22 or at the third such spec, whichever is later, read by somebody who wrote none of them: how many change rows, matrix rows, cases and tasks disagree in a way the command compares, and how many of the findings it printed before that were false. Confirmed by no such row in all three and at most a quarter of the findings false; refuted by one such row, or when half of the findings are false; otherwise, or with fewer than three such specs by 2027-03-31, inconclusive. Counted beside it and deciding nothing: runs that ended in exit 2, with what they could not read.
+- **Risk:** A run that could not measure is taken for a clean one, or a list is bent to the other until they agree, whichever was right. The verdict therefore names for each spec the exit code of every run, and for each repaired finding which of the two places was changed.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — one command holds the lists of a spec to each other, and the drift check reads two test folders and a wait on another spec
+
+### [SKILL-MODIFIED] a request to close the session has its steps on a page, and a session that hands over stops what would wake it
+- **Category:** Quality
+- **Hypothesis:** With the steps of a session's end on a page that the closing review leads to, we expect people to type a closing request less often, because a session that has stopped its watches, stored its lessons and written its note at the end of the work leaves nothing to ask for. On record before the change: 7 of 32 sessions that a person had opened without a brief (22 %).
+- **Signal:** Among sessions that a person opened without a brief, on a build whose `post-task-review` folder holds `closing-a-session.md`: the share in which the person still types a request to close, extract the lessons or prepare the end. Read by the session that runs the look back over sessions due by 2027-01-22, or the first one after it with thirty such sessions. Confirmed when the share is lower than 22 %; refuted when it is not. Counted beside it and deciding nothing: of the sessions that were asked, how many answered with the closing line only (11 of 23 before), and how many opened the page.
+- **Risk:** No session opens the page, because the skill's first page does not lead there, and the share moves for another reason; or a session asked to close reviews again what was reviewed, noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a request to close the session has its steps on a page, and a session that hands over stops what would wake it
+
+### [SKILL-MODIFIED] two scripts for a wave: one lists what each helper of a scripted run returned, one keeps the person's usage figures where a session can read them
+- **Category:** Quality
+- **Hypothesis:** With one script that lists a run's results, named where the notice of a run comes in, we expect fewer sessions to read a run's output file as data and fail, and fewer to write a journal reader of their own, because the list is one command away. On record before the change: 4 such failures in one look back, and own readers in 84 calls of 21 sessions of 2026-12-20 to 12-25 (an upper bound, work on the kit is in it).
+- **Signal:** The look back over sessions due by 2027-01-22, or the first one after it that holds sessions on a build with `workflow_results.py`: sessions that failed on a run's output file read as data, and sessions with a call that names `journal.jsonl` and parses JSON without the script, for each six days. Read by the session that runs that look back. Confirmed by fewer than four failures and fewer than 21 sessions with an own reader; refuted when either count has not fallen. Counted beside it and deciding nothing: waves whose checkpoint names a usage reading younger than ten minutes (0 of 4 before), and whether anybody entered the status line.
+- **Risk:** The host changes the journal's form and the script ends with exit 2, so sessions go back to readers of their own; each exit 2 is noted beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — two scripts for a wave: one lists what each helper of a scripted run returned, one keeps the person's usage figures where a session can read them
+
+### [SKILL-MODIFIED] the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
+- **Category:** Quality
+- **Hypothesis:** With a form that has the whole note searched after each new status, and a check that says whether the form judged it, we expect hand-offs to go on naming only commands that were run, or to say of a command that it was not, although no mark for such a command was added to the form, because the note is read once more right before it goes out. On record before the change: the ten newest started notes of one project had 25 commands under Verification, all 25 had been run, and none was marked as not run.
+- **Signal:** The first ten hand-offs of one project written on a build whose form holds "search the whole note": for each command under Verification, whether a tool call of the note's sessions ran it, and if not, whether the note says so. Read by the session that runs the look back over sessions due by 2027-01-22, or at the tenth hand-off if that comes later. Confirmed when at most one command was neither run nor marked; refuted by two or more. Counted beside it and deciding nothing: notes that the check counted `0 under v3`, and lines that spoke against their note's Status.
+- **Risk:** A count by file name and program takes a run of an older form of a command for a run of this one, so a command that changed after its last run passes; each such command is named beside the count.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — the check of a hand-off says by which form it judged, a review can read one commit and nothing of the folder, and a stack of pull requests is changed as a live try showed
+
+### [SKILL-MODIFIED] a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
+- **Category:** Quality
+- **Hypothesis:** With the smallest version and the way back asked for in the forms, we expect the first plan review of a design to raise fewer of four points (the smallest version, the clients of a changed contract, a dependency that fails, the way back), because a review names them when the page has no place for them. On record before the change: raised 7 times in the first reviews of one project's last five designs (4, 0, 0 and 3).
+- **Signal:** The first plan reviews of the next five designs or Medium specs that are written from the new forms, in the look back over sessions due by 2027-01-22 or at the fifth such document, whichever is later, counted by somebody who wrote none of the five: how often one of the four points is raised as a finding; a line that says the point is in order does not count. Confirmed by 3 or fewer; refuted by 7 or more; otherwise, or with fewer than five such documents by 2027-03-31, inconclusive. Counted beside it and deciding nothing: documents that show a screen and have no table of its elements, and tables with an addition to the library that got its own task before the screen.
+- **Risk:** The lines are filled in for form's sake ("revert the commit") and the review stops asking because something stands there. The verdict therefore quotes the way back of each of the five beside the count, and says whether somebody could follow it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-31 — a Medium task has a page of its own, a plan says how it read the request, how to undo it and which parts of the library a screen is built from, and a clean-up looks for a copy that says more
+
 ### [SKILL-MODIFIED] a fault that somebody wrote down stays on one list until something ends it, each commit names who read it, and a costly change is not called clean after one empty pass
 - **Category:** Quality
 - **Hypothesis:** With a line on the list of open faults at every finished task, we expect fewer changes to be merged with a fault that a review, a test or a walk had written down and that stands in no list, because the close asks for the list by name and a fault set aside in passing had no place where anybody looked. On record before the change: 7 of the last 10 merges of one project (5 without the doubtful ones), and a list in 0 of 10.

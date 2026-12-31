@@ -48,9 +48,12 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   task's output file or the journal.** The notice was cut with a truncation marker on results of
   80 to 180 KB, and at about 5 KB where it was measured against results up to 300 KB (observed
   twice in a consumer project). The whole return is the `result` key of the task's output JSON,
-  and each agent's own return is in the run's `journal.jsonl`: read the journal when the file is
-  empty or has no `result`. Write a small digest script before the first read that prints one line
-  per item of the result (for a review, agent, verdict and fix) and not the payload.
+  and each agent's own return is in the run's `journal.jsonl`. Read that journal,
+  also when the file is empty or has no `result`, with
+  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/orchestrate/scripts/workflow_results.py" RUN_FOLDER`,
+  not with a reader of your own: RUN_FOLDER is the transcript folder the launch named, and you get one
+  line per agent with the size and the start of its result, or "no result". `--result AGENT_ID` prints
+  one result whole. Exit 2 means that the journal could not be read, never that nothing is missing.
 - **Only the completion notice says that a run is over, never a count of `result` rows.** The journal
   has no row for the end (724 journals on one machine held `launched`, `started`, `result` and
   `failed` rows and no other), an agent can leave no closing row (of about 4,000 agents in one
@@ -58,13 +61,13 @@ feature that runs scripted sub-agents and keeps a journal of what each stage ret
   may depend on a condition, so how many results will come is not known ahead: a loop that waited for
   two ended while a later agent still worked, and two more waits ran into their time limit (observed once).
   Do other work until the notice comes; a wait that must be a command watches the task's output file,
-  with a ceiling. For an early result read the journal once, one line per row, with no loop around it.
+  with a ceiling. For an early result run that script once, with no loop around it.
 - **Check the journal for a stage with no result.** A verifier stage that returned no commit id
   was skipped without an error, so nothing flagged it (observed once). A restart of the Claude
   Code process ends a background run even when the session goes on, and the journal then keeps
   `started` with no result for each stage in flight (observed on four days in two projects, not
-  re-checked since). After every run, and after any restart, read the journal for each stage and
-  list every one with no result before you decide anything. Run a listed stage as a standalone
+  re-checked since). After every run, and after any restart, run the script of the bullet on a
+  large result, which names every stage with no result, before you decide anything. Run a named stage as a standalone
   script, as the second bullet says. When its files are on disk and its brief does not make a
   resume continue from its checkpoint, let that script finish from them with a fresh agent that
   re-checks them: a resume runs the stage again from its first step (next bullet).

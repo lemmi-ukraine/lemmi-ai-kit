@@ -350,7 +350,7 @@ def test_a_note_never_fails_the_run_and_is_not_counted_as_a_finding(
     _write(where, _BASE)
     assert main(argv) == 0
     clean = capsys.readouterr().out
-    assert "--- handoffs: 0 finding(s), 1 file(s) ---" in clean
+    assert "--- handoffs: 0 finding(s), 1 file(s), " in clean
     assert _WORDS not in clean
 
     planted = _with(line)
@@ -362,7 +362,7 @@ def test_a_note_never_fails_the_run_and_is_not_counted_as_a_finding(
     )
     assert expected in out
     assert "ERROR count" not in out, "a note is printed without the ERROR prefix"
-    assert "--- handoffs: 0 finding(s), 1 file(s) ---" in out
+    assert "--- handoffs: 0 finding(s), 1 file(s), " in out
     assert "LINT PASSED (0 finding(s))" in out
     assert out.isascii()
 
@@ -371,7 +371,7 @@ def test_a_note_never_fails_the_run_and_is_not_counted_as_a_finding(
     assert main(argv) == 1, "a real finding still fails the run beside the note"
     out = capsys.readouterr().out
     assert _WORDS in out
-    assert "--- handoffs: 1 finding(s), 1 file(s) ---" in out, "the note is not counted"
+    assert "--- handoffs: 1 finding(s), 1 file(s), " in out, "the note is not counted"
 
 
 def test_the_directory_run_and_the_file_run_read_the_same_notes(tmp_path: Path) -> None:

@@ -69,7 +69,11 @@ It is the one field that makes two measured failures countable instead of archae
 that one orchestrator used 7 times was used 0 times by the next because it lived only in that
 session's context. Recovering those numbers took a 129-session transcript sweep; with this
 column a plan states its own dispatch profile up front and
-`grep -c 'pasted' execution-plan.md` re-measures it in one command.
+`grep -c 'pasted' execution-plan.md` re-measures it in one command. Before you present the plan, run
+`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint plans "<this file>" --project "${KIT_PROJECT_ROOT}"`:
+it names each row whose `Dispatch` cell holds none of the three words. It exits 0 with findings and 2
+when it could read no such row; a row that starts no session (the coordinator's own act, a row taken
+out) is named too and may stay.
 
 - `pasted` is an equal choice, made here at plan time: a row may say `pasted` with no reason when
   the operator will drive that session. Any other `pasted` row gives its reason in the row's

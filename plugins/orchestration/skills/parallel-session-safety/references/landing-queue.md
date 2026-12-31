@@ -123,6 +123,18 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   list, so no file-level overlap check sees it.
 - **At the start of a landing, message every live session that named the same branches in the last
   hour,** say what you are about to do to them, and wait for the answer before the first write.
+- **What a peer tells you of the person's decision is news, not the person's go.** Act on it once the
+  person has said it to you. When two sessions hold opposite answers, put both before the person side by
+  side, each with its time, and do nothing on either until one is picked: two sessions landed the same
+  branches on two answers of one person, and two hours of work ran twice.
+- **Do not advise the person to wait for a peer's unfinished batch.** Say what can be built now, in a
+  copy on the tip of that batch, what lands only once the batch has closed, and what may have to be done
+  again. Three times the person had turned the waiting down.
+- **When another session or another machine does the merging, leave the branches of its open pull requests
+  as they are,** without a push or a rebase. This queue file does not reach that machine and the pull
+  request does: offer the person a comment there for whoever merges, with the files, the side that stays
+  and the order, and read the state on the host before each step. Two sessions repaired the same branches
+  twice in one evening.
 - **In a message to a peer, state an ordering as "not before X", never "after X you may".** End any
   message about pushes or pull requests by restating that each still needs the owner's own word. In
   the owner's runbook, say what each of the owner's signals (a push, a merge, the word "pushed")
@@ -140,6 +152,12 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
   keep the (old, new) pairs: a restored file must hash to the recorded digest. Where you write a prompt
   before a gate, mark which of its statements the gate will change, or give the command rather than
   its output: one said that nothing was pushed, 38 minutes before the push.
+- **A session that hands its work over stops what would wake it again:** each watch, wake-up and scheduled
+  prompt that it set itself. It also takes back what it had offered to do and nobody has answered yet. A
+  watch left running once woke the old session while its successor was at work on the same task.
+- **Woken after you handed over? Look for your successor before anything else:** by the session ids in the
+  newest note of the slug, never by a session's name, which can be given twice. Read that note's status.
+  When another session holds the task, change nothing and say so.
 - **Read a rebase's conflict from the index stages** (`git show :1:`, `:2:` and `:3:` of the file),
   not from the markers, whose sides swap in a rebase; resolve ledger and one-line-note conflicts with
   a helper that refuses every shape it was not built for, and check each auto-merged ledger hunk's

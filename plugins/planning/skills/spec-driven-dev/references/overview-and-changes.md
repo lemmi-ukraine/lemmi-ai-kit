@@ -39,7 +39,7 @@ Seven sections follow, with these headings, in this order, and no eighth:
 
 | # | Heading | Holds |
 | --- | --- | --- |
-| 1 | `## What and why` | at most five plain lines |
+| 1 | `## What and why` | at most five plain lines, the last one the task's size: `Size: {Medium or Large}, judged {date} by {who}, because {the answers or the score that decided it}`; a size the person changed names them |
 | 2 | `## Documents` | `\| Document \| What it holds \| Approval \|`, one row per spec document other than the overview itself, in reading order |
 | 3 | `## Key decisions` | `\| Id \| Decision \| Detail \| Gate \| Approval \|` |
 | 4 | `## Main risks` | `\| Id \| Risk \| Detail \|`, up to five R- ids from the risk table |
@@ -74,7 +74,16 @@ while a dated event stays true.
 - The cell stays empty until its event: a decision's Approval cell is empty while the decision is
   proposed.
 - Approving a document approves the decisions that carry its gate, so their Approval cells get the
-  same event.
+  same event. A big decision that was asked by itself (SKILL.md, Stage Approval Protocol) gets the
+  event of its own pick, and stays empty without one.
+- **A stop that the person waived is recorded as waived:** `waived <YYYY-MM-DD> by <who>: "<their
+  words>"`, in the document's cell and in those of the decisions that carry its gate. It says that
+  nobody approved the text, which a later reader has to know, so it never becomes `approved` unless
+  the person approves the document after all: then that event is appended.
+- **A yes with a condition ("yes, once the review has run") is no approval yet.** It counts when
+  somebody other than the document's writer has seen the condition met: `approved <date> by <who>,
+  on the condition that <it>; met <date>, seen by <whom or which check>`. Two gates in one day got
+  a yes of this kind.
 - **Fill an empty last cell, an approval or an answer, by replacing the row's trailing `| |` with
   `| <text> |`,** then run the check below, as after any other change to a row. Text typed after the
   empty cell doubles the pipe, and a pipe inside code splits its cell unless it is written `\|`: a

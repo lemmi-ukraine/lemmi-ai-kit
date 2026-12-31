@@ -144,6 +144,9 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 
 ## 3. The weight of a stop
 
+**Did a person ask to close the whole session?** Read [closing-a-session.md](closing-a-session.md) first: this section weighs the stop of
+one task.
+
 The weight is computed by `scripts/review_weight.py`, never chosen by the session: a light mode the
 session picks for itself becomes the default.
 

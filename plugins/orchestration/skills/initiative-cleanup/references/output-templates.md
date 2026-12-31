@@ -23,8 +23,9 @@ file.
 | file | tracked? | 4a evidence (CODE symbol + path) | inbound refs (4b) | regenerable? (4c) | action | recovery |
 |---|---|---|---|---|---|---|
 
-**Nothing appears in this table as a deletion until 4a, 4b and 4c all pass.** A blank 4c cell on a
+**Nothing appears in this table as a deletion until 4a to 4d all pass.** A blank 4c cell on a
 `.ai/tmp/` row is a stop, not a default. A DOC-ONLY or SHARED 4a verdict is not a deletion.
+**Other copies (4d):** <each commit that says more, and where its lines went | none in this repository>
 **Single-copy artifacts:** <untracked targets whose removal is permanent — name each>
 
 **Retained deliberately:** <parked specs + revival triggers, decision records, corpora>
@@ -48,6 +49,7 @@ Proceed?
 **Implementation verified (4a):** <per file — the symbol, the CODE path it was found on, after `git fetch`>
 **References repointed (4b):** <n> citations across <n> files → code-adjacent home / recovery command
 **Inputs preserved (4c):** <what was classified INPUT and therefore NOT swept>
+**Other copies (4d):** <each commit that says more, and where its lines went | none in this repository>
 **Post-delete sweep:** `command grep -rIn --exclude-dir=.git '<basename>' . | grep -v '/\.ai/tmp/'` -> 0 hits outside recovery commands
   (working-tree grep, same scope as the pre-delete sweep, files of every type — `git grep` cannot see untracked files)
 **Single-copy warnings:** <artifacts now existing in exactly one untracked place, named>
@@ -56,7 +58,7 @@ Proceed?
 **Shipped specs line:** <the quoted line | none recorded>
 **D and CH rows copied to:** <PR or commit | no overview>
 **Spec-only diagrams and domain tables:** <each one: moved to <doc> | dropped on purpose | none>
-**Comments:** −<n> lines cut, <n> shortened, <n> relocated to <spec>; <n> kept and why
+**Comments:** −<n> lines cut, <n> shortened, <n> relocated to <the page that stays>; <n> kept and why
 **Preserved:** <corpora, decision records, and where they now live>
 **Next initiative inherits:** .specs/<initiative>/forward-plan.md
 ```

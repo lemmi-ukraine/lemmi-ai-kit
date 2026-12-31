@@ -179,6 +179,10 @@ spec it goes in `diagrams/`, linked from that document
    may have moved since, and it changes whenever the diagram or table does.
 7. **One copy only.** The project doc holds the finished diagram or table, and every other
    document links to it: two copies drift, and a reader cannot tell which one is true.
+8. **Look at it once as its reader will see it,** rendered, and hold a drawing against the code step by
+   step. In one form a line right under a table came out as a row of empty cells, and one drawing lacked
+   a step that runs; no check had noticed either. If you cannot see it rendered, say so in your report,
+   with the page's name.
 
 ### The two kinds of status table
 

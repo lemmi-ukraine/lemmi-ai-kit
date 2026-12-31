@@ -88,7 +88,7 @@ Walked: {each DoR table, dimension and step that you went through with its page 
 Left out: {each of the others, with why, or "none"}
 Claims of the document that fell or shrank: {each with what refuted it, or "none"}
 Against this verdict: {the best argument that it is wrong}
-Checked after the fixes: {the result of Step 4's diff, and what Steps 2.8 and 2.9 ask to be recorded, or "none"}
+Checked after the fixes: {the result of Step 4's diff, and what Steps 2.8 to 2.10 ask to be recorded, or "none"}
 ```
 
 A part whose questions you did not put stands under `Left out`, also when it seemed to have nothing to find. The findings
@@ -108,12 +108,12 @@ Present the document normally, and always end it with this record line, the reco
 ```
 
 M counts the findings fixed in the document and K those left open: marked `[UNRESOLVED]`, or a
-`spec-check` or `cite-check` Major shown at the gate unfixed (SKILL.md Steps 2.8 and 2.9); N is M plus K.
+`spec-check`, `cite-check` or `spec-lists` Major shown at the gate unfixed (SKILL.md Steps 2.8 to 2.10); N is M plus K.
 A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three. A Blocker or
 Major that a project's rule lowered is in none of the three and is listed, with both severities, at the top.
 
-A Major left `[UNRESOLVED]` with its justification, or a `spec-check` or `cite-check` Major shown at
-the gate unfixed, does not by itself make the document NOT APPROVED (SKILL.md Steps 2.8, 2.9 and 5).
+A Major left `[UNRESOLVED]` with its justification, or a `spec-check`, `cite-check` or `spec-lists` Major
+shown at the gate unfixed, does not by itself make the document NOT APPROVED (SKILL.md Steps 2.8 to 2.10 and 5).
 Put this block at the top of the presented document, before its own heading, with one line for each
 finding K counts, so the unresolved count in the record line has its list:
 

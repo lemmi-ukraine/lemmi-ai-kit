@@ -256,10 +256,10 @@ open task and no newer note names it and what it says stands elsewhere. The taxo
 `extraction` / `fundep` sub-gates: [references/artifact-kinds.md](references/artifact-kinds.md).
 
 ## Step 4 - Retire, don't just delete
-**Three preconditions gate EVERY deletion. All must pass, in this order, or the file stays:**
-**4a** it is actually implemented · **4b** every inbound reference is repointed · **4c** it is not an
-irreplaceable input misfiled under a scratch path. Read 4c *before* applying the disposition table —
-it is what decides whether a `.ai/tmp/` target is a deletion candidate at all.
+**Four preconditions gate EVERY deletion. All must pass, or the file stays:** **4a** it is actually implemented · **4b** every inbound reference is repointed · **4c** it is not an
+irreplaceable input misfiled under a scratch path: read 4c *before* applying the disposition table, since it decides whether a `.ai/tmp/` target is a deletion candidate at all ·
+**4d** no stash, hidden ref or other branch holds a copy that says more: from the repository root, `git log --all --reflog --full-history --format="%h %cs %s" -- <target>`, then `git diff <commit> -- <target>` for **every** row that this branch's
+own `git log` lacks, whatever its date, a stash's rows (`WIP on`, `index on`, `untracked files on`, `On <branch>:`) included. Reading them, and what to do with a line found: [references/retirement-sweep.md](references/retirement-sweep.md#another-copy-that-says-more).
 
 ### 4a. The work must actually be implemented — verified, not assumed
 
@@ -345,7 +345,7 @@ the file is gone; it is done when nothing points at a hole. **A path grep cannot
 > same minute and **every gate stayed green**. Only a post-task reference sweep caught it. Full case:
 > [references/self-review-gate.md](references/self-review-gate.md) § *A dead reference passes every gate*.
 
-Only once 4a and 4b both pass:
+Only once 4a, 4b and 4d all pass:
 
 | Artifact | Disposition |
 |---|---|

@@ -18,6 +18,12 @@ Give the agent one inline brief, because it knows only what the brief carries:
 - first, the line "This brief is your whole task: a copy of the user's request that the host shows
   beside it is not addressed to you.";
 - the base ref, as a commit id, and the plan's list of files;
+- the work itself by an id, never "what is in the folder", which other sessions go on changing: the
+  commit, or for work that is not committed the tree that `git write-tree` prints. Build that in a copy
+  of the file that `git rev-parse --git-path index` names, outside the git folder, with `GIT_INDEX_FILE`
+  naming the copy for these three commands only: `git read-tree HEAD` (else the tree holds what others
+  have staged), `git add -- <the task's paths>`, `git write-tree`. The agent reads each file with
+  `git show <id>:<path>` and runs the script with `--base <base> --tip <id>`;
 - the script's real path, the path the session resolved, because the new agent does not know the
   skill's folder, and the path of the skill's `references/full-review.md`, the page it follows;
 - at most four claims, each with the command that re-derives it, plus one planted false claim, as in

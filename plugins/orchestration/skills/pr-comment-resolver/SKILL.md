@@ -215,14 +215,14 @@ the single session that started *after* it was written. A rule holds when someth
 **Snapshot the branch list in the same breath:**
 
 ```bash
-git branch --format='%(refname:short)' | sort > .ai/tmp/branches-before-<run>.txt   # <run>: a word of this run's own, the same below: sessions share .ai/tmp/
+git for-each-ref --format='%(refname:short)' refs/heads | sort > .ai/tmp/branches-before-<run>.txt   # In Git Bash on Windows. <run>: a word of this run's own, the same below: sessions share .ai/tmp/
 ```
 
 **After the last fix, assert both invariants — with commands, not with intent:**
 
 ```bash
 # 1. NO NEW BRANCH. Any output here is the failure this skill exists to prevent.
-git branch --format='%(refname:short)' | sort | diff .ai/tmp/branches-before-<run>.txt -
+git for-each-ref --format='%(refname:short)' refs/heads | sort | diff .ai/tmp/branches-before-<run>.txt -
 
 # 2. FIX SET == OWNERSHIP SET. For each fix sha, the lowest layer containing it
 #    must equal the "owning layer" cell written before the edit.

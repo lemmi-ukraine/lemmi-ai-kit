@@ -9,9 +9,11 @@
 
 ## What and why
 
-<!-- At most five plain lines: what this work delivers and why it is needed. -->
+<!-- At most five plain lines, the last one the size: what this work delivers and why it is needed. -->
 
 {What the work delivers and why it is needed.}
+
+Size: {Medium or Large}, judged {YYYY-MM-DD} by {who}, because {the answers or the score that decided it}
 
 ## Documents
 

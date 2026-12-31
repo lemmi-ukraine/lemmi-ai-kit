@@ -12,6 +12,23 @@
 
 <!-- Files to create or modify, organized by feature layer. Include rationale for each. -->
 
+### Elements of the Screen
+
+<!-- Only when the change shows somebody a screen; if not, delete this part up to the next heading. One row for
+     each control and each element that is used again, in the order the screen reads, looked up now in the
+     project's catalogue of screen parts, not from memory. A part fits when its inputs can show every piece
+     that is asked for, in that form: "looks close" is no match. What is new for the library is decided by
+     whoever approves this page. A project without such a library writes one line in place of what follows,
+     "No library of screen parts: searched <where>." -->
+
+**New for the library:** {nothing | each element that no part can draw, and what you recommend: add it, change the nearest part, or style it on this page only}
+
+| Element, with the states this change shows | Built from | How |
+|---|---|---|
+| {Element: its states} | a part of the library | {The part's name in the catalogue, and the inputs that show each state} |
+| {Element: its states} | **an addition to the library** | {The nearest part, what it has and what it lacks; the inputs the new one needs; the examples in the catalogue that will show each state} |
+| {What only arranges parts on this page} | page layout | {The library's own colours, sizes and spacing that it uses} |
+
 ### New Files
 
 | File Path | Purpose |
@@ -70,11 +87,16 @@
 |----|------|-----------|--------|------------|------------|
 | R-01 | {What could go wrong} | Low/Med/High | Low/Med/High | {How to prevent or handle it} | {automated \| observability \| manual \| accepted-unverified}: {the check, or why the risk is accepted} |
 
+**The way back:** {what is switched off or reverted when it goes wrong for users, who does it, and what stays changed after that}
+
 ## Alternatives Considered
 
-<!-- At least one alternative, even if the chosen approach seems obvious. -->
+<!-- Two alternatives are always here: the smallest version that would do (when you chose it, its row is
+     the chosen one) and not doing the work, with the best reason that somebody who is against it would give. -->
 
 | Approach | Pros | Cons | Why Rejected/Chosen |
 |----------|------|------|---------------------|
 | {Chosen approach} | {Benefits} | {Drawbacks} | **Chosen** — {rationale} |
-| {Alternative} | {Benefits} | {Drawbacks} | Rejected — {rationale} |
+| {The smallest version that would do} | {Benefits} | {What it leaves out} | Rejected — {rationale} |
+| {Not doing it} | {The best reason not to do the work} | {What stays as it is} | Rejected — {what outweighs that reason} |
+| {Another alternative} | {Benefits} | {Drawbacks} | Rejected — {rationale} |

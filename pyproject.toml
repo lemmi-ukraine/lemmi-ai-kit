@@ -81,7 +81,6 @@ exclude = [
   "plugins/operations/skills/flow-mapping/scripts/validate_flow_map.py",
   "plugins/learning/skills/learning-consolidator/scripts/drain_audit.py",
   "plugins/core/skills/post-task-review/scripts/close_state.py",
-  "plugins/core/skills/post-task-review/scripts/review_core.py",
   "plugins/learning/skills/session-retrospective/scripts/check_report.py",
   "plugins/core/skills/task-learnings/scripts/extract_sessions.py",
   "plugins/learning/skills/session-retrospective/scripts/sweep_user_corrections.py",

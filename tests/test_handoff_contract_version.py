@@ -28,6 +28,7 @@ in the change record, not another case here.
 
 import codecs
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -440,3 +441,339 @@ def test_the_named_file_run_prints_the_lines_the_folder_run_prints_for_a_v2_note
 
     assert folder, "the folder run printed nothing for the v2 note"
     assert named == folder
+
+
+# --- the form a note was judged by, and the plans beside it --------------------------------------
+#
+# Four planted files: a note under the newest label, the same note without its label, an older note
+# and an execution plan. The run says on its summary line how many notes the newest form judged, a
+# named note without a label passes with a remark, and `lint plans` names each row whose `Dispatch`
+# cell is empty or holds no allowed word. The two remarks on a line (a clock time with a masked
+# digit, a way into a temporary folder) never fail a run.
+
+_NEWEST = max(checks.HANDOFF_SECTIONS_BY_VERSION)
+_NO_LABEL = "no hand-off contract label"
+
+_PLAN = """# Execution plan
+
+## 3. Session register
+
+### Implementation: 5
+
+| ID | Does | Owns | Dispatch | Blocked by |
+|---|---|---|---|---|
+| S1 | the reader | `a.py` | auto | nothing |
+| S2 | the writer | `b.py` |  | S1 |
+| S3 | the page | `c.md` | `headless` | S1 |
+| S4 | the look back | `d.md` | when there is time | S3 |
+| S5 | the talk | `e.md` | pasted (the owner drives it) | S3 |
+
+## 5. Where sessions run
+
+| Session class | Where |
+|---|---|
+| sub-agent | here |
+"""
+
+
+def _run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, list[str]]:
+    code = main(["lint", *args])
+    return code, capsys.readouterr().out.splitlines()
+
+
+def test_the_summary_line_counts_the_notes_that_the_newest_form_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    folder = root / ".ai" / "handoffs"
+    labelled = _label(_NEWEST) + "\n" + _FIVE + _V2_TAIL
+    _write(folder / "2026-01-01-new-form.md", labelled)
+    _write(folder / "2026-01-01-no-label.md", _FIVE + _V2_TAIL)
+    _write(folder / "2026-01-01-old-form.md", _V2)
+
+    counts: list[str] = []
+    for name in ("new-form", "no-label", "old-form"):
+        where = f".ai/handoffs/2026-01-01-{name}.md"
+        _, out = _run(capsys, "handoffs", where, "--project", str(root))
+        counts += [line for line in out if line.startswith("--- handoffs:")]
+    _, out = _run(capsys, "handoffs", "--project", str(root))
+    counts += [line for line in out if line.startswith("--- handoffs:")]
+
+    assert [line.rsplit(", ", 1)[1] for line in counts] == [
+        f"1 under v{_NEWEST} ---",
+        f"0 under v{_NEWEST} ---",
+        f"0 under v{_NEWEST} ---",
+        f"1 under v{_NEWEST} ---",
+    ]
+
+
+def test_a_named_note_without_its_label_passes_with_a_remark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    where = ".ai/handoffs/2026-01-01-no-label.md"
+    _write(root / where, _FIVE + _V2_TAIL)
+
+    code, out = _run(capsys, "handoffs", where, "--project", str(root))
+    folder_code, folder = _run(capsys, "handoffs", "--project", str(root))
+
+    assert (code, folder_code) == (0, 0)
+    remark = [line for line in out if _NO_LABEL in line]
+    assert len(remark) == 1, out
+    assert remark[0].startswith(f"NOTE: {where} ")
+    assert f"v{_NEWEST}" in remark[0]
+    assert not [line for line in folder if _NO_LABEL in line], (
+        "a folder of older notes would draw one remark for each on every run"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(_V1, id="v1"),
+        pytest.param(_V2, id="v2"),
+        pytest.param("<!-- handoff-contract: V1 -->\n" + _FIVE, id="older-marker"),
+        pytest.param("<!-- handoff-contract: V2 -->\n" + _FIVE, id="mistyped"),
+        pytest.param(_on_line_three(_label(2)), id="below-line-1"),
+    ],
+)
+def test_a_note_that_names_a_version_draws_no_remark_on_a_missing_label(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    root = _project(tmp_path)
+    where = ".ai/handoffs/2026-01-01-a-note.md"
+    _write(root / where, text)
+
+    _, out = _run(capsys, "handoffs", where, "--project", str(root))
+
+    assert not [line for line in out if _NO_LABEL in line], out
+
+
+def _with_line(line: str) -> str:
+    return _FIVE.replace("The second half is not done.\n", f"Not done.\n{line}\n")
+
+
+@pytest.mark.parametrize(
+    ("line", "quoted"),
+    [
+        ("Seen at 14:3x on the dev host.", "14:3x"),
+        ("Seen at `14:3x`.", None),
+        ("Seen at 9:xx, read with `date`.", "9:xx"),
+        ("Seen at 14:3X.", "14:3X"),
+        ("Port 8080:8x and v1.14:3x are no times.", None),
+        ("Seen at <14:3x>, `date`.", "14:3x"),
+        ("Seen at 14:3xy, `date`.", None),
+    ],
+)
+def test_a_clock_time_with_a_masked_digit_draws_a_remark(
+    line: str, quoted: str | None
+) -> None:
+    text = _with_line(line)
+    found = [f for f in _findings(text) if "masked digit" in f.message]
+
+    if quoted is None:
+        assert found == []
+        return
+    assert [(f.note, f.line) for f in found] == [
+        (True, text.splitlines().index(line) + 1)
+    ]
+    assert repr(quoted) in found[0].message
+
+
+_TEMPORARY = (
+    "/tmp/run-3/probe.py",
+    "/private/tmp/run-3/probe.py",
+    "/var/folders/x1/T/probe.py",
+    r"<home>\AppData\Local\Temp\run-3\probe.py",
+    "<home>/AppData/Local/Temp/run-3/probe.py",
+    "$TMPDIR/probe.py",
+    "${TMPDIR}/probe.py",
+    r"%TEMP%\probe.py",
+    r"$env:TEMP\probe.py",
+    "<session>/scratchpad/probe.py",
+)
+
+
+@pytest.mark.parametrize("place", _TEMPORARY)
+def test_a_line_that_sends_the_reader_to_a_temporary_folder_draws_a_remark(
+    place: str,
+) -> None:
+    line = f"The probe lies in `{place}`."
+    text = _with_line(line)
+
+    found = [f for f in _findings(text) if "temporary folder" in f.message]
+
+    assert [(f.note, f.line) for f in found] == [
+        (True, text.splitlines().index(line) + 1)
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "The probe lies in `.ai/tmp/run-3/probe.py`.",
+        "The probe lies in `src/tmp/probe.py`.",
+        "The page is `docs/scratchpad.md`.",
+        "Run `pytest -q --basetemp /tmp/pt tests/` once.",
+        "Run `pytest -q --basetemp=/tmp/pt tests/` once.",
+        "Run `tool --all > /tmp/out.log` once.",
+        "Run `tool --all 2>/tmp/out.log` once.",
+        "The template folder is `templates/`.",
+    ],
+)
+def test_a_folder_of_the_project_or_a_place_a_command_writes_draws_no_remark(
+    line: str,
+) -> None:
+    assert not [
+        f for f in _findings(_with_line(line)) if "temporary folder" in f.message
+    ]
+
+
+def test_a_path_below_the_project_is_its_own_wherever_the_project_lies() -> None:
+    project = Path("/tmp/work/project")
+    line = f"Read `{project.as_posix()}/.ai/handoffs/next.md`, then `/tmp/other/a.md`."
+
+    def quoted(text: str) -> list[str]:
+        found = checks.lint_handoff(text, "h.md", project=project)
+        return [f.message for f in found if "temporary folder" in f.message]
+
+    assert quoted(_with_line(line.split(", then")[0])) == []
+    assert len(quoted(_with_line(line))) == 1, "another folder there is not"
+
+
+def test_the_ledger_line_that_a_tool_wrote_draws_no_remark_on_a_temporary_folder() -> (
+    None
+):
+    """The form tells the author to copy `Safe to close:` as the tool prints it, folder and all."""
+    told = "Safe to close: yes - /tmp/run-3 holds 0.1 GB, 0 repository copies among it"
+    header = _FIVE.replace("# Hand-off\n", f"# Hand-off\n\n{told}\n")
+    lines = {
+        text: [f.line for f in _findings(text) if "temporary folder" in f.message]
+        for text in (header, _with_line(told))
+    }
+
+    assert lines[header] == [], "the ledger line in the header"
+    assert len(lines[_with_line(told)]) == 1, "the same words below a heading are prose"
+
+
+def test_the_two_remarks_leave_comments_and_fences_alone() -> None:
+    quoted = _with_line("<!-- 14:3x in /tmp/a -->\n\n```\n14:3x in /tmp/a\n```")
+
+    assert _findings(quoted) == []
+
+
+def test_the_two_remarks_read_a_long_line_in_linear_time() -> None:
+    for unit in ("/tmp", "14:3", "> ", "--basetemp ", "$TMPDIR", "`"):
+        text = _with_line(unit * 40_000)
+        started = time.process_time()
+        _findings(text)
+        assert time.process_time() - started < 5, unit
+
+
+def test_lint_plans_names_each_row_without_an_allowed_dispatch_word(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    where = ".specs/one-thing/execution-plan.md"
+    _write(root / where, _PLAN)
+    lines = _PLAN.splitlines()
+
+    code, out = _run(capsys, "plans", "--project", str(root))
+    named_code, named = _run(capsys, "plans", where, "--project", str(root))
+
+    assert (code, named_code) == (0, 0), "a remark for one release, never a failure"
+    assert named == out
+    rows = [line for line in out if line.startswith(where)]
+    at = [
+        next(n for n, line in enumerate(lines, 1) if line.startswith(f"| {row} "))
+        for row in ("S2", "S4")
+    ]
+    assert [line.split(": ")[0] for line in rows] == [f"{where}:{n}" for n in at]
+    assert "S2" in rows[0] and "empty" in rows[0]
+    assert "S4" in rows[1] and "'when there is time'" in rows[1]
+    assert out[-1] == "PLANS INCOMPLETE: 2 finding(s), 5 row(s) in 1 file(s)"
+
+
+def test_lint_plans_says_ok_over_a_plan_whose_rows_all_hold_a_word(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    whole = _PLAN.replace("|  | S1 |", "| auto | S1 |").replace(
+        "when there is time", "**Headless**"
+    )
+    _write(root / ".specs/one-thing/execution-plan.md", whole)
+
+    code, out = _run(capsys, "plans", "--project", str(root))
+
+    assert (code, out) == (0, ["PLANS OK: 0 finding(s), 5 row(s) in 1 file(s)"])
+
+
+@pytest.mark.parametrize("cell", ["automatic", "semi-auto", "auto-ish", "paste"])
+def test_a_word_that_only_holds_an_allowed_one_is_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cell: str
+) -> None:
+    root = _project(tmp_path)
+    _write(
+        root / ".specs/one-thing/execution-plan.md",
+        _PLAN.replace("| auto |", f"| {cell} |"),
+    )
+
+    _, out = _run(capsys, "plans", "--project", str(root))
+
+    assert [line for line in out if "S1" in line and repr(cell) in line], out
+
+
+@pytest.mark.parametrize(
+    ("plan", "words"),
+    [
+        pytest.param(None, "no .specs/*/execution-plan.md", id="no-plan"),
+        pytest.param("# Plan\n\nWords.\n", "'Dispatch' column", id="no-table"),
+        pytest.param(
+            _PLAN.replace("Dispatch", "Started by"), "'Dispatch' column", id="no-column"
+        ),
+        pytest.param(_PLAN + "\n```\nopen\n", "code block", id="open-fence"),
+        pytest.param(
+            _PLAN.split("| S1", 1)[0], "'Dispatch' column", id="no-row-under-it"
+        ),
+    ],
+)
+def test_lint_plans_that_read_no_row_is_not_a_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plan: str | None, words: str
+) -> None:
+    root = _project(tmp_path)
+    if plan is not None:
+        _write(root / ".specs/one-thing/execution-plan.md", plan)
+
+    code, out = _run(capsys, "plans", "--project", str(root))
+
+    assert code == 2, out
+    assert out[-1].startswith("PLANS NOT CHECKED"), out
+    assert words in "\n".join(out), out
+
+
+def test_lint_plans_reads_the_other_plans_beside_one_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    _write(root / ".specs/one-thing/execution-plan.md", _PLAN)
+    _write(root / ".specs/two-things/execution-plan.md", "# Plan\n")
+
+    code, out = _run(capsys, "plans", "--project", str(root))
+
+    assert code == 2, "one plan was not read"
+    assert (
+        out[-1]
+        == "PLANS NOT CHECKED: 2 finding(s), 5 row(s) in 2 file(s), 1 file(s) not read"
+    )
+
+
+def test_lint_plans_is_no_part_of_all_and_refuses_the_options_of_other_targets(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path)
+    _write(root / ".specs/one-thing/execution-plan.md", _PLAN)
+
+    assert "plans" not in checks.LINT_TARGETS
+    code, out = _run(capsys, "plans", "--resolve-anchors", "--project", str(root))
+    assert code == 2
+    assert "--resolve-anchors" in "\n".join(out)

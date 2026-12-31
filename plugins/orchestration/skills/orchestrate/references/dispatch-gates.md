@@ -24,6 +24,10 @@ recorded by a previous session has no delivery mechanism at takeover and the sam
 When taking over an initiative, read the escalation surface and the learnings store before the first
 dispatch, not the tree alone.
 
+A start page written for the session that takes over names the skill to load, and cannot tell its
+reader to leave that skill out. One page did, to save context, and four hours later three of the
+skill's checks turned out not to have run (observed once).
+
 ## 3. The forward plan is a wave-boundary DELIVERABLE, not a response to being asked
 
 Measured: in one 215-tool-call session the operator asked for it three separate times — *what to do

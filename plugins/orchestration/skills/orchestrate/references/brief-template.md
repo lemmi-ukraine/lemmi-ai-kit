@@ -263,6 +263,12 @@ the brief: apply each one to the brief you are about to send.
 - **A brief that has a test changed shows that the test is there at the starting commit,** by one
   precondition for each: `git grep -nF "<test name>" <commit> -- <test file>` -> a line. It prints
   nothing, with exit 1, for a missing name and for a missing file.
+- **Names and fixed words are taken from the file that defines them, never typed from memory.** Print
+  a signature, a field name or a key from the code, or compare the brief with the code by a checker
+  that has found a planted wrong name: of 45 parameter lists quoted in one project's notes, 2 held
+  names that the code lacks. A brief that asks for a filled form names the form's file, and the author
+  runs one filled form through its check first: a list of fields typed from memory held 6 of 12, and a
+  prescribed status word that the check refuses cost five sessions a round each.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
@@ -387,7 +393,10 @@ the brief: apply each one to the brief you are about to send.
   their findings cited one ambiguously, and two drafters gave one question two ids (G6 and G-04),
   which an integration step had to fold into the overview's Q- ids by rewriting every reference.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
-  in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
+  in its brief. Hand out no Q-, D- or CH- id of the spec in advance, since a number that was free when
+  the brief was written can be taken when the worker writes: whoever writes the row reads the next
+  free one from the file in that same run
+  ([12k](../../parallel-session-safety/references/shared-index-protocol.md)). Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
 - **Give workers who share a verdict table the rule for counting each verdict, not just its label.** Two
   analysts marked layers as stays, changes or goes; one counted members added in a new layer as a

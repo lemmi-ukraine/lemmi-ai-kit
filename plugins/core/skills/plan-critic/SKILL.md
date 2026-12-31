@@ -44,7 +44,7 @@ Run this skill **before presenting any plan document to the user**:
 
 - After writing `spec.md` for a medium task — full review
 - After writing `design.md` for a large task — full review
-- After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5), plus Steps 2.7 and 2.8 when the spec carries the multi-service sections
+- After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5) and Step 2.10, plus Steps 2.7 and 2.8 when the spec carries the multi-service sections
 - After writing any implementation plan — full review
 - At every gate of a medium or large spec — the Overview DoR table in [references/dor-tables.md](references/dor-tables.md) applies as well, and reads `overview.md` beside the document under review
 - Before a Large spec's build starts, once its documents are approved — one read of all of them
@@ -276,6 +276,21 @@ verdict and one list of reading tasks over all of them. A path that names no tre
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".ai/tmp/cite-tasks-<task-name>-<document>-<YYYY-MM-DD>-<run>.md"
 ```
 
+### Step 2.10 — List Check (a spec whose `tasks.md` is written)
+
+Run this at the tasks gate, at each gate of the verification plan and on the revised document. It holds the lists that
+people keep by hand to each other: change rows, tasks, cases and the Traceability Matrix.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-lists --spec "<absolute spec folder>"
+```
+
+Exit 1: open both places that a finding names, correct the wrong one and run it again. A change that was logged too low,
+as a `detail`, gets its right kind and then waits for the reviewer as that kind does. What only the user can settle is a
+Major marked `spec-lists`. Exit 2 is never clean: bring the place it names into the kit's form, or list its line as `[UNRESOLVED]`.
+A check left out because its document is not written yet runs at that document's gate. Read each `note:`, and count
+none. It compares ids only: two lists that agree can both be wrong.
+
 ### Step 3 — Apply the Universal Challenge Questions
 
 After the dimensions, answer these six questions regardless of scope.
@@ -351,7 +366,7 @@ Each question must produce either a confident answer or a finding:
    - Flag as **Major Completeness** when a scoping claim carries no provenance. This is the plan-time
      twin of question 6 below: 6 asks who chose the sample, this asks who chose the frame.
    - **A review pass cannot audit its own framing.** Apart from the cross-document checks (Steps 2.5
-     to 2.9), this skill reads the plan against itself, so a premise the plan and its source document
+     to 2.10), this skill reads the plan against itself, so a premise the plan and its source document
      share is invisible to every question above except this one — which is why the checks here are
      phrased as "produce the provenance list", not "does it look consistent". Where a plan overrode
      an inherited claim, make it record what it overrode.
@@ -450,8 +465,8 @@ Outside such a folder nothing is saved, unless the skill that asks for the revie
 - If **a Major remains `[UNRESOLVED]`** with its justification and no Blocker or Question does: the document is
   still **APPROVED**. List each such Major at the top of the presented document, in the block of
   [references/finding-format.md](references/finding-format.md), and state the count in the record line; an
-  unresolved Major alone never makes a document NOT APPROVED. A `spec-check` or `cite-check` Major shown
-  unfixed (Steps 2.8 and 2.9) is listed and counted the same way.
+  unresolved Major alone never makes a document NOT APPROVED. A `spec-check`, `cite-check` or `spec-lists`
+  Major shown unfixed (Steps 2.8 to 2.10) is listed and counted the same way.
 - **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4); but one that a project's rule lowered from Blocker or Major is listed with both severities, in every run. Report-only findings are listed, never fixed (Step 4).
 - **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
   later, names the record of each mandated gate that covered it, or says "not run" beside that

@@ -22,8 +22,8 @@ the Goal section, it is not yet a goal.
 
 ## §A — Shared charter block (BOTH shapes, none optional)
 
-`/lemmi-ai-kit-planning:product-brief` does **not** emit three of these — its template is Problem · Behavior · UX Content ·
-Out of Scope · Implementation Notes. On the PDR path, run that skill first, then append this block.
+`/lemmi-ai-kit-planning:product-brief` does **not** emit three of these — its template is Decisions · Problem · Behavior ·
+Result · UX Content · Out of Scope · Implementation Notes. On the PDR path, run that skill first, then append this block.
 
 ```markdown
 ## Goal
@@ -42,9 +42,9 @@ If unknown, write UNKNOWN and name what would retrieve it — do not estimate.}
 
 ## Falsifiers
 
-| Falsifier | How it gets measured | Verdict if it holds |
-|---|---|---|
-| {claim that would kill or redirect this} | {the deliverable that measures it, the bar as a number, and the cases its window needs} | {close · narrow to lane X · re-file against BACKLOG-Y} |
+| Falsifier | How it gets measured | Who reads it, by which day | Verdict if it holds, and what undoing costs then |
+|---|---|---|---|
+| {claim that would kill or redirect this} | {the deliverable that measures it, the bar as a number, and the cases its window needs} | {a person or a named session} by {YYYY-MM-DD} | {close · narrow to lane X · re-file against BACKLOG-Y}; {what has landed by that day, and what taking it back costs} |
 
 ## Definition of done
 
@@ -75,8 +75,8 @@ A legitimate stopping point, not a degraded one.}
 
 ## §B — PDR-only
 
-Owned by `/lemmi-ai-kit-planning:product-brief` — Problem · Behavior · **UX Content** · Out of Scope · Implementation
-Notes, plus its mandatory 2–3 assumption challenges. Do not re-author those sections here; run the
+Owned by `/lemmi-ai-kit-planning:product-brief` — Decisions · Problem · Behavior · Result · **UX Content** · Out of
+Scope · Implementation Notes, plus its mandatory 2–3 assumption challenges. Do not re-author those sections here; run the
 skill and append §A.
 
 ## §C — ADR-only
@@ -98,7 +98,7 @@ constraint that blocks something else. Name the code: symbols, not line numbers.
 | Alternative | Why rejected |
 |---|---|
 | {the obvious one} | {the specific reason, not "worse"} |
-| {do nothing} | {always list this one} |
+| {do nothing} | {always list this one: the best reason for it, then what outweighs that reason} |
 
 ## Consequences — split by reversibility
 
@@ -158,7 +158,12 @@ visible. Evidence level: observed in one project's notes, not yet repeated; an u
 that measures it and the verdict it forces — including "re-file this against another backlog", which
 is a success for the process even though it reads like a failure.
 
-A falsifier nobody has scheduled a measurement for is a disclaimer, not a falsifier.
+A falsifier nobody has scheduled a measurement for is a disclaimer, not a falsifier. So its row names
+who reads the result and the last day for it: a falsifier that nobody has read by that day goes to the
+operator as unread, never as passed. Where the day hangs on a release, write the event and the latest
+day beside it. The last cell says what will have landed by then and what taking it back costs, because
+that price decides whether the verdict can still be carried out. Evidence level: of the last three
+charters of one project none named all three; one named a reader and a day, for one falsifier of three.
 
 **A bar is a number with a decision rule.** A bar worded "rare" or "near zero" lets a zero on a thin
 window read as a pass while the interval around it still holds the rate the work was meant to
@@ -179,7 +184,8 @@ A falsifier built on past volume needs the exposure check from Expected value fi
 Checkable statements. Numeric targets may be set later **at a named gate** from a baseline rather
 than guessed now — say which gate. Always include the no-regression clause: an initiative that
 improves its target metric while degrading a neighbouring one has not succeeded, and without a
-recorded budget nobody will notice.
+recorded budget nobody will notice. A goal that names several parts gets a count for each of them: in
+one project a single total looked good while dozens of open items lay in the parts the goal had named.
 
 ### Minimal viable initiative
 Present it so the operator chooses **UP** from the smallest scope rather than **DOWN** from the
@@ -238,7 +244,9 @@ session is mid-task. Each row also names who counts a break of the rule, and whe
 kept, so a slip is a number and not a memory.
 
 ### Alternatives considered (ADR)
-"Do nothing" is always an alternative and always listed. A rejection reason must be specific enough
+"Do nothing" is always an alternative and always listed, with the best case that somebody who wants it
+would make: the person who approves the work has a right to its strongest objection, and two charters of
+one project gave only the reasons against doing nothing. A rejection reason must be specific enough
 that someone could argue with it — "worse performance" is not a reason, "adds a second round-trip on
 every question, and questions are the hot path at ~1,500/month" is.
 

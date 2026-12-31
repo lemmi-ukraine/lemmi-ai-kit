@@ -14,11 +14,19 @@ prints a denominator beside every zero, and ends each section with what it did n
 facts for the review to read. It judges nothing and edits nothing.
 
 USAGE (from anywhere inside the repository)
-    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_core.py" [--base REF] [--plan FILE]
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_core.py" [--base REF] [--tip REF] [--plan FILE]
         [--symbol NAME ...] [--roots PATH ...] [--matrix FILE] [--max-symbols N] [--tests PATH ...]
         [--assertion TOKEN ...] [--max-rows N]
 
     --base REF       compare the working tree with REF instead of HEAD, to review committed work
+    --tip REF        review the change from the base to this commit or tree and nothing of the working
+                     tree: a range of commits (`--base A --tip B`), or a tree id that `git write-tree`
+                     printed for a private index or an export (base: HEAD). For a commit the change
+                     starts where it and the base parted. The files are read from a temporary copy that
+                     goes at the end; the repository is only read. One line counts the uncommitted
+                     paths of the folder that were left out, one names each reviewed file that was
+                     edited since. Ignored files are in no commit: a plan cannot cover one here, and
+                     its paths are written relative to the root
     --plan FILE      the plan's file list, one path per line, absolute or relative to the
                      repository's root: a trailing `/` covers a directory, `#` starts a comment.
                      A line is read for each path in backticks that is there, one it only mentions
@@ -149,6 +157,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import warnings
 from collections import Counter, defaultdict, deque
@@ -383,8 +392,8 @@ _SKIP_RULE = "dunder, test_/Test, under 3 characters"
 _SKIPPED = re.compile(r"__\w*(?<=__)|test_\w*|Test\w*|\w{1,2}")
 # Both "nothing differs" hints name this way out, since every diff here reads the working tree.
 _ELSEWHERE = (
-    "(built with a private index, or on a branch not checked out), run this in a checkout "
-    "of that commit with --base <its parent>"
+    "(built with a private index, or on a branch not checked out), pass --tip <that commit> "
+    "and --base <its parent>"
 )
 
 # Tool -> the extensions it checks by default. A tool the commands name but this table lacks reads as
@@ -645,7 +654,9 @@ def _git(
             "core.quotePath=false",
             *args,
         ]
-        proc = subprocess.run(command, cwd=root, capture_output=True, check=False, env=env)
+        proc = subprocess.run(
+            command, cwd=root, capture_output=True, check=False, env=env
+        )
     except OSError as exc:
         raise _GitError(f"git cannot run ({exc.strerror})") from exc
     if proc.returncode not in ok:
@@ -668,7 +679,9 @@ class _Report:
         self.failed: set[int] = set()
         self.not_checked = 0
         self.skipped = 0
-        self.locked: list[str] = []  # changed files and folders this account may not open
+        self.locked: list[
+            str
+        ] = []  # changed files and folders this account may not open
 
     def hides(self, entry: str) -> bool:
         """Whether a given path may lead to one this account may not open."""
@@ -743,7 +756,9 @@ def _ignored_repositories(root: Path) -> list[str]:
             f"{at.relative_to(root).as_posix()}/"
             for name in ignored
             if not f"{name}/".startswith((".ai/", ".specs/", "tasks/"))
-            and os.path.isdir(root / name)  # not by the slash: a link to a folder has none
+            and os.path.isdir(
+                root / name
+            )  # not by the slash: a link to a folder has none
             for at in (root / name, *(root / name).glob("*"))
             if os.path.lexists(at / ".git") and os.path.realpath(at) not in own
         }
@@ -2348,6 +2363,7 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
         description="Print the post-task review's mechanical checks."
     )
     parser.add_argument("--base", default="HEAD", action=_Once)
+    parser.add_argument("--tip", action=_Once)
     parser.add_argument("--plan", action=_Once)
     parser.add_argument("--symbol", action="append", default=[])
     parser.add_argument("--roots", nargs="+", default=["."], type=_entry, action=_Once)
@@ -2360,15 +2376,146 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+class _Tip(NamedTuple):
+    """The change that --tip names, laid out in a folder of its own."""
+
+    root: Path
+    base: str  # the commit it starts from
+    told: list[str]  # what the header says of it, and of the work that is not in it
+
+
+def _one_id(root: Path, name: str, kind: str) -> str | None:
+    """The id of the commit or the tree that `name` stands for, None when it stands for none."""
+    asked = (
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        f"{name}^{{{kind}}}",
+    )
+    return _git(root, *asked, ok=(0, 1, 128)).decode().strip() or None
+
+
+def _names(paths: list[str]) -> str:
+    return ", ".join(paths[:12]) + (", ..." if paths[12:] else "")
+
+
+def _lay_out(root: Path, base: str, tip: str, folder: Path) -> _Tip:
+    """The files of `tip` in `folder`, as the working tree of a repository that borrows this one's
+    objects and stands on the base, so that every section reads them as it reads a checkout.
+
+    Nothing is written in the repository itself, not even a worktree's record. The copy has no hooks and
+    no program that watches it, and its own attributes, which win over the project's, convert nothing and start no filter program,
+    so its files are the bytes that git holds."""
+    start = _one_id(root, base, "commit")
+    if start is None:
+        raise _GitError(f"base ref '{base}' does not resolve to a commit")
+    commit = _one_id(root, tip, "commit") if tip.strip() else None
+    tree = _one_id(root, tip, "tree") if tip.strip() else None
+    if tree is None:
+        raise _GitError(f"--tip '{tip}' names no commit and no tree")
+    whole = commit or tree
+    told = [f"tip={tip} ({whole[:7]})"]
+    if commit is not None:
+        parted = _git(root, "merge-base", start, commit, ok=(0, 1)).decode().strip()
+        if not parted:
+            raise _GitError(
+                f"base ref '{base}' and --tip '{tip}' have no commit in common"
+            )
+        if parted != start:
+            told.append(
+                f"NOTE: '{base}' has moved on; the change is read from {parted[:7]}, where the two parted"
+            )
+            start = parted
+    objects = root / _git(root, "rev-parse", "--git-path", "objects").decode().strip()
+    # An empty template: the user's own could bring hooks with it. And a folder that is not there for the
+    # hooks, in every call: a `core.hooksPath` in the user's own settings holds in a new repository too.
+    hooks = os.fspath(folder / ".git" / "no-hooks")
+    _git(folder, "-c", f"core.hooksPath={hooks}", "init", "-q", "--template=")
+    borrowed = folder / ".git" / "objects" / "info"
+    borrowed.mkdir(parents=True, exist_ok=True)
+    (borrowed / "alternates").write_text(
+        f"{objects.resolve().as_posix()}\n", encoding="utf-8", newline="\n"
+    )
+    for key, value in (
+        ("core.hooksPath", hooks),
+        ("core.fsmonitor", "false"),
+        ("core.autocrlf", "false"),
+        ("core.longpaths", "true"),
+    ):
+        _git(folder, "config", key, value)
+    (folder / ".git" / "info").mkdir(exist_ok=True)
+    (folder / ".git" / "info" / "attributes").write_text(
+        "* -text -filter -ident !working-tree-encoding\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    _git(folder, "update-ref", "--no-deref", "HEAD", start)
+    _git(folder, "read-tree", "--reset", "-u", tree)
+
+    held = set(_split_nul(_git(root, "ls-tree", "-r", "-z", "--name-only", tree)))
+    names = ("diff", "--no-renames", "--name-only", "-z")
+    reviewed = set(_split_nul(_git(root, *names, start, tree, "--")))
+    unlike = set(_split_nul(_git(root, *names, tree, "--")))
+    new = set(
+        _split_nul(_git(root, "ls-files", "-z", "--others", "--exclude-standard"))
+    )
+    # `git diff` never reads an untracked file, so one that the tip holds counts as taken away there: it is
+    # unlike the tip's unless its bytes are the same.
+    unlike -= {path for path in new & held if _same_as(root, tree, path)}
+    open_work = set(_split_nul(_git(root, *names, "HEAD", "--"))) | new
+    left = sorted(open_work - reviewed)
+    told.append(
+        f"left out: {len(left)} path(s) with uncommitted work in this folder that the reviewed "
+        f"change does not hold{': ' + _names(left) if left else ''}"
+    )
+    since = sorted(open_work & reviewed & unlike)
+    if since:
+        told.append(
+            f"NOTE: edited since, and read here as the change has them: {_names(since)}"
+        )
+    return _Tip(folder, start, told)
+
+
+def _same_as(root: Path, tree: str, path: str) -> bool:
+    """Whether the file on disk is stored as the blob that `tree` has at `path`."""
+    try:
+        now = _git(root, "hash-object", "--", path)
+    except _GitError:
+        return False
+    return (
+        now.decode().strip()
+        == _git(root, "rev-parse", f"{tree}:{path}").decode().strip()
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    if args.tip is None:
+        return _review(args, None)
+    report = _Report()
+    with tempfile.TemporaryDirectory(
+        prefix="review-", ignore_cleanup_errors=True
+    ) as made:
+        try:
+            top = _git(None, "rev-parse", "--show-toplevel").decode("utf-8").strip()
+            tip = _lay_out(Path(top), args.base, args.tip, Path(os.path.realpath(made)))
+        except (_GitError, OSError) as exc:
+            report.fail(f"the change that --tip names could not be read ({exc})")
+            return report.finish(0, 0)
+        args.base = tip.base
+        return _review(args, tip)
+
+
+def _review(args: argparse.Namespace, tip: _Tip | None) -> int:
     report = _Report()
     warned: list[bytes] = []
     # It may name the project's own git folder, which cannot be told from a hook's of another one.
     unused = "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
     try:
-        root = Path(_git(None, "rev-parse", "--show-toplevel").decode("utf-8").strip())
+        at = None if tip is None else tip.root
+        root = Path(_git(at, "rev-parse", "--show-toplevel").decode("utf-8").strip())
     except _GitError as exc:
         report.fail(f"not inside a git work tree ({exc}){unused}")
         return report.finish(0, 0)
@@ -2392,7 +2539,10 @@ def main(argv: list[str] | None = None) -> int:
             f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>{unused}"
         )
         return report.finish(0, 0)
-    print(f"review_core: base={args.base} ({sha[:7]}){unused}")
+    header = f"review_core: base={args.base} ({sha[:7]})"
+    print(f"{header}{' ' + tip.told[0] if tip else ''}{unused}")
+    for line in tip.told[1:] if tip else ():
+        print(line)
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
     # Every new file, one outside a plan too: section 4 holds none of them against another.
@@ -2416,8 +2566,12 @@ def main(argv: list[str] | None = None) -> int:
             entries, planned, forbidden, unclear, about, relative, other = plan
         except OSError as exc:
             unreadable = exc
-        except UnicodeDecodeError as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
-            unreadable = OSError(0, f"not UTF-8 text ({exc.reason}); save the plan as UTF-8")
+        except (
+            UnicodeDecodeError
+        ) as exc:  # a UTF-16 plan, from Windows PowerShell's `>`
+            unreadable = OSError(
+                0, f"not UTF-8 text ({exc.reason}); save the plan as UTF-8"
+            )
     # A readable plan scopes every section: the tracked diff and the untracked files it covers, plus
     # the git-ignored files it covers, read as new files. Every other changed path is only counted.
     outside: list[str] | None = None
@@ -2525,7 +2679,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             unread = [name for name in _ignored_repositories(root) if name not in homes]
         except (_GitError, OSError) as exc:
-            report.fail(f"changed files: git-ignored folders could not be searched ({exc})")
+            report.fail(
+                f"changed files: git-ignored folders could not be searched ({exc})"
+            )
     if unread:
         told = (
             f"{len(unread)} in git-ignored folders, each a repository of its own, which no section "
@@ -2537,7 +2693,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report.fail(f"changed files: nothing differs here; not read: {told}")
     if not changed and not whole:
-        scope = "nothing differs" if outside is None else "nothing the plan covers differs"
+        scope = (
+            "nothing differs" if outside is None else "nothing the plan covers differs"
+        )
         seen = " in what this account may open" if unknown else ""
         print(
             f"NOTE: {scope} from {args.base}{seen}; if the work is already committed, pass --base <ref>; "
@@ -2695,7 +2853,9 @@ def main(argv: list[str] | None = None) -> int:
                     for path in _split_nul(_git(root, "ls-files", "-z", "--", *group))
                 ]
             except _GitError as exc:
-                report.fail(f"plan: the tracked files it names could not be listed ({exc})")
+                report.fail(
+                    f"plan: the tracked files it names could not be listed ({exc})"
+                )
             else:
                 if named or not relative:
                     form = (
@@ -2722,7 +2882,9 @@ def main(argv: list[str] | None = None) -> int:
     derived = _Derived({}, set(), set(), set())
     inside: dict[str, bool] = {}
     # An untracked file is read from disk whatever git would show of it.
-    marked = {path for path, count in counts.items() if count[0] == "-"} - set(untracked)
+    marked = {path for path, count in counts.items() if count[0] == "-"} - set(
+        untracked
+    )
     rule = _test_rule(root, args.tests)
     tests = {path for path in changed_set if _is_test_path(path, rule)}
     try:

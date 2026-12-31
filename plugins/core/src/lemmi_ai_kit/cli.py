@@ -79,6 +79,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `--write-baseline`, which writes nothing and exits 2 when a service's freshness could not be
   measured. Exit 0 clean, 1 findings, 2 could not measure or no verdict, and 2 too when a
   service's freshness could not be measured and no finding is left; see `spec_check.py`.
+- `spec-lists` — the lists that one spec keeps by hand, held to each other: the change rows of its
+  overview, its tasks, its cases and its Traceability Matrix. Read-only. Exit 0 no finding, 1
+  findings, 2 could not measure or nothing to compare; a note sets no exit code; see
+  `spec_lists.py`.
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares, and the provenance block that records the kit's values and the source
   files each service was read from (a dry run prints the would-be block, a write prints no
@@ -212,6 +216,7 @@ from lemmi_ai_kit import (
     leak_check,
     link_text,
     plan_board,
+    plans_lint,
     progress_page,
     provenance,
     publish,
@@ -219,6 +224,7 @@ from lemmi_ai_kit import (
     service_index,
     settings,
     spec_check,
+    spec_lists,
     spec_tables,
     task_files,
     team_docs,
@@ -473,6 +479,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'overview' target, never part of 'all', names the table rows of a "
             "spec's overview with more or fewer cells than their header, or in no table. "
+            "The 'plans' target, never part of 'all', names each row of an execution plan whose "
+            f"'{plans_lint.COLUMN}' cell holds none of {', '.join(plans_lint.WORDS)}. "
             "The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget; in a folder of a repository, such "
@@ -489,15 +497,17 @@ def _build_parser() -> argparse.ArgumentParser:
             body_lint.TARGET,
             block_check.BLOCKS_TARGET,
             _OVERVIEW_TARGET,
+            plans_lint.TARGET,
         ),
         help=(
             "which data file to lint, or 'instructions' to measure the instruction file "
             "Codex loads at the root against its byte budget, or 'body' to read a pull "
             "request's text before it is posted, or 'blocks' to check that the kit's "
             "marked blocks in AGENTS.md and CLAUDE.md are whole, or 'overview' to name the "
-            "table rows of a spec's overview with a wrong number of cells (both report-only: "
-            "exit 0 with findings, 2 for a file it cannot read) (default: all; 'body', "
-            "'blocks' and 'overview' are never part of it)"
+            "table rows of a spec's overview with a wrong number of cells, or 'plans' to name "
+            f"the rows of an execution plan with no allowed '{plans_lint.COLUMN}' word (the last "
+            "three report-only: exit 0 with findings, 2 for a file they cannot read) (default: "
+            "all; 'body', 'blocks', 'overview' and 'plans' are never part of it)"
         ),
     )
     lint_p.add_argument(
@@ -508,7 +518,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "with 'handoffs', check only this hand-off; with 'learnings', check only this "
             "file of the store and say how many entries were read in it, its Repeats fields "
             "still looked up in the whole store; with 'body', the file that holds "
-            "the pull request's text; with 'overview', the spec's overview.md; write it "
+            "the pull request's text; with 'overview', the spec's overview.md; with 'plans', "
+            "one plan (default: each .specs/*/execution-plan.md); write it "
             "right after the target. A relative path "
             "resolves against the project root, not the working directory (with 'learnings' "
             "against the root of the project whose store is read). With "
@@ -825,6 +836,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help="a flow document, absolute, whose contract: ids are checked (repeatable; needs --spec)",
     )
     _baseline_options(spec_check_p)
+
+    spec_lists_p = sub.add_parser(
+        "spec-lists",
+        allow_abbrev=False,
+        help="hold the lists that one spec keeps by hand to each other: changes, tasks, cases, matrix",
+        description=(
+            "Reads a Medium or Large spec's overview.md, requirements.md (or spec.md), tasks.md, "
+            "test-cases.md (or the cases in test-plan.md) and test-plan.md, and names each place "
+            "where two of their lists disagree: a change whose row and whose entry in tasks.md name "
+            "other tasks, a change logged as a detail that edited a document of the spec, a matrix "
+            "row that misses a case, a case that no task cites, and a cited case that nobody wrote. "
+            "A document that is not there yet is named with the checks it leaves out. It writes "
+            "nothing and prints ids and line numbers, no other text of the spec. Exit 0 no finding, "
+            "1 findings, 2 a form it could not read, or nothing to compare; a note sets no exit code."
+        ),
+    )
+    spec_lists_p.add_argument(
+        "--spec", required=True, metavar="DIR", help="the spec folder, absolute"
+    )
 
     service_index_p = sub.add_parser(
         "service-index",
@@ -1738,16 +1768,29 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
     # reads from it afterwards whether git could answer at all.
     resolver = checks.AnchorResolver(root) if resolve_anchors else None
     if named is None:
+        paths = checks.handoff_files(root)
         findings, scanned = checks.lint_handoff_dir(
             root, resolve_anchors=resolve_anchors, resolver=resolver
         )
     else:
-        path = _handoff_file(named, root)
+        paths = [_handoff_file(named, root)]
         findings = checks.lint_handoff_file(
-            path, root, resolve_anchors, resolver=resolver
+            paths[0], root, resolve_anchors, resolver=resolver
         )
         scanned = 1
-    failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
+        # Only for a note somebody names: a folder of older notes would draw one for each.
+        remark = checks.missing_label_remark(
+            checks.read_text(paths[0]), checks.display_path(paths[0], root)
+        )
+        if remark is not None:
+            print(checks.ascii_safe(remark))
+    newest = checks.NEWEST_HANDOFF_VERSION
+    judged = sum(
+        checks.handoff_version(checks.read_text(path)) == newest for path in paths
+    )
+    failing = _report_lint(
+        "handoffs", findings, note=f"{scanned} file(s), {judged} under v{newest}"
+    )
     if resolver is not None and _report_anchor_run(resolver):
         return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
     return _LintRun(failing, read=scanned > 0)
@@ -2083,10 +2126,12 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         )
     if target == _OVERVIEW_TARGET:
         return _lint_overview(root, args)
+    if target == plans_lint.TARGET:
+        return _lint_plans(root, args)
     if named_file is not None and target not in ("handoffs", "learnings"):
         raise _UsageError(
             f"FILE is only valid with the 'handoffs' and 'learnings' targets, not '{target}' "
-            "(the 'body' and 'overview' targets take one too)"
+            "(the 'body', 'overview' and 'plans' targets take one too)"
         )
     if list_commands and target != "handoffs":
         raise _UsageError("--list-commands needs the 'handoffs' target")
@@ -2293,6 +2338,30 @@ def _lint_overview(root: Path, args: argparse.Namespace) -> int:
         f"OVERVIEW {'BROKEN' if found else 'OK'}: {len(found)} finding(s), {rows} row(s) in "
         f"{len(tables)} table(s)"
     )
+    return 0
+
+
+def _lint_plans(root: Path, args: argparse.Namespace) -> int:
+    """`lint plans [FILE]`: each row of an execution plan whose `Dispatch` cell is empty or holds
+    none of the allowed words.
+
+    Report-only, with a verdict of its own for the reason `_lint_blocks` gives. A plan it could not
+    read, or one with no such row, exits 2 under PLANS NOT CHECKED, whatever the other plans hold."""
+    _refuse_lint_options(args, plans_lint.TARGET)
+    named = cast("str | None", args.file)
+    # An absolute FILE replaces `root` in this join.
+    report = plans_lint.read_plans(root, root / named if named else None)
+    for finding in report.findings:
+        print(_printable(f"{finding.where}:{finding.line}: {finding.message}"))
+    for why in report.unread:
+        print(_printable(f"NOT CHECKED: {why}"))
+    found = len(report.findings)
+    counted = f"{found} finding(s), {report.rows} row(s) in {report.plans} file(s)"
+    if report.unread:
+        unread = f", {len(report.unread)} file(s) not read" if report.plans else ""
+        print(f"PLANS NOT CHECKED: {counted}{unread}")
+        return 2
+    print(f"PLANS {'INCOMPLETE' if found else 'OK'}: {counted}")
     return 0
 
 
@@ -3856,6 +3925,14 @@ def _cmd_brief_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _cmd_spec_lists(args: argparse.Namespace) -> int:
+    """Print spec-lists' report; the check itself says that the folder is not absolute."""
+    report = spec_lists.check(Path(cast(str, args.spec)))
+    for line in spec_lists.render(report):
+        _print_as_typed(line)  # a line may name a file, in any letters
+    return report.exit_code
+
+
 def _cmd_spec_check(args: argparse.Namespace) -> int:
     """Print spec-check's report; every path argument is checked absolute by the check."""
     spec = cast("str | None", args.spec)
@@ -4362,6 +4439,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_brief_check(args)
         if args.command == "spec-check":
             return _cmd_spec_check(args)
+        if args.command == "spec-lists":
+            return _cmd_spec_lists(args)
         if args.command == "service-index":
             return _cmd_service_index(args)
         if args.command == "team-map":

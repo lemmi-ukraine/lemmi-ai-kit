@@ -1,8 +1,30 @@
 # Retirement sweep — what a retired file would take with it
 
-A retired file takes more than its text with it. This sweep keeps four things: the meaning of the
-ids the file defined and, for a shipped spec, the project's own say on whether it is deleted at
+A retired file takes more than its text with it. This sweep keeps five things: what another copy of
+the file says and this one does not, the meaning of the ids the file defined and, for a shipped spec, the project's own say on whether it is deleted at
 all, its decisions and changes, and a diagram or domain table that exists nowhere else.
+
+## Another copy that says more
+
+The file in front of you need not be the last word: a stash, a backup ref or a branch nobody merged can
+hold a copy with a passage that never reached this branch, and neither `git status` nor a plain
+`git log` shows it. Look before the file goes, from the repository root:
+
+```bash
+git log --all --reflog --full-history --format="%h %cs %s" -- <file or folder>
+git diff <commit> -- <file or folder>
+```
+
+The first command names each commit that touched the path, in every branch, every hidden ref and every
+stash, the untracked part of a stash included; without `--full-history` it leaves that part out. Run
+the second for each row that this branch's own `git log` does not have: a line marked `-` stands only
+in the other copy. Only `+` lines, the whole file: that commit deleted or moved it; look with
+`git show --stat <commit>`.
+
+- **Go by the lines, not by the dates.** The copy with the older date can be the one that says more.
+- **What stands only there is handled like the rest of the file:** a lasting reason moves to its new home,
+  an open point to a live task, and what you drop is named in the report.
+- **The stash and the ref stay.** They belong to whoever made them: name them in the report.
 
 ## The ids a retired file defined
 
@@ -49,8 +71,8 @@ grep -nE '^[[:space:]]*([-*+]|[0-9]+[.)])?[[:space:]]*Shipped specs:' AGENTS.md
 
 | The command prints | What cleanup does with a shipped spec |
 | --- | --- |
-| nothing, and exits 1 | deletes it once Steps 4a and 4b pass: no line means the default |
-| one line, `Shipped specs: delete` | deletes it once Steps 4a and 4b pass |
+| nothing, and exits 1 | deletes it once Steps 4a, 4b and 4d pass: no line means the default |
+| one line, `Shipped specs: delete` | deletes it once Steps 4a, 4b and 4d pass |
 | one line, `Shipped specs: commit with the code` | keeps it |
 | one line, `Shipped specs: keep untracked` | keeps it |
 | one line, `Shipped specs: separate specs repository` | deletes nothing and reports the spec; the next line names the repository |

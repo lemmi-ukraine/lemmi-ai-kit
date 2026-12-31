@@ -75,10 +75,12 @@ findings without verdicts: treat every finding as unverified, and verify the loa
 before you act on them.
 
 Count before you read. A collector that merges what came back cannot see what did not, so once the
-run has finished, count the agents its journal shows launched against those that returned
-([runtime hazards](../../agent-delegate/references/runtime-hazards.md)), and stop when one is
-missing: a flat map over dead reviewers' findings is an empty list, which reads as a clean review.
-Take each agent's result from the journal, not from the last text of its transcript, which can be
+run has finished, list its agents with
+`uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/workflow_results.py" RUN_FOLDER`
+([runtime hazards](../../agent-delegate/references/runtime-hazards.md)), and stop when one has no
+result, unless its line says that another start of the same step returned one, or when the exit is 2, which means not counted:
+a flat map over dead reviewers' findings is an empty list, which reads as a clean review.
+Take each agent's result from the journal (`--result AGENT_ID`), not from the last text of its transcript, which can be
 an API refusal that a collector then records as an invalid answer (each failure seen once). Before
 a wave, run the collector once on a copy of a journal in which one agent's result is removed or
 replaced by the text of a refusal or a limit, and check that it names the missing one, as you would

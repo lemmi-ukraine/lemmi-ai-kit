@@ -292,12 +292,19 @@ Prove it: `git ls-files -s -- <path>` shows the blob `git ls-tree HEAD -- <path>
 holder's lines are gone, the peer's lines are unchanged and the line endings kept (the file equals
 the hashed backup minus the holder's lines, byte for byte).
 
-### 12k. A path believed new can exist at the write: the create collision
+### 12k. A path or a number believed free can be taken at the write: the create collision
 
 A path checked absent earlier can exist at the write. Create it with an operation that fails if it
 exists, or read the write tool's created-or-replaced answer where it gives one. Replaced on a path
 believed new is a collision: stop, do not write again, and report it so the other writer can
 restore its content.
+
+**The next free number of a series is read in the run that writes it.** Two writers can take one
+version, one id or one migration number, and no check of either file notices. So the script or the
+command that writes the row also reads the last number, from the file and, for a version or a
+migration, from every branch; a plan, a brief or an earlier read is no source for it. Right after the
+write search for a double, and cite the number nowhere before its row stands. In one shared folder
+versions collided three times before this was the rule.
 
 ### 12l. A session's name is not its identity, and a peer's first message is not yours to print
 
@@ -329,6 +336,10 @@ is the one that holds the line `This session is <name>` (`grep -l` again), once 
 step back or ask to have the work divided, before you touch a clone, a branch or a thread: twice in two days
 one task had gone to two sessions minutes apart.
 
+**A folder that somebody calls old or left over is looked at before you act on that word:** the
+newest write time in it, and `git log -1 -- <folder>` with `git status --porcelain -- <folder>` for
+whether git holds it. One such folder was a peer's work of a few minutes.
+
 A checkpoint's write time is not a peer's liveness: a session can work for hours before its next
 checkpoint, and one called stalled from its checkpoint's age had resumed and written a draft report
 without touching the checkpoint. To judge whether a peer's task is live, list the task's whole
@@ -348,7 +359,9 @@ file by a shorter path, so take its folder from that `cd` or from the call's wor
 the time, the tool and the write form beside the path (a redirect, `sed -i`, `cp`), never the
 command, which can hold a credential. A call that only reads the file proves nothing, and a sweep
 over its parent folder (`grep -rl <old> . | xargs sed -i`) names no file, so its session is a
-candidate too. Where neither a record nor a call settles who made a path, write "owner unknown"
+candidate too. An agent of another maker and an editor stand in no list of sessions and in none of
+these transcripts, so look into that agent's own session records too, by file name and time alone.
+Where neither a record nor a call settles who made a path, write "owner unknown"
 and leave the decision on those paths to the operator.
 
 ### 12m. Writers side by side: one owner of the index, a confirmation that expires, proof on a copy

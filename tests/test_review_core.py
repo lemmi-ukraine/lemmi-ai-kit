@@ -4620,3 +4620,247 @@ def test_a_link_adds_no_definition_and_no_assertion(tmp_path: Path) -> None:
     assert "held (added): " in "\n".join(_section(copied, 3)), copied.lines
     kinds = [row.split("\t")[0] for row in _section(copied, 7) if "\ttests/" in row]
     assert kinds == ["MOVED?"], f"control: a copy does add the line: {copied.lines}"
+
+
+# --- a change that the working tree is not: --tip -----------------------------------------------
+
+
+def _commit(repo: Path, message: str) -> str:
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _peer(repo: Path) -> None:
+    """Another session's work in the same folder: an edit, and a new file that reads `alpha`."""
+    _write(repo / "docs" / "guide.md", "# Guide\n\nHalf a sentence\n")
+    _write(repo / "src" / "peer.py", "from app import alpha\n\nPEER = alpha(9)\n")
+
+
+def _tree_in_a_private_index(repo: Path, index: Path, *paths: str) -> str:
+    """HEAD plus `paths` as a tree, built the way a session that does not own the index builds it."""
+    env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+    for args in (("read-tree", "HEAD"), ("add", "--", *paths)):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+    tree = subprocess.run(
+        ["git", "write-tree"],
+        cwd=repo,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return tree.stdout.strip()
+
+
+def _left_out(run: _Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("left out")]
+
+
+def test_a_range_of_commits_is_reviewed_alone_and_the_rest_is_counted(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x + y\n")
+    _write(repo / "src" / "ours.py", "from app import alpha\n\nOURS = alpha(1, 2)\n")
+    ours = _commit(repo, "ours")
+    _write(repo / "src" / "later.py", "LATER = 1\n")
+    _commit(repo, "a later commit")
+    _peer(repo)
+
+    whole = _run(repo, "--base", base)
+    alone = _run(repo, "--base", base, "--tip", ours)
+
+    assert _listed(whole) == {
+        "docs/guide.md",
+        "src/app.py",
+        "src/later.py",
+        "src/ours.py",
+        "src/peer.py",
+    }, "control: against the working tree everybody's work is listed"
+    assert _listed(alone) == {"src/app.py", "src/ours.py"}, alone.lines
+    assert alone.result.returncode == 0, alone.lines
+    readers = "\n".join(_section(alone, 3))
+    assert "src/user.py" in readers and "src/peer.py" not in readers
+    assert _left_out(alone) == [
+        "left out: 2 path(s) with uncommitted work in this folder that the reviewed change does "
+        "not hold: docs/guide.md, src/peer.py"
+    ]
+    assert f"tip={ours} ({ours[:7]})" in alone.lines[0]
+
+
+def test_a_change_in_a_private_index_is_reviewed_alone_and_the_rest_is_counted(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x + y\n")
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    _peer(repo)
+    tree = _tree_in_a_private_index(
+        repo, tmp_path / "index", "src/app.py", "src/ours.py"
+    )
+    before = (repo / ".git" / "index").read_bytes()
+
+    run = _run(repo, "--tip", tree)
+
+    assert _listed(run) == {"src/app.py", "src/ours.py"}, run.lines
+    assert run.result.returncode == 0, run.lines
+    assert len(_left_out(run)) == 1
+    assert _left_out(run)[0].startswith("left out: 2 path(s) ")
+    assert (repo / ".git" / "index").read_bytes() == before
+    assert _git(repo, "worktree", "list").count("\n") == 1, "nothing registered"
+    assert not _git(repo, "diff", "--cached", "--name-only")
+
+
+def test_a_reviewed_file_that_was_edited_since_is_named(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x + y\n")
+    ours = _commit(repo, "ours")
+    _write(repo / "src" / "ours.py", "OURS = 2\n")
+
+    run = _run(repo, "--base", base, "--tip", ours)
+
+    edited = [line for line in run.lines if "edited since" in line]
+    assert len(edited) == 1, run.lines
+    assert "src/ours.py" in edited[0] and "src/app.py" not in edited[0]
+    assert _left_out(run)[0].startswith("left out: 0 path(s) ")
+
+
+def test_an_untracked_file_is_told_from_the_one_that_the_tip_holds_by_its_bytes(
+    tmp_path: Path,
+) -> None:
+    """Work that was built as a tree in a private index lies in the folder as untracked files."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "same.py", "SAME = 1\n")
+    _write(repo / "src" / "other.py", "OTHER = 1\n")
+    tree = _tree_in_a_private_index(
+        repo, tmp_path / "index", "src/same.py", "src/other.py"
+    )
+    _write(repo / "src" / "other.py", "OTHER = 2\n")
+    untracked = _git(repo, "ls-files", "--others", "--exclude-standard").split()
+    assert untracked == ["src/other.py", "src/same.py"], "control: git tracks neither"
+
+    run = _run(repo, "--tip", tree)
+
+    edited = [line for line in run.lines if "edited since" in line]
+    assert len(edited) == 1, run.lines
+    assert edited[0].endswith(": src/other.py"), edited
+    assert _left_out(run)[0].startswith("left out: 0 path(s) ")
+
+
+def test_a_base_that_moved_on_adds_nothing_to_a_range(tmp_path: Path) -> None:
+    """Held against the base's newest commit, its own later work would be listed as taken away."""
+    repo = _base_repo(tmp_path / "repo")
+    trunk = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    _git(repo, "switch", "-q", "-c", "ours")
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    _commit(repo, "ours")
+    _git(repo, "switch", "-q", trunk)
+    _write(repo / "src" / "later.py", "LATER = 1\n")
+    _commit(repo, "later on the trunk")
+
+    run = _run(repo, "--base", trunk, "--tip", "ours")
+
+    assert _listed(run) == {"src/ours.py"}, run.lines
+    assert "parted" in run.lines[1], run.lines
+
+
+def test_a_plan_with_a_tip_covers_the_files_of_that_change(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    base = _git(repo, "rev-parse", "HEAD").strip()
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    _write(repo / "src" / "extra.py", "EXTRA = 1\n")
+    ours = _commit(repo, "ours")
+    plan = _plan_file(tmp_path, "src/ours.py")
+
+    run = _run(repo, "--base", base, "--tip", ours, "--plan", str(plan))
+
+    assert _listed(run) == {"src/ours.py"}, run.lines
+    assert run.result.returncode == 0, run.lines
+    assert any("outside the plan: 1 changed path(s)" in x for x in run.lines)
+
+
+@pytest.mark.parametrize("tip", ["no-such-name", "HEAD:src/app.py", ""])
+def test_a_tip_that_is_no_commit_and_no_tree_is_not_checked(
+    tmp_path: Path, tip: str
+) -> None:
+    run = _run(_base_repo(tmp_path / "repo"), "--tip", tip)
+
+    assert run.result.returncode == 2, run.lines
+    assert any(x.startswith("NOT CHECKED") and "--tip" in x for x in run.lines)
+
+
+def test_a_tip_leaves_no_folder_behind_and_starts_no_program_of_the_person(
+    tmp_path: Path,
+) -> None:
+    """The hooks and the filter stand in the person's own git settings, which a new repository
+    reads too: a hook in the project's git folder never reaches the copy."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".gitattributes", "*.py filter=mark\n")
+    base = _commit(repo, "a filter for some files")
+    _write(repo / "src" / "ours.py", "OURS = 1\n")
+    ours = _commit(repo, "ours")
+    folder, home, ran = tmp_path / "temp", tmp_path / "home", tmp_path / "ran"
+    folder.mkdir()
+    ran.mkdir()
+    # Each program leaves a file named after the folder it ran in and itself.
+    mark = f'echo "$PWD" >> "{ran.as_posix()}'
+    for name in ("post-checkout", "post-index-change", "reference-transaction"):
+        hook = home / "hooks" / name
+        _write(hook, f'#!/bin/sh\n{mark}/{name}"\n')
+        hook.chmod(0o755)
+    smudge = home / "smudge"
+    _write(smudge, f'#!/bin/sh\n{mark}/smudge"\ncat\n')
+    smudge.chmod(0o755)
+    watch = home / "watch"
+    _write(watch, f'#!/bin/sh\n{mark}/watch"\nexit 1\n')
+    watch.chmod(0o755)
+    settings = home / ".gitconfig"
+    for key, value in (
+        ("core.hooksPath", (home / "hooks").as_posix()),
+        ("filter.mark.smudge", f"sh '{smudge.as_posix()}'"),
+        ("core.fsmonitor", watch.as_posix()),
+    ):
+        _git(repo, "config", "--file", str(settings), key, value)
+    env = {
+        **{
+            key: value
+            for key, value in os.environ.items()
+            if key != "GIT_CONFIG_GLOBAL"
+        },
+        **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(folder)),
+        **dict.fromkeys(("HOME", "USERPROFILE"), str(home)),
+    }
+    subprocess.run(
+        ["git", "clone", "-q", str(repo), str(tmp_path / "control")],
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+    planted = {"post-checkout", "post-index-change", "reference-transaction", "smudge"}
+    assert planted <= {path.name for path in ran.iterdir()}, "control: all of them run"
+    for path in ran.iterdir():
+        path.unlink()
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(_SCRIPT), "--base", base, "--tip", ours],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert list(folder.iterdir()) == []
+    # Git asks the program that watches a folder about the project too, so only the copy is looked at.
+    told = {path.name: path.read_text("utf-8") for path in ran.iterdir()}
+    assert not {name for name, where in told.items() if "/review-" in where}, told
+    assert str(folder) not in done.stdout, (
+        "a path of the copy means nothing to a reader"
+    )

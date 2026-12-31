@@ -443,6 +443,11 @@ def _cells(text: str) -> list[str]:
     ]
 
 
+def header_cells(line: SourceLine) -> list[str]:
+    """The cells of one row, for a caller that chooses among tables by their header."""
+    return _cells(line.text)
+
+
 def _is_row(line: SourceLine) -> bool:
     return not line.fenced and "|" in line.text and bool(line.text.strip())
 
@@ -453,7 +458,7 @@ def _leads_with_a_pipe(line: SourceLine) -> bool:
     return line.text.lstrip().startswith("|")
 
 
-def _table_starts(lines: Sequence[SourceLine]) -> list[int]:
+def table_starts(lines: Sequence[SourceLine]) -> list[int]:
     starts: list[int] = []
     index = 0
     while index + 1 < len(lines):
@@ -705,7 +710,7 @@ def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
     row of a document whose cells are not as many as its header's."""
     tables: list[list[CountedRow]] = []
     index = 0
-    for start in _table_starts(lines):
+    for start in table_starts(lines):
         if start < index:
             continue  # inside the table above, which goes on past a line without a pipe
         columns = len(_cells(lines[start].text))
@@ -717,6 +722,27 @@ def counted_rows(lines: Sequence[SourceLine]) -> list[list[CountedRow]]:
             index += 1
         tables.append(rows)
     return tables
+
+
+@dataclass(frozen=True)
+class ShownRow:
+    line: int
+    cells: tuple[str, ...]  # stripped, an escaped `\|` read as `|`
+
+
+def shown_tables(lines: Sequence[SourceLine]) -> list[list[ShownRow]]:
+    """Each table among `lines` as its header row and then its body rows, cells and all.
+
+    For a caller that looks for a column in every table of a document; `read_table` reads the one
+    table of a section and refuses a row it cannot use."""
+    texts = {line.number: line.text for line in lines}
+    return [
+        [
+            ShownRow(number, tuple(_cells(texts[number])))
+            for number in (rows[0].line - 1, *(row.line for row in rows[1:]))
+        ]
+        for rows in counted_rows(lines)
+    ]
 
 
 def loose_rows(
@@ -759,7 +785,7 @@ def read_table(
     without its leading pipe gives no such mark, and a row of it cannot be told from that
     sentence, so below it any later line that holds a pipe is refused.
     """
-    starts = _table_starts(lines)
+    starts = table_starts(lines)
     if not starts:
         raise CouldNotMeasure(path, where_line, f"no table under {where}")
     if len(starts) > 1:
@@ -928,8 +954,9 @@ VERSION_TO_RE = re.compile(rf"{VERSION}|{REMOVED}")
 CONTRACT_REF_RE = re.compile(rf"(?P<id>[A-Za-z][A-Za-z0-9-]*)@(?P<version>{VERSION})")
 CONSUMER_RE = re.compile(r"(?P<service>[^\s(),]+)(?P<new>\s+\(new\))?")
 MIGRATION_STEP_RE = re.compile(r"(?P<name>[^:]+):(?P<services>.*)")
+# One path or several with commas between them, each without a space.
 TEST_AT_RE = re.compile(
-    r"(?P<what>.+?)\s+at\s+(?P<path>\S+)(?:\s+\(published by\s+(?P<stream>[^()]+?)\s*\))?"
+    r"(?P<what>.+?)\s+at\s+(?P<paths>[^\s,]+(?:\s*,\s*[^\s,]+)*)(?:\s+\(published by\s+(?P<stream>[^()]+?)\s*\))?"
 )
 WRITTEN_BY_RE = re.compile(r"written by\s+(?P<services>.+)")
 RUN_BY_RE = re.compile(r"run by\s+(?P<service>[^\s,]+)")
@@ -967,10 +994,11 @@ class MigrationStep:
 
 @dataclass(frozen=True)
 class ContractTestAt:
-    """`<what> at <path>[ (published by <stream>)]; written by <services>; run by <service>`."""
+    """`<what> at <path>[, <path>][ (published by <stream>)]; written by <services>; run by
+    <service>`."""
 
     what: str
-    path: str
+    paths: tuple[str, ...]  # one or more
     published_by: str | None  # the contract-first stream that creates it
     written_by: tuple[str, ...]
     run_by: str
@@ -1200,7 +1228,8 @@ def _contract_test(
         return NoContractTest(reason["reason"].strip())
     parts = [part.strip() for part in text.split(";")]
     grammar = (
-        "does not read `<what> at <path>; written by <services>; run by <service>`"
+        "does not read `<what> at <path>[, <path>]; written by <services>; "
+        "run by <service>`"
     )
     if len(parts) != 3:
         raise cells.broken("Contract test", grammar)
@@ -1214,7 +1243,8 @@ def _contract_test(
     writers = split_values(written["services"], "-")
     if not writers or "" in writers:
         raise cells.broken("Contract test", grammar)
-    return ContractTestAt(at["what"], at["path"], at["stream"], writers, run["service"])
+    paths = split_values(at["paths"], "-")
+    return ContractTestAt(at["what"], paths, at["stream"], writers, run["service"])
 
 
 def _one_fence(
@@ -1341,6 +1371,8 @@ TASK_CONTRACTS_RE = re.compile(
 SCOPE_RE = re.compile(r"(?P<path>.+?)(?P<scratch>\s+\(scratch\))?")
 STATE_RE = re.compile("|".join(STATES))
 ACTION_RE = re.compile(r"(?P<verb>add|move|remove)\s+(?P<ref>\S+)")
+OUTSIDE = "(outside)"  # after a pull request that another spec merges
+OUTSIDE_RE = re.compile(rf"(?P<pull_request>\S+)\s+{re.escape(OUTSIDE)}")
 
 
 @dataclass(frozen=True)
@@ -1400,6 +1432,7 @@ class MergeStep:
     stream: str
     action: ContractAction | None  # None: `none`
     waits_for: tuple[str, ...]
+    waits_outside: tuple[str, ...]  # those marked `(outside)`, the mark left out
 
 
 @dataclass(frozen=True)
@@ -1584,6 +1617,14 @@ def _merge_step(cells: _Cells) -> MergeStep:
             problem = "is not `add <id>@<version>`, `move <id>@<version>`, `remove <id>@<version>` or `none`"
             raise cells.broken("Contract action", problem)
         action = ContractAction(verb["verb"], ContractRef(ref["id"], ref["version"]))
+    waits: list[str] = []
+    outside: list[str] = []
+    for value in cells.values("Waits for", "none"):
+        marked = OUTSIDE_RE.fullmatch(value)
+        if marked is None:
+            waits.append(value)
+        else:
+            outside.append(marked["pull_request"])
     return MergeStep(
         cells.row.line,
         int(step),
@@ -1591,7 +1632,8 @@ def _merge_step(cells: _Cells) -> MergeStep:
         cells.single("Repository"),
         cells.single("Stream"),
         action,
-        cells.values("Waits for", "none"),
+        tuple(waits),
+        tuple(outside),
     )
 
 

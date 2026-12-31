@@ -520,6 +520,12 @@ def measure(action: Callable[[], Result]) -> Result:
         return Result(NOT_MEASURED, str(error))
 
 
+def message_file(patch: Path) -> Path:
+    """Where the commit's message is read from: a whole path beside the patch, outside the tree as
+    the patch is. A bare name would be looked for in the repository that `-C` names."""
+    return patch.with_name(f"{patch.name}.message.txt")
+
+
 def landing_commands(
     repo: Path, patch: Path, paths: Sequence[str], tree: str
 ) -> list[str]:
@@ -528,7 +534,7 @@ def landing_commands(
     return [
         f"git -C {where} apply {shlex.quote(patch.as_posix())}",
         f"git -C {where} add -- {named}",
-        f"git -C {where} commit -F <message-file> -- {named}",
+        f"git -C {where} commit -F {shlex.quote(message_file(patch).as_posix())} -- {named}",
         f"git -C {where} rev-parse 'HEAD^{{tree}}'    # must print {tree}",
     ]
 
@@ -691,7 +697,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print("verdict: every check measured and passed (exit 0)")
     print(
-        "landing commands, printed and NOT run: run each in its own call, under the lock"
+        "landing commands, printed and NOT run: run each in its own call, under the lock;"
+        " before the commit, write its message into"
+        f" {shlex.quote(message_file(patch).as_posix())}"
     )
     for command in landing_commands(repo, patch, replayed.changed, replayed.tree):
         print(f"  {command}")

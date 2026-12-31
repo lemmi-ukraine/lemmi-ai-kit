@@ -131,6 +131,12 @@ is a single uncommitted copy; under `commit with the code` and `delete` a multi-
 still committed once, and the label decides only cleanup; a team project's specs follow
 A team project's specs (`references/multi-service.md` in the `spec-driven-dev` skill).
 
+**Where people outside the team can read the repository, the name of a private folder is private too.**
+A tracked ignore file is read by everybody, so a line such as `clients/<name>/` tells them what you keep
+from them. Put such a folder into the clone's own exclude file, whose path
+`git rev-parse --path-format=absolute --git-path info/exclude` prints, once in each clone, because git
+passes that file on to nobody. A name that stood in a tracked ignore file stays in its history.
+
 With no line, today's rule applies: the first row, which `SKILL.md` of the `spec-driven-dev` skill states under "Spec Storage Convention".
 The warning for the `delete` choice, in one sentence:
 

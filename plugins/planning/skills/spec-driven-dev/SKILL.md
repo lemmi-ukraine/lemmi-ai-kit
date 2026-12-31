@@ -80,6 +80,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {the four answers, each yes with its reason; when the table was read, the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
+{Medium and Large only} Stops for your yes: {N} ({each by what it shows you}); the first {finish time}, all of it built {finish time} ({measured on <a run like it> | a guess})
 {only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
@@ -112,6 +113,10 @@ acceptance scenario rests on it. Put a false one in the Problem Statement with h
 in the code, or measured), and put to the requester only what the code leaves open. One request held
 three false premises; two waves of read-only scouts, whose return had a required `premise_problems`
 field (what in their brief did not hold), brought back 36 and 32.
+
+Where its words allow another reading that would build something else, write down the one you took, a line each, at the head of the
+first document's Problem Statement, and show these lines at the first stop, for the person to correct. No such words, no line. Form and
+example: "How the Request Was Read" in `references/requirements-guide.md` of the `plan-critic` skill.
 
 Ask at most **2 clarifying questions** to the user when **any** of these triggers apply:
 
@@ -147,17 +152,16 @@ Needs no document: follow the first page of `post-task-review`.
 Create three documents (spec, tasks, test plan); a design document is added only when the Technical Approach runs past about 60 lines:
 
 1. Create `.specs/{task-name}/spec.md`, with the optional `**Ticket:**` line under its title (`references/spec-folder.md` in the `plan-critic` skill, "The Ticket Line")
-2. Combine key sections from the requirements and design templates:
-   - Problem Statement (from `.ai/templates/requirements.md`)
-   - Actors and Acceptance Scenarios — User Stories with Gherkin OR Use Cases (from `.ai/templates/requirements.md`)
-   - Technical Approach (from `.ai/templates/design.md`)
-   - Files to Create/Modify (from `.ai/templates/design.md`)
-   - Documentation Impact, the spec's table of project docs to update (from `.ai/templates/design.md`; `references/human-docs.md` in the `post-task-review` skill says how to fill it)
-   - Risk Assessment (from `.ai/templates/design.md`)
-   - Dependencies and Constraints, with its Prior art and Rollback lines (from `.ai/templates/requirements.md`)
+2. Start from `.ai/templates/spec.md`; a project without it, from `${KIT_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/ai/templates/spec.md`. It holds these sections, and `requirements.md` and `design.md` beside it the longer rules for each:
+   - **Problem Statement**, **Actors** and **Acceptance Scenarios** (User Stories with Gherkin OR Use Cases)
+   - **Non-Functional Requirements** and **Scope**
+   - **Technical Approach**, which opens with the smallest version that would do, and **Files to Create/Modify**. A change that shows somebody a screen says before any file is planned which part of the project's library of screen parts each element is built from, as the library's catalogue (Storybook, for one) names it
+   - **Documentation Impact**, the spec's table of project docs to update (`references/human-docs.md` in the `post-task-review` skill says how to fill it)
+   - **Risk Assessment**, with the way back
+   - **Dependencies and Constraints**, with its Prior art and Rollback lines
 3. **If the Technical Approach or Design section exceeds ~60 lines**, move it into a separate `.specs/{task-name}/design.md` file and link to it from spec.md. Keep spec.md focused on Problem Statement + Scenarios + Risk.
    - **Multi-service spec** (the classification says the sections apply): split `design.md` out at any length, with the three sections of [references/multi-service.md](references/multi-service.md), give `tasks.md` the task fields and plan tables of that reference, and at the STOP in step 8 list the decisions the graph exposes, if any, each with its options, before you ask for approval.
-4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. Identify parallel groups where possible.
+4. Create `.specs/{task-name}/tasks.md` — a task breakdown derived from the spec. Use `.ai/templates/tasks.md` as the starting template. Every file-to-modify in the spec should map to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code. An addition to the library of screen parts is a task of its own, before the screen that uses it, and done when its examples stand in the catalogue. Identify parallel groups where possible.
 5. Create `.specs/{task-name}/test-plan.md` — run the `lemmi-ai-kit-qa:test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
@@ -183,7 +187,7 @@ Create four documents, with a user approval gate after each. Requirements and de
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before continuing.
 
 2. **Design**: Create `.specs/{task-name}/design.md` (only after requirements approved)
-   - Use `.ai/templates/design.md` as the starting template
+   - Use `.ai/templates/design.md` as the starting template; its table of screen elements comes before the files, as in step 2 of a Medium task
    - Reference the requirements document for acceptance criteria
    - See [references/design-guide.md](references/design-guide.md) for writing guidance, and `references/human-docs.md` in the `post-task-review` skill for the spec's Documentation Impact section, which plans every project doc update
    - **Multi-service spec** (the classification says the sections apply): add the service dependency graph, the contract table and the cross-service flows as [references/multi-service.md](references/multi-service.md) defines them, and at this gate list the decisions the graph exposes, if any, each with its options, before you ask for approval
@@ -192,7 +196,7 @@ Create four documents, with a user approval gate after each. Requirements and de
 
 3. **Tasks**: Create `.specs/{task-name}/tasks.md` (only after design approved)
    - Use `.ai/templates/tasks.md` as the starting template
-   - Derive tasks from the design document
+   - Derive tasks from the design document; an addition to the library of screen parts as in step 4 of a Medium task
    - Ensure every acceptance criterion maps to at least one task, and every row of the spec's Documentation Impact table becomes a task or an acceptance criterion of the code task, in the same PR as the code
    - Identify parallel groups and dependencies
    - **Relevance audit — for each task, state what it recovers and THROUGH WHICH MECHANISM,** as an
@@ -219,7 +223,7 @@ Create four documents, with a user approval gate after each. Requirements and de
      `tasks.md` at once (a new task, or an explicit "no task because…"), and end every spec-amending
      turn with "does each new noun, and each instrument the spec promises, have a task?"
    - **Multi-service spec:** give every task the Repository, Write scope, Contracts and Stream fields and add the Streams and the Merge and deploy order tables ([references/multi-service.md](references/multi-service.md)); the plan-critic pass below then also runs its Steps 2.7 and 2.8
-   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
+   - Refresh `overview.md`, then **run the plan-critic self-review** (the `plan-critic` skill) — completeness-only pass (Dimensions 4–5 and Step 2.10 only, and for a multi-service spec Steps 2.7 and 2.8, as above), within its own run cap. If any Blockers or Questions remain unresolved, surface them in the presentation.
    - **STOP.** Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 4. **Verification plan**: run the `lemmi-ai-kit-qa:test-planner` skill (only after design approved — **in parallel
@@ -235,8 +239,8 @@ Create four documents, with a user approval gate after each. Requirements and de
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
      completion gate: every `TC-` has an implementing task or a named out-of-scope owner, and every
-     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Parallel authoring means
-     the two documents are written blind to each other — without this pass they never meet
+     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. The two are written
+     blind to each other: `spec-lists` (`plan-critic`, Step 2.10) names what does not meet. Run it after each round of fixes too
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
 5. Once all four documents are approved, have them read together once (the `plan-critic` skill, When This Skill Activates). Log each fix as a `CH-` row. When the fixes changed the documents, first have that diff read once more and log its fixes too. Then, if a row is a `scope` change, or a `design` change in no class the reviewer delegated, put these to the reviewer in one message and wait for the answer. Only then proceed to implementation.
@@ -248,7 +252,9 @@ changes). Say so explicitly rather than silently omitting it.
 
 **Ask in the person's words, not the process's,** in the line `Needed from you:` that opens the reply. Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
 
-Every STOP gate in the pipeline above expects one of four responses from the user:
+**A Large spec's big decisions are asked first, each by itself.** At the requirements and the design gate, look for a decision in the document that is dear to undo, reaches many places, changes what a thing is, or that you are unsure of. Ask at most three, before the yes to the document, each with its options (the smallest version among them), what each costs, and your recommendation. That yes does not cover a decision so asked: only the pick does. Often there is none: say so, and ask no small one to be safe. One question asked apart got another answer than the recommended one, and five tasks were opened again.
+
+Every STOP gate in the pipeline above expects one of five responses from the user:
 
 | Response | Action |
 |----------|--------|
@@ -256,6 +262,9 @@ Every STOP gate in the pipeline above expects one of four responses from the use
 | Revision request ("change X", "add Y", "remove Z") | Enter the review cycle |
 | Silence or ambiguous response | Ask again, in the words above, whether they approve or want changes |
 | The gate handed over ("decide it without me") | With the Orchestration pack, a panel that is given the code, not only the documents. First gate: plan-critic's run 2 reader with its planted false claim (a fresh reader for a Medium spec too), then 3 judges (product, engineering, adversary) plus an arbiter; each later gate: that reader as the challenger, and one judge. Without Orchestration, that one reader gets the code and you decide on its findings. In one spec the two panels cost 1.7M and 0.9M sub-agent tokens, and even the smaller one caught four Majors missed by the author and both of the drafters. Record an answer as `decided <date>` and an approval as `approved <date>`, both `by the panel on <who>'s delegation` (without Orchestration `by the session on <who>'s delegation`), never as the user's own |
+| The gate waived ("go on without my yes", "skip this stop") | Nobody decides in the user's place, so nothing is approved: record `waived <date> by <who>: "<their words>"`, and go on. It holds for the stops their words name, else for this one. An open `Q-` question stays open, and what it blocks waits. "Back on Monday" is no waiver: do what needs no answer. Waived or handed over? Take it as handed over, which has the document read. Never offer a waiver or ask for one |
+
+A change of `scope` stops the work after a waiver and after a hand-over too.
 
 **Read the free text of every dialog answer before going on.** Four such answers in two specs changed the scope or a rule: log each as a revision of the document shown, or, when it changes an approved one, as a `design` or `scope` row ([the three kinds](references/overview-and-changes.md#the-three-kinds)), agreed by that answer. An option left unticked is an open question: ask once more with concrete alternatives, and neither drop nor apply it. Use the dialog from the first stop, no more than three questions per go (a long message of numbered questions was not read as questions), one thing in each, with a case where the answer changes what somebody sees and room for "I do not know" (then ask who can tell, and by when), and list the simplest path, with its measured cost, among the options, so nobody must counter with a question to get it.
 
@@ -327,31 +336,7 @@ After writing the design for a large task, assess whether phasing would help.
 - All tasks share the same files and cannot be meaningfully separated
 - The task is large by file count but single-concern (e.g., adding the same field to 15 entities)
 
-See [references/phased-execution.md](references/phased-execution.md) for decision tree and examples.
-
-### Phase Decomposition (During Design)
-
-When phasing is beneficial, organize tasks into phases in the `tasks.md` document:
-
-1. Identify natural phase boundaries. Good boundaries align with:
-   - **Architectural layers**: storage complete → service complete → API complete
-   - **Feature slices**: feature A vertical slice → feature B vertical slice
-   - **Data flow stages**: data model + repo → business logic → API + integration tests
-2. Group tasks into phases (2–4 phases; more than 4 indicates the task should be split into separate specs)
-3. Define for each phase: objective, entry criteria, exit criteria, quality gate level
-4. Verify each phase leaves the system in a consistent, testable state
-5. Present the phased plan to the user for approval
-
-### Phase Execution
-
-Each phase is executed as a semi-independent unit:
-
-1. **Load context**: Re-read overview.md, requirements.md, design.md, and tasks.md. Do NOT rely on conversation memory from previous phases.
-2. **Check entry criteria**: Verify the previous phase's exit criteria are met.
-3. **Implement**: Work through the phase's tasks in dependency order.
-4. **Update tasks.md**: Mark completed tasks. Log any change in the overview's Changes after approval (a phase worker reports it in its hand-back; only the session that holds the spec writes the overview).
-5. **Run quality gate**: Execute the gate level assigned to this phase.
-6. **Handoff**: The updated tasks.md serves as the persistent anchor for the next phase.
+Phasing helps? Read [references/phased-execution.md](references/phased-execution.md) before you write `tasks.md`, and again at the start of each phase: how to cut the phases, how to run one, what the next one is handed, with a decision tree and examples.
 
 ### Quality Gate Levels
 
@@ -365,11 +350,6 @@ Every gate report is a completion event: whatever the level, Step 9 of `post-tas
 inline, as a step of the gate, before the report is written, and a step the level leaves out is
 named in the report as left to the full review; the full review runs as its own top-level step
 after the workflow ends, and that run is the one that counts for any step a gate left out.
-
-### Context Handoff Rules
-
-- The spec documents (overview.md, requirements.md, design.md, tasks.md) are the **persistent memory** across phases, never the conversation: after each phase, tasks.md gets the completion status and discoveries, and the overview's Changes after approval any change
-- If a phase reveals that the design needs changes, treat it as a design change ([references/overview-and-changes.md](references/overview-and-changes.md#the-three-kinds)): edit the approved section under its marker, log it, and wait for the reviewer's agreement before proceeding, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`, never an agreement)
 
 ## During Implementation
 
@@ -392,7 +372,7 @@ A spec is not finished when its last task is ticked. Two steps close it, in orde
    separate, later pass than step 4) are what catch the defects the
    implementation pass cannot see, because they check the work against the *approved scenarios* and
    against every doc that cites the changed files. Phased specs run the gate levels in
-   § Quality Gate Levels; the final phase always gets the Full pass. The close also checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
+   § Quality Gate Levels; the final phase always gets the Full pass. The close also runs `spec-lists` once more (`plan-critic`, Step 2.10) and checks the overview's Changes after approval: every `CH-` row has its kind, its agreement and what was updated, and the closing report lists the rows ([the close](references/overview-and-changes.md#the-close)).
 
 2. **Retire — `initiative-cleanup`** (approval-gated, destructive). Settles the board rows against
    `git grep`, writes the forward plan **before** anything is deleted, partitions every deletion
@@ -425,7 +405,7 @@ will land across more than one PR names its layer there rather than discovering 
 
 - All specs live in `.specs/{task-name}/` at the project root
 - `{task-name}` is the task's slug, as the Task documents section of AGENTS.md defines it (e.g., `voice-recording-upload`)
-- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". `references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice" has the table of what each label means and the warning about `delete`.
+- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". `references/spec-folder.md` in the `plan-critic` skill, "Shipped specs: the team's choice" has the table of what each label means, the warning about `delete`, and where the name of a private folder goes.
 - **Track the spec — but commit it WITH the implementing code, never ahead of it.** `.specs/` is not
   gitignored, yet a new file there stays untracked until `git add`, and an untracked spec is a single
   copy with no history, so it must reach a commit. **The timing is the part that is not negotiable:**
@@ -446,7 +426,7 @@ Before presenting a spec for approval, verify:
 **Structure & Architecture**
 - [ ] Files-to-modify and files-NOT-to-modify are explicit; the spec's Documentation Impact table is filled, or reads `None: searched <where> for <what>.`
 - [ ] Risk assessment identifies at least one risk
-- [ ] Alternatives section is filled in (at least one alternative considered)
+- [ ] Alternatives section is filled in (at least one alternative considered; in a Medium spec, the smallest version under Technical Approach)
 - [ ] Design follows the project's architecture conventions
 - [ ] No implementation code in the spec documents
 - [ ] Task dependencies form a valid DAG (no circular deps)

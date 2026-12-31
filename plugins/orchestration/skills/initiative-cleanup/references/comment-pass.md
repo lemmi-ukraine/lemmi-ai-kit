@@ -32,7 +32,7 @@ toward a percentage.
 | **KEEP** | Explains a non-obvious *why* or a design rationale · pins an invariant a future edit could silently break · **carries the only copy of a measurement** (e.g. a census that justifies a constant) — *this clause is local, not from the cited sources, and it is the one that saves evidence* · docstring on a public-API, nontrivial, or non-obvious function |
 | **CUT** | Restates what the line does · narrates history git already holds ("changed from X in the I13 pass") · a section banner that adds no information · docstring on a trivial private helper whose name says it |
 | **SHORTEN** | Right content, three lines where one does |
-| **RELOCATE** | It is really a spec — move it into the spec and leave a link |
+| **RELOCATE** | It is really a spec: move it to a page that stays, such as the feature's README, and leave a link there. Never into the spec, which goes once its work has shipped. A bare id of the plan (`AC-07`) or a path under `.specs/` becomes the words it stood for |
 
 The criteria come from Ousterhout ("Comments should describe things that are not obvious from the
 code"; "Mistake #1: comments duplicate code") and Google's Python style guide (a docstring is required

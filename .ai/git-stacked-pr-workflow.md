@@ -144,10 +144,10 @@ git log --oneline origin/dev..<top> | grep -c '<your fix marker>'   # must equal
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
+> # In Git Bash on Windows. <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git for-each-ref --format='%(objectname) %(refname:short)' refs/heads | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
+> git for-each-ref --format='%(objectname) %(refname:short)' refs/heads | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static
@@ -213,15 +213,16 @@ So after advancing the root:
 GitHub's stacked-PR feature LOCKS base branches: `PATCH /pulls/{n}` returns 422 (`"Cannot change
 the base branch because the pull request is part of a stack."`) and the GraphQL
 `updatePullRequest` mutation silently no-ops (returns null, base unchanged). Closing the PR below
-does NOT release the lock; dissolving the stack does, by the extension's documentation and source
-(v0.3.0; read, not tried on a live stack). So change the base in the web UI, or, after the person's yes, run
-`gh stack unstack <stack number>`, then `gh stack link --base dev <PR numbers, bottom to top>`,
-which corrects each base and makes the stack again. `link` only warns when it could not change one:
-read them back (`gh pr view <n> --json baseRefName`). Without the extension, call
-`stacks/<number>/unstack` as the first section does, then
-`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=dev`. Merged and queued PRs stay in the old
-stack. When planning stack surgery, write base retargeting into the hand-off as an explicit manual
-step. Symptom if skipped: the PR
+does NOT release the lock; dissolving the stack does (both tried on a live stack, 2026-12-30, `gh stack`
+v0.1.0). So change the base in the web UI (not tried), or, after the person's yes, run
+`gh stack unstack <stack number>`, which leaves the PRs open with the bases they had, then
+`gh stack link --base dev <PR numbers, bottom to top>`, which corrects each base and makes the stack
+again. In this order: a `link` while the stack stands meets the same lock. `link` only warns when it
+could not change a base: read them back (`gh pr view <n> --json baseRefName`). Without the extension,
+call `stacks/<number>/unstack` as the first section does, then
+`gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -f base=dev` (this pair was not tried). Merged and
+queued PRs stay in the old stack (read in the source of v0.3.0). When planning stack surgery, write base
+retargeting into the hand-off as an explicit manual step. Symptom if skipped: the PR
 shows a huge wrong diff (44 files instead of 1 in the observed case), because GitHub diffs
 against a base that is no longer an ancestor — the branch content is fine, only the PR pointer is
 stale. Related: a platform refusal message names a precondition, not a permanent verdict (AGENTS.md
