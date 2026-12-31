@@ -147,7 +147,7 @@ Assume this checkout is shared and that other sessions are writing to it right n
   with the Edit or Write tool instead: on Windows, Python's `Path.write_text` and `open(path, "w")`
   silently rewrite every LF ending of the file as CRLF. After a scripted edit count the CR bytes in
   Python, not with `grep`, and compare a new file with a neighbour's `git ls-files --eol`: the
-  review's line-ending check has no stored form for it, and passes it.
+  review's line-ending check asks of a new file only what git would store, so one that git converts passes it.
 - **Never combine a check with the action it gates in one call.** The check's result is stale the
   instant the same call acts on it. Run the check, read it, then act — and scope the action by
   explicit pathspec. (One recorded commit took 74 files where 6 were intended, because the index

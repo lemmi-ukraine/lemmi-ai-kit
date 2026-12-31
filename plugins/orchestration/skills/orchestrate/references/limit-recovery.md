@@ -153,6 +153,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   session's transcript file name, a task-output path or a workflow journal's `sessionId`, never from
   the scratchpad path. The meter reads a main session's Claude Code transcript only: a sub-agent's
   own file prints NOT MEASURED, and a host that writes no such transcript records no reading.
+- **Right after a compaction read `read_from` beside the size.** With `at least` before the percentage the
+  size is a floor, taken from the compaction's own record; the next answer read 2 to 4 times as much. Take
+  the reading again after that answer, before you size a wave by it.
+- **`answers_left` says how many answers still fit, at the mean growth of the last ten.** It is a rough guess:
+  asked 10 to 40 answers before a compaction, about one in six was off by more than twice (one computer,
+  2026-12). So write the checkpoint well before it runs out.
 - **Plan the next wave from the last wave's measured cost per returned item, not from an
   estimate:** the growth between two readings divided by the items the wave returned. In a
   consumer project a plan of 10K tokens a batch met 41K to 67K, and the session closed after 3 of
