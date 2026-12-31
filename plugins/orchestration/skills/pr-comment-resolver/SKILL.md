@@ -126,7 +126,8 @@ is not new work, and an unresolved thread may already carry a reply (resolution 
 "unresolved" never means "unanswered"). Split the work list into *unanswered* / *answered-but-open*
 and say which is which.
 
-**Auth note:** `gh auth login` is the operator's own step: never run it with a token you were given. A token lacking
+**Auth note:** use only a token that the operator put into the environment or a credential store themselves, never a pasted one.
+`gh auth login` is the operator's own step: never run it with a token you were given. A token lacking
 `read:org` is refused there (`gh auth login --with-token`) and by `gh pr edit` (the edit's GraphQL query needs it). Held only in
 the child process's `GH_TOKEN` environment variable (on an Enterprise Server host, `GH_ENTERPRISE_TOKEN` with `GH_HOST`), it still serves
 `gh api` (REST and GraphQL), `gh pr create`, `gh pr checks`, `gh stack link` and `gh stack unstack`, and `gh api -X PATCH repos/{owner}/{repo}/pulls/{n}`
@@ -360,8 +361,7 @@ told you. Confirmation is `Fixed.` — the diff carries the argument.
 | `STALE-ANCHOR` | `Anchor moved to <symbol>; re-verdicted there: <one clause>.` | ≤160 |
 
 **First check whose account posted the review.** If it was the operator's own, the reply goes out under the
-same name and the author of the change reads it: the hold notice tells them not to change the code yet, and
-a fix reply names the pull request that brings the fix into this layer.
+same name and the author of the change reads it: the hold notice tells them not to change the code yet.
 
 A worked `INVALID`, at 108 chars — one fact, no verdict label, no build-up:
 
