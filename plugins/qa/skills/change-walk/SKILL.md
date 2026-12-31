@@ -138,7 +138,8 @@ In the order of the list, for each row:
 2. Check what must be there. Then check what must be gone; asked the other way round, an empty page passes.
 3. Let the page come to rest, and count the windows and messages on it. Whatever opened without a row that asks for
    it goes down as a finding.
-4. Take a picture, above all of a row that failed: nobody can check the finding without it.
+4. Take a picture, above all of a row that failed: nobody can check the finding without it. Read
+   [The pictures](references/pictures.md) before the first one: where they lie, their names, and what is never sent.
 5. Write the outcome at once, before the next row:
 
 | Outcome | When |
@@ -184,7 +185,8 @@ them for itself: it may have been built for production, or read a setting by ano
 
 The reader gets the rows, the pictures and, where one exists, the design; not the outcomes. The reader opens every
 picture and says three things of each, in this order: what is drawn where and which areas are blank, whether the row
-holds, what else is wrong. Asked only whether the rows hold, two readers in one project passed a window whose half
+holds, what else is wrong. Section 3 of [The pictures](references/pictures.md) has the full order; name it in the
+reader's brief by its path. Asked only whether the rows hold, two readers in one project passed a window whose half
 was empty.
 
 **Plant one false claim** among the rows, something that the pictures plainly refute, and note it before you send
