@@ -484,9 +484,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   suite, read the command lines it matched (`pgrep -fl` on macOS, `pgrep -fa` on Linux): a peer's
   loop without the bracket still matches. For your own run keep its process id instead
   (`kill -0 "$pid"`), because the pattern finds a neighbour's too. A loop that waits for a pull
-  request's checks wants the newest run of each check name, the one with the highest `id`, to be
-  SUCCESS, as Step 1 of [`pr-comment-resolver`](../../pr-comment-resolver/SKILL.md) says: after a
-  change of base each check is listed twice, and a replaced run can stay listed as cancelled or failed.
+  request's checks asks `gh pr checks <n>` and goes on waiting while it exits 8, a check being
+  pending: it keeps the newest run of each check name and workflow, so a run that a later one
+  replaced, which can stay listed as cancelled or failed, does not turn the answer red.
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
 - **End a turn that waits on background work with what runs and when its result is due.**

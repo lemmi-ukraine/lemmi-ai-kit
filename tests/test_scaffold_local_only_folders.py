@@ -161,13 +161,15 @@ def _found_from(repo: Path, start: str) -> list[str]:
     return sorted(line.removeprefix("./") for line in lines)
 
 
-def _plant_key_files(repo: Path, folder: str) -> None:
+def _plant_key_files(repo: Path, folder: str) -> list[str]:
     """One file with the word for each name the kit refuses to push, a word in place of its star, and
     for each further name."""
     names = {name.replace("*", "kettle") for name in REFUSED_NAMES}
     assert len(names) == len(REFUSED_NAMES) >= 20
-    for name in (*names, *_MORE_KEY_FILES):
+    return [
         _plant(repo, f"{folder}/{name}", f"{_WORD}\n")
+        for name in (*names, *_MORE_KEY_FILES)
+    ]
 
 
 def _format(folder: Path) -> None:
@@ -345,6 +347,31 @@ def test_a_repository_in_a_local_folder_for_a_search_and_for_the_formatter(
     assert rewritten() == open_files
 
 
+@pytest.mark.parametrize(
+    ("place", "shut"),
+    [
+        pytest.param(".ai/tmp/changes/blue-kettle", False, id="scratch"),
+        # The near miss: among the hand-offs the names count in a repository as well.
+        pytest.param(".ai/handoffs/blue-kettle-results/clone", True, id="hand-offs"),
+    ],
+)
+def test_a_repository_in_the_scratch_folder_keeps_its_files_named_like_key_files(
+    git_repo: Path, manifest: Manifest, place: str, shut: bool
+) -> None:
+    """A search that starts in a clone or a worktree reads `.ai/.ignore` past the repository's own `.git`,
+    and many a repository tracks an `appsettings.json` or an `.env.example`."""
+    scaffold.scaffold(git_repo, manifest)
+    inner = git_repo / place
+    _plant(inner, ".git/HEAD", "ref: refs/heads/main\n")
+    source = _plant(inner, "src/app.py", f"{_WORD}\n")
+    named = _plant_key_files(inner, "src")
+    found = [source] if shut else sorted([source, *named])
+
+    for start in (".", "src"):
+        assert _found_from(inner, start) == found, start
+    assert _found_from(git_repo, place) == [f"{place}/{name}" for name in found]
+
+
 def test_two_lines_keep_a_folder_shut_wherever_a_search_starts(
     git_repo: Path, manifest: Manifest
 ) -> None:
@@ -382,17 +409,21 @@ def test_each_key_file_name_stands_below_every_line_that_opens_a_folder(
     manifest: Manifest,
 ) -> None:
     """The last line that matches wins, so a name above such a line would be found again, and so would
-    the folders of a repository that lies there. This case holds the kit's two lists together where no
-    search program is installed."""
+    the folders of a repository that lies there. And each name stands behind one of the two folders: bare,
+    it would shut a clone's own files in the scratch folder too. This case holds the kit's two lists
+    together where no search program is installed."""
     planned = {item.relative: item.content for item in scaffold.plan(manifest)}
     lines = planned[_SEARCH_RULES].decode("utf-8").splitlines()
     opened = [number for number, line in enumerate(lines) if line.startswith("!")]
-    for folder in _SEARCHED:
-        assert f"!{folder.removeprefix('.ai')}/**" in lines
     below = lines[max(opened) + 1 :]
+    bare = [line for line in below if line and not line.startswith("#")]
     assert len(REFUSED_NAMES) >= 20
-    shut = (*REFUSED_NAMES, ".git/", "node_modules/", ".venv/")
-    assert [name for name in shut if name not in below] == []
+    for folder in _SEARCHED:
+        within = f"{folder.removeprefix('.ai')}/**"
+        assert f"!{within}" in lines
+        assert [n for n in REFUSED_NAMES if f"{within}/{n}" not in below] == []
+        bare = [line for line in bare if not line.startswith(f"{within}/")]
+    assert bare == ["/tmp/", ".git/", "node_modules/", ".venv/"]
 
 
 _SINGLE = 'quote-style = "single"\n'

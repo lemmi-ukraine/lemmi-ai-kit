@@ -33,7 +33,7 @@ had allowed, while the three tools it disallowed were gone. `launch_session.py` 
 on inside `--cli "claude ..."`. So:
 
 - **Disallow `Agent` and `Workflow`** in every session that should not fan out.
-- **Disallow `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git stash *)`**
+- **Disallow `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git switch *)`, `Bash(git stash *)`**
   in every unattended session. They produce artifacts; branch state stays with the operator. Write
   each rule out, because `*` is the only wildcard. A rule matches the command as it is written, so
   `Bash(git push *)` does not stop `git -C . push`: it stops a habit, not every push.
