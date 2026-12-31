@@ -1017,6 +1017,7 @@ note = [
     "Local override, 2026-12-30 (lessons store and look back): references/extractor-output-schema.md is at version 17 (the end of an error, a dialog's questions, short notes, the host's own stops, one count for each reset, flowDocs, a private key with one end missing); references/kit-report.md gives each item an outcome line and sends none twice; references/report-template.md names the clients that no longer send one stale-edit error; SKILL.md writes a cut digest again with a larger cap; references/run-design.md no longer calls a note a bare length; scripts/check_report.py names the checks that ran and calls no report complete. Re-apply on the next sync.",
     "Local override, 2026-12-30 (the rules file written once more): the question whether the run may commit its three files falls away where a line under Project rules lets a closing session commit its records. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): references/run-design.md takes the drift of other live sessions off a pilot's share of the usage window. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): references/extractor-output-schema.md names unfed-denial in the paragraph on v16 and in the row environment. Re-apply on the next sync.",
 ]
 
 [[skills]]
@@ -1235,6 +1236,7 @@ note = [
     "Local override, 2026-12-31: Step 0 counts its item 9 among the items to run, so a session that follows the numbers deletes its extract also when the gate held. Re-apply on the next sync.",
     "Local override, 2026-12-31 (waves and questions): Step 1: the drafts of helpers are also looked for in the file that a report only points to. Re-apply on the next sync.",
     "Local override, 2026-12-31 (open faults and readers): references/learnings-format.md says that a role which one person holds is a name; scripts/extract_sessions.py knows the option --names-from of lint body. Re-apply on the next sync.",
+    "Local override, 2026-12-31 (the shell guard refuses a Python call that nothing feeds): scripts/extract_sessions.py knows unfed-denial by the opening of its text (GATE_DENIAL_ANCHORS), without a new schema version. Re-apply on the next sync.",
 ]
 
 [[skills]]
