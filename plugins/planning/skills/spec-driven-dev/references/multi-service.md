@@ -128,7 +128,7 @@ folder: `git fetch origin`, then `git remote set-head origin --auto`. Name all t
 run them only on a yes, because they use the network and write in the team project and in the service's
 `.git` folder. Then run the lookup again. When it now says that the shared branch matches the map, rely
 on the row. When the line stays, read the named files on that branch, not on the disk: in the service's
-folder, `git show 'origin/main:<file>'`, with the branch the line names and the file without the
+folder, `git show 'origin/main:./<file>'`, with the branch the line names and the file without the
 service's name in front; a name printed with a `?` is not the real one, which
 `git -c core.quotePath=false ls-tree -r --name-only origin/main` prints. Then tell the
 person and offer the update (kit-setup's workspace

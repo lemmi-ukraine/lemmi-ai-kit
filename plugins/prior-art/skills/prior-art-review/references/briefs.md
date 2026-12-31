@@ -30,7 +30,8 @@ How to fill a template:
   the judge's briefs (sections 5 and 6), which carry their own.
 - The worker rules below are pasted whole at the end of every brief. The Orchestration pack's worker
   preamble may not be installed, so the brief carries the short list itself; where the preamble is
-  installed, add its path as one more line to read.
+  installed, add its path as one more line to read. Another line names the page of host rules of the
+  project you run in (`.ai/host-rules.md` where set-up seeded it), or says "host rules: none".
 - Only the pilot's brief names the facts folder; no brief names the key folder. In the blind run no
   brief names the reference list, its ids, anything in the score's scope file, or the earlier run's
   folder or report; the scoring's matcher is told them, and its judge is told none of them nor the run.

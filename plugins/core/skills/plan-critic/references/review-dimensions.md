@@ -81,6 +81,10 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   entries and the requirements that promise unchanged output. A clash this document does not name is
   Major: a yes to it changes the other plan too. A paper with ten repairs named one such plan; a
   fresh reader found a second.
+- Does a number that only stands for a place in a list (an enum that the language or a framework numbers, an index)
+  leave the process, in a message, an interface or a stored row? One new entry in the middle changes what it means to
+  everyone who reads it. The plan sends the name, or a map from name to number that a test pins. Asked of a plan that
+  adds or changes such a field. Minor, report-only (trial from 2026-12-30).
 - Does the plan answer the affected-area questions on the screens and roles that show or
   use the changed data and on backward compatibility (`references/affected-area.md` in the `post-task-review` skill,
   questions 4, 5 and 7)? Minor, report-only.
@@ -96,10 +100,14 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   kept with its reason? One decision named a single backend file: the claim stayed in the page's
   own template and in three test copies, and every check passed, because each read only the files the
   decision named.
+- Who takes this default? When the plan switches a shared default, a model's most of all, or removes a
+  settings key, does it list every caller that takes the default, each with whether it was measured,
+  and every place that can still set the key, a deployment's own overrides too? A strict reader of
+  settings refuses to start on a key it no longer knows.
 
 **Database & Data Layer**
 - Does this add, modify, or remove schema elements? Is there a migration?
-- Is the migration reversible? Will it lock tables under production load (e.g., `ALTER TABLE` on a large table)?
+- Is the migration reversible? Will it lock tables under production load (e.g., `ALTER TABLE` on a large table), and what bounds the wait for that lock?
 - If the project's conventions require it, are queries going through repositories — not called directly from services?
 
 **Deployment & Rollout**
@@ -135,7 +143,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
 
 **Testing Strategy**
 - Are happy-path, error and edge cases included, each at the level (or profile) the project's testing conventions assign?
-- Are external dependencies faked only at the project's sanctioned seams — never by patching application code?
+- Do the tests replace only what the project's testing rules let a test replace?
 - Do asynchronous outcomes use bounded waits rather than fixed sleeps?
 - Is every command the plan prints shown running in the state it exists for (the leak is there, the
   clone failed), in folders that the plan's own commands made? In five patches whose plans had been
@@ -275,7 +283,10 @@ real runs show how often it fires on sound plans)*
 
 **Reconciliation**
 - Does every `TC-` have an implementing task or a named out-of-scope owner?
-- Does every task's `Test requirements` field cite `TC-` ids rather than prose?
+- Does every task's `Test requirements` field name `TC-` ids, each with the assertion that fails today
+  and the value it gets (for a case that guards today's behaviour, the wrong version that turns it
+  red)? A missing name or import is no such assertion: every test is red for it. Does the field name
+  each old test that the change breaks, with its new expectation?
 - If `tasks.md` does not exist yet, is the reconciliation explicitly marked pending rather than
   silently omitted?
 
@@ -370,8 +381,8 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   abbreviated path reads as resolved to a person and as missing to the checker. A plain citation
   resolves at the working tree and passes when that line exists there:
   cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
-  plain citation is at that commit, and pin a second tree's citations in a checking copy (a tree
-  with a root of its own gets a run of its own, SKILL.md Step 2.9). An untracked spec file is
+  plain citation is at that commit, and name a second tree with `--tree`, its name in front of each
+  path (SKILL.md Step 2.9). It compares the words of a quote only with `--quotes`. An untracked spec file is
   cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
   `--tasks` in its own work folder. `--tasks` copies each cited line into its file, so a plan about
   text that must not spread (a privacy scrub) cites those lines in prose and says which ones the

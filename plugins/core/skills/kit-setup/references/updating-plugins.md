@@ -145,3 +145,6 @@ pack's old and new version from step 2's output.
 The update carries out no entry's `Adopter action` (a field since 2026-12-16). List each one that asks
 for something, a condition after `none` included, as an open step. These steps touch the project's
 files or the user's settings and tools, so they wait for the user's word.
+
+An update can also bring what an exception of the project waited for: hold each waiting one against the new
+text of its skill before anybody deletes it ([project-overrides.md](project-overrides.md#when-it-goes)).

@@ -370,6 +370,7 @@ class Report:
     scope: accepted_findings.Scope | None = None
     # With --baseline, `findings` holds the new findings and these the ones the file accepts.
     pre_existing: tuple[Finding, ...] = ()
+    reasons: tuple[str, ...] = ()  # why the file accepts each of `pre_existing`, or ""
     baseline: accepted_findings.Outcome | None = None  # what the run did with the file
     freshness: Freshness | None = None  # None: a spec named, or no service judged
     place: str = ""  # where the services are, when not in the workspace folder
@@ -592,12 +593,20 @@ def _baselined(
         return replace(stopped, unmeasured=problem.render(root))
     judgement = accepted_findings.judge(keys, scope, accepted or {})
     outcome = accepted_findings.judged(file, accepted, judgement, STALE_NOTES)
-    judged = list(zip(report.findings, judgement.pre_existing, strict=True))
-    new = tuple(finding for finding, old in judged if not old)
+    judged = list(
+        zip(report.findings, judgement.pre_existing, judgement.reasons, strict=True)
+    )
+    new = tuple(finding for finding, old, _ in judged if not old)
     if not new and empty is not None:
         return replace(stopped, unmeasured=empty, baseline=outcome)
-    old = tuple(finding for finding, accepted_one in judged if accepted_one)
-    return replace(report, findings=new, pre_existing=old, baseline=outcome)
+    old = [(finding, why) for finding, accepted_one, why in judged if accepted_one]
+    return replace(
+        report,
+        findings=new,
+        pre_existing=tuple(finding for finding, _ in old),
+        reasons=tuple(why for _, why in old),
+        baseline=outcome,
+    )
 
 
 def _check_arguments(
@@ -1775,7 +1784,8 @@ def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line; then, when a
     service's freshness could not be measured, the line that names it and why; then one line
     per finding, its note indented on the next line when it has one, then each finding the
-    accepted-findings file accepts after the word `pre-existing:`, with its note too, then a note
+    accepted-findings file accepts after the word `pre-existing:`, with its note too and the
+    reason the file gives for it, then a note
     per service of which one side alone differs (`_one_sided`), then the file's stale or dropped
     entries; then the scan surface, on every run, with the freshness counts in a run that judged
     a service, and below it that run's blind-spot sentence; then, only when the run could measure
@@ -1792,10 +1802,11 @@ def render(report: Report) -> list[str]:
         lines += _unmeasured_freshness(freshness, report.workspace)
     for finding in report.findings:
         lines += _finding_lines(finding, report.workspace)
-    for finding in report.pre_existing:
+    for finding, reason in zip(report.pre_existing, report.reasons, strict=True):
         lines += _finding_lines(
             finding, report.workspace, accepted_findings.PRE_EXISTING
         )
+        lines += accepted_findings.because(reason)
     if freshness is not None and report.unmeasured is None:
         lines += _one_sided(freshness, report.workspace)
     if report.baseline is not None and report.unmeasured is None:

@@ -31,9 +31,11 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 # A value holding one of these is never printed: the line says only where it is.
 UNPRINTABLE_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -525,6 +527,168 @@ def without_comments(document: Document) -> tuple[SourceLine, ...]:
         )
         raise CouldNotMeasure(document.path, block, what)
     return tuple(lines)
+
+
+# --- the address of a heading ---------------------------------------------------------------
+#
+# The address that github.com gives a heading, which is what stands after the `#` of a link to it.
+# Hosts build it in different ways, so a heading whose address turns on more than its letters gets
+# none here, and a caller lists what it could not judge. This is the kit's one reading of it.
+
+
+def code_spans(text: str) -> list[tuple[int, int]]:
+    """The inline code spans of `text` as (start, end): a run of backticks and the next run of
+    as many. A run with no closing run of its length is literal text."""
+    spans: list[tuple[int, int]] = []
+    index = 0
+    while (start := text.find("`", index)) != -1:
+        run_end = start
+        while run_end < len(text) and text[run_end] == "`":
+            run_end += 1
+        size = run_end - start
+        search, close = run_end, -1
+        while (found := text.find("`" * size, search)) != -1:
+            end = found
+            while end < len(text) and text[end] == "`":
+                end += 1
+            if end - found == size:
+                close = end
+                break
+            search = end
+        if close == -1:
+            index = run_end
+        else:
+            spans.append((start, close))
+            index = close
+    return spans
+
+
+PAGE_SUFFIXES = (".md", ".markdown")
+_LINE_FRAGMENT_RE = re.compile(r"L\d+(?:C\d+)?(?:-L\d+(?:C\d+)?)?")
+_PERCENT_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
+MARKDOWN_ESCAPE_RE = re.compile(r"\\([!-/:-@\[-`{-~])")
+
+
+def _percent_decoded(text: str) -> str:
+    """`text` with each `%20` as the letter it stands for. The standard library's own function lies in
+    a package that also opens addresses, and no module of the payload imports one of those."""
+    return _PERCENT_RE.sub(
+        lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8", "replace"),
+        text,
+    )
+
+
+def link_parts(place: str) -> tuple[str, str]:
+    """The file and the heading that the place of a link names, as a host reads them: Markdown's
+    escapes undone (`a\\_b`), `%20` as its letter, and no query (`?plain=1`) in the file."""
+    path, _, fragment = MARKDOWN_ESCAPE_RE.sub(r"\1", place).partition("#")
+    return _percent_decoded(path.partition("?")[0]), _percent_decoded(fragment)
+
+
+# What a heading may hold that a host turns into something else than its own letters: an image, a
+# link whose place stands elsewhere on the page (`[text][label]`), raw HTML (a tag, a comment,
+# `<name>`), a character reference, an emoji's short name, and an underscore that may be emphasis.
+_HOST_BUILT_RE = re.compile(
+    r"!\[|\]\[|<[A-Za-z/!]|&(?:\#?[A-Za-z0-9]+);|:[a-z0-9_+-]+:|(?<!\w)_(?=\S)|(?<=\S)_(?!\w)"
+)
+_HEADING_LINK_RE = re.compile(r"\[([^\[\]]*)\]\([^()]*\)")
+_CLOSING_HASHES_RE = re.compile(r"(?:^|[ \t])#+$")
+_HEADING_MARKERS_RE = re.compile(r" {0,3}(?:(?:>|[-*+]|[0-9]+[.)])[ \t]+| {0,3}>)*")
+_UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+_OWN_ADDRESS_RE = re.compile(r"""<[A-Za-z][^<>]*?\s(?:id|name)=["']([^"'<>]+)["']""")
+_HTML_HEADING_RE = re.compile(r"<[hH][1-6][\s>]")
+
+
+@dataclass(frozen=True)
+class HeadingAddresses:
+    """The addresses a page has. `known` are those of its headings, a repeated one numbered, and those
+    it writes by hand (`<a id="x">`); `unsure` are the lines of the headings whose address turns on
+    the host. While a page has one of those, an address that is not in `known` proves nothing."""
+
+    known: frozenset[str]
+    unsure: tuple[int, ...]
+
+    def answer(
+        self, fragment: str
+    ) -> Literal["there", "line", "other-case", "unsure", "missing"]:
+        """What the page says to a link that names `fragment`, percent-decoded, after its `#`.
+        `missing` is the one fault: a line of the page (`L3`) is not looked up, a host may accept
+        an address in other letter case, and a heading of `unsure` may be the one that is named."""
+        if fragment in self.known or fragment.lower() == "top":
+            return "there"
+        if _LINE_FRAGMENT_RE.fullmatch(fragment):
+            return "line"
+        if fragment.lower() in {each.lower() for each in self.known}:
+            return "other-case"
+        return "unsure" if self.unsure else "missing"
+
+
+def heading_address(text: str) -> str | None:
+    """The address of a heading whose text is `text`, written without its hashes: letters in lower
+    case, everything deleted but letters, digits, marks, `-`, `_` and spaces, and only then each
+    space made a hyphen, so a dash between two spaces leaves two hyphens. A link counts as its text
+    and inline code as its content. `None` when hosts differ on it."""
+    spans = code_spans(text)
+    kept: list[str] = []
+    plain: list[str] = []
+    place = 0
+    for start, end in (*spans, (len(text), len(text))):
+        plain.append(text[place:start])
+        # Code stands as itself, so an underscore or a tag in it is only a letter or is deleted.
+        size = end - start - len(text[start:end].lstrip("`"))
+        kept.append(text[start + size : end - size])
+        place = end
+    # A link's text may hold code, so the links are taken out with a mark in place of each span.
+    marked = "\0".join(plain)
+    if _HOST_BUILT_RE.search(marked):
+        return None
+    marked = _HEADING_LINK_RE.sub(r"\1", marked)
+    parts = marked.split("\0")
+    inside = iter(kept)
+    shown_text = parts[0] + "".join(next(inside) + part for part in parts[1:])
+    address: list[str] = []
+    for letter in shown_text.lower():
+        kind = unicodedata.category(letter)
+        if kind in ("Nl", "No", "Cf") or letter == "\ufe0f":
+            return None
+        if letter in "-_ " or kind[0] in "LM" or kind == "Nd":
+            address.append("-" if letter == " " else letter)
+    return "".join(address)
+
+
+def heading_addresses(document: Document) -> HeadingAddresses:
+    """The addresses of a Markdown page. A heading in a code block or in a comment has none; could
+    not measure at a comment that never closes, because it hides every heading below it."""
+    known: set[str] = set()
+    unsure: list[int] = []
+    seen: dict[str, int] = {}
+    above = ""  # the line above, when it can be the text of an underlined heading
+    for line in without_comments(document):
+        if line.fenced:
+            above = ""
+            continue
+        markers = _HEADING_MARKERS_RE.match(line.text)
+        text = line.text[markers.end() if markers else 0 :]
+        known.update(_OWN_ADDRESS_RE.findall(text))
+        heading = HEADING_RE.fullmatch(text)
+        title = None
+        if heading is not None:
+            title = _CLOSING_HASHES_RE.sub("", heading[2]).strip()
+        elif above and _UNDERLINE_RE.fullmatch(line.text):
+            title = above
+        above = "" if heading is not None or title is not None else text.strip()
+        if _HTML_HEADING_RE.search(text):
+            unsure.append(line.number)
+        if title is None:
+            continue
+        address = heading_address(title)
+        if address is None:
+            unsure.append(line.number)
+            continue
+        times = seen.get(address, 0)
+        seen[address] = times + 1
+        known.add(f"{address}-{times}" if times else address)
+    return HeadingAddresses(frozenset(known), tuple(unsure))
 
 
 @dataclass(frozen=True)

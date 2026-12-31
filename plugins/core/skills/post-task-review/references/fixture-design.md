@@ -17,15 +17,15 @@ Take the sections that match your situation, more than one if more than one fits
 | you write a checker's positive and negative fixtures, a redactor's or secret detector's above all | [§1](#1-a-negative-fixture-must-resemble-the-target-and-still-pass) |
 | your checker has a pure part and a part that reads an external system, or you type its fixture data by hand | [§2](#2-the-probe-certifies-the-half-you-pointed-it-at--usually-the-wrong-half) |
 | you pin a fixture to a file a fix will change, write a word list and its fixture together, or check a written file against its writer | [§3](#3-two-ways-a-fixture-silently-comes-to-agree-with-its-author) |
-| a file lints clean and the checker opens only files that carry a marker, or a failed run exits 0 | [§4](#4-a-marker-gated-checker-returns-a-silent-zero-for-the-files-it-never-opened) |
+| a file lints clean and the checker opens only files that carry a marker, your checker has a file list, an exemption or things it cannot judge, or a failed run exits 0 | [§4](#4-a-marker-gated-checker-returns-a-silent-zero-for-the-files-it-never-opened) |
 | your tool matches source text, reads a list another tool wrote or prints line numbers (line endings, odd white space, paths) | [§5](#5-a-tool-that-matches-source-text-must-normalise-line-endings-first) |
 | you search for a thing a person named | [§6](#6-a-compound-pattern-encodes-two-guesses-at-once-and-fails-silently-while-returning-results) |
 | your check takes two or more roots and `probe_checker.py` must probe it | [§7](#7-fixtures-must-be-files-so-a-multi-root-check-can-only-probe-one-root) |
 | `probe_checker.py` reports over-matching, or your checker prints a count or a summary line | [§8](#8-the-probes-counting-unit-is-output-lines-and-a-mismatch-accuses-the-innocent-party) |
 | a test sets inputs by hand, counts sum suspiciously exactly, or a hand run and the probe disagree | [§9](#9-a-fixture-must-model-the-real-confounder-not-a-stub-of-it) |
 | your guard runs `grep` or `git` and reads its exit code or count, or the shell may rewrite an argument | [§10](#10-a-shell-tool-that-cannot-parse-its-pattern-exits-2-and-rc--0-reads-as-no-match) |
-| a script replaces text in a file (CRLF, a second run, hand-wrapped prose) | [§11](#11-a-scripted-replacement-spliced-into-a-crlf-file-silently-makes-it-mixed-ending) |
-| on Windows, `git apply` outside a repository or Python's `write_text` writes files | [§11a](#11a-two-windows-writers-turn-an-lf-file-into-crlf-without-a-sign) |
+| a script replaces text in a file (CRLF, a second run, hand-wrapped prose, a table row), or copies a source back before a build | [§11](#11-a-scripted-replacement-spliced-into-a-crlf-file-silently-makes-it-mixed-ending) |
+| on Windows, `git apply` outside a repository, a Python script or an agent's edit tool writes files | [§11a](#11a-two-windows-writers-turn-an-lf-file-into-crlf-without-a-sign) |
 | your checker scans one span of a file (a block, a section, a command's lines) | [§12](#12-a-probe-certifies-the-matcher-never-the-region) |
 | your pattern can hit text that only mentions the thing (a documented absence, a comment) | [§13](#13-a-checker-keyed-on-text-cannot-tell-a-mention-from-a-use) |
 | you compare names between two sets and are about to act on the first count | [§14](#14-a-probe-tests-detection-not-normalisation) |
@@ -98,6 +98,10 @@ planted value: 17 of 20 once stayed while all whole-value tests passed. Fire eve
 program's longest list of token forms at each place that prints text somebody else wrote, and when a
 filter is given a new word shape, fire its known positives again with the new leading form in front.
 
+**When a whole class gets past a checker, read its clean examples before its failing ones.** A clean
+example records what somebody once decided should be silent, so it can hold the miss itself: a planted
+rule printed `3 of 3 examples right`, and one of the three was the very sentence it should have found.
+
 ## 2. The probe certifies the half you pointed it at — usually the wrong half
 
 The split that makes code probeable is the same split that decides what gets probed. The **pure**
@@ -148,6 +152,14 @@ session loaded the rules, because both left out the same line. Prove the file on
 that reads it. Key a second check on what the first cannot tell apart: a merge tool's proof and its
 test both counted lines, and both passed an entry filed under the wrong date.
 
+**An example that leans on a live file goes stale when that file grows,** so freeze a copy for it. One
+that adds a value to a live file stops working once the file holds the value: the self-test then calls
+the checker blind although nothing in it changed. Read a failed self-test by the names of what failed, as
+`2 of 3 right` stays the same line when one fault goes and another comes.
+
+**A test loads the pattern from the file that ships it.** With a copy typed into the test, the test
+passed while the pattern in the program missed the same line.
+
 A green probe means the fixture and the code agree. It says nothing about whether either agrees with
 the world.
 
@@ -171,6 +183,20 @@ did the zero mean anything.
 > under-contract counter rose by one.** Treat "my file is absent from the findings" as UNREAD until
 > the counter proves otherwise. Generalises to any opt-in-gated checker — the files it skips are
 > precisely the set a new artifact belongs to.
+
+**A checker without a marker owes the same numbers.** A test named for every published file read 43 of
+144 and passed. So a checker that you write prints, and its test holds:
+
+- **How many files it read, against a floor,** and the names of a few that must stay in scope. A floor
+  and not the exact number, which breaks with each new file. Before you borrow another scan's file
+  list or move a scan to a new tree, read what the list leaves out. Two scans whose counts are added up
+  share no file, or one hit counts twice.
+- **How many things of its kind each file holds, and how many of them it could judge.** A version check
+  printed `0 bad, 1 file read` over four versions of which its pattern could read two; both bad ones
+  were among the rest. For a comparison these are three numbers, matched, differed and skipped: one
+  script had all four controls right and had matched 29 of 163 claims.
+- **What each exemption hides today, beside its reason.** A file exempted for one known hit printed 0
+  findings before and after a second, new one went into it.
 
 ## 5. A tool that MATCHES source text must normalise line endings first
 
@@ -337,7 +363,8 @@ a suite run that began with the export failed 15 tests that passed in a shell wi
 variable is needed anyway, scope it to the one git command, write every path argument in that
 command in drive form (the drive letter, a colon, forward slashes) and not the POSIX `/c/...` form,
 never run a test suite from a shell that has it exported, and read a count printed beside an error
-line as the error's count, not a zero.
+line as the error's count, not a zero. The null device is such a path too: with the variable set,
+`curl -o /dev/null` ended with 23 and 0 bytes on a file it could read, and with 0 as `-o NUL`.
 
 ## 11. A scripted replacement spliced into a CRLF file silently makes it mixed-ending
 
@@ -381,6 +408,15 @@ then check the width of the added lines. A script that looked for the old lines 
 100 columns matched 1 of 4 regions of text wrapped by hand at 98 to 100, and wrote nothing; by words
 all 4 matched, and the next round's 3.
 
+**Judge an edit by its result: the new text once in its right place, the old text gone there.** A count
+of replacements or of changed lines shows neither. "1 changed line" was right for a `timeout` set in
+the wrong section, and two replacements on one line show as one. In a table, anchor on the whole row up
+to its last `|` and count the cells of each changed row: a new row put in behind `| B2 |` reported 1 of 1
+replaced and left rows of 1 and 5 cells in a table of 3.
+
+**Give a source that you copy back a new time (`touch`).** A build that compares times skips it: after
+`cp -p` of an older file `dotnet build` ended with 0, and the program still ran the code from before.
+
 ## 11a. Two Windows writers turn an LF file into CRLF without a sign
 
 A Windows write path can change the ending of every line of a file that was LF throughout, and
@@ -394,9 +430,15 @@ print nothing to say so. Two of them:
   `-c core.autocrlf=false -c core.safecrlf=false` on every `git apply` outside a repository.
 - **Python's `write_text`** in text mode writes each newline as `os.linesep`, and `read_text` turns
   CRLF into LF, so scripted edits rewrote 11 LF files as CRLF, found only when a diff against a
-  backup showed every line changed (`1,316c1,339`). In a script that edits repository files on
-  Windows, write bytes (`write_bytes(text.encode("utf-8"))`) or pass `newline="\n"`; the Edit and
-  Write tools wrote LF throughout.
+  backup showed every line changed (`1,316c1,339`). In a script that edits repository files, read
+  bytes as well as write them: `p.write_bytes(p.read_bytes().replace(old, new))`, with `old` and `new`
+  in the file's own line ends. After `read_text` there is nothing left to keep: a file with 3 carriage
+  returns had 0 once `write_bytes` or `newline="\n"` had written it, and 3 when both sides were bytes.
+
+An agent's edit tools have ways of their own (Claude Code 2.1.358, 2026-12-30). Edit keeps a file's
+CRLF. Write takes the line ends of its call, so a CRLF file written over with LF text is LF afterwards.
+Both strip spaces and tabs at line ends, except in `.md` and `.mdx`, and say only that the file was
+updated: write a patch or a tab-separated table with a script.
 
 Where such a script writes matters on every system. Opening the target for writing empties it before a
 character is encoded: `write_text` with one character that the encoding lacks raised its error and left
@@ -424,6 +466,9 @@ what stops the reader asking. Section 2 is the same failure seen from the code s
 - Where a check first picks lines and then judges them, let the picker match the shortest text that
   makes a line a candidate, and keep the strictness in the judge: an unpicked line passes unjudged.
   Plant the rewrites a maintainer would make: three reviews of one test each found one it missed.
+- Run a pattern for a language inside a document (a diagram, a code sample) over its fenced blocks only,
+  and say so in the result, "2 calls, within the fences": over the whole page a legend's `A --> B` made
+  it 3.
 
 Seen once, in a project that uses the kit: a checker ended its region at the first line without a
 trailing backslash, scanned part of a continued command, and reported a hidden comment as fine; its
@@ -503,7 +548,9 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   recorded commands with no false denial said nothing about whether the tests would notice a rule
   change: 293 mutants of the same hook and its launcher left 48 survivors, 9 of them on plausible
   shapes. Give each plausible survivor a row that fails without its branch, and keep a planted kill
-  and a planted no-op as controls; the next round's 20 mutants all died.
+  and a planted no-op as controls; the next round's 20 mutants all died. Tests that pass on the right
+  code say little here: of 40 wrong versions of four finished changes, proposed by fresh readers who had
+  not seen the assertions, every test let 25 through.
 - **Give each part of a condition a mutant of its own, beside the revert of the whole change.** Drop
   each half of an `and`, widen each value test, move each boundary by one: a revert failed all 6 new
   tests while 2 of 4 part mutants survived them. Drop each normalising call too, with a plant that
@@ -647,6 +694,16 @@ is in section 15.
   and of a `decision` given twice the last one counted (`ast.parse` takes a repeated keyword; only the
   compiler refuses it). Check the names against the documented set, call an entry unread when it has
   an unknown, a repeated, a positional or a `**` argument, and plant one of each.
+- **An exclusion that may stand anywhere in the match is tested in the program, not by a lookahead.** A
+  lookahead that fails only moves the start along: `(?i)(?!their)\b\w+\b.*\bgaps\b`, meant to pass over
+  "Their systems have many gaps", matched from "systems" on. Search the excluded word in the line that
+  matched, only in the part where it would excuse the hit, with two examples for each exclusion: one that
+  must stay silent, and one that holds the word elsewhere and must still be flagged. Over the whole line,
+  `The plan has gaps; their review is done` fell silent too.
+- **A script that keeps files inside what it measures reads its own leftovers.** One counted 1, wrote
+  its result beside its input and counted 2 on the next run. Another knew 3 of 3 names from a file that
+  its author's first run had left, and in a clean copy printed `0 of 0, clean`. Try it from a clean copy,
+  twice.
 - **A manifest whose rows are patterns matches whole folders.** A row such as
   `tasks/<prefix>-<name>.md`, once it serves as a matcher in a set difference against the live
   tree, covers every file it fits, so a file nobody listed passes as listed. Compare names, not

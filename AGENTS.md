@@ -221,7 +221,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
 - Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → one `plan-critic` read of all the documents together, which stops for the reviewer on a `scope` change or an undelegated `design` change → implement.
 - Verification planning (`test-planner`) runs for Medium and Large tasks whose design touches executable code; skip it otherwise and say so. It harvests conditions by id from requirements rather than restating scenarios, gives every case exactly one owning test level, and assigns each NFR a verification method (automated / observability / manual / accepted-unverified).
-- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose. Without the QA plugin there is no test plan, and each task says in words what its test must show.
+- Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Without the QA plugin there is no test plan, and each task says in words what its test must show.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
 - Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
 - Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
@@ -268,9 +268,9 @@ Uses: orchestrate (workflow), agent-delegate (task)
   parent's model, and size a wave in tokens rather than agents before you start it; see
   `references/limit-recovery.md` in the `orchestrate` skill.
 - Keep single-agent when judgment is the work or the subtasks can't be crisply named.
-- With Core alone, work in one agent; a single sub-agent that a Core skill names, such as the
-  scenario probe, is not an Orchestration workflow. If the user requests an Orchestration workflow,
-  report `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
+- Without Orchestration, work in one agent, apart from the helpers that the text of a skill you run
+  has you start. If the user requests an Orchestration workflow, report
+  `lemmi-ai-kit-orchestration@lemmi` as a prerequisite before that workflow starts.
 
 ### Parallel research source planning
 Uses: research-source-planner (task), research-source-claim (task), parallel-deep-research (workflow)
@@ -305,7 +305,8 @@ Uses: prior-art-review (workflow), practice-inventory (task), practice-fit (task
 - Edit a file you read earlier in the session without re-reading it first when it may have changed since — a file open in the IDE, touched by a linter/formatter, edited as part of a sibling change, or an append-only log (`.ai/*.md`). For append-heavy markdown, copy an Edit's `old_string` verbatim from a fresh Read of the target region — never reconstruct it from memory.
 - `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout. Glob lists files, never folders, so list a folder with `ls`. With `path` narrowed, begin a pattern that has a folder part with `**/`: under a `path` inside the session's working tree, `*/SKILL.md` finds nothing where `**/SKILL.md` finds every file. Read an empty Glob answer as absence only after a call with the same `path` and pattern shape has found a file you know is there.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
-- Start implementing bug fixes without presenting a brief plan first — even for "quick" fixes. If the fix touches more than 1 file or involves data flow changes, write a plan and get approval before coding.
+- Push, merge or delete on a general "go on": each needs a yes that names it, asked for once. A yes reaches the act it names and not the next one like it.
+- Start a bug fix without showing a short plan first, even a "quick" one. Whether it then starts or waits for a yes is settled by its size and by the questions that `post-task-review` puts before the first edit, never by how many files it touches.
 - Treat task docs as runtime configuration, or let tasks drift from current implementation without updating status.
 
 ### Python rules (Python projects)

@@ -50,7 +50,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`; by option, also three reads whose wrong answer looks right, a stored login that is read, an inline script that a shell can break, and a listed check piped into a filter. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project or a setting switches it on, except one message per session if its script is missing or a line of the settings does not count. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -126,10 +126,11 @@ shell tools keep one working directory across calls, so one `cd` re-bases every 
 project switches the hook on, it refuses three families of call, each with its own message:
 
 - a move: `cd`, `pushd`, `Set-Location` or `Push-Location` to an absolute, home, variable or
-  unreadable target, in any statement of the command (not only the first), and `cd` with no target;
+  unreadable target, in any statement of the command (not only the first), in the string that `eval` or
+  `Invoke-Expression` runs, or fed by a PowerShell pipe; and `cd` with no target;
 - a shadow: a function, `function` keyword or alias that redefines `cd`;
 - a leading assignment: `NAME=value` and its disguises `export`, `readonly`, `declare -x`,
-  `env NAME=value` and, in PowerShell, `$env:NAME = value`.
+  `env NAME=value` and, in PowerShell, `$env:NAME = value`, also behind a comment, `true;` or `:;`.
 
 It is off by default because a default that suits one project breaks another: a project whose own
 instructions tell sessions to start a command with an assignment or a `cd` would have them refused.
@@ -145,10 +146,14 @@ optional:
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
 | `deny_misread_shell` | Also refuse, in the Bash tool, three reads whose wrong answer looks right (see below). | `false` |
+| `deny_stored_login` | Also refuse a command that puts a stored sign-in out (see [Three options on commands](#three-options-on-commands)). | `false` |
+| `deny_inline_script` | Also refuse a script given to an interpreter as an argument or a heredoc once it holds a quote, a backslash or a pattern. | `false` |
 | `allowed_forms` | A list of `{tool, folder, then}`: the one shape a strict project lets through although it starts with `cd`. | none |
+| `deny_piped_check` | A list of the project's build, test and publish commands, such as `["uv run pytest"]`: also refuse one of them piped into a filter. | none |
 
 Before you add a key, update the kit for everyone who shares the file: a hook that does not know a key
-(1.4.0 or older for `deny_misread_shell`) warns on each call and judges nothing, the `cd` rule included.
+(1.4.0 or older for `deny_misread_shell`, 1.5.0 or older for the login, script and check keys) warns on
+each call and judges nothing, the `cd` rule included.
 
 Each option names the spelling it governs, so a project that wants no relative moves sets both
 `deny_relative_cd` and `deny_set_location`. A lax project is `{"enabled": true}`: a relative `cd`
@@ -201,6 +206,32 @@ A few kinds of correct commands are refused as well; the module docstring names 
 `a && b | tail || echo $?`: when `a` fails, no pipeline runs, and `$?` is the result of `a`. Write
 `set -o pipefail; a && b | tail || echo $?`, which also tells of a failed `b`, or, for the result of
 `a` only, `if a; then b | tail; else echo $?; fi`. Both pass.
+
+#### Three options on commands
+
+The login, script and check options read each command of a call, in both shell tools, also in a pipe, in
+parentheses and in a `$( )` inside double quotes. A text that only names such a command passes: an
+argument, a commit message, a comment, a heredoc that no interpreter reads.
+
+- **A stored login.** Refused: git's question to its credential helpers, the token of `gh`, printing,
+  searching or copying a file of logins (git's two, the one of `gh` and `.netrc`; the module docstring
+  names them), a secret out of the macOS keychain or the Linux keyring, and in PowerShell the credential
+  module and the password vault of Windows. A push, `gh api`, a sign-in and a question whether there is
+  one pass, and so do a search for the name of such a file and a copy onto it. It does not see a
+  program outside its list, nor one that a session writes and starts by its path, and in one recorded
+  case a stored login was taken in just that way: the option stops the usual commands and locks nothing.
+  Leave it off in a project whose tools read a token by design.
+- **An inline script.** Refused: `python -c`, `node -e`, `bash -c`, `powershell -Command` and a heredoc
+  or here-string that such an interpreter runs, once the script holds a quote, a backslash or a pattern
+  (`.*`, `.+`, `[^`, `(?`), also where the shell would have passed it on whole. Put it in a file and
+  run that, in PowerShell with `-File`. `perl`, `awk` and `sed` are not judged.
+- **A piped check.** Refused: a listed command whose output goes into `tail`, `head`, `grep`, `tee`,
+  `Select-Object` or another command that passes text on or chooses lines, options between its words or
+  not. Write `<command> > <file> 2>&1; rc=$?` and look into the file. A call that names `pipefail`, or in
+  PowerShell `$LASTEXITCODE` without `-First`, passes, and so do the help and the version of a command, a
+  list of its tests (`--collect-only`, `--listTests`) and a dry run.
+
+A command that holds a `case` is not read by the three.
 
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is
@@ -328,7 +359,9 @@ tool result:
 `Lesson in this note (gotcha, method, ruling), even amid status? Also record it now via task-learnings Step 5, generalised: no people, session ids or project names. Status and preferences may stay.`
 
 The host keeps its auto memory on one machine, so a project lesson saved only there reaches no
-teammate, no other machine and no worker. `task-learnings` already says that such a lesson goes to
+teammate, no other machine and no worker. A worker is handed the notes' index, `MEMORY.md`, and no
+note's text (seen in Claude Code 2.1.358 on Windows, 2026-12-30), so what an index line gives away is
+known to a helper that you meant to be fresh. `task-learnings` already says that such a lesson goes to
 the intake and never to memory alone, but only a session that loads the skill reads that; this hook
 says it at the write. The line is a constant, the same for every note: the hook reads no note, so
 it cannot tell a lesson from status and leaves that to the session. It names the step of

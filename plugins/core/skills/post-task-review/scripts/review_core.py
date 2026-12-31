@@ -100,7 +100,8 @@ OUTPUT: a header, seven numbered sections (changed files, diff stat, dependents,
 and format scope, documentation matrix, test changes), then one summary line. Each section ends
 with the limit of its own instrument. Section 3 reads a signature from the line that opens its
 parentheses, so a parameter changed on a continuation line still labels its definition
-"signature changed".
+"signature changed". Section 4 also counts the letter pairs that a wrong encoding leaves in a
+changed file (`U+00C3 U+00A9` for an accented e), a report that sets no exit code.
 
 The repository read is that of the folder the script is started in. Git's variables that name another
 one, or another index (GIT_DIR and GIT_INDEX_FILE, as a git hook sets them), are not used, and the
@@ -430,6 +431,24 @@ _SHELL_HINT = (
 
 _STYLE_ORDER = ("lf", "crlf", "mixed", "binary", "none", "empty")
 
+
+def _as_windows_1252(first: int, last: int) -> str:
+    """The characters that a program reads these bytes as when it takes UTF-8 for Windows-1252 or
+    for Latin-1, which differ from 0x80 to 0x9F, as the inside of a pattern's `[...]`."""
+    read = {bytes([byte]).decode("cp1252", "ignore") for byte in range(first, last + 1)}
+    return "".join(sorted(read | {chr(byte) for byte in range(first, last + 1)}))
+
+
+# A character of UTF-8 text that was read as Windows-1252 and written back: the first byte's letter,
+# then one to three that only a later byte gives. The first bytes left out open letters of Asia, and
+# 0xC9 to 0xCD, 0xD5 and 0xD6 phonetic signs, combining marks and Armenian. Their own letters end words
+# of right text: a sharp s before a German closing quotation mark, an accented e before an ellipsis and
+# a quotation mark, a capital E, I or O with an accent before a no-break space or a dash.
+_LATER = f"[{_as_windows_1252(0x80, 0xBF)}]"
+_WRONG_ENCODING_RE = re.compile(
+    f"[\u00c2-\u00c8\u00ce-\u00d4\u00d7-\u00db]{_LATER}|[\u00e2\u00ef]{_LATER}{{2}}|\u00f0{_LATER}{{3}}"
+)
+
 # A test path has a directory named test, tests or __tests__ (any case) or a file name matching one
 # of these; --tests replaces the rule with the project's own entries.
 _TEST_DIRS = ("test", "tests", "__tests__")
@@ -753,6 +772,23 @@ def _style(data: bytes) -> tuple[str, int, int]:
     if lf and crlf:
         return "mixed", lf, crlf
     return ("crlf" if crlf else "lf"), lf, crlf
+
+
+def _letter_pairs(data: bytes) -> list[int] | None:
+    """The line of each letter pair that a wrong encoding left, or None for a file that is not
+    UTF-8, where such a pair cannot be told."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    lines: list[int] = []
+    line, at = 1, 0
+    for pair in _WRONG_ENCODING_RE.finditer(text):
+        # On from the last pair: from the start of the file each time, a file full of them takes minutes.
+        line += text.count("\n", at, pair.start())
+        at = pair.start()
+        lines.append(line)
+    return lines
 
 
 def _as_listed(root: Path, given: str) -> str:
@@ -2873,9 +2909,18 @@ def main(argv: list[str] | None = None) -> int:
     unjudged: list[str] = []
     neighbours: _Ends = {}
     status_of = {path: letter for letter, path in tracked}
+    garbled: dict[str, list[int]] = {}
+    not_utf_8 = 0
     for path in present:
-        style, lf, crlf = _style(_stored(root / path))
+        data = _stored(root / path)
+        style, lf, crlf = _style(data)
         tally[style] += 1
+        if style != "binary":
+            pairs = _letter_pairs(data)
+            if pairs is None:
+                not_utf_8 += 1
+            elif pairs:
+                garbled[path] = pairs
         if style == "binary":
             print(f"{path}\tbinary (skipped)")
         elif style == "mixed":
@@ -2910,11 +2955,33 @@ def main(argv: list[str] | None = None) -> int:
                 if wrong is None:
                     unjudged.append(path)
                 print(f"{path}\t{style}")
+    more = files = 0
+    for path, pairs in garbled.items():
+        # A path that the base does not hold has no blob there, and so no pair.
+        blob = _git(root, "cat-file", "blob", f"{sha}:{path}", ok=(0, 128))
+        before = len(_letter_pairs(blob) or ())
+        if len(pairs) > before:
+            more += len(pairs) - before
+            files += 1
+            at = ", ".join(map(str, pairs[:5])) + (", ..." if pairs[5:] else "")
+            print(
+                f"wrong encoding: {path}: {len(pairs)} letter pair(s), {before} at the base; lines {at}"
+            )
+    print(
+        f"wrong encoding: {more} more letter pair(s) than at the base, in {files} of "
+        f"{len(present) - tally['binary'] - not_utf_8} text file(s) read; "
+        f"not read: {tally['binary']} binary, {not_utf_8} not UTF-8"
+    )
     kinds = ", ".join(f"{kind} {tally[kind]}" for kind in _STYLE_ORDER if tally[kind])
     print(f"endings: {kinds or 'no files'}; flagged {flagged} of {len(present)}")
     named = ", ".join(unjudged[:5]) + (", ..." if unjudged[5:] else "")
     print(
-        "LIMIT: 'stored' is the blob at the base; core.autocrlf or .gitattributes can explain a CHANGED row. "
+        "LIMIT: a letter pair is UTF-8 read as Windows-1252. Right text counts as one where a "
+        "multiplication sign, or a capital such as O with a stroke or A with two dots, stands right before a "
+        "no-break space, a dash, a quotation mark, an ellipsis, or an S or Z with a caron. Not looked for: "
+        "Chinese, Japanese, Korean, Indian, Thai, Georgian, Ethiopic and Armenian text, most letters that "
+        "only Vietnamese has, phonetic signs. A file that was only moved counts as new. "
+        "'stored' is the blob at the base; core.autocrlf or .gitattributes can explain a CHANGED row. "
         "A new file has no blob there: what git would store for it is held against the tracked files of its "
         "ending in its folder, else in the repository, other new files apart. Without such files, or with "
         f"some of each kind, it is not judged: {f'{len(unjudged)} ({named})' if unjudged else 'none'}"

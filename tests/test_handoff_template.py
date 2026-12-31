@@ -95,6 +95,14 @@ def test_the_kits_own_copy_is_the_byte_twin_of_the_seeded_one() -> None:
     assert _OWN.read_bytes() == _SEEDED.read_bytes()
 
 
+def test_the_kits_own_task_form_is_the_byte_twin_of_the_seeded_one() -> None:
+    seeded = _SEEDED.with_name("task.md")
+    own = _OWN.with_name("task.md")
+
+    assert own.is_file(), "the kit's own .ai/templates/task.md does not exist"
+    assert own.read_bytes() == seeded.read_bytes()
+
+
 # --- what the template says -------------------------------------------------------------------
 
 

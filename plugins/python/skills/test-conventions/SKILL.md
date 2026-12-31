@@ -277,6 +277,7 @@ A known defect not fixed here: [references/vacuous-coverage.md](references/vacuo
 - [ ] No `unittest.mock`, no `monkeypatch` of app or SDK code, no `dependency_overrides`, no fixed
       `sleep`.
 - [ ] Every external dependency reached through a sanctioned seam; any new seam named in the change.
+- [ ] Every reply that a test scripts is used, and the fake fails a test that leaves one over.
 - [ ] Assertions on observable outcomes, including persisted state after each write.
 - [ ] Identifiers generated; nothing left running; runs in ≲20 s.
 - [ ] Each negative assertion paired with a positive one on the same capture.

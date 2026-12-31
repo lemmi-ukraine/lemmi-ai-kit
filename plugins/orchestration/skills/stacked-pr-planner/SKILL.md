@@ -402,15 +402,15 @@ later review pass. **A status cell is a claim with a date, not a memory.**
 
 - **Secrets:** a credential pasted into a chat transcript is already compromised: do not log in with it,
   and never write it to a file (not even a gitignored one) or on a command line. Ask the operator once to
-  revoke it and to run `gh auth login` themselves; what works without that login is in
-  `pr-comment-resolver`'s auth note. Repeating "please rotate" is not a mitigation.
+  revoke it and to run `gh auth login` themselves; what works without that login is in `pr-comment-resolver`'s auth note. Repeating "please rotate" is not a mitigation.
 - **Durable vs ephemeral:** anything another session must act on lives in git or is reconstructible
   from something in git. The topology table is tracked. `.ai/tmp/` has been deleted mid-initiative
   with no copy anywhere; `.ai/handoffs/` is gitignored, so every handoff is a single copy and is a
   *pointer*, never the artifact.
 - **Authorization is scoped to the action it was granted for.** A one-time "go ahead and commit" does
   not generalize — it once became ~15 commits and 12 pushes across two days, none re-authorized.
-  Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision. Before a
+  Re-ask when the scope changes: new branch, new PR, a push after a merge-train decision. A repository of plans
+  and records whose branch a project rule names needs no topology: commit the records there. Before a
   stack merges, ask for a class of push instead (`.ai/git-stacked-pr-workflow.md` § *Merging a stack*, in
   Core's packaged copy where an older one lacks it).
 - **Branch hygiene:** never `git symbolic-ref` to switch branches — it moves HEAD without touching

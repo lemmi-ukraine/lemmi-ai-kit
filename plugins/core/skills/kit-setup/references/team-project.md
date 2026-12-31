@@ -151,8 +151,8 @@ git add -A                             # only while the repository has no commit
 git commit -m "Set up the team project"
 gh repo create OWNER/NAME --private --source . --remote origin   # run on GitHub 2026-12-23
 gh repo view OWNER/NAME --json visibility                        # run on GitHub 2026-12-23, with isPrivate in the same call
-git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"   # run on GitHub 2026-12-23, without the two --no- options
-git ls-remote origin                                             # run on GitHub 2026-12-23
+git -c credential.interactive=false push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"   # run on GitHub 2026-12-23, without the -c and the two --no- options
+git -c credential.interactive=false ls-remote origin             # run on GitHub 2026-12-23, without the -c
 ```
 
 - When `git status --porcelain` prints nothing, the team files are committed already and there is no
@@ -187,11 +187,13 @@ git ls-remote origin                                             # run on GitHub
 - `--no-follow-tags` is there because a person's `push.followTags` setting would send tags too, with
   their messages, and `--no-recurse-submodules` because `push.recurseSubmodules` or
   `submodule.recurse` would push a submodule to its own remote: nobody was shown either.
+- `credential.interactive=false` makes git fail where it would open a sign-in that nobody sees, and the call
+  would wait for good. When it fails so, the lead signs in to the git host in a terminal of their own.
 - `gh repo create` takes no `--push` (from a bare repository it mirrors every ref) and no
   `--team` (it names no role).
 - Step 8 must read `"visibility":"PRIVATE"`; only then does step 9 run. `INTERNAL` is not private: the
   whole enterprise can read such a repository, though GitHub's `isPrivate` is true for it.
-- Step 10: `git ls-remote origin` shows `refs/heads/<default branch>` at the commit
+- Step 10: `git -c credential.interactive=false ls-remote origin` shows `refs/heads/<default branch>` at the commit
   `git rev-parse HEAD` prints. Report the address that
   `gh repo view OWNER/NAME --json url` prints (run on GitHub 2026-12-23, with more fields in the
   same call).
@@ -214,7 +216,7 @@ unverified: no git host's web interface was used):
   `. _ - / : @ % + = ,`, a `%` only before two hexadecimal digits. Refuse any other, with the reason
   and no command: a shell reads some of the other characters as a command.
 - **Step 3's table** shows, among its commands, the exact `git remote add origin "<address>"` and
-  `git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"` lines, with that address and that branch
+  `git -c credential.interactive=false push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"` lines, with that address and that branch
   filled in. The one yes of step 4 covers them.
 - **Step 7** runs that `git remote add` line and creates nothing. At **step 8** the visibility the
   lead gave replaces the read-back. Steps 9 and 10 run as above; the address to report is the lead's.
@@ -228,7 +230,7 @@ created: skip step 7, and A1's new repository with it.
 only reads (on Codex it needs the network approval, unverified):
 
 ```sh
-git ls-remote --heads origin
+git -c credential.interactive=false ls-remote --heads origin
 ```
 
 When it fails, paste its error line word for word, in a code block, then stop.
@@ -239,16 +241,16 @@ go into. Before step 3's table, read the visibility with step 8's command, or, w
 host, have the lead give the one the web interface shows. Not private, and internal is not, is E3. The
 table shows that visibility, the default branch and the lines of steps 6, 9 and 10. After the yes, go on
 as for a repository these steps created, creating nothing: step 8 is the reading already made, step 9 is
-`git push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"`, and step 10 is as above. Of the bullets below
+`git -c credential.interactive=false push --no-follow-tags --no-recurse-submodules -u origin "<default branch>"`, and step 10 is as above. Of the bullets below
 only those on staging apply, and only when the repository already has a commit.
 
 **It prints a line: the team files go on a new branch,** and every bullet below applies. These
 steps open no pull request: the lead opens it on the git host, and Share, step 7 waits for its merge.
 
-- **Fetch first:** `git fetch origin` changes no branch and no file here (on Codex it needs the network
+- **Fetch first:** `git -c credential.interactive=false fetch origin` changes no branch and no file here (on Codex it needs the network
   approval, unverified). Without it `preflight` takes the push for a first one, and refuses it because
   of the default branch beside the new one.
-- **Then see whether the two share a history.** `git ls-remote --symref origin HEAD` names the remote's
+- **Then see whether the two share a history.** `git -c credential.interactive=false ls-remote --symref origin HEAD` names the remote's
   default branch. When this repository has commits and `git merge-base HEAD "origin/<that branch>"` prints
   nothing, no pull request can join the two, as when the lead created the remote with a README beside a
   folder already in use: say so and stop. The lead chooses: an empty repository as the remote, or the
@@ -258,7 +260,7 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
   `git remote get-url` lines print gives its owner and name. With no tool for the git host, the lead
   gives the visibility the web interface shows.
 - **Step 3's table** shows that visibility and, filled in, the exact `git switch -c "<branch>"`,
-  `git add -- <paths>`, `git commit -m "<message>"` and `git push --no-follow-tags --no-recurse-submodules -u origin "<branch>"`
+  `git add -- <paths>`, `git commit -m "<message>"` and `git -c credential.interactive=false push --no-follow-tags --no-recurse-submodules -u origin "<branch>"`
   lines, each path in double quotes. When the repository is not private, and internal is not, push
   only on a yes that names its visibility.
 - **The new branch starts at the commit checked out now,** unless the lead chose another; then the line
@@ -267,10 +269,10 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
   there that `origin` does not hold: the lead's other work on the default branch or on a branch of their
   own. The table's `commits already made` row names each one, as of this clone's last fetch.
 - **Never commit or push on the default branch:** run the `git switch` line after the yes, before step 5,
-  and `git push --no-follow-tags --no-recurse-submodules -u origin "<branch>"` at step 9.
+  and `git -c credential.interactive=false push --no-follow-tags --no-recurse-submodules -u origin "<branch>"` at step 9.
 - **Steps 8 and 10 differ here.** Step 8 is the reading made before the table. When the lead's yes named
   a visibility that is not private, go on to step 9: E3 is not for this repository, so never tell the
-  lead to delete it or to change its visibility. At step 10, `git ls-remote origin` shows
+  lead to delete it or to change its visibility. At step 10, `git -c credential.interactive=false ls-remote origin` shows
   `refs/heads/<branch>`, the new branch, at the commit `git rev-parse HEAD` prints.
 
 - **Stage by path, never with `git add -A`,** so a member's other uncommitted work in the repository
@@ -360,7 +362,7 @@ Ask the lead first whether the default branch is protected, and read it back:
 that read them and who approves which change. The lead switches them on; without them, say so and go on
 when the lead says so.
 After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
-branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
+branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git -c credential.interactive=false fetch origin`,
 `git ls-tree "origin/<default branch>" -- .ai/team-map.md` prints a line once it is there; while it
 prints nothing, say so and print no join request.
 

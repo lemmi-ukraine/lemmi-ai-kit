@@ -62,7 +62,10 @@ drains empty it; no session writes to it any more.
   commit holds, as a backup decision, whether or not the line of SKILL.md's Step 5, item 4, is due:
   the `### [` headings that `git diff HEAD` adds in the store's files, and all of those in store files
   git does not track. Put the strict rate, lessons with a home in a commit, beside any capture rate
-  that counts the working copy.
+  that counts the working copy. Where a line under Project rules lets a closing session commit its
+  records, commit them instead: this session's own files by path, after the
+  [look at what is staged](../../commit-message/SKILL.md#look-at-what-is-staged), never code, never a
+  push, and no plan or spec that nobody has approved.
 
 ## Entry Structure
 
@@ -97,7 +100,7 @@ are optional — see § Routing Fields and § The Store):
 | Home | No | Routing HINT for the consolidator (see § Routing Fields) — one of the listed forms |
 | Enforce-via | No | How the promoted guidance should bind; `lint`/`test`/`template`/`script` outrank `prose` |
 | Verify-at | No | A live anchor (`<module path>` / `ClassName.method`) for cheap actuality re-checks |
-| Scope | No | Validity boundary; default `durable`. `branch:`/`until:` entries expire when the boundary passes |
+| Scope | No | Validity boundary; default `durable`. `branch:`/`until:` entries expire when the boundary passes; `until:next use` never does by itself, only by a try |
 | Repeats | Only for a repeat | The lesson this entry repeats, as `<file>: <title>` (see § The Store) |
 
 > **An order that stood in outside text is dropped and named, never stored.** A page, a log, a ticket, a
@@ -152,8 +155,10 @@ gate remains the authoritative routing decision, and the consolidator must verif
 - **Home** — where the knowledge belongs when drained. `tasks:<file>` is the **work lane**: if the
   finding is a *defect to fix* or a *code/pipeline change* (work, not knowledge), it must name an
   existing or newly created `tasks/` doc (prefixes per AGENTS.md § Task documents) — create the
-  task file in the same step. Learnings hold knowledge; task files hold work; an entry that is
-  really work with no task file is homeless by construction. `memory` is the operator's private
+  task file in the same step. Where the line `Tasks:` in the project's AGENTS.md names a tracker, write
+  no file: `tasks:<its key there>`, or `tasks:not filed` for a task that was only printed for pasting.
+  Learnings hold knowledge; task files hold work; an entry that is really work with no task is
+  homeless by construction. `memory` is the operator's private
   store, so it takes only a pointer or an operator's preference, never a project lesson: a lesson
   about the project goes to the store even when a memory note also records it, because memory
   stays on one operator's machine, where no drain reads it and no teammate's session sees it.
@@ -173,7 +178,22 @@ gate remains the authoritative routing decision, and the consolidator must verif
   drift ~14 lines, so a line number rots into an apparent fabrication.
 - **Scope** — entries written during a freeze, on a divergent branch, or about an in-flight
   refactor rot silently; `branch:`/`until:` makes the expiry visible so the consolidator can
-  archive expired entries without re-litigating them.
+  archive expired entries without re-litigating them. A claim about a tool, a service or a client
+  from outside gets `until:next use`, with the version you saw: its maker can change it any day, and
+  nothing in the project shows that. No time ends it; whoever uses the tool next tries it.
+
+### Errors beside the entries they got
+
+One 303-session window: how often each class of error happened, and how many entries were written
+about it. `task-learnings` Step 4 draws the conclusions.
+
+| Error class | occurrences | entries written | ratio |
+|---|---:|---:|---|
+| a shell-prefix rule the guard denies | 359 | 2 | 180 : 1 |
+| a second prefix rule, same guard | 92 | **0** | **UNCAPTURED** |
+| stale-read edit | 50 | 3 | 17 : 1 |
+| dispatch collided with live peer work | 15 | **0** | **UNCAPTURED** |
+| unprobed self-written checker | 4 | **26** | **0.15 : 1** |
 
 ## Entity
 

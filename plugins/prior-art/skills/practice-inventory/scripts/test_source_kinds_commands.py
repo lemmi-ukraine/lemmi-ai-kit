@@ -49,7 +49,7 @@ _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32", reason="the printed shell commands need a POSIX shell"
 )
 _FENCE = re.compile(r"^```sh\n(.*?)^```", re.MULTILINE | re.DOTALL)
-_PROGRAM = re.compile(r"-c '(.*?)'", re.DOTALL)
+_SCRIPT = re.compile(r'"(scripts/[^"]+\.py)"')
 # git run in a copy or in the source in place: `<tmp>/src/<name>` is a copy, `<source>` the
 # source wherever it lies; the repository clone `<tmp>/src` itself is where git may run.
 _GIT_IN_COPY = re.compile(r"\bgit\b[^|]*(<source>|<tmp>/src/)")
@@ -76,11 +76,11 @@ def _fence(name: str, path: Path = _KINDS) -> str:
     return fences[name]
 
 
-def _program(name: str) -> str:
-    """The Python program inside a fence's `python3 -I -S -B -c '...'`."""
-    match = _PROGRAM.search(_fence(name))
-    assert match is not None, f"no python3 -c program in the fence {name!r}"
-    return match.group(1)
+def _script(name: str) -> Path:
+    """The script that a fence's line runs from this skill's folder."""
+    match = _SCRIPT.search(_fence(name))
+    assert match is not None, f"no script in the fence {name!r}"
+    return _SKILL / match.group(1)
 
 
 def _sh(script: str, cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -90,10 +90,10 @@ def _sh(script: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def _python(
-    program: str, cwd: Path, *arguments: str
+    script: Path, cwd: Path, *arguments: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, "-I", "-B", "-c", program, *arguments],
+        [sys.executable, "-I", "-S", "-B", str(script), *arguments],
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -284,10 +284,10 @@ def test_the_template_filter_rewrites_only_a_copy_inside_the_temporary_folder(
     seeded = "# Title\nKit line one.\nA team line.\n<!-- lemmi-ai-kit:begin x -->\nKit line two.\n<!-- lemmi-ai-kit:end x -->\nKit line two.\n"
     copy = _put(tmp / "src" / "project" / "AGENTS.md", seeded)
     outside = _put(tmp_path / "team" / "AGENTS.md", seeded)
-    program = _program("template lines")
+    script = _script("template lines")
 
-    refused = _python(program, tmp_path, str(tmp), str(outside), str(template))
-    done = _python(program, tmp_path, str(tmp), str(copy), str(template))
+    refused = _python(script, tmp_path, str(tmp), str(outside), str(template))
+    done = _python(script, tmp_path, str(tmp), str(copy), str(template))
 
     assert refused.returncode != 0 and outside.read_text(encoding="utf-8") == seeded
     assert done.returncode == 0, done.stderr

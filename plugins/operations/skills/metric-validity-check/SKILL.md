@@ -104,8 +104,16 @@ Write down, before touching data:
 
 ### B1. Is there a foreign key?
 
-If yes, join on it, report the match rate, and skip to B3. Most of the time there is not: the
-analytics event and the application record live in different systems.
+If yes, join on it and report the match rate, then **read joined pairs** before B3. Draw ten by lot, both arms
+among them, and hold the content of the two sides against each other: does what the user wrote speak of this
+artifact, do the times fit, is it the same person? Write `k of 10 belong together`. A number that starts again, is
+used twice or exists in two environments finds a partner every time and the wrong one: in one project about nine of
+ten matched rows stood beside a stranger. **The match rate cannot show that.**
+
+One pair that does not belong together: read thirty more. When it was no single slip, stop: repair the join first, and
+until then every figure over it has the verdict `NO VERDICT` (below), the good ones too.
+
+Most of the time there is no key: the analytics event and the application record live in different systems.
 
 ### B2. No foreign key — the nearest-match join
 
@@ -184,6 +192,9 @@ replace a verdict**, read the same traps first.
 | **UNDERPOWERED** | Too few in an arm to tell | State the n you would need, and escalate rather than wait (below). An underpowered null is not a null |
 | **SUSPECT** | Separates almost perfectly | Check for leakage before celebrating. Cronbach & Meehl: *"an item that correlates .95 with age in an elementary school sample would surely be suspect"* — near-perfect correspondence usually means the metric is reading the label, not the construct |
 
+**`NO VERDICT — the instrument failed` is no fifth result but the lack of one:** the join was wrong, the counter was broken, the
+export was cut. It says nothing about the metric, so never write it as "refuted" or as `DOES NOT SEPARATE`.
+
 ### When known-groups cannot settle it
 
 Two stronger designs exist; both cost more, and both are named so you can ask for them:
@@ -224,14 +235,14 @@ Keep it short; the table is the deliverable.
 ```markdown
 # Metric validity — {metric suite} against {outcome label}
 
-**Verdict: {n} of {N} metrics separate the extremes.**
+**Verdict: {n} of {N} metrics separate the extremes** {or: **NO VERDICT, the instrument failed:** {what}}
 
 ## The label
 {wording/definition} · {who is in it} · response rate {x of y}
 Blind spots written before analysis: {list}
 
 ## The join
-{FK | nearest-match, window W}. Match rate {a/b} labels, {c/d} artifacts.
+{FK | nearest-match, window W}. Match rate {a/b} labels, {c/d} artifacts. On a key, pairs read: {k of n belong together}.
 Gap: median {m}, max {x}. Multi-candidate {k}, tie rule: {rule}.
 Linked vs unlinked differ on: {covariates, or "no difference detectable on {list}"}
 Window sensitivity: {W1: r1 · W2: r2 · W3: r3}

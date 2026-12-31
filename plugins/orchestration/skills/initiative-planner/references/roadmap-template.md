@@ -87,7 +87,7 @@ declared disjoint file sets: `parallel-session-safety` §11); untracked deployme
 appear in a diff (no PR lane, no automatic regression catch); external CLI workers absent from PATH; the usage window.
 
 **The usage window is a gate unless the project says otherwise.** If the project's AGENTS.md or its
-override documents say the usage window is not a gate, the row reads "usage window: not a gate
+override documents (`references/project-overrides.md` of Core's `kit-setup` skill) say the usage window is not a gate, the row reads "usage window: not a gate
 (project opt-out)" and its consequence is the rule: report the reading and its age, if one exists, and
 never defer, shrink or skip verification on a wave because of it. The project accepts the risk the
 gate protects against: waves killed at the limit, and duplicate dispatch after a re-run.

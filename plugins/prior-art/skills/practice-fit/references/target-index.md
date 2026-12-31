@@ -126,19 +126,12 @@ git archive <pin> | tar -x -C <export>
    standard error:
 
    ```text
-   (env -i PATH="$PATH" HOME="$HOME" python3 -I -S -B -c 'import pathlib, sys, tomllib
-   root = pathlib.Path(sys.argv[1])
-   manifest = tomllib.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))
-   for skill in manifest["skills"]:
-       folder = "plugins/" + skill["profile"] + "/skills/" + skill["name"]
-       read = "yes" if (root / folder / "SKILL.md").is_file() else "no"
-       print("| " + skill["name"] + " | " + skill["profile"] + " | " + folder + " | " + read + " |")
-   print(len(manifest["skills"]), "skills", file=sys.stderr)' <export> "${TARGET_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml")
+   (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/list_kit_skills.py" "<export>" "${TARGET_CORE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/manifest.toml")
    ```
 
-   Python 3.11 or later runs it, in isolated mode (`-I -S`), with only the search path and the home
-   folder passed on (`env -i`). The parentheses keep the line from opening with `env NAME=value`,
-   which Core's shell-prefix hook refuses in a project that turns it on.
+   The line runs from this skill's folder, so both paths are absolute, as `mktemp -d` prints them.
+   Python 3.11 or later runs the script in isolated mode (`-I -S`), with only the search path and the
+   home folder passed on (`env -i`).
 
 2. **A second instrument for the count.** Two instruments must agree before a count is trusted:
    count the skill files at the pin, outside the scaffold template, and compare:
@@ -192,19 +185,11 @@ has it installed, read from the host's own records, never from a folder listing:
    share with the main checkout"):
 
    ```text
-   (env -i PATH="$PATH" HOME="$HOME" python3 -I -S -B -c 'import json, os, pathlib, sys
-   record = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-   here = {os.path.realpath(path) for path in sys.argv[3:]}
-   for key, entries in record.get("plugins", {}).items():
-       plugin, _, market = key.partition("@")
-       if market == sys.argv[2] and plugin.startswith("lemmi-ai-kit-"):
-           for entry in entries:
-               where = entry.get("projectPath")
-               place = "-" if where is None else ("here" if os.path.realpath(where) in here else "elsewhere")
-               print(plugin.removeprefix("lemmi-ai-kit-"), entry.get("scope"), place, entry.get("version"), entry.get("installPath"))' ~/.claude/plugins/installed_plugins.json <marketplace> "$(git rev-parse --show-toplevel)" "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")")
+   (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/list_installed_packs.py" ~/.claude/plugins/installed_plugins.json "<marketplace>" "$(git -C "$OLDPWD" rev-parse --show-toplevel)" "$(dirname "$(git -C "$OLDPWD" rev-parse --path-format=absolute --git-common-dir)")")
    ```
 
-   Outside a repository, give the working directory as the only path argument. A `user` entry counts,
+   The line runs from this skill's folder, so git is asked about the folder the session stood in
+   (`$OLDPWD`). Outside a repository, give `"$OLDPWD"` as the only path argument. A `user` entry counts,
    and a `project` or `local` entry only when it reads `here`. An entry that reads `elsewhere` was
    installed for another project and does not load in this team's sessions: it counts as not
    installed here, and `scope.md` names it by pack and scope, never by path. When a pack has a user

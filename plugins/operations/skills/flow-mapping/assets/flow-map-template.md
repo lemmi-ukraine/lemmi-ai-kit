@@ -16,6 +16,14 @@ Write direct factual prose. Keep uncertainty attached to UNKNOWN; put normative
 constraints and their consequences in Invariants. A diagram legend, when included,
 must immediately follow its diagram and resolve its symbols and scenario IDs.
 
+**The tables hold the facts, a diagram shows them.** A diagram adds none of its own: each
+arrow, condition and state stands in a table row too, and where the two disagree the table
+is right. The validator checks the names in a diagram, not what its arrows say. Which kind of
+diagram, and its "as of" line: `references/human-docs.md` in the `post-task-review` skill.
+
+A document filled in from top to bottom, which the validator passes:
+`probe-project/scripts/fixtures/flow_map/conformant.md`, in this folder.
+
 ## Skeleton — copy from here
 
 ````markdown

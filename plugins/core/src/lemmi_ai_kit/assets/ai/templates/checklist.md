@@ -47,7 +47,8 @@
 <!-- Level 1 only. The confirmation reaches the outcome the problem describes, not only the step
      that was edited. -->
 
-- **Reproduce** (on a build without the fix, where one exists): {the ticket's reproduction steps}
+- **Reproduce** (on a build without the fix, or an older one that may stand in for it): {the ticket's reproduction steps}
+- **Both captures** (a fault that a user sees): before {file, commit of that build}, after {file, commit}, the same view with made-up data
 - **Confirm:** {the outcome the problem describes, now correct, with its exact value} [{source}]
 - **Regression next to the fix:** {checks placed by the root cause and the changed code's dependents}
 - The build and environment it was verified on go in the Classification's Verified on row.

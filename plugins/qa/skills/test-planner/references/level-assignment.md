@@ -81,6 +81,9 @@ is one observation layer, not a contract check; error codes for direct calls, re
 schemas belong at the endpoint level. A background process with no user interface is an end-to-end
 case only when it says it is a system case and names who or what produces its trigger.
 
+A case in a provider's own test mode (a payment, a sign-in, a message) runs only on a person's yes: until
+then it stays planned, with who to ask.
+
 ## Stating exclusions
 
 When a case plausibly belongs at more than one level, name what you excluded. One clause is

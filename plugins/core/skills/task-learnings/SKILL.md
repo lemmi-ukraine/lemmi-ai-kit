@@ -108,7 +108,7 @@ run items 1 to 9. **A clean session is a valid result, not a skipped step.**
    > against the session. When a repeated command is mandated, record it as compliance and name
    > the rule that mandates it; the repeated-command list is evidence to interpret, not a defect list.
 
-2. **Run the extractor from the project root, scoped by session id:**
+2. **Run the extractor from the project root, scoped by session id** (`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; where the shell does not know the name, write the path itself):
 
    ```bash
    uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/task-learnings/scripts/extract_sessions.py" \
@@ -292,32 +292,27 @@ classifier, at the moment of discovery:
 
 - `Home:` — where this should live when drained. **Work-lane rule:** if the finding is a defect
   to fix or a code/pipeline change (WORK, not knowledge), set `Home: tasks:<tasks/FILE.md>` and
-  create/name that task doc in the same step — learnings hold knowledge, task files hold work.
+  create/name that task doc in the same step — learnings hold knowledge, task files hold work. Where the line
+  `Tasks:` names a tracker, write no file: `tasks:<its key there>`, or `tasks:not filed` for a task you only print.
   **Memory rule:** a project lesson goes to the learnings store, never to your private memory alone:
   memory stays on one operator's machine, where no drain reads it and no teammate's session sees
   it. `Home: memory` is only for a pointer or an operator's preference, never a project lesson.
-- `Enforce-via:` — name a mechanical seam (`lint`/`test`/`template`/`script`) whenever one exists;
-  `prose` is the honest default, not the reflex.
+- `Enforce-via:` — a machine's check comes before any text: look whether the project's linter, type
+  check or a test can catch it. Write `lint`, `test`, `template` or `script`, with the rule and the
+  file; `prose` is for what none of them can hold.
 - `Verify-at:` — one live path/symbol anchoring the claim (write the CURRENT branch's name for it).
 - `Scope:` — `durable` unless the finding is tied to a branch, freeze, or in-flight refactor —
-  then say which (`branch:<name>` / `until:<event>`).
+  then say which (`branch:<name>` / `until:<event>`). What a tool, service or client from outside
+  did is never `durable`: `until:next use`, with the version you saw and, in Impact, what to try then.
 
 These are hints for the consolidator's gate, not decisions — when unsure, leave a field out
 rather than guessing.
 
 #### Extract by COST, not by how interesting it was
 
-Extraction is driven by narrative salience, and that systematically inverts its value. Measured
-across one 303-session window, joining each observed error class against the entries written about
-it:
-
-| Error class | occurrences | entries written | ratio |
-|---|---:|---:|---|
-| a shell-prefix rule the guard denies | 359 | 2 | 180 : 1 |
-| a second prefix rule, same guard | 92 | **0** | **UNCAPTURED** |
-| stale-read edit | 50 | 3 | 17 : 1 |
-| dispatch collided with live peer work | 15 | **0** | **UNCAPTURED** |
-| unprobed self-written checker | 4 | **26** | **0.15 : 1** |
+Extraction is driven by narrative salience, and that systematically inverts its value. One
+303-session window, each error class beside the entries written about it
+([the table](references/learnings-format.md#errors-beside-the-entries-they-got)):
 
 **The two most frequent failures produced 2 and 0 entries; the rarest produced 26.** The cause is
 that a confidently-wrong instrument is a *story* — surprising, diagnosable, worth writing up — while
@@ -339,10 +334,12 @@ Two consequences for this step:
   wrong answer, and the entry should name the seam that would have caught it even if that seam does
   not exist yet.
 
-**A defect with a known mechanical fix must not be filed as a learning at all.** File it as work.
-A learning is for knowledge; a known fix is a task. One measured case: a gate defect was diagnosed,
-written up as a learning *and* recorded in the changelog as completed — and the fix never landed.
-Fifteen days later the identical defect blocked the pipeline again.
+**A defect with a known mechanical fix must not be filed as a learning at all.** File it as work, from
+`.ai/templates/task.md` (none there: the headings Problem, Wanted outcome, How to see it); where the line
+`Tasks:` in the project's AGENTS.md names a tracker, print it in the closing message instead, ready to paste
+and marked "not filed", and post nothing. A learning is for knowledge;
+a known fix is a task. One measured case: a gate defect was written up as a learning *and* recorded in the
+changelog as completed, the fix never landed, and fifteen days later the same defect blocked the pipeline again.
 
 ### Step 5: Write Entries to the Learnings Store
 
@@ -458,17 +455,19 @@ If a finding reveals a gap in existing project rules:
 
 | What Changed | Where to Update | How |
 |-------------|-----------------|-----|
+| Something a linter, a type check or a test can catch | That check, before any row below | Switch it on where your task may; else name it in the entry |
 | New anti-pattern discovered | `AGENTS.md` "Do not" section | Append a new bullet |
 | Convention ambiguity resolved | Relevant project rule files (`.claude/skills/`, AGENTS.md, or equivalent) | Add clarification |
-| Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an upstream proposal as an entry in your Step 5 file) | Extend instructions |
+| Skill instructions were insufficient | Relevant skill (project-local; kit skills are plugin-managed — record an entry in your Step 5 file, and the next drain proposes it to the kit) | Extend instructions |
 | New coding pattern to enforce | `AGENTS.md` conventions section | Append to relevant subsection |
 | Gotcha scoped to ONE folder (a module or feature) | `.claude/rules/<area>.md` with `paths` matching the folder when only Claude Code sessions need it, else the folder's own `README.md` or a nested `AGENTS.md`, because Codex never reads `.claude/rules/` — not the global rules | For a rule, list the files its `paths` match with `git ls-files -- ':(glob)<pattern>'` and fix paths that match none before writing it; for a README, add a concise bullet in its conventions/gotchas section, creating the README if absent. A gotcha that only binds inside one folder belongs where that folder's next session will meet it, not in a file everyone loads |
+| A trap of this project's computers: a command does something else than its reader expects | `.ai/host-rules.md`, or the host-rules file that the project's AGENTS.md names | Add an entry in the form that page shows, with the day and the system it was tried on |
 | Invariant a future edit could silently break | Co-located code comment at the exact site | Add a short comment stating the constraint the code can't show |
 
 **Rules for updating rules:**
 - Always explain the rationale in the learnings entry first
 - Only add to rules — never modify or remove existing rules without human approval
-- When the project's `AGENTS.md` or its override document says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
+- When the project's `AGENTS.md` or its override document (`references/project-overrides.md` in the `kit-setup` skill) says AI infrastructure files are not edited without review, edit none: give the entry the `Home` form for that file (`agents-rule` for AGENTS.md) and the file in `Verify-at`, and leave the change to `learning-consolidator`
 - When the brief or the routine that runs this skill names another writer for rule changes, edit no rule file: draft each convention gap in your return, name that writer and list it as not done (Step 5's `not run - drafted for <writer>` is the same rule for entries)
 - Keep additions concise and consistent with the surrounding style
 - If unsure whether something belongs in rules, record it in learnings only

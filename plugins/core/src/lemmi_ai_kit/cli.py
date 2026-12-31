@@ -118,8 +118,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
-  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
-  see `cite_check.py`.
+  no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file.
+  With `--tree`, read a path that begins with a tree's name in that tree. With `--quotes`, also look
+  for each quote in the lines cited beside it. With `--links`, follow the
+  relative links of a page or a folder instead; see `cite_check.py`.
 - `board` — how far along a plan is, read from its `tasks.md` files: each file's closed, ready
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times that names its basis, and a `may be stale` note when a newer hand-off
@@ -187,6 +189,7 @@ import traceback
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -322,12 +325,12 @@ def _build_parser() -> argparse.ArgumentParser:
     scaffold_p.add_argument(
         "--force",
         action="store_true",
-        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs, the registers, .ai/.ignore and .ai/ruff.toml. Two exceptions: a hand-off template that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as handoff.md.kit-new; a file that is a link or resolves outside the project is left alone and listed",
+        help="overwrite locally modified managed files: everything placed under .ai/ except the state logs, the registers, .ai/.ignore and .ai/ruff.toml. Two exceptions: a template in .ai/templates/ or .ai/git-stacked-pr-workflow.md that differs from the kit's (edited, or an older kit version) is kept, and the kit's current copy is written beside it as <name>.kit-new; a file that is a link or resolves outside the project is left alone and listed",
     )
     scaffold_p.add_argument(
         "--reseed",
         action="store_true",
-        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs and registers, .ai/.ignore, .ai/ruff.toml) and a hand-off template that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
+        help="also overwrite seed files (AGENTS.md, CLAUDE.md, .ai state logs and registers, .ai/.ignore, .ai/ruff.toml) and each template and stacked-PR page that differs from the kit's - destructive to project customizations. A file that is a link or resolves outside the project is left alone, as with --force",
     )
     scaffold_p.add_argument(
         "--dry-run",
@@ -455,7 +458,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "the per-entry format checks. The 'learnings' target reads the store of the kit "
             "project, as learnings-file picks it: for a service the team map lists that holds "
             "no .ai/ of its own, its team project's, named on stderr; every other target "
-            "reads --project. The 'body' target, never part of 'all', reads "
+            "reads --project. The 'changelog' target also asks git when AGENTS.md or "
+            "CLAUDE.md changed and notes each such day without a heading in the log, over the "
+            "log's last four weeks or from --since; such a note never fails. "
+            "The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'overview' target, never part of 'all', names the table rows of a "
@@ -637,6 +643,14 @@ def _build_parser() -> argparse.ArgumentParser:
             ".codex-plugin/plugin.json) and the files a SKILL.md links outside its own "
             "folder, such as the pack README.md, come with it; otherwise the copy's "
             "location shows up as ghost listings, missing links and shared names"
+        ),
+    )
+    audit_p.add_argument(
+        "--leave-out",
+        metavar="FOLDER",
+        help=(
+            "name of one folder in the skills directory that holds pages the skills share and "
+            "is no skill; the report names it"
         ),
     )
     audit_p.add_argument(
@@ -1051,7 +1065,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "(in JSON, within one string), where they are not read. With --tasks it writes one reading task per claim that "
             "cites something, the cited lines quoted as they are: a line that holds a credential "
             "is quoted too, so keep the task file out of git. It writes nothing else. "
-            "Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
+            "With --links it reads the relative links of a page, or of a folder's pages, and no "
+            "citation. Exit 0 every citation it reads resolves and at least one was read, 1 findings, "
             "2 could not measure."
         ),
     )
@@ -1059,8 +1074,52 @@ def _build_parser() -> argparse.ArgumentParser:
         "file",
         metavar="FILE",
         help=(
-            "the document: Markdown, or JSON when it is named *.json. A relative path "
+            "the document: Markdown, or JSON when it is named *.json; with --links a Markdown "
+            "page or a folder of them. A relative path "
             "resolves against the project root, not the working directory"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--tree",
+        metavar="NAME=DIR[@COMMIT]",
+        action="append",
+        default=[],
+        help=(
+            "a repository or folder that the document cites beside the project (repeatable): "
+            "NAME/path:line is read in DIR, at COMMIT when one is given. A plain path that names no "
+            "tree but is in one is a finding (ambiguous). DIR is relative to the project root or "
+            "absolute"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--quotes",
+        action="store_true",
+        help=(
+            "also look for each text in quotation marks in the lines cited in the same sentence or "
+            "table row. Notation is no difference; ... and [words put in] stand for any text. Listed "
+            "and not judged: a quote with no citation beside it, and one of one or two words that is "
+            "not found. Not read: single quotation marks, a block of quoted lines, code. A run that "
+            "read no quote is not measured (exit 2)"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--texts",
+        metavar="DIR",
+        help=(
+            "with --quotes: a folder of saved texts (.md, .txt), such as sessions or web pages. A "
+            "quote is looked for in the text that its sentence names by file name, by folder or by "
+            "the first eight characters of an id. DIR is relative to the project root or absolute"
+        ),
+    )
+    cite_check_p.add_argument(
+        "--links",
+        action="store_true",
+        help=(
+            "follow the relative links of FILE, or of each Markdown page of the folder FILE that "
+            "git does not ignore, and the headings they name, and read no citation. A link that only "
+            "its host can judge is listed with the reason and is no finding. Exit 0 every link it can "
+            "judge leads somewhere and there was at least one, 1 a dead one, 2 a page or a target it "
+            "could not look at, or no link to judge"
         ),
     )
     cite_check_p.add_argument(
@@ -2251,7 +2310,10 @@ def _lint_data_file(
         for line in checks.heading_inventory(text, where):
             print(checks.ascii_safe(line))
         return _LintRun(0)
-    return _LintRun(_report_lint(name, checks.lint_file(name, text, where, since)))
+    findings = checks.lint_file(name, text, where, since)
+    if name == "changelog":
+        findings += checks.rules_change_notes(root, text, where, since)
+    return _LintRun(_report_lint(name, findings))
 
 
 def _lint_exit(failing: int, not_checked: tuple[str, ...], inventory_only: bool) -> int:
@@ -2631,6 +2693,21 @@ def _report_lint(
     return failing
 
 
+def _skills_index(root: Path) -> Path:
+    """The file whose `## Skills` list the audit reads: CLAUDE.md, or the AGENTS.md it imports
+    when only that one has the list."""
+    claude, rules = root / "CLAUDE.md", root / "AGENTS.md"
+    if (
+        claude.is_file()
+        and rules.is_file()
+        and not checks.has_skills_section(claude)
+        and scaffold.diagnose_claude_md(claude.read_bytes()) is None
+        and checks.has_skills_section(rules)
+    ):
+        return rules
+    return claude
+
+
 def _cmd_audit_skills(args: argparse.Namespace) -> int:
     root = _project_root(args.project)
     if args.skills_dir is not None:
@@ -2650,7 +2727,11 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
     # Counted with the walk checks.audit_skills itself reads, one folder per skill.
     # Under --fail-on a run that scanned none, and found nothing at the threshold, could
     # not measure the fleet, so it exits 2 instead of reporting a clean audit of nothing.
-    scanned = sum(len(checks.skill_folders(folder)) for folder in skills_dirs)
+    scanned = sum(
+        skill.name != args.leave_out
+        for folder in skills_dirs
+        for skill in checks.skill_folders(folder)
+    )
 
     findings = [
         finding
@@ -2671,9 +2752,10 @@ def _cmd_audit_skills(args: argparse.Namespace) -> int:
                         ".claude-plugin/plugin.json",
                     )
                 )
-                else root / "CLAUDE.md"
+                else _skills_index(root)
             ),
             shipped=checks.shipped_skill_names(),
+            leave_out=args.leave_out,
         )
     ]
 
@@ -2908,9 +2990,9 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
 # The report's four action blocks, printed right after the counts line, each only when it
 # lists a file: what the run wrote, by action and by whose file it is
 # (scaffold-report-names-files, Technical Approach 2). A seed `--reseed` replaces is
-# `overwritten`, and the hand-off template is the project's own once its copy differs, so it
+# `overwritten`, and an adaptable file is the project's own once its copy differs, so it
 # is new under the first heading and replaced under the last. `unchanged` stays a count.
-WRITTEN_HEADING = "written {count} new kit-managed file(s):"
+WRITTEN_HEADING = "written {count} new kit file(s):"
 SEEDED_HEADING = "seeded {count} new project-owned file(s):"
 OVERWRITTEN_MANAGED_HEADING = (
     "overwritten {count} kit-managed file(s) with the kit's copy:"
@@ -2922,10 +3004,14 @@ OVERWRITTEN_OWNED_HEADING = (
 SKIPPED_MANAGED_HEADING = (
     "skipped {count} locally modified managed file(s) (use --force to overwrite):"
 )
-SKIPPED_HAND_OFF_HEADING = (
-    "skipped {count} hand-off template(s) that differ from the kit's copy "
+SKIPPED_ADAPTABLE_HEADING = (
+    "skipped {count} file(s) you may adapt that differ from the kit's copy "
     "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
     "or --reseed to overwrite yours):"
+)
+REPLACED_KIT_NEW_HEADING = (
+    "replacing {count} .kit-new file(s) that differ from the kit's text "
+    "(an older kit copy, or one that somebody changed):"
 )
 KEPT_SEEDS_HEADING = (
     "kept {count} project-owned seed file(s) (use --reseed to overwrite):"
@@ -2986,26 +3072,25 @@ def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
     )
 
 
-def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
-    """The hand-off template, the one managed file `--force` keeps because it differs; a file
+def _print_adaptable_report(report: scaffold.Report, prefix: str) -> None:
+    """The templates and the stacked-PR page, which `--force` keeps where they differ; a file
     it leaves because of a link is in the last block (`_print_skipped_links_report`).
 
     Its own blocks rather than the managed-file list, because that list promises
-    `--force` overwrites what it names, and for this file it does not. The wording
-    names the hand-off template because it is the only adaptable file; a second one
-    would need these lines made general. Paths are the plan's own, relative to the
-    project root, and every character is ASCII. The kept block has two lines per file,
-    so it does not go through `_print_block`.
+    `--force` overwrites what it names, and for these it does not. Paths are the plan's
+    own, relative to the project root, and every character is ASCII. The kept block has two lines
+    per file, so it does not go through `_print_block`. A `.kit-new` file that the run replaces
+    although somebody may have worked in it is named earlier, before the write (`_cmd_scaffold`).
     """
     _print_block(
         prefix,
-        SKIPPED_HAND_OFF_HEADING,
+        SKIPPED_ADAPTABLE_HEADING,
         report.by_action("skipped-exists", kind="adaptable"),
     )
     kept = report.by_action("kept-kit-new")
     if kept:
         print(
-            f"\n{prefix}kept {len(kept)} hand-off template(s) that differ from the kit's copy, "
+            f"\n{prefix}kept {len(kept)} file(s) of yours that differ from the kit's copy, "
             "as they are, with the kit's current copy beside each:"
         )
         for rel in kept:
@@ -3013,7 +3098,8 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
             print(f"    kit's copy:   {scaffold.kit_new_relative(rel)}")
         print(
             "  Compare yours with the kit's copy, then merge what you want into yours "
-            "or replace yours with it, and delete the .kit-new file."
+            "or replace yours with it, and delete the .kit-new file. Merge into your own file, "
+            "not into the .kit-new file: the next --force writes that one again."
         )
 
 
@@ -3160,24 +3246,34 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "folder in it; use one of them"
         )
     dry_run: bool = args.dry_run
-    manifest = load_manifest()
+    prefix = "[dry-run] " if dry_run else ""
+    run = partial(
+        scaffold.scaffold,
+        target,
+        load_manifest(),
+        force=args.force,
+        reseed=args.reseed,
+        team_packs=team_packs,
+        ai_folder=ai_folder,
+        docs_home=docs_home,
+    )
     try:
-        report = scaffold.scaffold(
-            target,
-            manifest,
-            force=args.force,
-            reseed=args.reseed,
-            dry_run=dry_run,
-            team_packs=team_packs,
-            ai_folder=ai_folder,
-            docs_home=docs_home,
-        )
+        # One question to git for both runs: the first only names what the second replaces.
+        with link_text.one_run():
+            report = run(dry_run=True)
+            replaced = [
+                scaffold.kit_new_relative(result.relative)
+                for result in report.results
+                if result.replaces_other_text
+            ]
+            _print_block(prefix, REPLACED_KIT_NEW_HEADING, replaced)
+            if not dry_run:
+                report = run(dry_run=False)
     except ValueError as exc:
         # A team setup whose kit cannot read its own release, or a place that cannot be made.
         print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
         return 2
 
-    prefix = "[dry-run] " if dry_run else ""
     _print_as_typed(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
     print(
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
@@ -3189,7 +3285,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         SKIPPED_MANAGED_HEADING,
         report.by_action("skipped-exists", kind="managed"),
     )
-    _print_hand_off_template_report(report, prefix)
+    _print_adaptable_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
     if report.not_recorded:
@@ -3906,14 +4002,39 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     project root when they are relative, as `lint handoffs FILE` reads its file."""
     root = _project_root(cast("str | None", args.project))
     tasks = cast("str | None", args.tasks)
+    if cast(bool, args.links):
+        given = {
+            "--at": args.at,
+            "--clone": args.clone,
+            "--quotes": args.quotes,
+            "--tasks": tasks,
+            "--texts": args.texts,
+            "--tree": args.tree,
+        }
+        for flag, value in given.items():
+            if value:
+                raise _UsageError(
+                    f"--links reads links and no citation, so it takes no {flag}"
+                )
+        found = cite_check.check_links(Path(cast(str, args.file)), root)
+        for line in cite_check.render_links(found):
+            print(line)
+        return found.exit_code
+    texts = cast("str | None", args.texts)
+    if texts is not None and not args.quotes:
+        raise _UsageError("--texts names where quotes come from, so it needs --quotes")
     try:
         clones = cite_check.parse_clones(cast("list[str]", args.clone), root)
+        trees = cite_check.parse_trees(cast("list[str]", args.tree), root)
         report = cite_check.check(
             Path(cast(str, args.file)),
             root,
             at=cast("str | None", args.at),
             clones=clones,
             tasks=None if tasks is None else Path(tasks),
+            quotes=cast(bool, args.quotes),
+            texts=None if texts is None else Path(texts),
+            trees=trees,
         )
     except cite_check.FlagRefused as error:
         raise _UsageError(checks.ascii_safe(str(error))) from None

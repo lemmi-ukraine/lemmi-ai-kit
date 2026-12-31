@@ -7,6 +7,7 @@ What each remaining test asserts:
 * `test_each_size_bullet_names_the_skills_score_band_and_no_file_count`: each size bullet names the skills score band and no file count
 * `test_the_two_files_say_the_same_thing_for_the_same_bullets`: the two files say the same thing for the same bullets
 * `test_a_band_that_differs_from_the_skills_is_reported`: Planted: bullets whose Medium band is the skill's old file range, and a skill whose Small band moved. Both must be reported, and the matching text must not be.
+* `test_the_line_on_where_tasks_live_begins_with_the_word_that_the_skills_look_for`: the seeded line and each page that asks for it have the same word
 """
 
 import re
@@ -21,6 +22,14 @@ _TEMPLATE = "plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md"
 _FILES = (_KIT, _TEMPLATE)
 _SKILL = "plugins/planning/skills/spec-driven-dev/SKILL.md"
 _SECTION = "### Spec-driven development"
+# The pages that print a task instead of filing it when the seeded line names a tracker.
+_TASK_PAGES = (
+    "plugins/core/skills/task-learnings/SKILL.md",
+    "plugins/core/skills/task-learnings/references/learnings-format.md",
+    "plugins/learning/skills/hypothesis-validator/SKILL.md",
+    "plugins/operations/skills/analyze-logs/SKILL.md",
+    "plugins/planning/skills/product-brief/SKILL.md",
+)
 _HEADING = re.compile(r"^(#{1,6})\s")
 _LIST_MARKER = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 
@@ -176,3 +185,14 @@ def test_a_band_that_differs_from_the_skills_is_reported() -> None:
     )
     assert _band_gaps(matching, bands) == []
     assert len(_band_gaps(matching, _skill_bands(_read(_SKILL)))) == 2
+
+
+def test_the_line_on_where_tasks_live_begins_with_the_word_that_the_skills_look_for() -> (
+    None
+):
+    words = re.findall(r"^- (\w+:) files in `tasks/`$", _read(_TEMPLATE), re.MULTILINE)
+    assert len(words) == 1, f"the seeded line on where tasks live: {words}"
+
+    asks = f"line `{words[0]}`"
+    without = [page for page in _TASK_PAGES if asks not in _plain(_read(page))]
+    assert without == [], f"these pages do not ask for the {asks}"

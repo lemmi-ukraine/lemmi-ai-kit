@@ -116,6 +116,8 @@ No, and this is the design decision the rest follows from. The `AGENTS.md` that
 you, with nothing to register and no schema to satisfy. Where one of your rules
 disagrees with the kit's, say in it which kit rule it replaces: a place later in the file
 [does not settle that](adoption-guide.md#which-rule-wins-when-two-levels-disagree).
+Where the exceptions stand once there are many, and when each can go, is
+[a page of its own](../plugins/core/skills/kit-setup/references/project-overrides.md).
 
 The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) of
 the adoption guide covers it, including what to do when you already have conventions
@@ -133,15 +135,16 @@ Switching a pack or one skill off, and adding a step of your own, is [another pa
 ## What does it actually put in my repository?
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
-Your project owns the first two files, the `.ai/` intake and logs, and two
-registers it fills in, `.ai/critical-journeys.md` and `.ai/review-rules.md`. Yours too are
+Your project owns the first two files, the `.ai/` intake and logs, and three
+registers it fills in, `.ai/critical-journeys.md`, `.ai/host-rules.md` and
+`.ai/review-rules.md`. Yours too are
 `.ai/.ignore`, which lets an agent's search find the hand-offs and retrospective reports that
 git ignores, and `.ai/ruff.toml`, which keeps the Python formatter ruff out of them. Keep keys
 and people's data out of both folders:
 [what a search finds there](adoption-guide.md#what-an-agents-search-finds-in-the-local-folders)
 says why. An older project gets both files when you run setup again, or by hand. The kit
-manages the spec templates, the hand-off template, the stacked-PR workflow note
-and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
+supplies the spec templates, the hand-off template and the stacked-PR workflow note, which
+are yours once you edit them, and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
 `.ai/retrospectives/`, `.ai/usage/` and `.ai/consolidation-gates/`, so git ignores the scratch files,
 hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there.
 Installing a plugin does not touch your source code.
@@ -305,17 +308,15 @@ tab, select `lemmi` and turn auto-update on ([the host's
 instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
 
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your `.ai/` intake
-and logs, your `.ai/critical-journeys.md` and `.ai/review-rules.md`, and your
+and logs, your `.ai/critical-journeys.md`, `.ai/host-rules.md` and `.ai/review-rules.md`, and your
 `.ai/.ignore` and `.ai/ruff.toml` are yours and
-are never updated behind you. The rest of what the helper
-places under `.ai/` is kit-managed: a plain run skips a file that differs from the
-kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first, naming each file under what would
+are never updated behind you. The templates in `.ai/templates/` and the page on stacked pull
+requests are yours once your copy differs from the kit's (edited, or an older kit version):
+`--force` keeps it and writes the kit's text beside it as `<name>.kit-new`, for you to merge.
+The `.gitignore` files in the local-only folders are the kit's, and `--force` overwrites one
+that differs. `--dry-run` shows the plan first, naming each file under what would
 happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, for each
-file it would overwrite, the lines your copy would lose. One exception is the
-hand-off template: once your copy differs from the kit's (edited, or an older kit
-version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
-beside it as `handoff.md.kit-new`. The other is a file that is a link: where
+file it would overwrite, the lines your copy would lose. A file may also be a link: where
 `--force` or `--reseed` would write to one, it leaves the file as it is and names it in its
 report, for you to resolve by hand. The marketplaces serve `main` by default; each
 release is a tag on `main` whose number the packs carry.
@@ -421,6 +422,32 @@ lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a ho
 exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
 check that `uv --version` prints 0.5.26 or newer, and start a new session.
 
+## Our scan for machine paths reports `AGENTS.md`. Is something wrong there?
+
+No. The seeded rules hold one line that forbids such paths, and it names their shapes (a drive letter, the
+folder of a user on macOS or on Linux), so a scan for the shapes finds the line that forbids them. Exempt that one line, by its words
+"Hardcode an absolute local path". Do not exempt the whole file: a real path can land in it one day.
+
+## A session's `git push` or `git fetch` hangs and says nothing. What is it waiting for?
+
+Most often for a sign-in window that opens on your desktop, or for a question in a terminal that nobody sees. Sign in
+once yourself with your git host's own tool (on GitHub `gh auth login`), and give the sessions a git configuration of
+their own that asks this tool. Make a file, say `~/.claude/git-sessions.gitconfig`:
+
+```ini
+[include]
+    path = ~/.gitconfig
+[credential "https://github.com"]
+    helper =
+    helper = !gh auth git-credential
+```
+
+Then name it with its full path in `~/.claude/settings.json`: `"env": { "GIT_CONFIG_GLOBAL": "<path of that file>" }`.
+Your own terminals keep your settings. If you keep them in `~/.config/git/config`, name that file in a second `path` line.
+The empty `helper =` line switches the helpers above it off, the one with the
+window among them. The session still sees no token: git asks the tool, and the tool answers git. Seen working on
+Windows with Claude Code; other systems and hosts were not tried.
+
 ## What happens if I run setup again later?
 
 `/lemmi-ai-kit-core:kit-setup refresh` re-runs project detection and compares each
@@ -510,6 +537,13 @@ for them here; approve each when it asks.
 In Codex no rule is advised. Codex matches a rule's words from the start of the command,
 so a rule for this form would either name one script of one kit version or allow any
 Python. After an update that changes Core's hooks, review them in Codex again.
+
+## Can the kit read our tickets and documents?
+
+Four skills of the QA pack can: `requirements-review`, `test-case-review`, `test-planner` and `release-readiness`. They read
+through a connection that your host already has, for example a connector you switched on there, and only read: what they
+want to say in a ticket they write as text for you to post. No skill of the kit makes the connection or asks for a
+password. Without one, give the skill an export, a file or the pasted text.
 
 ## What is "spec-driven development" here, exactly?
 

@@ -57,7 +57,7 @@ Phase 9: Present              → Register and show completed skill to user
 
 ### Phase 1 — Discovery
 
-**Extend-vs-create gate (before any research):** glob `.claude/skills/*/SKILL.md` and scan
+**Extend-vs-create gate (before any research):** glob `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` and scan
 descriptions — if an existing skill already covers this ground, propose extending it instead
 of creating an overlapping sibling. This check costs seconds; a duplicate skill wastes the
 whole research + build cycle. Also route non-skill artifacts early (deterministic "whenever X"

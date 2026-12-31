@@ -210,7 +210,8 @@ call left the other call with no test at all. Observed
 once: a cold reader read every new test and found none vacuous, while 18 mutants planted in a copy of
 the same tree found four behaviours no test could fail on: the write order of a two-file move and
 again of its way back, the copy chosen from an interrupted pair, and the message a refusal test
-matched, which a second message also fitted.
+matched, which a second message also fitted. How to see a new test red for
+its own reason: [tests-that-can-fail.md](tests-that-can-fail.md).
 
 When no test can run (the test environment will not start), run the gates that start no test (lint,
 types, test collection) and leave the proof of the tests ready: commit each test apart from its fix,

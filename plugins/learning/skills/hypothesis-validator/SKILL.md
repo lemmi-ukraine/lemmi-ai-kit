@@ -59,7 +59,8 @@ Changelog ref date, any existing `Validation notes:`.
 ### Step 2: Window check (hard guardrail)
 
 Determine each hypothesis's **signal window** from its own Signal text (typical: "next 2-4
-weeks", "next 2 runs"); date it from the **Changelog ref date**. Then:
+weeks", "next 2 runs"); date it from the **Changelog ref date**, or from the day the change was
+merged, when that is later. Then:
 
 - **Window not yet elapsed** → NO status change, even if evidence looks decisive. Record
   interim evidence as a dated `Validation notes:` sub-field (Status stays `PENDING`).
@@ -165,8 +166,9 @@ For each approved verdict:
 
 **REFUTED requires a follow-up action** — a refuted hypothesis means the infrastructure
 change did not deliver; the loop is only closed when one of these is recorded:
-- Adjust or revert the underlying rule/skill change (do it, or open a `tasks/` doc for it),
-  and note the action in the Resolution line; or
+- Adjust or revert the underlying rule/skill change (do it, or open a `tasks/` doc for it; where the
+  line `Tasks:` in the project's AGENTS.md names a tracker, print that task ready to paste and post
+  nothing), and note the action in the Resolution line; or
 - Record in the Resolution line WHY the change stays despite the refuted prediction
   (e.g. value shifted, prediction was too aggressive).
 

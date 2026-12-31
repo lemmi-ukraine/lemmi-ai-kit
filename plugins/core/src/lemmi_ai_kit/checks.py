@@ -37,7 +37,7 @@ import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import Enum, auto
 from pathlib import Path
 from typing import Literal
@@ -45,10 +45,16 @@ from typing import Literal
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
+    PAGE_SUFFIXES,
+    CouldNotMeasure,
     Document,
+    HeadingAddresses,
     SourceLine,
     fences,
+    heading_addresses,
+    link_parts,
     parse_document,
+    read_document,
     readable_lines,
 )
 
@@ -780,6 +786,89 @@ def lint_changelog(
             if drained is not None:
                 findings.append(drained)
     return findings
+
+
+_RULES_FILES = ("AGENTS.md", "CLAUDE.md")
+# How far before the log's newest heading a day still gets a note. Nobody writes an entry for a
+# change of last spring, and a note that comes back at every run is soon read by nobody.
+_RULES_NOTE_DAYS = 28
+
+
+def _history(root: Path, *args: str) -> tuple[int, str, str]:
+    """Exit code, stdout and stderr of one git call in `root`, git's messages in English."""
+    done = subprocess.run(
+        [find_program("git"), *args],
+        cwd=root,
+        env={**git_environment(), "LC_ALL": "C"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=_GIT_TIMEOUT_SECONDS,
+    )
+    return done.returncode, done.stdout, done.stderr
+
+
+def rules_change_notes(
+    root: Path, text: str, where: str, since: date | None = None
+) -> list[LintFinding]:
+    """A note for each day on which a commit changed a rules file and the log has no heading.
+
+    It names the day and the file, never the author, and it stays a note: a mended typing error
+    owes no entry. The day is the author's own, as the commit records it with its time zone; a
+    heading of the day the commit was made anew, by a rebase, does as well. A commit that adds the
+    file is no change of the rules, and neither is the oldest commit of a shallow clone, which looks
+    like one. Compared are the days from the log's first heading on, and of those the last
+    `_RULES_NOTE_DAYS` before its newest one, or those from `since`."""
+    days = {day for block in parse_blocks(text) if (day := block.heading_date())}
+    if not days:
+        return []
+
+    def note(message: str) -> LintFinding:
+        return LintFinding(where, 1, message, note=True)
+
+    start = max(min(days), since or max(days) - timedelta(days=_RULES_NOTE_DAYS))
+    try:
+        code, shallow, error = _history(root, "rev-parse", "--is-shallow-repository")
+        if code != 0 and "not a git repository" in error:
+            return []
+        if code == 0 and _history(root, "rev-parse", "-q", "--verify", "HEAD")[0] != 0:
+            return []  # no commit yet
+        code, log, _ = _history(
+            root,
+            "log",
+            "--no-merges",
+            "--diff-filter=M",
+            "--name-only",
+            "--format=%x00%as %cs",
+            "--",
+            *_RULES_FILES,
+        )
+    except (OSError, subprocess.SubprocessError) as problem:
+        return [note(f"not compared with git's history ({type(problem).__name__})")]
+    if code != 0:
+        return [note(f"not compared with git's history (git log ended with {code})")]
+    missing: dict[date, set[str]] = {}
+    for commit in log.split("\0")[1:]:
+        dates, *paths = commit.split("\n")
+        authored, committed = map(date.fromisoformat, dates.split())
+        if authored >= start and not {authored, committed} & days:
+            names = {path.rsplit("/", 1)[-1] for path in paths if path}
+            missing.setdefault(authored, set()).update(names)
+    notes = [
+        note(
+            f"a commit of {day} changed {' and '.join(sorted(missing[day]))}, and this log has "
+            "no heading for that day"
+        )
+        for day in sorted(missing, reverse=True)
+    ]
+    if shallow.strip() == "true":
+        notes.append(
+            note(
+                "a shallow clone: changes of the rules files older than it not compared"
+            )
+        )
+    return notes
 
 
 @dataclass(frozen=True)
@@ -3425,6 +3514,8 @@ def lint_handoff(
 INSTRUCTIONS_TARGET = "instructions"
 INSTRUCTIONS_FILE = "AGENTS.md"
 INSTRUCTIONS_OVERRIDE = "AGENTS.override.md"
+# From this share of the budget on, a file that fits gets a NOTE: one rule more can be the one cut.
+INSTRUCTIONS_NEAR_PERCENT = 95
 CODEX_CONFIG = ".codex/config.toml"
 CODEX_BUDGET_KEY = "project_doc_max_bytes"
 CODEX_HOME_VARIABLE = "CODEX_HOME"
@@ -3690,7 +3781,8 @@ def instructions_report(
     line of its own, leave of the budget, and the verdict is on the sum; the global file's bytes
     stand on a line of their own, outside it, since Codex loads that file whole and spends
     `project_doc_max_bytes` on project files only, and a global file that cannot be read is a NOTE
-    beside the verdict. Every `#` heading from the cut line on is listed, the heading on
+    beside the verdict. A sum that fits says how many bytes are left, with a NOTE from
+    INSTRUCTIONS_NEAR_PERCENT on. Every `#` heading from the cut line on is listed, the heading on
     the cut line among them: its section is lost. At a budget of 0 the cut is
     before line 1, and every heading is listed."""
     root_file = files.root_file
@@ -3738,7 +3830,18 @@ def instructions_report(
         )
     verdict = f"{INSTRUCTIONS_TARGET}: {total} of {budget.size} bytes, "
     if total <= budget.size:
-        lines.append(f"{verdict}fits")
+        room = budget.size - total
+        lines.append(f"{verdict}fits, {room} bytes left")
+        if total and total * 100 >= budget.size * INSTRUCTIONS_NEAR_PERCENT:
+            findings.append(
+                LintFinding(
+                    root_file.where,
+                    1,
+                    f"NOTE: {root_file.where}{' with the files above it' if spent else ''} is near "
+                    f"Codex's budget: {room} bytes left, and a rule that goes past them is cut",
+                    note=True,
+                )
+            )
         return lines, findings
     left = max(budget.size - spent, 0)
     cut_line = instructions_cut(root_file.data, left) or 1
@@ -4610,6 +4713,12 @@ PATH_ALLOW_WINDOW = 3
 PATH_ALLOWED_LISTED = 5
 
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+_CODE_SPAN_RE = re.compile(r"`([^`]+)`")
+# A path in backticks that a skill's page gives for one of the skill's own files: the path alone,
+# so a command in backticks that holds one is not read.
+_OWN_FILE_RE = re.compile(
+    r"(?:\.{1,2}/)*(?:references|scripts|assets|templates|examples)/[\w./-]+\.\w+"
+)
 AUDITED_SUFFIXES: frozenset[str] = frozenset({".md", ".py", ".sh", ".txt", ".json"})
 
 SEVERITIES: tuple[str, ...] = ("BLOCKER", "MAJOR", "MINOR", "NOTE", "INFO")
@@ -4782,6 +4891,117 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
                     )
                 )
     return findings
+
+
+_LinkFault = Literal["no-file", "no-heading", "not-judged"]
+_LINK_TITLE_RE = re.compile(r"""\s["'(].*""")
+
+
+def _links_nowhere(
+    page: Path, target: str, read: dict[Path, HeadingAddresses | None]
+) -> _LinkFault | None:
+    """What is wrong with this relative link of `page`: it leads to no file, or to a Markdown page
+    without the heading after its `#`. The one place that judges a link of a page below SKILL.md.
+    `not-judged` when that page could not be read, or lacks the heading and has one whose address
+    each host builds in its own way; a link to a heading of `page` itself (`#x`) gets no answer.
+    `read` keeps the addresses of each page that a link led to, `None` for one that gave none."""
+    place = _LINK_TITLE_RE.sub("", target.strip()).strip()
+    if re.match(r"[a-z][a-z0-9+.-]*:|/", place) or set(place) & set("<>{}$*"):
+        return None  # an address, or a place to fill in
+    path, fragment = link_parts(place)
+    if not path:
+        return None  # another section
+    there = page.parent / path
+    if not there.exists():
+        return "no-file"
+    if not fragment or not path.lower().endswith(PAGE_SUFFIXES):
+        return None
+    if there not in read:
+        try:
+            read[there] = heading_addresses(read_document(there))
+        except CouldNotMeasure:
+            read[there] = None
+    addresses = read[there]
+    answer = addresses.answer(fragment) if addresses else "unsure"
+    if answer == "missing":
+        return "no-heading"
+    return "not-judged" if answer == "unsure" else None
+
+
+def _page_findings(skill_dir: Path, name: str) -> list[AuditFinding]:
+    """What the skill's pages name and is not there, code blocks aside: links on every page but
+    SKILL.md, whose links `_link_findings` reads, and paths in backticks on every page. A command
+    in backticks (`python scripts/run.py`) is not read. A path beside another skill's name, on its
+    line or the one above or below, is that skill's file on the whole page and not judged; a name of
+    one word counts only in backticks, behind a slash or beside the word "skill", because `test` or
+    `review` is an ordinary word too. Nor is a path in a quoted block judged, which shows an example.
+    Notes, because a page may show a link or a path as an example elsewhere too."""
+    links: dict[_LinkFault, list[str]] = {
+        "no-file": [],
+        "no-heading": [],
+        "not-judged": [],
+    }
+    read: dict[Path, HeadingAddresses | None] = {}
+    paths: list[str] = []
+    # A path in backticks may start at the page, the skill, the pack or the project.
+    roots = (skill_dir, skill_dir.parent.parent, skill_dir.parent.parent.parent)
+    others = {folder.name for folder in skill_folders(skill_dir.parent)}
+    others = (others | _catalog_plugins().keys()) - {name}
+    neighbour = f"(?:{'|'.join(map(re.escape, others))})"
+    # Two words joined by a hyphen are a skill's name wherever they stand; none may be there.
+    joined = "|".join(re.escape(other) for other in others if "-" in other) or "(?!)"
+    other_skill = re.compile(
+        rf"`[$@]?{neighbour}`|[/:]{neighbour}(?![\w-]|\.\w)|(?<![\w-])(?:{joined})(?![\w-])"
+        rf"|(?<![\w-]){neighbour}\W{{1,4}}skills?\b|\bskills?\W{{1,4}}{neighbour}(?![\w-])"
+    )
+    for page in sorted(skill_dir.rglob("*.md")):
+        relative = page.relative_to(skill_dir).as_posix()
+        if not page.is_file() or relative.startswith(("assets/", "scripts/")):
+            continue  # material to copy or to test with, whose links are for another place
+        lines = read_text(page).splitlines()
+        fenced = _fence_mask(lines)
+        named: list[tuple[int, str]] = []
+        foreign: set[str] = set()
+        for number, line in enumerate(lines, start=1):
+            if fenced[number - 1]:
+                continue
+            if relative != "SKILL.md":
+                for target in LINK_RE.findall(_CODE_SPAN_RE.sub("", line)):
+                    if fault := _links_nowhere(page, target, read):
+                        links[fault].append(f"{relative}:{number} -> {target}")
+            found = [
+                p for p in _CODE_SPAN_RE.findall(line) if _OWN_FILE_RE.fullmatch(p)
+            ]
+            around = _CODE_SPAN_RE.sub(
+                lambda span: "" if _OWN_FILE_RE.fullmatch(span[1]) else span[0],
+                " ".join(lines[max(0, number - 2) : number + 1]),
+            )
+            if others and other_skill.search(around):
+                foreign.update(found)
+            elif not line.lstrip().startswith(">"):
+                named += [(number, path) for path in found]
+        paths += [
+            f"{relative}:{number} -> {path}"
+            for number, path in named
+            if path not in foreign
+            and not any((root / path).exists() for root in (page.parent, *roots))
+        ]
+    return [
+        AuditFinding("NOTE", name, f"{len(found)} {what}: {', '.join(found)}")
+        for found, what in (
+            (links["no-file"], "link(s) below SKILL.md lead to a missing file"),
+            (
+                links["no-heading"],
+                "link(s) below SKILL.md name a heading that is not on the page",
+            ),
+            (
+                links["not-judged"],
+                "link(s) below SKILL.md name a heading that could not be judged",
+            ),
+            (paths, "path(s) in backticks name no file"),
+        )
+        if found
+    ]
 
 
 _SECTION_ENDS = ("# ", "## ")
@@ -4989,7 +5209,7 @@ def _listed_name(line: SourceLine) -> tuple[str, str] | None:
     item = line.text.lstrip()
     if not item.startswith("- "):
         return None
-    token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
+    token = item[2:].strip().split(" ")[0].rstrip(":").strip("`").lstrip("/$@")
     # `/plugin-name:skill-name` -- the skill is the part after the colon.
     plugin, _, name = token.rpartition(":")
     return (plugin, name) if SKILL_NAME_RE.match(name) else None
@@ -4997,6 +5217,12 @@ def _listed_name(line: SourceLine) -> tuple[str, str] | None:
 
 def _is_skills_heading(line: SourceLine) -> bool:
     return line.text.startswith("## ") and line.text.strip().lower() == "## skills"
+
+
+def has_skills_section(path: Path) -> bool:
+    """Does this file hold a `## Skills` heading outside a code block?"""
+    lines = parse_document(path, read_text(path)).lines
+    return any(_is_skills_heading(line) for line in lines if not line.fenced)
 
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
@@ -5047,11 +5273,13 @@ def audit_skills(
     skills_dir: Path,
     claude_md: Path | None = None,
     shipped: frozenset[str] | None = None,
+    leave_out: str | None = None,
 ) -> list[AuditFinding]:
     """The mechanical subset of the skill-review checklist, over a whole skills directory.
 
     Findings are review input, not process failures -- the caller decides whether any
-    severity should change an exit code.
+    severity should change an exit code. `leave_out` names one folder that holds pages the
+    skills share and is no skill.
 
     Two upstream checks are deliberately absent, because both encode the source project's
     policy rather than a portable rule:
@@ -5079,9 +5307,27 @@ def audit_skills(
         ]
 
     on_disk: dict[str, Frontmatter] = {}
+    untyped: list[str] = []
     budget = 0
     for skill_dir in skill_folders(skills_dir):
         name = skill_dir.name
+        if name == leave_out:
+            findings.append(AuditFinding("NOTE", name, "left out, as asked"))
+            continue
+        below = [
+            inner.name for inner in skill_folders(skill_dir) if has_skill_md(inner)
+        ]
+        if below and not has_skill_md(skill_dir):
+            findings.append(
+                AuditFinding(
+                    "MAJOR",
+                    name,
+                    f"a folder of skills, not a skill: {len(below)} skill(s) below it are not "
+                    f"loaded from there and not audited: {', '.join(below)}. Move each one up, "
+                    "or give the folder a SKILL.md of its own",
+                )
+            )
+            continue
         if not has_skill_md(skill_dir):
             findings.append(
                 AuditFinding(
@@ -5183,14 +5429,7 @@ def audit_skills(
         metadata = fields.get("metadata")
         skill_type = metadata.get("type") if isinstance(metadata, dict) else None
         if not skill_type:
-            findings.append(
-                AuditFinding(
-                    "MAJOR",
-                    name,
-                    "metadata.type missing (taxonomy: "
-                    f"{'|'.join(sorted(SKILL_TYPES))})",
-                )
-            )
+            untyped.append(name)
         elif skill_type not in SKILL_TYPES:
             findings.append(
                 AuditFinding(
@@ -5222,7 +5461,16 @@ def audit_skills(
 
         findings += _path_findings(skill_dir, name)
         findings += _link_findings(skill_dir, name, text)
+        findings += _page_findings(skill_dir, name)
 
+    missing = f"metadata.type missing (taxonomy: {'|'.join(sorted(SKILL_TYPES))})"
+    if len(untyped) > 1 and len(untyped) == len(on_disk):
+        # The project does not use the kit's types: one choice, not a fault of each skill.
+        findings.append(
+            AuditFinding("NOTE", "(fleet)", f"no skill has a type: {missing}")
+        )
+    else:
+        findings += [AuditFinding("MAJOR", name, missing) for name in untyped]
     findings += _registration_findings(claude_md, frozenset(on_disk), shipped)
     if claude_md is not None:
         # Folder names, not `on_disk`: a copy whose frontmatter does not parse holds the name too.

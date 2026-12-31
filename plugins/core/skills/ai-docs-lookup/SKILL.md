@@ -62,23 +62,32 @@ Use these sources in priority order. Fetch the most specific source for the ques
 
 | Source | URL | Use for | Status |
 |---|---|---|---|
-| Realtime session types | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/session.py` | TurnDetection fields, audio config, VAD params | **Working — use first** |
-| Realtime session update event | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/session_update_event.py` | Session update wire format | Working |
-| Realtime incoming events | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/beta/realtime/` | All event types (list directory on GitHub) | Working |
+| Realtime session types, current interface | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/realtime/realtime_session_create_request.py` | Session fields; audio and turn detection in the `realtime_audio_*` files beside it | **Working — use first** (2026-12-30) |
+| Realtime session update event | `https://raw.githubusercontent.com/openai/openai-python/main/src/openai/types/realtime/session_update_event.py` | Session update wire format | Working (2026-12-30) |
+| Realtime events | `https://github.com/openai/openai-python/tree/main/src/openai/types/realtime` | The list of all event types; take the raw address for one file | Working (2026-12-30) |
+| Realtime types, older beta interface | `https://github.com/openai/openai-python/tree/main/src/openai/types/beta/realtime` | Only for a project that still speaks it: see below the table; take the raw address for one file | Working (2026-12-30) |
 | Realtime API guide | `https://developers.openai.com/api/docs/guides/realtime` | Conceptual guide, model cards, changelog, pricing | **Working** (re-verified 2026-07-27) |
-| Models overview | `https://platform.openai.com/docs/models` | Model IDs, context windows | 403 — use the `developers.openai.com` model pages instead |
+| Models overview | `https://developers.openai.com/api/docs/models` | Model IDs, context windows | Working (2026-12-30) |
 | Deprecations | `https://developers.openai.com/api/docs/deprecations` | Shutdown dates and replacements of models; the migration guides are linked below the tables | **Working** (fetched 2026-12-25) |
 | Python SDK README | `https://raw.githubusercontent.com/openai/openai-python/main/README.md` | SDK usage patterns, client setup | Working |
 
+**Two generations of the realtime interface stand in that repository, and they name the same things
+differently.** Find out which one the project speaks before you open a type file: the header
+`OpenAI-Beta: realtime=v1` or an import from `types.beta.realtime` means the older one, `session.type`
+and `session.audio` in what it sends mean the current one. The realtime guide lists the differences
+under "Beta to GA migration" (read 2026-12-30). A handler registered for an event name of the other
+generation never fires and reports nothing, and a stand-in accepts any shape, so a test looks at
+what is sent.
+
 ### Anthropic / Claude
 
-| Source | URL | Use for |
-|---|---|---|
-| Claude docs home | `https://platform.claude.com/docs/en/home` | Navigation starting point, all Claude docs |
-| Models overview | `https://docs.anthropic.com/en/docs/about-claude/models/overview` | Model IDs, context windows, capabilities |
-| Model deprecations | `https://platform.claude.com/docs/en/about-claude/model-deprecations` | Shutdown dates and replacements of models; the guides are linked in the text of each announcement |
-| Tool use guide | `https://docs.anthropic.com/en/docs/build-with-claude/tool-use` | Function/tool calling format |
-| Claude API reference | `https://docs.anthropic.com/en/api/messages` | Messages API schema |
+| Source | URL | Use for | Status |
+|---|---|---|---|
+| Claude docs home | `https://platform.claude.com/docs/en/home` | Navigation starting point, all Claude docs | Working (2026-12-30) |
+| Models overview | `https://platform.claude.com/docs/en/models/overview` | Model IDs, context windows, capabilities | Working (2026-12-30) |
+| Model deprecations | `https://platform.claude.com/docs/en/about-claude/model-deprecations` | Shutdown dates and replacements of models; the guides are linked in the text of each announcement | Working (2026-12-30) |
+| Tool use guide | `https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview` | Function/tool calling format | Working (2026-12-30) |
+| Claude API reference | `https://platform.claude.com/docs/en/api/messages` | Messages API schema | Working (2026-12-30) |
 
 ---
 
@@ -150,7 +159,9 @@ If the fetched content is a navigation page (table of contents, no direct conten
 follow one specific link from it that targets the actual answer.
 
 Limit: fetch at most **2 pages** per question (3 for a model migration: the deprecations page, the
-guide it links, the model's page). Do not crawl indefinitely.
+guide it links, the model's page). Do not crawl indefinitely. When a search offers only other
+people's pages, read the vendor's own list of its pages (`llms.txt` at the top of its documentation
+site, where it has one) and pick the page there; that list does not count towards the limit.
 
 > **A `WebSearch` result is a pointer to fetch, never a citable fact.** Its summarization step
 > fabricates *specific-sounding claims*, not just numbers. Asked for OpenAI Realtime voice
@@ -173,9 +184,11 @@ guide it links, the model's page). Do not crawl indefinitely.
 
 > **A long page can come back cut, and a summary of one drops or invents detail** (`WebFetch`,
 > 2026-12-21: one page stopped at 100,000 of its 303,000 characters). Before you quote a figure from it,
-> or say that something is not on it, save it (`curl -sSL -o <file> <url>`) and search the file, first
+> or say that something is not on it, read on with the tool's `offset` where the answer names a part
+> that was not read, or save it (`curl -sSL -o <file> <url>`) and search the file, first
 > for a phrase the fetch did return: tags can split a phrase, and a page that a script builds may hold
-> none of its text. A quote taken from that file counts as fetched text in Step 3.
+> none of its text. Try the address with `.md` at its end first: both providers above serve the plain
+> text there (2026-12-30: one page, 15 KB in place of 676 KB of HTML). A quote taken from that file counts as fetched text in Step 3.
 
 ### Step 3 — Extract and Answer
 
@@ -209,11 +222,17 @@ Typical concerns to cross-reference (adapt the locations to the project's actual
 | Realtime model ID | AI provider config module (e.g., `core/ai/config/`) | Match the model ID string against the current docs |
 | Session config params | Realtime session setup code (e.g., `core/streaming/session/`) | Turn detection fields, audio format fields |
 | Realtime event types | The provider event router/dispatcher | Event names match current schema |
-| Chat completions model | Chat/completions client code (e.g., `core/ai/chat/`) | Model ID, response format, tool use schema |
+| Chat completions call | Chat/completions client code (e.g., `core/ai/chat/`) | Response format, tool use schema; the model ID stands in the settings |
 | Audio format | Audio handling code (e.g., `core/realtime/audio/`) | Sample rate, encoding (pcm16 vs others) |
 
 After fetching docs, cross-reference any discovered differences against the codebase
 and flag them to the user as potential update candidates.
+
+**Model ids and the order of the providers stand in the settings alone,** never as a literal, a list
+or a test on the name in client code, or a retired model is a code change in several places. Beside
+each id stand the day its provider switches it off, the replacement it names and the day you read
+both; look at that date before each release. In one project the notice came six months ahead, and
+the first sign was a failed request on the day after.
 
 ---
 

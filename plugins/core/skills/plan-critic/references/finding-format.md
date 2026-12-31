@@ -10,7 +10,13 @@
 | Minor, report-only | A criterion still on trial, marked so in the references | Do not fix; list it with its anchor under "Report-only" (SKILL.md Step 4) |
 | Question | Missing clarity that may reveal a deeper problem | Surface to the user; cannot proceed until answered |
 
-In a later run only the classes named by the run cap (Step 4) are acted on; every other finding is dropped.
+A severity that the project has written down for a fault of its own decides, above or below this
+table, and its required action follows it. The finding names that rule. Where the rule lowers a Blocker or a
+Major, the finding is listed with both severities at the top of the presented document, never fixed or
+dropped in silence, in a later run too.
+
+In a later run only the classes named by the run cap (Step 4) are acted on; every other finding is dropped, but one
+that a project's rule lowered from Blocker or Major.
 
 A report-only criterion is on trial. The kit's maintainers end the trial after five real reviews in
 which it could fire, or on 2027-02-28, whichever comes first (starting values, not calibrated): a
@@ -71,6 +77,25 @@ Cite a review's findings in the documents it reviewed as "review F-n", never a b
 analyses and review skills all number from F-1, and a bare F-5 written into a spec's log collided
 with the spec's own F-5. Before the close, grep the spec folder for a bare F-n.
 
+## The saved review
+
+A file that holds findings only cannot tell a part of the review that found nothing from one that nobody went through.
+So it opens with this block:
+
+```
+Read: {document}, version {first 8 characters of `git hash-object <document>`, taken before the first fix or from Step 4's copy, or the commit that holds this text}, run {1 or 2, and for 2 who read: a fresh reader or yourself}, {date}
+Walked: {each DoR table, dimension and step that you went through with its page open}
+Left out: {each of the others, with why, or "none"}
+Claims of the document that fell or shrank: {each with what refuted it, or "none"}
+Against this verdict: {the best argument that it is wrong}
+Checked after the fixes: {the result of Step 4's diff, and what Steps 2.8 and 2.9 ask to be recorded, or "none"}
+```
+
+A part whose questions you did not put stands under `Left out`, also when it seemed to have nothing to find. The findings
+follow in the format above (one that was fixed in this run may be one line: what was wrong, and its new text), then the report-only ones,
+then the record line, for a document that is not approved too, with `NOT APPROVED` before its first word:
+`> NOT APPROVED. Plan self-review complete: run 1. ...`
+
 ## Output Format
 
 ### When APPROVED (no unresolved Blockers or Questions)
@@ -84,7 +109,8 @@ Present the document normally, and always end it with this record line, the reco
 
 M counts the findings fixed in the document and K those left open: marked `[UNRESOLVED]`, or a
 `spec-check` or `cite-check` Major shown at the gate unfixed (SKILL.md Steps 2.8 and 2.9); N is M plus K.
-A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three.
+A finding the run cap drops (SKILL.md Step 4) and a report-only finding are in none of the three. A Blocker or
+Major that a project's rule lowered is in none of the three and is listed, with both severities, at the top.
 
 A Major left `[UNRESOLVED]` with its justification, or a `spec-check` or `cite-check` Major shown at
 the gate unfixed, does not by itself make the document NOT APPROVED (SKILL.md Steps 2.8, 2.9 and 5).
@@ -101,7 +127,7 @@ These Majors alone do not make this document NOT APPROVED.
 
 ### When NOT APPROVED (unresolved Blockers or Questions)
 
-Prepend this block to the document before presenting to the user:
+Prepend this block to the document before presenting to the user, and end the document with the record line, opened by `NOT APPROVED`:
 
 ```
 ## Plan Review — Action Required

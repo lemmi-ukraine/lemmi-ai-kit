@@ -43,8 +43,8 @@ Do NOT activate for:
   a rate limit). These are not architectural decisions.
 
 **Configuration changes that ARE subject to spec classification** (do not exempt these):
-- Changing the *default mode* of an AI provider integration (e.g., switching VAD type,
-  changing audio model, toggling a behavior flag whose description says "architectural").
+- A switched default model or provider mode (e.g., switching VAD type, toggling a behavior flag
+  whose description says "architectural"): at least Medium, a one-line diff too.
 - Adding a new session parameter to a shared protocol that multiple features must implement.
 - Any configuration change that touches 2+ features or a shared cross-feature protocol
   (e.g., a realtime session config protocol).
@@ -55,7 +55,7 @@ Before starting implementation, analyze the task to classify its size.
 
 ### Detection Heuristics
 
-The four questions on the first page of `post-task-review` decide whether a task is Small. Read this table only after three times yes, or when five lines cannot hold the plan: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
+The four questions on the first page of `post-task-review` decide whether a task is Small. Read this table only after three times yes, when five lines cannot hold the plan, or for a switched default model or provider mode, which is at least Medium: 7 or more is Large, everything else Medium, a sum of 0 to 2 too.
 
 | Dimension | Small (0) | Medium (1) | Large (2) |
 |-----------|-----------|------------|-----------|
@@ -161,7 +161,7 @@ Create three documents (spec, tasks, test plan); a design document is added only
 5. Create `.specs/{task-name}/test-plan.md` — run the `lemmi-ai-kit-qa:test-planner` skill, which for a Medium task
    produces a single document carrying the case table inline. Use `.ai/templates/test-plan.md`. Its Affected Area (a Large plan's too) names who depends on the change, the existing tests that reach it, and what runs here and what in CI (which tests, `references/tests-by-area.md` in the `post-task-review` skill).
    Author it **in parallel with step 4**, then reconcile the two: every `TC-` gets an implementing
-   task, and every task's `Test requirements` field cites `TC-` ids instead of prose. Skip this step
+   task, and every task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Skip this step
    only when the change touches no executable code, and say so explicitly. No QA plugin: write no test plan, say in each task's `Test requirements`
    in words what its test must show, and put the `Not run` line into `overview.md`.
 6. Self-review using the Spec Quality Checklist at the bottom of this file.
@@ -235,7 +235,7 @@ Create four documents, with a user approval gate after each. Requirements and de
      own run cap
    - **Reconcile against `tasks.md` once both exist.** Bidirectional, and it is this stage's
      completion gate: every `TC-` has an implementing task or a named out-of-scope owner, and every
-     task's `Test requirements` field cites `TC-` ids instead of prose. Parallel authoring means
+     task's `Test requirements` field names `TC-` ids, each with the assertion that fails today. Parallel authoring means
      the two documents are written blind to each other — without this pass they never meet
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
@@ -246,7 +246,7 @@ changes). Say so explicitly rather than silently omitting it.
 
 ## Stage Approval Protocol
 
-**Ask in the person's words, not the process's.** Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
+**Ask in the person's words, not the process's,** in the line `Needed from you:` that opens the reply. Call a document by what it does for their goal ("the steps I will build", "how I check it before you run anything"), ask one yes or no for the whole step beside any open `Q-` question, say what a yes begins, and leave spec terms and ids to the report under it. At one gate every id was explained and two of the three questions were still not understood: the barrier was words like "design" and "tasks".
 
 Every STOP gate in the pipeline above expects one of four responses from the user:
 
@@ -492,8 +492,8 @@ Before presenting a spec for approval, verify:
   uncertainty" ("Target: <10s based on the provider's documented speed; verify in impl"), not a
   fabricated hard SLA. Reserve hard SLAs for measured or contractual behavior.
 - **Strategy-boundary safety nets**: when two implementations of one protocol have intentionally
-  different fault-tolerance, document the deviation in BOTH module docstrings AND the spec section
-  (cross-ref the spec ID) so reviewers don't "fix" the asymmetry as drift.
+  different fault-tolerance, name the difference in words in BOTH module docstrings AND in the spec
+  section, which alone holds the reference, so reviewers don't "fix" the asymmetry as drift.
 - **Multi-file mechanical edits**: prefer numbered-plan + parallel executor agents (exact insert
   texts, file allowlists, machine-checkable self-checks) + an orchestrator diff pass over one long
   sequential pass (identical text in many files: one script asserting one hit per file instead).

@@ -81,13 +81,10 @@ after about 10.2M tokens.
   `|` and `(` without quotes counted quoted text as commands.
 - **Read the digest's repetition list against the transcript before calling it friction:** ranged
   reads of a long file and mandated clock readings are compliance, not re-reads.
-- **A digest proves the user was told a thing, never that they weren't.** It prints a
-  `thinking` block, which can hold a short note the user saw, as its length alone, and a sub-agent's
-  block without even that: in one window 1,048 such notes (90 to 482 characters) appeared that way in 13 of 21
-  session digests, beside 1,450 printed messages, and the user probably saw such notes (not proven). Before a
-  finding says "never told" or "nothing said so", search the session's own record with a script that
-  prints a count, or the one note redacted, since nobody reads the raw file (`SKILL.md`,
-  Anti-Patterns).
+- **A digest proves the user was told a thing, never that they weren't:** the size cap and the cut of a
+  long message leave text out. Before a finding says "never told" or "nothing said so", search the
+  session's own record with a script that prints a count, or the one passage redacted, since nobody
+  reads the raw file (`SKILL.md`, Anti-Patterns).
 - **A manual measure whose result depends on the working directory names that directory,** and a
   builder in an export hands it to the landing session: a run from an export reads the export as the
   project.

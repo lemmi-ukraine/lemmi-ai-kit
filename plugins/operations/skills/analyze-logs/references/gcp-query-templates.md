@@ -26,18 +26,22 @@ resource.labels.project_id="{PROJECT_ID}"
 
 Put `resource.labels.project_id` in every filter, not only when comparing environments, and pass
 `--project {PROJECT_ID}` on every `gcloud logging read` and every `gcloud run services describe`.
-Run each query once per project, label each result with the environment it came from, and take the
+Run each query once per environment, label each result with the environment it came from, and take the
 project ids from the deploy manifests, not from memory.
 
-The project id, not `resource.labels.location`, is what tells environments apart.
+With one project per environment, the project id, not `resource.labels.location`, is what tells environments apart.
 **Measured: `location` does not distinguish environments** when deployments share a region — every
-entry across 11 log exports spanning two environments carried the same `location`. One project id
-per environment is the reliable discriminator:
+entry across 11 log exports spanning two environments carried the same `location`. The project id
+is the reliable discriminator there:
 
 ```
 resource.labels.configuration_name="{SERVICE_NAME}"
 resource.labels.project_id="{PROJECT_ID}"
 ```
+
+**Where two environments run in one project, the project id tells nothing.** There the full deployed name does
+(`orders`, `orders-staging`): match it with `=`, never with `=~"orders"`, which reads both, because a pattern is
+[not anchored by default](https://docs.cloud.google.com/logging/docs/view/logging-query-language) (read 2026-12-30).
 
 ## Rows That Can Hold a Secret
 
@@ -251,7 +255,10 @@ field vs. raw text field".
 2. **Use `jsonPayload.*` for structured fields** — for logs emitted as structured JSON
 3. **Use `textPayload` for unstructured output** — container startup logs, uncaught exceptions
 4. **Use `=~` for regex matching** — more flexible than exact match for error messages
-5. **Combine with `severity>=WARNING`** to reduce noise from INFO logs
+5. **Add `severity>=WARNING` only to find errors.** Whatever is to be measured, a rate, a duration or an absence, needs
+   every severity: the attempts that went well and the slow steps are INFO or DEBUG. Even a search for errors loses some:
+   an exception printed as plain text can have no severity, and `DEFAULT` (0) lies
+   [below WARNING (400)](https://docs.cloud.google.com/logging/docs/reference/v2/rest/v2/LogEntry) (read 2026-12-30)
 6. **Quote special characters** in values — IDs with hyphens work unquoted, but strings with spaces need quotes
 7. **Check both `jsonPayload.message` and `textPayload`** — different log sources use different fields
 

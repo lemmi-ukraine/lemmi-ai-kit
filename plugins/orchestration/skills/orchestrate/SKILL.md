@@ -83,10 +83,10 @@ Every delegation gets a written brief. A good brief has exactly:
    self-addressed.** An implementation brief's definition of done includes the AGENTS.md
    task-completion checklist (post-task-review at every completion event, at the weight its script prints: a finished task of any
    size, work done after the last review, a precondition stop, a gate report, a hand-off; and learnings extraction) — **and the brief
-   must state that it runs before the worker writes its return handoff, not after.** The handoff is
-   the only thing you will read; one written first carries whatever the review would have corrected,
-   and you inherit it as fact (measured 2026-08-15: a pre-review handoff shipped a false gate claim
-   and two stale counts). In ≥5 sessions of the 2026-08 window the
+   must state that it runs before the worker writes its return handoff, not after** (a worker with no
+   tool that writes a file: item 9). The handoff is the only thing you will read; one written first
+   carries whatever the review would have corrected, and you inherit it as fact (measured 2026-08-15: a
+   pre-review handoff shipped a false gate claim and two stale counts). In ≥5 sessions of the 2026-08 window the
    operator had to type "perform task completion review, fix all necessary" because workers treated
    the brief as the whole contract. Any question a worker escalates to the operator must be
    self-contained in plain language and must name its addressee — a worker's question once left the
@@ -170,18 +170,19 @@ Every delegation gets a written brief. A good brief has exactly:
    first command, its first save and its last write: keep the three bullets at the top of
    [the template](references/brief-template.md) in every brief.
 
-9. **The close block — paste it verbatim into every brief.** The single largest behavioural finding
-   in the measured corpus: an operator hand-pasted an adversarial self-challenge in **114 of 303
-   sessions**, and it found a real defect nearly every time. In one session it found four defects
-   *after* the completion review had already passed. That is a quality gate being run by hand
-   because the pipeline does not run it.
-
-   Item 5 already mandates the completion review; this is a **different** control. The review asks
-   *is my reasoning correct?*, which confirms. The challenge asks *what did I not look at?*, which
-   searches. Paste this into the brief rather than referencing it — a literal reachable only through
-   a template gets re-discovered rather than followed:
+9. **The close block — paste it word for word into every brief, its first line filled.** An operator
+   pasted a self-challenge by hand in **114 of 303 sessions**, and it found a real defect nearly every
+   time, once four of them *after* the completion review of item 5 had passed: the review asks *is my
+   reasoning correct?*, the challenge *what did I not look at?*. A pointer to it is not enough, because
+   a literal reachable only through a template gets re-discovered rather than followed:
 
    > **Close — run in this order, do not wait to be asked.**
+   > **Closing skill of the project:** `<its path, or none>`. With a path, run that skill in place of the
+   > five steps; it leaves out `<which of them, or nothing>`, and your closing message says so.
+   > **No tool that edits or writes a file, such as Edit, Write or `apply_patch`?** Do step 1, then return
+   > your result with your lesson drafts and stop: open neither the review skill nor the lessons skill. A
+   > worker that has such a tool runs all five, also when its task is only to read.
+   >
    > 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
    >    including "nothing".
    > 2. Then the completion review: run `lemmi-ai-kit-core:post-task-review` through the Skill tool,
@@ -192,8 +193,9 @@ Every delegation gets a written brief. A good brief has exactly:
    >    holds its lesson drafts and `Lessons: not run - drafted for <who started you>`. A session runs it.
    > 4. Save everything into the handoff (the report file or return note your brief names).
    > 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
-   >    language, no internal ids, with the review's step list and the lessons result in it, and say
-   >    in plain words that the session may be closed.
+   >    language, no internal ids, with the review's step list and the lessons result in it. Say in plain
+   >    words whether the session may be closed or waits for a job you name, and give, when work is left,
+   >    the line that starts the next session.
    >
    > Write the hand-off from your project's `.ai/templates/handoff.md`, keeping its line 1 and its
    > headings as they are (in the kit's template, `<!-- handoff-contract: v3 -->`, `## Continue`
@@ -276,7 +278,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   stale during a fan-out, and every other live session draws on the same window. Past the warn
   threshold: do not start the wave — checkpoint first (continuation notes; a workflow
   `resumeFromRunId` line only for a resume in this session, a standalone stage script for a hand-off to another session; see [runtime hazards](../agent-delegate/references/runtime-hazards.md)), then wait or hand off. **If the project's AGENTS.md or its override
-  documents say the usage window is not a gate**, report the reading and its age, if one exists,
+  documents (`references/project-overrides.md` of Core's `kit-setup` skill) say the usage window is not a gate**, report the reading and its age, if one exists,
   and never defer, shrink or skip verification on a wave because of it. The kit ships no usage
   guard, so never presume a reading exists; a project that opts out accepts the risk the gate
   protects against (waves killed at the limit, duplicate dispatch after a re-run). Such a project
@@ -429,8 +431,8 @@ as a file. These rules make that survivable — the full contract is in `agent-d
 - **The first step finds a duplicate.** The first write is the hand-off stub at the return path, made
   only if the path is absent: that is the done check (the return note exists; `git log -1` on its own
   paths). A live-peer check follows it ([12l](../parallel-session-safety/references/shared-index-protocol.md): the checkpoints and
-  transcripts that name the task, your dispatcher's excepted, then files changed in 30 minutes at its target paths). The delegate stops on either, and a live peer sets the stub `blocked`; the
-  [paste line](references/brief-template.md) carries state, repository folder and branch.
+  transcripts that name the task, your dispatcher's excepted, then files changed in 30 minutes at its target paths). The delegate stops on either; a live peer sets the stub `blocked`, and a blocked stub moves aside to
+  `--stopped.md`. The [paste line](references/brief-template.md) carries state, repository folder, branch and commit.
 
 ### 3. Review before merging — results are claims
 A worker's summary is a claim, not verification. For every returned result: check the actual output (the files; for a commit in a worktree, the bounded commands of §1b, with a fresh reviewer on the diff), run the brief's

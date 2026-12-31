@@ -5,13 +5,17 @@ It is OFF until a project turns it on, and when it is on it refuses three famili
 
   MOVE        `cd`, `pushd`, `Set-Location` or `Push-Location` to an absolute, home, variable or
               otherwise unreadable target, wherever it sits in the command (after `&&`, `;` or a
-              newline, in a loop, an `if` or a brace group), and `cd` with no target (home) or `-`.
+              newline, in a loop, an `if` or a brace group, in the string that `eval` or
+              `Invoke-Expression` runs), and `cd` with no target (home) or `-`. In PowerShell a
+              target that comes through a pipe counts: a quoted text is read like an argument, and
+              what a command puts out is unreadable.
   SHADOW      a function, `function` keyword or alias that redefines `cd`.
   ASSIGNMENT  a leading `NAME=value`, and its disguises `export`, `readonly`, `declare -x`,
               `typeset -x`, `env NAME=value` and, in PowerShell, `$env:NAME = value`.
 
 One option of its own, `deny_misread_shell`, adds the commands whose wrong answer looks right (see
-MISREAD SHELL below).
+MISREAD SHELL below), and three more read what each command of the call is (see THREE OPTIONS ON
+COMMANDS below).
 
 Why these. A prefix in front of the command defeats the permission rules that match on the bare
 command, so every allow-listed command prompts again. And the Bash and PowerShell tools keep ONE
@@ -37,8 +41,15 @@ the file without running anything. It is a JSON object, and every key is optiona
   deny_misread_shell           also refuse, in the Bash tool, a modifier letter after `$name:` and
                                `PIPESTATUS`, both in zsh only, and `$?` read straight after a
                                pipeline whose last command only passes text on. (default false)
+  deny_stored_login            also refuse a command that puts a stored sign-in out. (default false)
+  deny_inline_script           also refuse a script given to an interpreter as an argument or a
+                               heredoc once it holds a quote, a backslash or a pattern.
+                               (default false)
   allowed_forms                a list of {tool, folder, then}: the one call shape a strict project
                                lets through although it starts with `cd`. (default: none)
+  deny_piped_check             a list of the project's build, test and publish commands, each a text
+                               such as "uv run pytest": also refuse one of them piped into a filter.
+                               (default: none)
 
 Each option names the spelling it governs: PowerShell reads `cd` as an alias of `Set-Location`, so a
 project that wants no relative moves at all sets both `deny_relative_cd` and `deny_set_location`.
@@ -86,6 +97,30 @@ one that reads the pipeline's own list. Both can give 141 when the last command 
 `head` and `sed 1q` do: that means only that the pipe was closed, and `<command> > <file> 2>&1; rc=$?`
 gives the true result. The PowerShell tool is not judged by this option, and a call that one of the
 three families refuses gets that text.
+
+THREE OPTIONS ON COMMANDS. They read the command words of the call in both tools, at any depth: in a
+pipe, in parentheses, in a substitution inside double quotes. A text that only names such a command
+passes: an argument, a message, a comment, the body of a heredoc that no interpreter reads. Before the
+command word, assignments and the programs that only start another one (`sudo`, `env`, `timeout`,
+`nohup`, `nice`, `exec`, `xargs`) are skipped.
+
+  a stored login    git's own question to its helpers and a helper asked directly; the token of `gh`; the
+                    files `.git-credentials`, `git/credentials`, `gh/hosts.yml` and `.netrc`, given to
+                    a command that prints, searches or copies, or as its input; the keychain of macOS
+                    when the secret is asked for; the keyring of Linux; in PowerShell the credential
+                    module and the password vault of Windows. What uses a sign-in without showing it (a
+                    push, `gh api`), changes one, or only says whether there is one passes, and so do a
+                    search for the name of such a file, a count of its lines and a copy onto it. It is
+                    judged before the three families, because their texts say to inline a value.
+  an inline script  python, node, the sh family and PowerShell, also behind `uv run` and its like: the
+                    text after `-c`, `-e`, `-p` or `-Command`, and a heredoc or here-string that the
+                    interpreter reads as its script, also through a pipe. A pattern is one of `.*`,
+                    `.+`, `[^` and `(?`.
+  a piped check     a listed command whose output goes into `tail`, `head`, `grep`, `sed`, `Select-Object`
+                    or another command that passes text on or chooses lines. Options may stand between
+                    its words, and `Out-String` between it and the filter. Its help, its version, a list
+                    of its tests and a dry run pass, and so does a call that reads the result itself: one
+                    that names `pipefail`, or `$LASTEXITCODE` without `-First`.
 
 TURNING IT ON OR OFF. A hook wired into a settings file reached windows that were already open, on
 their next call, in one recorded case in another consumer: the delay was not timed, and for a plugin
@@ -155,12 +190,11 @@ ALLOWED ps-local-variable: `$x = 1; ls` and `$ErrorActionPreference = 'Stop'` ar
   turns on `deny_powershell_assignment`. With it on, only a leading `$name = value` is read: a
   multiple assignment (`$a, $b = 1, 2`), `Set-Variable` and `New-Variable` still pass.
 ALLOWED ps-bare-set-location: `Set-Location` with no target, or with only switches, stays where it is.
-ALLOWED eval-string: a mover inside the string given to `eval`, `Invoke-Expression` or `iex` is not
-  read. (`bash -c "cd /x"` runs a child process and is harmless; a string given to `eval` runs in
-  the persistent shell and is not looked into.)
+ALLOWED eval-string: the string given to `eval`, `Invoke-Expression` or `iex` runs in the persistent
+  shell, so a move or a shadow in it is refused, up to three strings deep. What the string takes from
+  a variable or from the output of a command is not known here: `eval "$(printf 'cd /x')"` and
+  `iex $move` pass. (`bash -c "cd /x"` runs a child process and is harmless.)
 ALLOWED sourced-script: `source x.sh` and `. x.sh` run a file this hook does not open.
-ALLOWED ps-pipeline-mover: `Get-Item .ai | Set-Location` moves to a target that arrives through the
-  pipeline. A mover with no explicit target is judged as having none, which PowerShell leaves in place.
 ALLOWED variable-held-command: a mover whose command word is a variable, as in `"$c" /x`, is not read.
 ALLOWED other-mover-spelling: `popd`, `Pop-Location`, a PowerShell alias made with `Set-Alias`, and
   every other spelling that reaches a mover are not read. Among them: in PowerShell, `cd` glued to
@@ -177,12 +211,12 @@ ALLOWED non-heredoc-shift: `echo $[1<<2]` is a shift inside the legacy arithmeti
   `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.) The
   check of `deny_misread_shell` knows a shift in `$(( ))` only, because `((` can also open a group in a
   group: after `(( f = 1 << 2 ))` it does not see the later lines, where a `cd` is still seen.
-ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text. An
-  assignment that is the real first word of the command but not the first word of the text passes:
-  one after a comment line (`# note`, then `FOO=1 cmd` on the next line), one after `time` or
-  `sudo`, one inside `env -S '...'`, and, in PowerShell, one inside parentheses (`($env:X = 1); ls`)
-  or made with `Set-Item Env:X 1`. (`command FOO=1 ls` is not an assignment: `command` looks
-  `FOO=1` up as a command name.)
+ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text, after any
+  comments and, in Bash, after a bare `true` or `:` that ends in `;`, `&&` or a newline. Another
+  assignment that is the real first word of the command passes: one after `: note;`, one after `time`
+  or `sudo`, one inside `env -S '...'`, and, in PowerShell, one inside parentheses
+  (`($env:X = 1); ls`) or made with `Set-Item Env:X 1`. (`command FOO=1 ls` is not an assignment:
+  `command` looks `FOO=1` up as a command name.)
 ALLOWED wrapped-disguise: the assignment rule reads the first word of the text as it is written, so
   any disguise reached through a path, `command`, `builtin` or a backslash passes:
   `/usr/bin/env X=1 cmd`, `command env X=1 cmd`, `command export A=1; make`,
@@ -233,6 +267,24 @@ ALLOWED misread-case: a command that holds the word `esac`, or zsh's `case $x {`
   one that does would take a parser.
 ALLOWED misread-named-pipefail: the word `pipefail` or `pipestatus` anywhere in the command, a quoted
   text included, lets its `$?` pass.
+ALLOWED login-in-program: a program that a session writes and then starts by its path reads whatever it
+  wants, and in one recorded case a stored login was taken exactly so. The option reads command words, so
+  it sees neither that nor a string given to `bash -c` or `eval`, nor a script in the command, nor what
+  `cmd /c` starts.
+ALLOWED login-other-reader: a program outside the list that opens such a file, as in
+  `yq . ~/.config/gh/hosts.yml`, and a method of .NET, as in `[IO.File]::ReadAllText(<file>)`.
+ALLOWED login-of-another-tool: the token that a cloud tool or a secret manager prints. Some projects
+  build on such a call, and the list holds the logins of git and of the system only.
+ALLOWED command-not-placed: a command with a `case`, or with quotes that do not pair, is not read by the
+  three options, for the reason given at misread-case.
+ALLOWED inline-not-listed: `perl -e`, `ruby -e`, `awk` and `sed` are everyday one-liners, and an
+  interpreter that another program starts (`docker exec app python -c ...`, `ssh`) is not looked for.
+ALLOWED inline-from-a-command: `echo "print('x')" | python -` hands over what a command prints.
+ALLOWED inline-other-form: `powershell "<script>"` without `-Command`, which Windows PowerShell runs all the
+  same, `powershell -Command { <script> }`, and a heredoc for `uv run -`.
+ALLOWED piped-to-a-program: `pytest | python count.py` ends in a program with an answer of its own.
+ALLOWED piped-through-another: `pytest | ts | tail`. Only the command right before the filter is looked at.
+ALLOWED piped-group: `(ls; pytest) | tail`, and the same for braces, a loop or an `if` before the pipe.
 
 REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
   a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`,
@@ -249,6 +301,11 @@ REFUSED status-after-or: `a && b | tail || echo $?` is a correct way to read the
   tells of `a` only.
 REFUSED misread-rare-form: `"$(echo ${x%)} '$ref:tests')"`, where the lone `)` is taken for the end of
   the substitution, and `else(echo $?)` with no space, where the word `else` is not seen.
+REFUSED inline-unbroken: `python -c 'print("ok")'` comes through whole in a POSIX shell. Which quote
+  survives depends on the shell, the system and the quotes around it, so none is told apart. So is
+  `powershell -Command .\\build.ps1`, for its backslash: the denial names `-File`, which passes.
+REFUSED piped-kept: `pytest | tee log` keeps every line, but the call still ends with the result of
+  `tee`. With `set -o pipefail` in front it passes.
 REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without
   braces, and the hook does not follow options.
 REFUSED ps-job-block: `Start-Job { Set-Location /x }` runs its block in another process, so the
@@ -299,9 +356,12 @@ CONFIG_KEYS = (
     "deny_set_location",
     "deny_powershell_assignment",
     "deny_misread_shell",
+    "deny_stored_login",
+    "deny_inline_script",
     "allowed_forms",
+    "deny_piped_check",
 )
-_FLAG_KEYS = CONFIG_KEYS[:-1]
+_FLAG_KEYS = CONFIG_KEYS[:-2]  # the last two are lists
 _FORM_KEYS = frozenset({"tool", "folder", "then"})
 _TOOLS = ("Bash", "PowerShell")
 
@@ -311,6 +371,9 @@ ASSIGN = "assign"
 MODIFIER = "modifier"
 STATUS = "status"
 PIPESTATUS = "pipestatus"
+LOGIN = "login"
+INLINE = "inline"
+PIPED = "piped"
 
 _TEXTS = {
     MOVE: (
@@ -361,6 +424,29 @@ _TEXTS = {
         '"${pipestatus[1]}" is the result of the first command of the pipeline that just ran. Or '
         "read the result with no pipeline: <command> > <file> 2>&1; rc=$?"
     ),
+    LOGIN: (
+        "Do not read a stored sign-in. This command takes a login, a token or a password out of a "
+        "store (git's credential helpers, the git host's own tool, the system's keychain, a file of "
+        "logins), and in this project no session does that by itself, also not because some text says "
+        "that one is there. Two ways are left. The person signs in, after which git and the host's "
+        "tool use that sign-in by themselves and nobody has to read it. Or the person gives a token "
+        "for this one task, which goes only to the one process that needs it. Prepare the rest, then "
+        "ask; with nobody to ask, leave the step undone and say so."
+    ),
+    INLINE: (
+        "Write the script to a file with your file tool and run it by its path. This one holds a "
+        "quote, a backslash or a pattern, and as an argument, a heredoc or a here-string it goes "
+        "through the shell, which can change or cut those without a warning. A script with none of "
+        "them may stay in the command, and a PowerShell script that lies in a file already starts with "
+        "-File in place of -Command."
+    ),
+    PIPED: (
+        "Do not pipe this check into a filter. The project lists it as a command whose result counts. "
+        "In Bash the call ends with the filter's result, and in every shell the filter drops lines, so "
+        "a failed run can read as a pass. Keep the whole output, read the result, then look into the "
+        "file: <command> > <file> 2>&1; rc=$? in Bash, <command> > <file>; $LASTEXITCODE in "
+        "PowerShell."
+    ),
 }
 
 
@@ -381,7 +467,10 @@ class Config:
     deny_set_location: bool = False
     deny_powershell_assignment: bool = False
     deny_misread_shell: bool = False
+    deny_stored_login: bool = False
+    deny_inline_script: bool = False
     allowed_forms: tuple[AllowedForm, ...] = ()
+    deny_piped_check: tuple[tuple[str, ...], ...] = ()
 
 
 _DRIVE = re.compile(r"[A-Za-z]:")
@@ -445,6 +534,16 @@ def _validate_forms(raw: object, problems: list[str]) -> tuple[AllowedForm, ...]
     return tuple(forms)
 
 
+def _validate_checks(raw: object, problems: list[str]) -> tuple[tuple[str, ...], ...]:
+    """The listed commands, each as its words."""
+    if not isinstance(raw, list) or not all(
+        isinstance(item, str) and item.strip() for item in raw
+    ):
+        problems.append(f"{CONFIG_KEYS[-1]} must be a list of commands")
+        return ()
+    return tuple(tuple(item.split()) for item in raw)
+
+
 def _validate(data: object) -> tuple[Config | None, list[str]]:
     if not isinstance(data, dict):
         return None, ["the top level must be a JSON object"]
@@ -460,9 +559,10 @@ def _validate(data: object) -> tuple[Config | None, list[str]]:
             problems.append(f"{key} must be true or false")
         flags[key] = value is True
     forms = _validate_forms(fields.get("allowed_forms", []), problems)
+    checks = _validate_checks(fields.get(CONFIG_KEYS[-1], []), problems)
     if problems:
         return None, problems
-    return Config(allowed_forms=forms, **flags), []
+    return Config(allowed_forms=forms, deny_piped_check=checks, **flags), []
 
 
 def load_config(project_dir: str) -> tuple[Config | None, list[str]]:
@@ -542,6 +642,7 @@ _PIECES = frozenset({"sq", "dq", "bt", "word", "rest", "ansic"})
 _BASH_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
 _BASH_DQ_ESCAPE = re.compile(r'\\([\\"$`\n])')
 _POWERSHELL_ESCAPE = re.compile(r"`(.)", re.DOTALL)
+_IN_A_STRING = re.compile(r"(?<!`)\$\(((?:[^()]|\([^()]*\))+)\)")
 
 # Words that only introduce the command that follows them.
 _BASH_PREFIXES = frozenset(
@@ -591,11 +692,18 @@ def _group_position(words: list[str]) -> bool:
 @dataclass
 class _Statement:
     """One simple command: its words, whether it runs in the persistent shell, and the token that
-    ended it (`&&`, `;`, a newline, `()` for the head of a function definition, and so on)."""
+    ended it (`&&`, `;`, a newline, `()` for the head of a function definition, and so on).
+    `fed`: a pipe leads into it. `quoted`: it is nothing but one quoted text. `strings`: the places of
+    the words that hold a quoted text, each with the word as code: NUL for each quoted character.
+    `texts`: the here-strings of PowerShell in it."""
 
     words: list[str]
     persistent: bool
     end: str
+    fed: bool
+    quoted: bool
+    strings: dict[int, str]
+    texts: list[str]
 
 
 class _Scanner:
@@ -606,36 +714,64 @@ class _Scanner:
         self.found: list[_Statement] = []
         self.words: list[str] = []
         self.pieces: list[str] = []
+        self.code: list[str] = []  # in PowerShell the pieces, quoted characters as NUL
         self.depth = 0  # parentheses open: above 0 is a subshell or a substitution
         self.started_at_depth = 0
         self.arith_depth = (
             0  # inside `$(( ))` or `(( ))`: the depth it opened at, else 0
         )
-        self.piped = False  # the next statement is a segment of a Bash pipeline
-        self.in_subshell = False
+        self.piped = False  # a pipe leads into the next statement
+        self.fed = False  # and into this one
+        self.quoted = False  # the text read last is one quoted text, and the only word
+        self.strings: dict[int, str] = {}
+        self.texts: list[str] = []
+        self.substitutions: list[str] = []  # what a string of PowerShell runs in `$( )`
+
+    def add_piece(self, kind: str | None, value: str) -> None:
+        string = kind in ("sq", "dq")
+        self.quoted = string and not self.pieces and not self.words
+        if string:
+            self.strings[len(self.words)] = ""
+        self.pieces.append(value)
+        if self.powershell:
+            self.code.append("\0" * len(value) if string else value)
 
     def end_word(self) -> None:
         if not self.pieces:
             return
         word, self.pieces = "".join(self.pieces), []
+        if self.powershell:
+            if len(self.words) in self.strings:
+                self.strings[len(self.words)] = "".join(self.code)
+            self.code = []
         # In command position a Bash brace is a group delimiter that stays in this shell.
         if word in ("{", "}") and not self.powershell and _group_position(self.words):
             self.end_statement(word)
             return
         if not self.words:
             self.started_at_depth = self.depth
-            self.in_subshell = self.piped
-            self.piped = False
+            self.fed, self.piped = self.piped, False
         self.words.append(word)
 
     def end_statement(self, end: str, subshell: bool = False) -> None:
         self.end_word()
         if self.words:
+            # every segment of a Bash pipeline runs in a subshell; PowerShell's share one runspace
             persistent = self.started_at_depth == 0 and not (
-                self.in_subshell or subshell
+                subshell or (self.fed and not self.powershell)
             )
-            self.found.append(_Statement(self.words, persistent, end))
-            self.words = []
+            self.found.append(
+                _Statement(
+                    self.words,
+                    persistent,
+                    end,
+                    self.fed,
+                    self.quoted,
+                    self.strings,
+                    self.texts,
+                )
+            )
+            self.words, self.strings, self.texts = [], {}, []
 
     def open_paren(self, token: str) -> None:
         self.end_statement("(")
@@ -653,7 +789,7 @@ class _Scanner:
         # `cmd &` and every segment of `a | b` run in a subshell in Bash; PowerShell pipelines
         # and background jobs are not modelled.
         self.end_statement(token, subshell=not self.powershell and token in ("&", "|"))
-        if not self.powershell and token == "|":
+        if token == "|":
             self.piped = True
 
 
@@ -671,6 +807,10 @@ def _skip_heredoc_bodies(text: str, pos: int, pending: list[tuple[str, bool]]) -
 
 
 def _statements(text: str, powershell: bool) -> list[_Statement]:
+    return _scan(text, powershell).found
+
+
+def _scan(text: str, powershell: bool) -> _Scanner:
     token = _POWERSHELL_TOKEN if powershell else _BASH_TOKEN
     scan = _Scanner(powershell)
     pending: list[tuple[str, bool]] = []
@@ -684,17 +824,22 @@ def _statements(text: str, powershell: bool) -> list[_Statement]:
             continue
         kind, piece, pos = match.lastgroup, match.group(), match.end()
         if kind in _PIECES:
-            scan.pieces.append(_unquote(kind, piece, powershell))
+            scan.add_piece(kind, _unquote(kind, piece, powershell))
+            if powershell and kind == "dq":
+                scan.substitutions += _IN_A_STRING.findall(piece)
             continue
         scan.end_word()
         if kind == "herestart":
             # the text up to the closing marker is data; an unterminated one runs to the end
             closing = "\n" + piece[1] + "@"
             found = text.find(closing, pos)
+            body = text[pos : size if found == -1 else found]
+            scan.texts.append(body)
+            if piece[1] == '"':
+                scan.substitutions += _IN_A_STRING.findall(body)
             pos = size if found == -1 else found + len(closing)
-            scan.pieces.append(
-                "@"
-            )  # a here-string given to a mover is an unreadable target
+            # a here-string given to a mover is an unreadable target
+            scan.add_piece(kind, _UNREADABLE)
         elif kind == "blockcomment":
             found = text.find("#>", pos)
             pos = size if found == -1 else found + 2
@@ -722,7 +867,7 @@ def _statements(text: str, powershell: bool) -> list[_Statement]:
             if piece == "\n" and pending:
                 pos, pending = _skip_heredoc_bodies(text, pos, pending), []
     scan.end_statement("")
-    return scan.found
+    return scan
 
 
 # ------------------------------------------------------------------------------------- the rules
@@ -739,6 +884,7 @@ _NOT_RELATIVE = re.compile(r"[A-Za-z]:|[~/\\$`]")
 # PowerShell only: a target that is no plain path. A name and a colon is a provider path (`HKLM:`,
 # `Env:`); a leading `@` is an array expression or a splat; a leading `(` is an expression.
 _POWERSHELL_UNREADABLE = re.compile(r"[@(]|[^:]*:")
+_UNREADABLE = "@"  # stands for a target that this hook cannot know
 # `(cd x)`, `$(cd x)` and `@(cd x)`: the opening that is not part of the command word itself.
 _POWERSHELL_OPEN = re.compile(r"(?:[$@]?\()+")
 
@@ -806,12 +952,15 @@ def _target_of(args: list[str], powershell: bool) -> str | None:
     return None
 
 
-def _move_rule(words: list[str], config: Config, powershell: bool) -> str | None:
-    """The name of the rule that refuses this simple command, or None."""
+def _move_rule(
+    words: list[str], config: Config, powershell: bool, piped: str | None = None
+) -> str | None:
+    """The name of the rule that refuses this simple command, or None. `piped`: what a PowerShell pipe
+    leads into it, which is the target when none is written."""
     command = words[0].lower() if powershell else words[0]
     if command not in (_POWERSHELL_MOVERS if powershell else _BASH_MOVERS):
         return None
-    target = _target_of(words[1:], powershell)
+    target = _target_of(words[1:], powershell) or piped
     if target is None:
         return (
             None if powershell else "bare-cd"
@@ -836,8 +985,71 @@ def _is_shadow(words: list[str], end: str, powershell: bool) -> bool:
     return first == "alias" and any(word.startswith("cd=") for word in words[1:])
 
 
-# Leading assignments are read from the start of the text, so the shapes that look like one inside
-# a subshell or a group (`( X=1 ls )`, `{ X=1 ls; }`) are not leading ones.
+_EVALS = frozenset({"invoke-expression", "iex"})
+_STRINGS_DEEP = 3  # each string is read once more, so the depth bounds the cost
+
+
+def _string_it_runs(
+    words: list[str], powershell: bool, piped: str | None
+) -> str | None:
+    """The text that `eval` or `Invoke-Expression` runs in this shell; None for another command. A run of
+    evals is walked by index: a string for each would cost the square of its length."""
+    index = 1
+    if powershell:
+        if words[0].lower() not in _EVALS:
+            return None
+        if words[1:2] and words[1].lower() == "-command":
+            index = 2
+        return " ".join(words[index:]) or piped
+    if words[0] != "eval":
+        return None
+    while index < len(words) and words[index] == "eval":
+        index += 1
+    return " ".join(words[index:])
+
+
+def _move_or_shadow(
+    statements: list[_Statement],
+    config: Config,
+    powershell: bool,
+    exempt_first: bool = False,
+    depth: int = 0,
+) -> tuple[str, str] | None:
+    """The first statement of the persistent shell that moves it or shadows `cd`: (family, rule)."""
+    for index, statement in enumerate(statements):
+        if not statement.persistent:
+            continue
+        words = _skip_prefixes(statement.words, powershell)
+        if not words:
+            continue
+        if _is_shadow(words, statement.end, powershell):
+            return SHADOW, "shadow"
+        if index == 0 and exempt_first:
+            continue
+        piped = None
+        if statement.fed:
+            before = statements[index - 1]
+            readable = before.quoted and before.end == "|"
+            piped = before.words[0] if readable else _UNREADABLE
+        rule = _move_rule(words, config, powershell, piped)
+        if rule:
+            return MOVE, rule
+        string = _string_it_runs(words, powershell, piped)
+        if string and depth < _STRINGS_DEEP:
+            inside = _statements(string, powershell)
+            found = _move_or_shadow(inside, config, powershell, depth=depth + 1)
+            if found:
+                return found
+    return None
+
+
+# Leading assignments are read from the start of the command, so the shapes that look like one inside
+# a subshell or a group (`( X=1 ls )`, `{ X=1 ls; }`) are not leading ones. A comment and a statement
+# that does nothing may stand before it.
+_NOTHING_BEFORE = re.compile(
+    r"\s*(?:\#[^\n]*|(?:true|:)(?:[ \t]*(?:;|&&|\r?\n)|[ \t]+(?=\#)))"
+)
+_NOTHING_BEFORE_POWERSHELL = re.compile(r"\s*(?:\#[^\n]*|<\#.*?\#>)", re.DOTALL)
 _ASSIGNMENT_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\+?=")
 _NON_SPACE = re.compile(r"\S+")
 _POWERSHELL_ENV = re.compile(
@@ -863,6 +1075,11 @@ _DISGUISES = frozenset({"export", "readonly", "declare", "typeset", "env"})
 
 def _leading_assignment(text: str, powershell: bool, config: Config) -> str | None:
     """The name of the rule when the command STARTS with an assignment or a disguise of one."""
+    nothing = _NOTHING_BEFORE_POWERSHELL if powershell else _NOTHING_BEFORE
+    start = 0
+    while skipped := nothing.match(text, start):
+        start = skipped.end()
+    text = text[start:]
     first = _NON_SPACE.search(text)
     if first is None:
         return None
@@ -979,6 +1196,7 @@ _QUOTED_TOKEN = re.compile(
 )
 _BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
 _BACKTICKS_ESCAPE = re.compile(r"\\([\\`$\"])")
+_LOST = "lost"  # the answer of a reader that lost its place in the text
 _CASE = re.compile(r"\besac\b|\bcase\s+\S+\s+\{")  # the second is a spelling of zsh
 _PIPELINE_RESULT_IS_READ = re.compile(r"pipe_?fail|pipestatus", re.IGNORECASE)
 
@@ -1002,36 +1220,88 @@ def _hides_a_failure(words: list[str], before: bool) -> bool:
 
 
 @dataclass
+class _Command:
+    """One command of a call, at any depth, for the options that ask what a command is: its words with
+    their quoting removed and without redirects, the files it is fed from, and the heredocs and
+    here-strings given to it; then the words and the texts of the command that a pipe leads from."""
+
+    words: list[str]
+    files: list[str]
+    texts: list[str]
+    words_before: list[str]
+    texts_before: list[str]
+
+
+# The marks of a redirect among the words: no argument of a command can hold a NUL byte.
+_INTO, _FROM, _GIVEN = "\0>", "\0<", "\0<<<"
+
+
+def _command(marked: list[str], texts: list[str], before: _Command | None) -> _Command:
+    words: list[str] = []
+    files: list[str] = []
+    into: dict[str, list[str]] = {_INTO: [], _FROM: files, _GIVEN: texts}
+    target = words
+    for word in marked:
+        if word in into:
+            target = into[word]
+        else:
+            target.append(word)
+            target = words
+    if before is None:
+        return _Command(words, files, texts, [], [])
+    return _Command(words, files, texts, before.words, before.texts)
+
+
+@dataclass
 class _Level:
     """One nesting level of a Bash command: a double-quoted string, or the statements at the top or
     between parentheses. `hides`: the pipeline being read holds a command that can fail unseen.
-    `passed`: `$?` is, here, the result of such a pipeline, ended by a pass-through command."""
+    `passed`: `$?` is, here, the result of such a pipeline, ended by a pass-through command.
+    `pieces` and `words` hold a string as its opening quote only; `values` holds what each word says,
+    and the marks of redirects. `commands`: the list that every level of one call adds to, None when
+    nobody asks for them."""
 
+    commands: list[_Command] | None
     quoted: bool = False
     arithmetic: bool = False
     passed: bool = False
     hides: bool = False
     pieces: list[str] = field(default_factory=list)
     words: list[str] = field(default_factory=list)
+    said: list[str] = field(default_factory=list)
+    values: list[str] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
+    before: _Command | None = None
+
+    def add(self, piece: str, said: str) -> None:
+        self.pieces.append(piece)
+        self.said.append(said)
 
     def end_word(self) -> None:
         if not self.pieces:
             return
         word, self.pieces = "".join(self.pieces), []
+        value, self.said = "".join(self.said), []
         if word in _STATUS_ANEW:
             self.passed = False
         if word == "{" and _group_position(self.words):
             # a group begins, and with it a pipeline of its own
-            self.words, self.hides = [], False
+            self.words, self.values, self.hides = [], [], False
             return
         self.words.append(word)
+        self.values.append(value)
 
     def end_statement(self, end: str) -> None:
         self.end_word()
         if not self.words:  # `|&`, or a line break after `|` or `&&`
             return
         words = _skip_prefixes(self.words, powershell=False)
-        self.words = []
+        if self.commands is not None:
+            marked = self.values[len(self.words) - len(words) :]
+            command = _command(marked, self.texts, self.before)
+            self.commands.append(command)
+            self.before = command if end == "|" else None
+        self.words, self.values, self.texts = [], [], []
         self.passed = self.hides and end not in ("|", "&") and _passes_through(words)
         self.hides = end == "|" and _hides_a_failure(words, self.hides)
 
@@ -1041,15 +1311,19 @@ class _MisreadScanner:
     heredoc reader of the scanner above, and unlike it follows a double-quoted string into the
     `$( )` inside: `"$(cat <<'EOF' ... EOF )"` is how a commit message is written, and its text must
     not be read as code. Quotes that do not pair mean that it lost its place, and a `case` would make it
-    lose its place, for the `)` after a pattern closes nothing: then nothing is refused."""
+    lose its place, for the `)` after a pattern closes nothing: then nothing is refused. With `collect`
+    it fills `commands` with every command of the call, and empties it when it has lost its place."""
 
-    def __init__(self, text: str, zsh: bool) -> None:
+    def __init__(self, text: str, zsh: bool, collect: bool = False) -> None:
         self.text = text
         self.zsh_modifiers = zsh
         self.zsh_pipestatus = zsh and "pipestatus" not in text
         self.status = _PIPELINE_RESULT_IS_READ.search(text) is None
-        self.levels = [_Level()]
+        self.commands: list[_Command] = []
+        self.collects = self.commands if collect else None
+        self.levels = [_Level(self.collects)]
         self.found: str | None = None
+        self.opened: list[list[str]] = []  # the texts that a heredoc's body belongs to
 
     def _statements_level(self) -> _Level:
         """The innermost level that holds statements: a string always stands directly on one."""
@@ -1067,13 +1341,15 @@ class _MisreadScanner:
 
     def _open(self, token: str, end: int) -> None:
         outer = self._statements_level()
-        outer.pieces.append(token)
+        outer.add(token, token)
         depth = token.count("(")
         # `((` can also open a group in a group, where a heredoc is no shift: only `$((` counts
         dollar = end > depth and self.text[end - depth - 1] == "$"
         arithmetic = outer.arithmetic or (depth >= 2 and dollar)
         for _ in range(depth):
-            self.levels.append(_Level(arithmetic=arithmetic, passed=outer.passed))
+            self.levels.append(
+                _Level(self.collects, arithmetic=arithmetic, passed=outer.passed)
+            )
 
     def _close(self) -> None:
         self.levels[-1].end_statement(")")
@@ -1087,13 +1363,14 @@ class _MisreadScanner:
         if match is None:
             return None
         inside = _BACKTICKS_ESCAPE.sub(r"\1", match.group(1))
-        inner = _MisreadScanner(inside, self.zsh_modifiers)
+        inner = _MisreadScanner(inside, self.zsh_modifiers, self.collects is not None)
         inner.zsh_pipestatus, inner.status = self.zsh_pipestatus, self.status
         level = self._statements_level()
         inner.levels[0].passed = level.passed
         found = inner.run()
         self.found = self.found or found
-        level.pieces.append("`")
+        self.commands += inner.commands
+        level.add("`", match.group())
         level.passed = False
         return match.end()
 
@@ -1107,6 +1384,9 @@ class _MisreadScanner:
             self._open(match.group(), match.end())
         else:
             self._read(match.lastgroup)
+            if self.collects is not None:
+                said = _BASH_DQ_ESCAPE.sub(r"\1", match.group())
+                self._statements_level().said.append(said)
         return match.end()
 
     def _in_statements(self, pos: int, pending: list[tuple[str, bool]]) -> int | None:
@@ -1121,7 +1401,8 @@ class _MisreadScanner:
             if kind == "word":
                 for read in _READ.finditer(piece):
                     self._read(read.lastgroup)
-            level.pieces.append(_unquote(str(kind), piece, powershell=False))
+            value = _unquote(str(kind), piece, powershell=False)
+            level.add(value, value)
         elif kind == "open":
             self._open(piece, match.end())
         elif kind == "close":
@@ -1138,7 +1419,11 @@ class _MisreadScanner:
             level.end_word()
             if kind == "fndef":  # what follows is the function's body
                 level.end_statement(piece)
+            elif kind == "redirect" and piece[-1] in "<>":
+                into = _INTO if piece[-1] == ">" else _FROM
+                level.values.append(_GIVEN if piece.endswith("<<<") else into)
             elif kind == "heredoc":
+                self.opened.append(level.texts)
                 tag = match.group("tag")
                 pending.append(
                     (
@@ -1149,14 +1434,26 @@ class _MisreadScanner:
             elif kind == "sep":
                 level.end_statement(piece)
                 if piece == "\n" and pending:
-                    end = _skip_heredoc_bodies(self.text, match.end(), pending)
+                    end = match.end()
+                    for tag, texts in zip(pending, self.opened, strict=True):
+                        start = end
+                        end = _skip_heredoc_bodies(self.text, start, [tag])
+                        texts.append(self.text[start:end])
                     pending.clear()
+                    self.opened.clear()
                     return end
         return match.end()
 
     def run(self) -> str | None:
-        if _CASE.search(self.text):
+        found = self._read_through()
+        if found is _LOST:
+            self.commands.clear()
             return None
+        return found
+
+    def _read_through(self) -> str | None:
+        if _CASE.search(self.text):
+            return _LOST
         pos: int | None = 0
         pending: list[tuple[str, bool]] = []
         while pos is not None and pos < len(self.text):
@@ -1165,14 +1462,425 @@ class _MisreadScanner:
             elif self.levels[-1].quoted:
                 pos = self._in_string(pos)
             elif self.text[pos] == '"':
-                self.levels[-1].pieces.append('"')
-                self.levels.append(_Level(quoted=True))
+                self.levels[-1].add('"', "")
+                self.levels.append(_Level(self.collects, quoted=True))
                 pos += 1
             else:
                 pos = self._in_statements(pos, pending)
         if pos is None or any(level.quoted for level in self.levels):
-            return None
+            return _LOST
+        for level in reversed(self.levels):
+            level.end_statement("")
         return self.found
+
+
+# -------------------------------------------- the options that ask what each command of a call is
+
+# Where a command begins inside a PowerShell statement: after `=`, and after an opening parenthesis.
+_POWERSHELL_ASSIGNED = re.compile(r"\$[\w:{}.]+\+?=(?!=)")
+_ONE_TEXT = (["Out-String"], ["out-string"])  # it only joins what the pipe brings
+
+
+def _until_closed(word: str, code: str) -> str:
+    """`word` up to the parenthesis that closes what it stands in: a member or an index follows, as in
+    `(Get-Item x).Name`. `code`: the word with its quoted characters masked."""
+    closed = code.find(")")
+    return word if closed < 0 else word[:closed]
+
+
+def _powershell_commands(text: str) -> list[_Command]:
+    """Every command of a PowerShell call, as `_MisreadScanner.commands` holds those of Bash."""
+    scan = _scan(text, powershell=True)
+    commands: list[_Command] = []
+    before: _Command | None = None
+    for statement in scan.found:
+        if not statement.fed:
+            before = None
+        parts: list[list[str]] = [[]]
+        for index, word in enumerate(statement.words):
+            code = statement.strings.get(index, word)
+            if assigned := _POWERSHELL_ASSIGNED.match(code):
+                word, code = word[assigned.end() :], code[assigned.end() :]
+                parts.append([])
+            elif code in ("=", "+="):
+                word = code = ""
+                parts.append([])
+            opened = code.rfind("(") + 1
+            if opened:
+                before_it = _until_closed(word[:opened], code[:opened])
+                parts[-1].append(before_it.strip("$@("))
+                parts.append([])
+            parts[-1].append(_until_closed(word[opened:], code[opened:]))
+        for part in parts:
+            words = _skip_prefixes([word for word in part if word], powershell=True)
+            marked = [_INTO if re.fullmatch(r"[\d*]?>>?", w) else w for w in words]
+            if marked:
+                commands.append(_command(marked, statement.texts, before))
+        if not commands or statement.end != "|":
+            before = None
+        elif before is None or commands[-1].words[:1] not in _ONE_TEXT:
+            before = commands[-1]
+    for inside in scan.substitutions:  # each is shorter than its string
+        commands += _powershell_commands(inside)
+    return commands
+
+
+# Programs that only start the one after them, each with its options whose value is a word of its own.
+# All options are skipped, and so is a number or a duration.
+_CARRIERS: dict[str, frozenset[str]] = {
+    "sudo": frozenset({"-u", "--user", "-g", "--group", "-p", "-D"}),
+    "env": _ENV_OPTIONS_WITH_ARGUMENT,
+    "timeout": frozenset({"-s", "--signal"}),
+    "xargs": frozenset({"-I", "-d", "-a", "-E"}),
+    "exec": frozenset({"-a"}),
+    "nohup": frozenset(),
+    "nice": frozenset(),
+}
+_DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+
+
+def _program(word: str) -> str:
+    """The name of a program without its path, its case and `.exe`."""
+    name = word.replace("\\", "/").rpartition("/")[2]
+    return name.lower().removesuffix(".exe")
+
+
+def _own_words(words: list[str]) -> list[str]:
+    """The words of the program that does the work, after assignments and carriers."""
+    index = 0
+    while index < len(words):
+        if (valued := _CARRIERS.get(_program(words[index]))) is not None:
+            index += 1
+            while index < len(words) and (
+                words[index].startswith("-") or _DURATION.fullmatch(words[index])
+            ):
+                index += 2 if words[index] in valued else 1
+        elif _ASSIGNMENT_WORD.match(words[index]):
+            index += 1
+        else:
+            break
+    return words[index:]
+
+
+# deny_stored_login. The files hold logins as text: git's, the one of gh, and netrc.
+_LOGIN_FILE = re.compile(
+    r"(?:^|[/\\])(?:\.git-credentials|\.?config[/\\]git[/\\]credentials"
+    r"|(?:gh|github cli)[/\\]hosts\.yml|[._]netrc)$",
+    re.IGNORECASE,
+)
+_PRINTS_A_FILE = frozenset(
+    [
+        "cat",
+        "bat",
+        "less",
+        "more",
+        "head",
+        "tail",
+        "tac",
+        "nl",
+        "strings",
+        "base64",
+        "xxd",
+        "od",
+        "cut",
+        "sort",
+        "get-content",
+        "gc",
+        "type",
+    ]
+)
+_COPIES_A_FILE = frozenset({"cp", "scp", "copy-item"})
+# What searches a file, each with two sets of letters: the options that take a value, and those with which
+# it shows nothing of the file (a count, a yes or no, a change in place). PowerShell's has whole words.
+_SEARCHES_A_FILE = {
+    **dict.fromkeys(("grep", "egrep", "fgrep"), ("ABCDdefm", "Lclq")),
+    "rg": ("ABCEMTdefgjmrt", "clq"),
+    "sed": ("efl", "i"),
+    "awk": ("Fefv", ""),
+    **dict.fromkeys(("select-string", "sls", "findstr"), ("", "")),
+}
+_SEARCH_WORDS_WITH_VALUE = frozenset(
+    [
+        "--include",
+        "--exclude",
+        "--exclude-dir",
+        "--glob",
+        "--iglob",
+        "--type",
+        "--type-not",
+        "--regexp",
+        "--file",
+        "--expression",
+        "--max-count",
+        "--max-depth",
+        "--color",
+        "-pattern",
+        "-include",
+        "-exclude",
+        "-encoding",
+        "-context",
+    ]
+)
+_VALUE_MARK = re.compile(r"[=:]")
+_GIVES_THE_PATTERN = frozenset(
+    {"--regexp", "--file", "--expression", "-pattern", "/c", "/g"}
+)
+_SHOWS_NOTHING = frozenset(
+    [
+        "--quiet",
+        "--silent",
+        "--count",
+        "--files-with-matches",
+        "--files-without-match",
+        "--in-place",
+        "-quiet",
+    ]
+)
+_GIT_OPTIONS_WITH_ARGUMENT = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
+_WINDOWS_STORE = "windows.security.credentials.passwordvault"
+
+
+def _searched(name: str, rest: list[str]) -> list[str]:
+    """The files that a search shows something of. Its pattern is no file, nor is the value of another
+    option."""
+    valued, silent = _SEARCHES_A_FILE[name]
+    files: list[str] = []
+    operands: list[str] = []
+    given = False  # an option gives the pattern, so no operand is one
+    windows = not valued and ("/" if name == "findstr" else "-")
+    words = iter(rest)
+    for word in words:
+        if word == "--":
+            operands += words
+        elif word.startswith("--") or (windows and word.startswith(windows)):
+            option, *value = _VALUE_MARK.split(word.lower(), maxsplit=1)
+            if option in _SHOWS_NOTHING:
+                return []
+            given = given or option in _GIVES_THE_PATTERN
+            if option in _POWERSHELL_PATH_PARAMETERS:
+                files.append("".join(value) or next(words, ""))
+            elif option in _SEARCH_WORDS_WITH_VALUE and not value:
+                next(words, "")
+        elif word.startswith("-"):
+            for at, letter in enumerate(word[1:], 2):
+                if letter in silent:
+                    return []
+                if letter in valued:
+                    given = given or letter in "ef"
+                    if at == len(word):
+                        next(words, "")
+                    break
+        else:
+            operands.append(word)
+    return files + operands[0 if given else 1 :]
+
+
+def _copied(rest: list[str]) -> list[str]:
+    """The files that a copy reads: not the last one, which it writes, where no option names its target."""
+    files: list[str] = []
+    named = False
+    words = iter(rest)
+    for word in words:
+        if word.lower().startswith("-dest"):
+            named = True
+            next(words, "")
+        elif word.startswith(("-t", "--target")):
+            named = True
+        elif not word.startswith("-"):
+            files.append(word)
+    return files if named or len(files) == 1 else files[:-1]
+
+
+def _reads_a_login(command: _Command) -> bool:
+    """Does this command put a stored sign-in out? One that uses it (a push), changes it or says whether
+    there is one does not."""
+    if any(map(_LOGIN_FILE.search, command.files)):
+        return True
+    words = _own_words(command.words)
+    if not words:
+        return False
+    name, rest = _program(words[0]), words[1:]
+    if name == "git":
+        index = 0
+        while index < len(rest) and rest[index].startswith("-"):
+            index += 2 if rest[index] in _GIT_OPTIONS_WITH_ARGUMENT else 1
+        name, rest = "git-" + "".join(rest[index : index + 1]), rest[index + 1 :]
+    operands = [word for word in rest if not word.startswith("-")]
+    if name.startswith("git-credential"):
+        return "fill" in operands or "get" in operands
+    if name == "gh":
+        asked = operands[:2]
+        shows = "-t" in rest or "--show-token" in rest
+        return (
+            asked == ["auth", "token"]
+            or operands[:3] == ["auth", "git-credential", "get"]
+            or (asked == ["auth", "status"] and shows)
+        )
+    if name == "security":
+        shows = any(word.startswith(("-w", "-g", "-d")) for word in rest)
+        asks = ("find-generic-password", "find-internet-password", "dump-keychain")
+        return shows and rest[0] in asks
+    if name == "secret-tool":
+        return rest[:1] in (["lookup"], ["search"])
+    if name == "get-storedcredential":
+        return True
+    if name == "new-object" or words[0].startswith("["):
+        return any(_WINDOWS_STORE in word.lower() for word in words)
+    if name in _SEARCHES_A_FILE:
+        rest = _searched(name, rest)
+    elif name in _COPIES_A_FILE:
+        rest = _copied(rest)
+    elif name not in _PRINTS_A_FILE:
+        return False
+    return any(map(_LOGIN_FILE.search, rest))
+
+
+# deny_inline_script. A starting value: `perl -e`, `ruby -e`, `awk` and `sed` are everyday one-liners.
+_INTERPRETER = re.compile(
+    r"(?P<python>(?:python|pypy)[\d.]*w?|py)|(?P<node>node|nodejs)"
+    r"|(?P<sh>bash|sh|zsh|dash|ksh)|(?P<powershell>pwsh|powershell)"
+)
+_RUNNERS = frozenset(
+    {"uv", "poetry", "pipenv", "pdm", "hatch"}
+)  # `<runner> run python`
+_BREAKS = re.compile(r"""['"`\\]|\.[*+]|\[\^|\(\?""")
+# What gives the script, with the script in the same word or in the next one.
+_GIVES_A_SCRIPT = {
+    "python": re.compile(r"-[bBdEiIOPqRsSuvx]*c(?P<glued>.*)", re.DOTALL),
+    "node": re.compile(r"(?:-e|-p|-pe|--eval|--print)(?:=(?P<glued>.*))?\Z", re.DOTALL),
+    "sh": re.compile(r"-[A-Za-z]*c(?P<glued>)\Z"),
+    "powershell": re.compile(r"-c(?:o|om[a-z]*)?(?P<glued>)\Z", re.IGNORECASE),
+}
+_TAKES_AN_ARGUMENT = {
+    "python": re.compile(r"-[XW]\Z|--check-hash-based-pycs\Z"),
+    "node": re.compile(r"-[rC]\Z|--(?:require|import|loader|conditions)\Z"),
+    "sh": re.compile(r"-[A-Za-z]*[oO]\Z|--(?:rcfile|init-file)\Z"),
+    "powershell": re.compile(
+        r"-(?:ex|ep|o|in|w|v|settings|psc|config|cu)[a-z]*\Z", re.IGNORECASE
+    ),
+}
+# After these the interpreter runs a file or a module, and the rest is not its own.
+_RUNS_A_FILE = {
+    "python": re.compile(r"-[bBdEiIOPqRsSuvx]*m"),
+    "powershell": re.compile(r"-(?:f|enc|ec|e\Z)", re.IGNORECASE),
+}
+
+
+def _interpreter(words: list[str]) -> tuple[str, list[str]]:
+    """The kind of interpreter that these words start, "" for none, and its arguments."""
+    if words and _program(words[0]) in _RUNNERS and words[1:2] == ["run"]:
+        value = False  # the word before is an option, so this one can be its value
+        for index, word in enumerate(words[2:], 2):
+            if _INTERPRETER.fullmatch(_program(word)):
+                words = words[index:]
+                break
+            if not word.startswith("-") and not value:
+                break
+            value = word.startswith("-")
+    kind = _INTERPRETER.fullmatch(_program(words[0])) if words else None
+    return (str(kind.lastgroup), words[1:]) if kind else ("", [])
+
+
+def _inline_script(command: _Command) -> str:
+    """The script that this command hands to an interpreter as text, "" for none."""
+    kind, rest = _interpreter(_own_words(command.words))
+    if not kind:
+        return ""
+    index = 0
+    while index < len(rest) and rest[index].startswith("-") and rest[index] != "-":
+        word = rest[index]
+        index += 1
+        if given := _GIVES_A_SCRIPT[kind].match(word):
+            script = given.group("glued") or " ".join(rest[index : index + 1])
+            if kind == "powershell":
+                script = " ".join(rest[index:])
+            # a here-string of PowerShell stands beside the words
+            return "\n".join(command.texts) if script == _UNREADABLE else script
+        if kind in _RUNS_A_FILE and _RUNS_A_FILE[kind].match(word):
+            return ""
+        if _TAKES_AN_ARGUMENT[kind].match(word):
+            index += 1
+    if rest[index:] and rest[index] != "-":
+        return ""  # a file, and what follows is given to it
+    return "\n".join([*command.texts, *command.texts_before])
+
+
+# deny_piped_check. The filters are the commands that pass text on, and those that choose lines.
+_FILTERS = (
+    _PASS_THROUGH
+    | frozenset(_SEARCHES_A_FILE)
+    | frozenset(
+        [
+            "less",
+            "more",
+            "select-object",
+            "select",
+            "where-object",
+            "where",
+            "?",
+            "measure-object",
+            "measure",
+        ]
+    )
+)
+# What only asks: for the help, the version or a list of the tests, or what a run would do.
+_ONLY_ASKS = frozenset(
+    [
+        "--help",
+        "-h",
+        "--version",
+        "-V",
+        "--collect-only",
+        "--co",
+        "--fixtures",
+        "--markers",
+        "--listTests",
+        "--list-tests",
+        "--dry-run",
+    ]
+)
+_CUTS_SHORT = re.compile(r"-f(?:i[a-z]*)?\Z", re.IGNORECASE)  # `-First` ends the check
+
+
+def _is_listed(words: list[str], checks: tuple[tuple[str, ...], ...]) -> bool:
+    """Do these words start one of the listed commands? Options, with a value of their own, may stand
+    between its words. A command that only asks has no result, unless it is listed as it stands."""
+    if not words:
+        return False
+    asks = _ONLY_ASKS.intersection(words)
+    for check in checks:
+        if _program(words[0]) != _program(check[0]) or asks.difference(check):
+            continue
+        left, value = list(check[:0:-1]), False
+        for word in words[1:]:
+            if not left:
+                break
+            option = word.startswith("-")
+            if word == left[-1]:
+                left.pop()
+                value = False
+            elif option or value:
+                value = option
+            else:
+                break
+        if not left:
+            return True
+    return False
+
+
+def _hides_a_check(
+    command: _Command, checks: tuple[tuple[str, ...], ...], code_is_read: bool
+) -> bool:
+    """Is this a filter behind a listed command? `code_is_read`: the call names `$LASTEXITCODE`, which
+    keeps the command's own result unless the filter ended it early."""
+    if not command.words_before or not checks:
+        return False
+    words = _own_words(command.words)
+    if not words or _program(words[0]) not in _FILTERS:
+        return False
+    if code_is_read and not any(map(_CUTS_SHORT.match, words)):
+        return False
+    return _is_listed(_own_words(command.words_before), checks)
 
 
 def judge(
@@ -1182,28 +1890,37 @@ def judge(
     read here; `decide` reads it. `zsh`: the Bash tool's shell is zsh."""
     powershell = tool == "PowerShell"
     text = (_CONTINUATION_POWERSHELL if powershell else _CONTINUATION).sub("", command)
+    commands: list[_Command] = []
+    if config.deny_stored_login or config.deny_inline_script or config.deny_piped_check:
+        if powershell:
+            commands = _powershell_commands(text)
+        else:
+            scanner = _MisreadScanner(text, zsh, collect=True)
+            scanner.run()
+            commands = scanner.commands
+    if config.deny_stored_login and any(map(_reads_a_login, commands)):
+        return LOGIN, LOGIN
     rule = _leading_assignment(text, powershell, config)
     if rule:
         return ASSIGN, rule
     statements = _statements(text, powershell)
     exempt = _form_exempts_first(text, statements, tool, config, project_dir)
-    for index, statement in enumerate(statements):
-        if not statement.persistent:
-            continue
-        words = _skip_prefixes(statement.words, powershell)
-        if not words:
-            continue
-        if _is_shadow(words, statement.end, powershell):
-            return SHADOW, "shadow"
-        if index == 0 and exempt:
-            continue
-        rule = _move_rule(words, config, powershell)
-        if rule:
-            return MOVE, rule
+    found = _move_or_shadow(statements, config, powershell, exempt)
+    if found:
+        return found
     if config.deny_misread_shell and not powershell:
         misread = _MisreadScanner(text, zsh).run()
         if misread:
             return misread, misread
+    checks = config.deny_piped_check
+    if checks and _PIPELINE_RESULT_IS_READ.search(text):
+        checks = ()
+    code_is_read = powershell and "lastexitcode" in text.lower()
+    for one in commands:
+        if config.deny_inline_script and _BREAKS.search(_inline_script(one)):
+            return INLINE, INLINE
+        if _hides_a_check(one, checks, code_is_read):
+            return PIPED, PIPED
     return None
 
 

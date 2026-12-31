@@ -97,7 +97,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_
 - **Exit 1:** a check failed and the output names what it saw; do not commit.
 - **Exit 2:** it could not measure (a git error, a missing input, a patch that does not apply), and
   that is never a pass.
-- **Write the LANDED line only after `git rev-parse HEAD^{tree}` prints the `--tree`.**
+- **Write the LANDED line only after `git rev-parse 'HEAD^{tree}'` prints the `--tree`.**
 
 ## From the first day of an initiative
 

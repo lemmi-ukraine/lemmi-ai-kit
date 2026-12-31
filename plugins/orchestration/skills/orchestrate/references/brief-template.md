@@ -84,6 +84,7 @@ where you can run the kit's commands; the row is the copy you can always read.
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
 - Team-map lookup: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
+- Skills: <the paths of the repository's own skills that fit this work, or `none`; `git -C '<repository folder>' ls-tree -r --name-only <commit> -- .claude/skills .agents/skills` lists them at the commit the stream starts from, without the service in front> (read them before your first edit: a session that started above the repository has not loaded them)
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
 - Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
 - Write scope: <path>, <path>, <path> (scratch) <every path starts with the service as `Repository` names it; one is the scratch folder>
@@ -98,7 +99,9 @@ where you can run the kit's commands; the row is the copy you can always read.
   returns the command with its raw output, and the coordinator runs one of them again.
 
 ## Report back (at most 200 words; everything longer goes in the files the report names)
-The same cap holds for a workflow's result field. In the coordinators measured, a capped return took
+The same cap holds for a workflow's result field. <Where a program caps a field of the answer: the
+cap in its unit, and "count before you return"; in one period 16 returns were refused for their length
+alone. No such cap: delete this.> In the coordinators measured, a capped return took
 about 0.5K characters of their context and an uncapped one about 4.9K.
 1. What you did (≤5 bullets), and every step your brief or a skill you ran lists, each marked done or
    skipped, with the reason for each skip
@@ -138,6 +141,12 @@ an agent stopped before it returns loses only the work since.
   confirm your last completed item with a command, then carry on. After the commit that ends your last work step, and after each commit made later, add `printf '%s %s committed %s\n' "$(date -u +%FT%TZ)" "<task slug>" "$(git -C '<repository folder>' rev-parse --short HEAD)" >> FILE` at once: the coordinator may start its review from that line.
 
 ## Close (run in this order, do not wait to be asked)
+**Closing skill of the project:** `<its path, or none>`. With a path, run that skill in place of the
+five steps; it leaves out `<which of them, or nothing>`, and your closing message says so.
+**No tool that edits or writes a file, such as Edit, Write or `apply_patch`?** Do step 1, then return
+your result with your lesson drafts and stop: open neither the review skill nor the lessons skill. A
+worker that has such a tool runs all five, also when its task is only to read.
+
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
    including "nothing".
 2. Then the completion review: run `lemmi-ai-kit-core:post-task-review` through the Skill tool,
@@ -148,8 +157,9 @@ an agent stopped before it returns loses only the work since.
    its lesson drafts and `Lessons: not run - drafted for <who started you>`. A session runs it.
 4. Save everything into the handoff (the report file or return note your brief names).
 5. Then write a short summary for whoever reads it next: bullets, at most 10 lines, plain
-   language, no internal ids, with the review's step list and the lessons result in it, and say
-   in plain words that the session may be closed.
+   language, no internal ids, with the review's step list and the lessons result in it. Say in plain
+   words whether the session may be closed or waits for a job you name, and give, when work is left,
+   the line that starts the next session.
 
 Write the hand-off from your project's `.ai/templates/handoff.md`, keeping its line 1 and its
 headings as they are (in the kit's template, `<!-- handoff-contract: v3 -->`, `## Continue` and
@@ -190,11 +200,17 @@ what it finds:
 
 - the state: not started, running in a named window, or done;
 - the repository folder, compared with `git rev-parse --show-toplevel`;
-- the branch, compared with `git rev-parse --abbrev-ref HEAD`.
+- the branch, compared with `git rev-parse --abbrev-ref HEAD`;
+- the commit the brief was written against: `git merge-base --is-ancestor <commit> HEAD` ends with
+  exit 0, also when new commits lie on top of it. Exit 1 says that the branch no longer holds it (it
+  was reset or rebuilt), 128 that this repository does not know it: fetch first, a shallow clone with
+  `--unshallow`.
 
 A line that disagrees with what the delegate finds, or that holds a placeholder, is a stop: the
-delegate sets the hand-off stub's Status to `blocked` and writes nothing more, and says so in one
-sentence. The delegate's first write is the hand-off stub, made only if the return note at the named
+delegate sets the hand-off stub's Status to `blocked`, with the one thing that would lift it, and
+says so in one sentence. Its last write moves the note aside, to `<YYYY-MM-DD>-<slug>--stopped.md`
+(`stopped` takes the place of a part; `--stopped2` when that is taken): the return path is free again,
+and the same line can be pasted once the cause is gone. The delegate's first write is the hand-off stub, made only if the return note at the named
 return path does not exist: that write is the done check. The live-peer check follows it, as
 `SKILL.md` § 2b says: copy that check into the brief's preconditions, and a live peer sets the stub
 `blocked`.
@@ -213,8 +229,8 @@ the brief: apply each one to the brief you are about to send.
   Windows).
 - **Stop on ANY `<...>` placeholder.** A delegate told to stop on two named spellings walks past the
   third. A `<...>` in a command template means "fill it from the command that names it", and one the
-  delegate cannot fill is a stop: nothing more is written, and its one-sentence report names the
-  placeholder.
+  delegate cannot fill is a stop that ends as the paste line's does (the stub set to `blocked`, the
+  note moved aside), and its one-sentence report names the placeholder.
 - **The return note is the first write.** The note and the session's scratch folder come before any
   other file, each made by an operation that fails if it exists (the create collision,
   [12k](../../parallel-session-safety/references/shared-index-protocol.md)). One that exists means
@@ -242,6 +258,9 @@ the brief: apply each one to the brief you are about to send.
   for a hand-off note's: keep each output in a file beside the brief, write "not run" and the reason
   beside each one left unrun, and give the counts run and not run on the `**Revision:**` line.
   A command whose subject does not exist yet is marked "not run" with that reason, not counted as run.
+- **A brief that has a test changed shows that the test is there at the starting commit,** by one
+  precondition for each: `git grep -nF "<test name>" <commit> -- <test file>` -> a line. It prints
+  nothing, with exit 1, for a missing name and for a missing file.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
@@ -269,7 +288,10 @@ the brief: apply each one to the brief you are about to send.
   it in a later message.** Never launch an agent in the same message as the command that writes its
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
   launched beside it searched for its missing brief and walked folders its rules forbid (it printed
-  five file names and opened none).
+  five file names and opened none). The prompt then says one thing: read that file and follow it. What
+  occurs to you while you launch goes into the file first, because a successor, a reviewer and you
+  read the file and not the prompt: five of eight workers of one day had started from a prompt that no
+  saved brief held.
 - **A brief that runs tests names one `--basetemp` folder inside the worker's scratch folder,
   reused and cleared after each green run, and asks for no new clone or virtualenv per run**
   ([scratch-cleanup.md](scratch-cleanup.md) section 3): about a dozen test-run trees of about 2 GB
@@ -404,6 +426,11 @@ the brief: apply each one to the brief you are about to send.
   reviewer right. Write the false claim first and run the command that proves it false before the
   brief goes out: one brief said that one of its six claims was false, and all six were true, so
   its reader had no control.
+- **A reader's sources stand still.** Name them by commit where git holds them. Where it does not, or
+  somebody may still edit them, copy them into the run folder with a checksum of each
+  (`sha256sum <files> > sources.sha256`), name the copy in the brief, and compare it with the sources
+  before you act on a finding (`sha256sum -c <run folder>/sources.sha256`). In ten waves 5 of 46
+  readers had read a file that another agent changed before they ended.
 - **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
   the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
   outside the transcript.

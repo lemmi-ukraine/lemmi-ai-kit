@@ -219,6 +219,9 @@ For EACH issue, follow this investigation sequence:
 - Trace the code path from the entry point (route handler → service → storage/external call).
 - Identify WHERE the error originates vs. where it surfaces (they're often different).
 - Cross-reference with the learnings store — if this pattern was seen before, note it.
+- **Test the suspected cause on all of its occurrences:** does it come before every case, and does it also occur where
+  nothing went wrong? Order by when each thing began, not by its line: a duration is logged when it ends, so a warning
+  written during a long wait stands above the line of that wait, and is its effect.
 - Check for known patterns:
   - Missing null/None checks
   - Race conditions in async code
@@ -312,6 +315,7 @@ Present findings in this format:
 
 ### Root Cause
 {Evidence-based explanation with code references}
+Loudest warning beside it: {name, count} - cause, effect or neither, and how many of its lines belong to this fault
 
 ### Evidence
 - `{file_path}:{line}` — {what this code does wrong}
@@ -378,6 +382,10 @@ is not reported as unbuilt. Then classify the issue:
 - **Already triaged** (a document records a decision on it): do not file it again or re-rate it;
   where the log holds evidence the decision lacked, such as a recurrence after a closure, put that
   in the report and ask (Step 6).
+
+**Tasks in a tracker.** Where the line `Tasks:` in the project's AGENTS.md names one, write no task file: print each
+new task, and the evidence that extends an old one, as a text ready to paste, in the form of the template below, and
+post nothing. The report says `Ready to paste, not filed` in place of `Created:`, and whether you could search the tracker.
 
 **Prefix rules** (the project's own task conventions define them; its AGENTS.md names them):
 - `BUG-` — confirmed bugs with clear reproduction path
@@ -475,7 +483,8 @@ every backend:
    share a service name and a region, so a filter or command that names the service alone reads
    whichever environment the tool points at. Put the project, account or cluster in the filter and
    in every command that takes one, label each result with the environment it came from, and read
-   the identifiers from the deploy manifests, not from memory.
+   the identifiers from the deploy manifests, not from memory. Where both run in one account, the full
+   deployed name takes that place: ask for it with an exact match, because a prefix reads both.
 
 [references/gcp-query-templates.md](references/gcp-query-templates.md) works this through in GCP
 Cloud Logging's query dialect — a worked example to translate, not the required backend.

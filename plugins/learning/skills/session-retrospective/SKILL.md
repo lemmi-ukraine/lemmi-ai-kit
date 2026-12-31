@@ -42,7 +42,7 @@ Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 d
 Check the newest `.ai/retrospectives/*.md` date in the kit project (for a service a team map lists, with no `.ai/` of its own, or one that holds only `tmp`, `handoffs`, `retrospectives` or `tasks`, its team project). If it is **<7 days old** AND the user did not
 explicitly ask for a retrospective, report "last retrospective is {date} ({N} days ago) —
 fresh; skipping" and stop (offer to run anyway). This keeps the proactive-run permission
-(AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs, and with that user present the run asks now, in one yes-or-no question naming the branch and the files (`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, its file in `.ai/learnings/`), whether it may commit them on that branch: `--check durability` passes only after that commit.
+(AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs, and with that user present the run asks now, in one yes-or-no question naming the branch and the files (`.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, its file in `.ai/learnings/`), whether it may commit them on that branch (no question where a line under Project rules lets a closing session commit its records): `--check durability` passes only after that commit.
 
 **Event-trigger exception to the 7-day floor.** The calendar guard is blind to a bad window: in
 2026-08-01→07 the damage landed on days 1–3 (≥20 workers dead on usage limits, a worktree removed
@@ -169,9 +169,9 @@ what went wrong. Read the narratives for the substantial sessions in parallel.
    - **(c)** Tell boundary-session analysts which findings the prior report already owns, so their
      slots return only NEW material.
 
-   The extractor caps sub-agent picks at 4 per parent session while others remain (an
-   uncalibrated default). One standing extractor improvement is a candidate, not yet built:
-   downweight sessions the prior report already deep-dived (its ids are in the report).
+   The extractor caps sub-agent picks at 4 per parent session while others remain (an uncalibrated default).
+5. **Before item 2, look for a cut digest:** when a selected session's `transcriptOmittedBytes` is above 0, run the
+   Phase 1 command once more with `--digest-cap <KB>` added, large enough for it, and give a long digest to its reader in parts.
 
 ### Phase 3b — Sub-Agent Behavioral Scan (REQUIRED)
 
@@ -199,7 +199,7 @@ emits **redacted** transcripts for the high-signal ones (any error, or the large
    orchestration-heavy window reads as an agent regression and cross-window comparisons are
    apples-to-oranges. Never quote the headline rate without its composition. Since v5 the extractor
    files refusals under `environment` by shape: `sleep-denial` and `usage-limit` (written by the harness) and
-   those of the kit's own shell-prefix gate, such as `cd-denial` (see `references/extractor-output-schema.md`).
+   those of the kit's own shell-prefix gate, such as `cd-denial`; since v17 also the host's own refusals and stops (see `references/extractor-output-schema.md`).
    A project's own hook stays behavioral, so decompose what still sits in a behavioral bucket.
 2. **Bounded deep-dive of high-signal sub-agents.** CONSUME `aggregate.json`'s
    `subAgentDeepDiveCandidates` (schema v4): `selected[]` is the ≤6 deep-dive set (already
@@ -361,11 +361,11 @@ Both 2026-08-01 misses surfaced that way.
 
 Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 
-1. **Existence** — every quote you are about to put in the report must be grep-verifiable in the
-   corresponding `.ai/tmp/retro/sessions/<id>.md` (for sub-agent quotes: the emitted
-   `.ai/tmp/retro/sessions/sub/<id>/*.md`), and every finding must cite a session id present in
-   `aggregate.json`. If you cannot locate a quote, drop the finding (a sub-agent may have paraphrased
-   or hallucinated it). Run this check, and the count of sessions behind each finding, as one scripted pass over every finding, never as one agent per quote. A digest can prove that something was said to the user, never its absence: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
+1. **Existence** — every finding must cite a session id present in `aggregate.json`, and every quote must stand in that
+   session's text or its sub-agents' (`sub/<id>/`). Write no checker of your own: give each quote its id, eight characters or more, in the same sentence, and run
+   `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check "<draft-path>" --quotes --texts ".ai/tmp/retro/sessions" --project "<absolute project root>"`.
+   Drop the finding behind a `changed-quote` line (a sub-agent may have paraphrased or hallucinated it), unless it quotes a file or your own words: then cite the file as `path:line`, or take the marks away. Exit 2, and each quote in the line `not judged, no source in its sentence`, is not checked, never clean: give it its id. Count
+   the sessions behind each finding in one scripted pass too, never one agent per quote. A digest can prove that something was said to the user, never its absence: settle "nobody said so" as [references/run-design.md](references/run-design.md) says (Reading transcripts).
 2. **Causation / dates / build** — before claiming that a mistake "recurred **despite**" a rule or
    learning, or that a skill fails, verify that its **date predates** the occurrences and, for a
    skill's text, that the build each session ran held it: the transcript's plugin cache path names
@@ -373,7 +373,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 
 3. **Dispatched == returned.** Reconcile every fan-out worker BEFORE writing; one returning after the report is written is dropped in silence. State `dispatched N == returned M + dropped K`.
 4. **The report-completeness gate, mechanical, last thing before presenting.** Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md` (add `--proposals-only` when Phase 7 registers P1/P2 instead of applying them, and `--journal <path>` for each Workflow journal of the run's fan-outs, or `--no-background-workers` when every worker returned before the report was written):
-   0 = complete, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
+   0 = no finding in the checks it names, 1 = findings over `sections`/`workers`/`durability`, 2 = could-not-measure. **Never claim completion under anything but 0.** [references/report-gate.md](references/report-gate.md).
 
 ### Phase 6 — Generate Report
 
@@ -436,7 +436,7 @@ Full report: .ai/retrospectives/{date}-retrospective.md; kit report (when writte
 
 Then COMMIT to the default — do not end on an open ask-menu (the 06-22 retro flagged exactly
 that behavior as friction; default approved 2026-07-02, D-3). **The seam:** when the user did not ask for this
-retrospective (a hook's line is no ask), or the project's `AGENTS.md` or its override document says to keep P1/P2 as proposals, step 1 registers them
+retrospective (a hook's line is no ask), or the project's `AGENTS.md` or its override document (`references/project-overrides.md` of Core's `kit-setup` skill) says to keep P1/P2 as proposals, step 1 registers them
 instead of applying them and step 4 offers the consolidation; steps 2 and 3 run either way.
 
 1. **Apply the P1/P2 recommendations in-session now** — unless the seam applies: then **register

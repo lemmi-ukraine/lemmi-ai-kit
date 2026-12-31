@@ -25,7 +25,9 @@ commit is `unknown-commit`, and a commit a shallow clone does not hold is not ch
 shallow clone cannot tell a pruned commit from one it never fetched.
 
 A run proves that a citation resolves and that its commit is still held, never that the cited
-lines support the claim. With `--tasks` each claim that cites something is written as a reading
+lines support the claim. With `--quotes` it also proves that a text in quotation marks stands in the
+lines cited beside it. With `--tree` a document over several repositories is judged in one run: a path
+that begins with the name of a tree is read in that tree, at its commit. With `--tasks` each claim that cites something is written as a reading
 task, with the lines it cites quoted, for a reader to judge from the lines.
 
 The kit's exit codes hold: 0 clean, 1 findings, 2 could not measure, and cannot-measure is never
@@ -44,6 +46,10 @@ The run writes nothing but the `--tasks` file, never over one that exists, and l
 or says so when the system will not let it take back a partial one. A `--tasks` file it cannot write
 hides nothing the run found: the refusal is the first line printed, the report follows, and the exit is 2.
 
+`--links` is a run of its own: it reads the relative links of a page, or of every Markdown page of a
+folder, and no citation (the section on links below says how). What it cannot judge it lists, and
+that fails nothing; what it could not look at makes the exit 2.
+
 Standard library only.
 """
 
@@ -53,8 +59,10 @@ import bisect
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
+import unicodedata
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
@@ -69,12 +77,18 @@ from lemmi_ai_kit.spec_tables import (
     DELIMITER_ROW_RE,
     FENCE_LINE_RE,
     HEADING_RE,
+    MARKDOWN_ESCAPE_RE,
+    PAGE_SUFFIXES,
     UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
     Fence,
+    HeadingAddresses,
+    code_spans,
     fences,
+    heading_addresses,
+    link_parts,
     parse_document,
     read_document,
     shown,
@@ -341,33 +355,6 @@ def _blocks(lines: Sequence[str]) -> list[_Block]:
     return blocks
 
 
-def _code_spans(text: str) -> list[tuple[int, int]]:
-    """The inline code spans of `text` as (start, end): a run of backticks and the next run of
-    as many. A run with no closing run of its length is literal text."""
-    spans: list[tuple[int, int]] = []
-    index = 0
-    while (start := text.find("`", index)) != -1:
-        run_end = start
-        while run_end < len(text) and text[run_end] == "`":
-            run_end += 1
-        size = run_end - start
-        search, close = run_end, -1
-        while (found := text.find("`" * size, search)) != -1:
-            end = found
-            while end < len(text) and text[end] == "`":
-                end += 1
-            if end - found == size:
-                close = end
-                break
-            search = end
-        if close == -1:
-            index = run_end
-        else:
-            spans.append((start, close))
-            index = close
-    return spans
-
-
 def _sentences(text: str) -> list[tuple[int, str]]:
     """`text` cut into sentences, each with its offset in `text`.
 
@@ -375,7 +362,7 @@ def _sentences(text: str) -> list[tuple[int, str]]:
     backtick or `(`, and never inside an inline code span. A URL holds no space, so it is
     never cut.
     """
-    spans = _code_spans(text)
+    spans = code_spans(text)
     starts = [start for start, _ in spans]
     cuts: list[int] = []
     for match in _SENTENCE_END_RE.finditer(text):
@@ -399,11 +386,8 @@ def _unit(text: str, line: int | None, json_path: str | None) -> ClaimUnit:
     return ClaimUnit(text, line, json_path, tuple(checks.scan_citations(text)))
 
 
-def _block_units(block: _Block) -> list[ClaimUnit]:
-    if block.kind in ("row", "heading"):
-        segment = block.segments[0]
-        text = _squash(segment.text)
-        return [_unit(text, segment.number, None)] if text else []
+def _joined(block: _Block) -> tuple[str, list[int], list[int]]:
+    """The text of a block on one line, the offset each of its lines begins at, and their numbers."""
     parts = [(segment.number, _squash(segment.text)) for segment in block.segments]
     parts = [(number, text) for number, text in parts if text]
     offsets: list[int] = []
@@ -412,8 +396,17 @@ def _block_units(block: _Block) -> list[ClaimUnit]:
         offsets.append(place)
         place += len(text) + 1
     joined = " ".join(text for _, text in parts)
+    return joined, offsets, [number for number, _ in parts]
+
+
+def _block_units(block: _Block) -> list[ClaimUnit]:
+    if block.kind in ("row", "heading"):
+        segment = block.segments[0]
+        text = _squash(segment.text)
+        return [_unit(text, segment.number, None)] if text else []
+    joined, offsets, numbers = _joined(block)
     return [
-        _unit(sentence, parts[bisect.bisect_right(offsets, offset) - 1][0], None)
+        _unit(sentence, numbers[bisect.bisect_right(offsets, offset) - 1], None)
         for offset, sentence in _sentences(joined)
     ]
 
@@ -959,7 +952,7 @@ class Claim:
 @dataclass(frozen=True)
 class Finding:
     """One finding: where it is (a line, or a JSON path), its kind, the citation as written
-    and why. A finding about the `--at` commit has `--at <commit>` for its citation."""
+    and why. A finding about the commit of an option has the option for its citation."""
 
     line: int | None
     json_path: str | None
@@ -995,22 +988,21 @@ class Report:
     in_comments: int = 0
     written: str | None = None
     tasks_refused: str | None = None
+    quotes: Quotes | None = None
+    trees: tuple[tuple[str, str], ...] = ()
+    tree_problems: tuple[tuple[str, Problem], ...] = ()
 
     @property
     def findings(self) -> tuple[Finding, ...]:
         """Every finding, in the order a reader meets it: the `--at` commit's first."""
-        found: list[Finding] = []
+        line, json_path = (None, "$") if self.is_json else (1, None)
+        flags = list(self.tree_problems)
         if self.at_problem is not None:
-            line, json_path = (None, "$") if self.is_json else (1, None)
-            found.append(
-                Finding(
-                    line,
-                    json_path,
-                    self.at_problem.kind,
-                    f"--at {self.at}",
-                    self.at_problem.reason,
-                )
-            )
+            flags.insert(0, (f"--at {self.at}", self.at_problem))
+        found = [
+            Finding(line, json_path, problem.kind, flag, problem.reason)
+            for flag, problem in flags
+        ]
         for claim in self.claims:
             for resolution in claim.resolutions:
                 found.extend(
@@ -1022,6 +1014,17 @@ class Report:
                         problem.reason,
                     )
                     for problem in resolution.problems
+                )
+        for quote in () if self.quotes is None else self.quotes.results:
+            if quote.problem is not None:
+                found.append(
+                    Finding(
+                        quote.line,
+                        quote.json_path,
+                        quote.problem.kind,
+                        f'"{quote.text}"',
+                        quote.problem.reason,
+                    )
                 )
         return tuple(found)
 
@@ -1037,6 +1040,12 @@ class Report:
             for claim in self.claims
             for resolution in claim.resolutions
             if resolution.not_checked is not None
+        ) + tuple(
+            NotChecked(
+                quote.line, quote.json_path, f'"{quote.text}"', quote.not_checked
+            )
+            for quote in (() if self.quotes is None else self.quotes.results)
+            if quote.not_checked is not None
         )
 
     def read(self, form: checks.CitationForm) -> int:
@@ -1089,11 +1098,16 @@ class Report:
 
     @property
     def outcome(self) -> Outcome:
-        """The first of the five exit rows that holds."""
+        """The first of the exit rows that holds. A run asked for quotes has to read one: that
+        the citations resolve is no answer to it."""
         if self.unmeasured is not None:
             return Outcome.UNMEASURED
         if self.findings:
             return Outcome.FAILED
+        if self.quotes is not None:
+            if self.not_checked:
+                return Outcome.NOT_CHECKED
+            return Outcome.PASSED if self.quotes.read else Outcome.NO_QUOTE
         if self.read_total == 0:
             return Outcome.NO_CITATION
         if self.not_checked:
@@ -1113,11 +1127,16 @@ class Report:
                 return 0
             case Outcome.FAILED:
                 return 1
-            case Outcome.UNMEASURED | Outcome.NO_CITATION | Outcome.NOT_CHECKED:
+            case (
+                Outcome.UNMEASURED
+                | Outcome.NO_CITATION
+                | Outcome.NO_QUOTE
+                | Outcome.NOT_CHECKED
+            ):
                 return 2
 
     def verdict(self) -> str:
-        """The verdict line: one of the five, a row of the exit table each."""
+        """The verdict line: a row of the exit table each."""
         match self.outcome:
             case Outcome.UNMEASURED:
                 return f"CITE-CHECK NOT MEASURED ({self._unmeasured_what()})"
@@ -1131,16 +1150,28 @@ class Report:
                     "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
                     f"{self.left_total} left to the reader)"
                 )
-            case Outcome.NOT_CHECKED:
+            case Outcome.NO_QUOTE:
+                unpaired = 0 if self.quotes is None else len(self.quotes.unpaired)
                 return (
-                    f"CITE-CHECK NOT MEASURED ({len(self.not_checked)} citation(s) "
-                    "not checked)"
+                    "CITE-CHECK NOT MEASURED (no quote was read; "
+                    f"{unpaired} with no source beside them)"
                 )
+            case Outcome.NOT_CHECKED:
+                what = (
+                    "citation(s)" if self.quotes is None else "citation(s) or quote(s)"
+                )
+                return f"CITE-CHECK NOT MEASURED ({len(self.not_checked)} {what} not checked)"
             case Outcome.PASSED:
                 return (
                     f"CITE-CHECK PASSED ({self.read_total} citation(s) resolve, "
                     f"{self.left_total} left to the reader; "
-                    f"support not checked: {self.tasks} reading task(s))"
+                    + (
+                        ""
+                        if self.quotes is None
+                        else f"{self.quotes.held} quote(s) stand in what is cited beside them, "
+                        f"{len(self.quotes.unpaired)} with no source beside them not judged; "
+                    )
+                    + f"support not checked: {self.tasks} reading task(s))"
                 )
 
     def _unmeasured_what(self) -> str:
@@ -1156,11 +1187,12 @@ class Report:
 
 
 class Outcome(Enum):
-    """The five exit rows, in the order: the first that holds decides."""
+    """The exit rows, in the order: the first that holds decides."""
 
     UNMEASURED = auto()
     FAILED = auto()
     NO_CITATION = auto()
+    NO_QUOTE = auto()
     NOT_CHECKED = auto()
     PASSED = auto()
 
@@ -1217,17 +1249,20 @@ class _Place:
     """Where a citation is read: the project's working tree (no repository), or one commit of a
     repository. `commit` is the id the document, or `--at`, wrote, and `named` is the same text
     for a message; a file is asked of git at the commit's full id, which the repository gave for
-    `commit` when the gate resolved it."""
+    `commit` when the gate resolved it. `tree` is the one a `--tree` names, when the citation's path
+    begins with its name: `folder` is where it lies, and the rest of the path is read from there."""
 
     repository: _Repository | None
     commit: str | None
     named: str
+    tree: str = ""
+    folder: Path | None = None
 
     @property
     def phrase(self) -> str:
         """Where a finding says it looked."""
         if self.repository is None:
-            return "in the working tree"
+            return f"in the working tree{self.of_tree}"
         where = f"at commit {self.named}"
         if self.repository.name == PROJECT_NAME:
             return where
@@ -1237,10 +1272,23 @@ class _Place:
     def task_phrase(self) -> str:
         """Where a reading task says the lines were read."""
         if self.repository is None:
-            return "in the working tree"
+            return f"in the working tree{self.of_tree}"
         if self.repository.name == PROJECT_NAME:
             return f"at {self.named}"
         return f"in {self.repository.name} at {self.named}"
+
+    @property
+    def of_tree(self) -> str:
+        return f" of {self.tree}" if self.tree else ""
+
+
+@dataclass(frozen=True)
+class Tree:
+    """A folder a `--tree` names, and the commit its files are read at, or `None` for the files as
+    they lie there."""
+
+    folder: Path
+    commit: str | None
 
 
 _WORKING_TREE = _Place(None, None, "")
@@ -1306,7 +1354,13 @@ class _Run:
     check and the lines a reading task quotes come from the same bytes.
     """
 
-    def __init__(self, root: Path, at: str | None, clones: Mapping[str, Path]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        at: str | None,
+        clones: Mapping[str, Path],
+        trees: Mapping[str, Tree] | None = None,
+    ) -> None:
         self.root = root
         self.project = _Repository(PROJECT_NAME, root)
         self.clones: dict[str, _Repository] = {}
@@ -1328,10 +1382,10 @@ class _Run:
                     f"tree, not its top: name the top of the clone{unused}",
                 )
             self.clones[name.lower()] = repository
-        self._guards: dict[str, workspace.GuardedPath] = {}
-        self._names: dict[str, frozenset[str]] = {}
+        self._guards: dict[tuple[Path, str], workspace.GuardedPath] = {}
+        self._names: dict[tuple[Path, str], frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
-        self._tracked: dict[tuple[str, ...], list[str] | None] = {}
+        self._tracked: dict[tuple[str, ...], frozenset[str] | None] = {}
         self._cited: dict[tuple[_Repository, str], dict[str, None]] = {}
         self._held: dict[tuple[_Repository, str], dict[str, _Entry]] = {}
         self._blobs: dict[tuple[_Repository, str], _Read] = {}
@@ -1339,6 +1393,11 @@ class _Run:
         self.at_problem: Problem | None = None
         self.at_place: _Place | None = None
         self.at_unreadable: str | None = None
+        self.trees: dict[str, _Place] = {}
+        self.tree_repositories: dict[str, _Repository] = {}
+        self.tree_problems: list[tuple[str, Problem]] = []
+        for name, tree in (trees or {}).items():
+            self._read_tree(name, tree)
         if at is not None:
             self._read_at(at)
 
@@ -1366,15 +1425,43 @@ class _Run:
         # so `<at>:<path>` names an object and can never be read as an option.
         self.at_place = _Place(self.project, at, at)
 
+    def _read_tree(self, name: str, tree: Tree) -> None:
+        """Take in a `--tree`: its folder has to be there, and its commit, checked as the `--at` one
+        is, has to be one that git can read."""
+        flag = f"--tree {name}"
+        if not tree.folder.is_dir():
+            where = shown(tree.folder, self.root)
+            raise CouldNotMeasure(
+                self.root, None, f"{flag}: there is no folder {where}"
+            )
+        repository = _Repository(name, tree.folder)
+        self.tree_repositories[name] = repository
+        commit = tree.commit
+        if commit is None:
+            self.trees[name] = _Place(None, None, "", name, tree.folder)
+            return
+        if commit.startswith("-") or _is_path_shaped(commit):
+            raise CouldNotMeasure(self.root, None, f"{flag}@{commit}: {_NO_COMMIT}")
+        found = repository.commit(commit)
+        if found.state is CommitState.ORPHANED:
+            self.tree_problems.append(
+                (f"{flag}@{commit}", Problem("orphaned", found.reason))
+            )
+        elif found.state is not CommitState.HELD:
+            raise CouldNotMeasure(self.root, None, f"{flag}@{commit}: {found.reason}")
+        self.trees[name] = _Place(repository, commit, commit, name, tree.folder)
+
     def repositories(self) -> tuple[_Repository, ...]:
-        return (self.project, *self.clones.values())
+        return (self.project, *self.clones.values(), *self.tree_repositories.values())
 
     def look_ahead(self, citations: Iterable[checks.Citation]) -> None:
         """Note the paths the document cites at each commit, those that git may be asked for, so
         that the first one read there asks for them all."""
         for citation in citations:
-            place, path = self._place(citation), citation.path
-            if place is None or path is None:
+            if citation.path is None:
+                continue
+            place, path = self._place(citation, citation.path)
+            if place is None:
                 continue
             if place.repository is None or place.commit is None:
                 continue
@@ -1418,27 +1505,77 @@ class _Run:
             case _:
                 return self._read_citation(citation)
 
-    def _place(self, citation: checks.Citation) -> _Place | None:
-        """Step 1, where the citation reads; `None` for a URL whose repository has no clone."""
-        match citation.form:
-            case checks.CitationForm.PLAIN:
-                return self.at_place or _WORKING_TREE
-            case checks.CitationForm.COMMIT_PINNED:
-                return _Place(self.project, citation.commit, citation.commit or "")
-            case checks.CitationForm.PINNED_URL:
-                clone = self.clones.get(f"{citation.owner}/{citation.repo}".lower())
-                if clone is None:
-                    return None
-                return _Place(clone, citation.commit, citation.commit or "")
-            case _:
-                return _WORKING_TREE
+    def _place(self, citation: checks.Citation, path: str) -> tuple[_Place | None, str]:
+        """Step 1, where the citation reads, and its path from there; no place for a URL whose
+        repository has no clone. A path that begins with the name of a `--tree` is read in it, and
+        so is one pinned to a commit that a tree has and the project does not."""
+        commit = citation.commit
+        if citation.form is checks.CitationForm.PINNED_URL:
+            clone = self.clones.get(f"{citation.owner}/{citation.repo}".lower())
+            return (
+                None if clone is None else _Place(clone, commit, commit or "")
+            ), path
+        name, slash, below = path.partition("/")
+        tree = self.trees.get(name) if slash else None
+        if citation.form is checks.CitationForm.COMMIT_PINNED:
+            pinned = commit or ""
+            if tree is not None:
+                repository = self.tree_repositories[name]
+                return _Place(repository, commit, pinned, name, tree.folder), below
+            for other, repository in self.tree_repositories.items():
+                if self.project.commit(pinned).id is not None:
+                    break
+                if repository.commit(pinned).id is not None:
+                    folder = self.trees[other].folder
+                    return _Place(repository, commit, pinned, other, folder), path
+            return _Place(self.project, commit, pinned), path
+        if tree is not None:
+            if citation.form is checks.CitationForm.PLAIN:
+                return tree, below
+            return _Place(None, None, "", name, tree.folder), below
+        if citation.form is checks.CitationForm.PLAIN:
+            return self.at_place or _WORKING_TREE, path
+        return _WORKING_TREE, path
+
+    def _named_by_no_tree(self, place: _Place, path: str) -> Problem | None:
+        """A plain citation that names none of the run's trees, whose path one of them holds: which
+        file is meant is the writer's to say, whatever the project holds there."""
+        if place.tree or not self.trees:
+            return None
+        holding = [
+            name
+            for name, tree in self.trees.items()
+            if tree.folder is not None
+            and not _same_place(tree.folder, self.root)
+            and self._outside_root(path, tree) is None
+            and self._holds(tree, path)
+        ]
+        if not holding:
+            return None
+        return Problem(
+            "ambiguous",
+            f"{', '.join(holding)} of the --tree options hold(s) this path, and the citation names "
+            f"none: write {holding[0]}/{path}, or wt:{path} for the project's own",
+        )
+
+    def _holds(self, tree: _Place, path: str) -> bool:
+        """Whether `tree` has a file at `path`. At a commit its one listing says so, because reading
+        each path there is a git call or two; where git gives no listing, the path is read."""
+        names = None if tree.commit is None else self._tracked_names(tree)
+        if names is not None:
+            return _from_root(path) in names
+        return isinstance(self._file(tree, path), _FileText)
 
     def _read_citation(self, citation: checks.Citation) -> Resolution:
-        place = self._place(citation)
+        written, first, last = _line_citation(citation)
+        place, path = self._place(citation, written)
         if place is None:
             return _left(citation, f"no --clone names {citation.owner}/{citation.repo}")
-        path, first, last = _line_citation(citation)
         problems: list[Problem] = []
+        if citation.form is checks.CitationForm.PLAIN:
+            unnamed = self._named_by_no_tree(place, path)
+            if unnamed is not None:
+                return Resolution(citation, problems=(unnamed,))
         outside = self._outside_root(path, place)  # step 2
         if outside is not None:
             problems.append(outside)
@@ -1494,7 +1631,7 @@ class _Run:
                 "a path from a root or a drive letter leaves the project; not opened",
             )
         if place.repository is None:
-            left = self._guard(path).left
+            left = self.guarded(path, place.folder).left
             if left is not None:
                 return Problem(
                     "outside-root",
@@ -1507,10 +1644,12 @@ class _Run:
             )
         return None
 
-    def _guard(self, path: str) -> workspace.GuardedPath:
-        guarded = self._guards.get(path)
+    def guarded(self, path: str, folder: Path | None = None) -> workspace.GuardedPath:
+        """`path` as the guard lets it be opened below `folder`, the project root by default."""
+        key = (folder or self.root, path)
+        guarded = self._guards.get(key)
         if guarded is None:
-            guarded = self._guards[path] = workspace.guard(self.root, path)
+            guarded = self._guards[key] = workspace.guard(*key)
         return guarded
 
     def _gate(self, citation: checks.Citation, place: _Place) -> _Gate:
@@ -1541,14 +1680,18 @@ class _Run:
         per commit and path, whatever length the id was written in: it is read at the commit's
         full id."""
         if place.repository is None or place.commit is None:
-            target = self._guard(path).path
+            target = self.guarded(path, place.folder).path
             if target is None:  # the root check has refused such a path before this
                 return _Unread("outside-root", "the path leaves the project root")
             key = ("disk", str(target))
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
             read = self._reads[key]
-            written = self._in_other_case(path) if isinstance(read, _FileText) else None
+            written = (
+                self.in_other_case(path, place.folder)
+                if isinstance(read, _FileText)
+                else None
+            )
             if written is None:
                 return read
             return _Unread(
@@ -1576,7 +1719,7 @@ class _Run:
             return _Unread(None, f"the file could not be read ({type(error).__name__})")
         return _decode(data)
 
-    def _in_other_case(self, path: str) -> str | None:
+    def in_other_case(self, path: str, root: Path | None = None) -> str | None:
         """The path as the folders below the root spell it, when `path`, which the system opens,
         differs from that in letter case; `None` when it does not, or when a folder cannot say.
         Each folder is listed once, and only as the guard returns it. Two paths in the wrong case
@@ -1587,14 +1730,15 @@ class _Run:
         written: list[str] = []
         for part in os.path.normpath(path).split(os.sep):
             folder = "/".join(written) or "."
-            if folder not in self._names:
-                listed = self._guard(folder).path
+            key = (root or self.root, folder)
+            if key not in self._names:
+                listed = self.guarded(folder, root).path
                 try:
                     held = [] if listed is None else os.listdir(listed)
                 except OSError:
                     held = []
-                self._names[folder] = frozenset(held)
-            names = self._names[folder]
+                self._names[key] = frozenset(held)
+            names = self._names[key]
             if part not in names:
                 folded = part.casefold()
                 same = sorted(name for name in names if name.casefold() == folded)
@@ -1658,11 +1802,11 @@ class _Run:
     def _on_disk(self, path: str) -> bool:
         """Whether the working tree holds a file at `path`: the hint a citation read at `--at`
         gets when the commit lacks the file."""
-        target = self._guard(path).path
+        target = self.guarded(path).path
         if target is None:
             return False
         try:
-            return workspace.is_file(target) and self._in_other_case(path) is None
+            return workspace.is_file(target) and self.in_other_case(path) is None
         except CouldNotMeasure:
             return False
 
@@ -1688,14 +1832,14 @@ class _Run:
             1 for each in names if each != name and each.rsplit("/", 1)[-1] == name
         )
 
-    def _tracked_names(self, place: _Place) -> list[str] | None:
+    def _tracked_names(self, place: _Place) -> frozenset[str] | None:
         """The tracked paths of a place, from `git ls-files` or `git ls-tree`, once; `None`
         when git cannot say. Both run in the project root and list what is below it, each path
         from it: a name that only the repository above the root carries is no name here. A tree
         is listed at its commit's full id, once per commit."""
         if place.repository is None or place.commit is None:
-            key = ("tracked", "disk")
-            folder, args = self.root, ("ls-files", "-z")
+            folder, args = place.folder or self.root, ("ls-files", "-z")
+            key = ("tracked", "disk", str(folder))
         else:
             commit = place.repository.commit(place.commit).id
             if commit is None:
@@ -1711,7 +1855,7 @@ class _Run:
             else:
                 listing = answer.out.decode("utf-8", "replace")
                 self._tracked[key] = (
-                    [name for name in listing.split("\0") if name]
+                    frozenset(name for name in listing.split("\0") if name)
                     if answer.code == 0
                     else None
                 )
@@ -1737,6 +1881,9 @@ def check(
     at: str | None = None,
     clones: Mapping[str, Path] | None = None,
     tasks: Path | None = None,
+    quotes: bool = False,
+    texts: Path | None = None,
+    trees: Mapping[str, Tree] | None = None,
 ) -> Report:
     """Read `document` (relative to `root`, or absolute) and check its citations.
 
@@ -1744,13 +1891,21 @@ def check(
     maps `OWNER/REPO` to a local clone that pinned GitHub URLs of that repository are read in.
     An input that cannot be read ends the run before any check, and the report says so.
 
+    `trees` maps a name to a folder with a root of its own: a path that begins with the name is read
+    there, so one run judges a document over several repositories.
+
+    `quotes` looks for each quote in what is cited beside it, and `texts` is a folder of saved texts
+    that a quote may name as its source.
+
     `tasks` is the file the reading tasks are written to: refused when it exists, is the
     document, or has no folder, and when the system refuses the write. The report says so in
     `tasks_refused` and holds all the run found. Nothing else is written, and nothing at all by a
     run that could not read its inputs.
     """
     path = document if document.is_absolute() else root / document
-    report = _report(path, root, at, clones or {})
+    if texts is not None and not texts.is_absolute():
+        texts = root / texts
+    report = _report(path, root, at, clones or {}, quotes, texts, trees or {})
     if tasks is None:
         return report
     try:
@@ -1763,7 +1918,13 @@ def check(
 
 
 def _report(
-    path: Path, root: Path, at: str | None, clones: Mapping[str, Path]
+    path: Path,
+    root: Path,
+    at: str | None,
+    clones: Mapping[str, Path],
+    quotes: bool,
+    texts: Path | None,
+    trees: Mapping[str, Tree],
 ) -> Report:
     """What `check` finds in the document at `path`; it writes nothing."""
     name = shown(path, root)
@@ -1771,10 +1932,11 @@ def _report(
     json_document = _is_json(path)
     try:
         read = read_claim_units(path)
-        run = _Run(root, at, clones)
+        run = _Run(root, at, clones, trees)
+        run.look_ahead(citation for unit in read.units for citation in unit.citations)
+        quoted = _read_quotes(path, run, texts) if quotes else None
     except CouldNotMeasure as error:
         return Report(name, root, error, json_document, 0, (), read_at, at, None, ())
-    run.look_ahead(citation for unit in read.units for citation in unit.citations)
     claims = tuple(
         Claim(
             unit,
@@ -1799,7 +1961,757 @@ def _report(
         run.at_problem,
         surfaces,
         read.in_comments,
+        quotes=quoted,
+        trees=tuple(
+            (
+                name,
+                WORKING_TREE_NAME if tree.commit is None else f"commit {tree.commit}",
+            )
+            for name, tree in trees.items()
+        ),
+        tree_problems=tuple(run.tree_problems),
     )
+
+
+# --- quotes ---------------------------------------------------------------------------------
+#
+# `--quotes` looks for each text in quotation marks in the lines cited in the same sentence or table
+# row, or in a saved text (`--texts`) named there. Notation is no difference: both sides go through
+# one clean-up (`_plain`), and only words that changed are left to differ.
+
+_QUOTATION_RE = re.compile(
+    r"“(?P<curly>[^“”]*)”|„(?P<low>[^„“”]*)[“”]|«(?P<angle>[^«»]*)»"
+    r'|(?<![\w"])"(?=[^\s"])(?P<straight>[^"]*)(?<=\S)"(?!\w)'
+)
+_QUOTE_OPENS_RE = re.compile(r'[“„«]|(?<![\w"])"(?=[^\s"])')
+_QUOTE_MARKS_RE = re.compile(r'["“”„«»]')
+# What holds quotation marks that quote nothing: a tag's attributes and a link's title.
+_NO_QUOTATION_RE = re.compile(r"<[A-Za-z/][^<>]*>|\]\([^()]*\)")
+
+_DROPPED_RE = re.compile('[\u00ad\u200b-\u200d\u2060\ufeff*`"“”„«»]')
+_LINE_LEAD_RE = re.compile(r"^[ \t]*(?:(?:>|#+|//+|\*)(?:[ \t]+|$))+")
+_LINK_TEXT_RE = re.compile(r"\[([^\[\]]*)\]\([^()\s]*\)")
+_DASH_RE = re.compile("[\u2010-\u2015\u2212]|--+")
+_LOOSE_MARK_RE = re.compile(r"(?<!\w)[_']+|[_']+(?!\w)")
+_CUT_RE = re.compile(r"\[?\.\.\.\]?")
+_CUT_OR_ADDED_RE = re.compile(r"\[[^\[\]]*\]|\.\.\.")
+_WORD_RE = re.compile(r"\w+")
+
+# Two words in quotation marks are more often a name or a doubt than somebody's sentence.
+_LEAST_WORDS = 3
+_SHOWN_OF_A_QUOTE = 80
+_MAX_SOURCES_NAMED = 5
+_TEXT_SUFFIXES = (".md", ".markdown", ".txt")
+_NAME_RE = re.compile(r"[A-Za-z0-9_][\w.-]*\w")
+_LEAST_OF_A_NAME = 8
+
+
+def _plain(lines: Iterable[str]) -> str:
+    """`lines` as one line of words: no quotation, bold, emphasis or code mark, a link as its text,
+    each dash a hyphen, each run of blanks (a no-break space and a line break too) one space, and no
+    mark of a quote, a heading or a comment at the start of a line."""
+    text = " ".join(_LINE_LEAD_RE.sub("", line, count=1) for line in lines)
+    text = unicodedata.normalize("NFC", text).replace("…", "...")
+    text = _LINK_TEXT_RE.sub(r"\1", MARKDOWN_ESCAPE_RE.sub(r"\1", text))
+    text = _DASH_RE.sub("-", re.sub("[‘’‚]", "'", _DROPPED_RE.sub("", text)))
+    return _squash(_LOOSE_MARK_RE.sub("", text.replace("|", " ")))
+
+
+def _stand_in_order(pieces: Sequence[str], text: str) -> bool:
+    """Whether `text` holds each of `pieces` whole, one after the other. Only the first letter may be
+    written large in one and small in the other, as where a sentence was quoted from its middle."""
+    place = 0
+    for index, piece in enumerate(pieces):
+        first, rest = piece[0], re.escape(piece[1:])
+        if index == 0 and first.lower() != first.upper():
+            opening = f"[{re.escape(first.lower())}{re.escape(first.upper())}]"
+        else:
+            opening = re.escape(first)
+        # A piece ends at a whole word, and at a whole number: 0.5 holds no quote that begins with 5.
+        before = r"(?<!\w)" if _WORD_RE.match(first) else ""
+        before += r"(?<!\d[.,])" if first.isdecimal() else ""
+        after = r"(?!\w)" if _WORD_RE.match(piece[-1]) else ""
+        after += r"(?![.,]\d)" if piece[-1].isdecimal() else ""
+        found = re.compile(before + opening + rest + after).search(text, place)
+        if found is None:
+            return False
+        place = found.end()
+    return bool(pieces)
+
+
+def _stands_in(quote: str, text: str) -> bool:
+    """Whether the plain `quote` stands in the plain `text`: as it is, or with what its writer marked
+    as cut out (`...`) or put in (`[the gate]`) passed over."""
+    for cut in (None, _CUT_RE, _CUT_OR_ADDED_RE):
+        parts = [quote] if cut is None else cut.split(quote)
+        pieces = [part.strip() for part in parts]
+        pieces[-1] = pieces[-1].rstrip(" .,;:!?")
+        if _stand_in_order([piece for piece in pieces if piece], text):
+            return True
+    return False
+
+
+# One line and two quotes of it: before a run says anything of a document, the first must be found and
+# the second, with one word changed, must not.
+_PLANTED = (
+    "> The **gate** “must” run\u00a0before",
+    "> each push \u2014 never after it.",
+)
+_PLANTED_GOOD = 'the gate "must" run before each `push` - never after'
+_PLANTED_CHANGED = 'the gate "may" run before each `push` - never after'
+
+
+def _probe_quotes(path: Path) -> None:
+    """Could not measure when the comparison fails its own planted pair."""
+    lines = _plain(_PLANTED)
+    if not _stands_in(_plain([_PLANTED_GOOD]), lines) or _stands_in(
+        _plain([_PLANTED_CHANGED]), lines
+    ):
+        raise CouldNotMeasure(
+            path, None, "the comparison of quotes fails its own planted pair"
+        )
+
+
+@dataclass(frozen=True)
+class QuoteResult:
+    """One quote beside a citation and what the run made of it: a finding, a reason it could not be
+    looked for, too few words to judge (`short`), or none of them when its lines hold it."""
+
+    line: int | None
+    json_path: str | None
+    text: str
+    problem: Problem | None = None
+    not_checked: str | None = None
+    short: bool = False
+
+
+@dataclass(frozen=True)
+class Quotes:
+    """The quotes of a document. `unpaired` is where each one stands that has no citation in its
+    sentence: its line, or its place in a JSON document."""
+
+    results: tuple[QuoteResult, ...]
+    unpaired: tuple[int | str | None, ...]
+
+    @property
+    def held(self) -> int:
+        return sum(
+            1
+            for each in self.results
+            if each.problem is None and each.not_checked is None and not each.short
+        )
+
+    @property
+    def read(self) -> int:
+        """The quotes that were looked for with an answer."""
+        return self.held + sum(1 for each in self.results if each.problem is not None)
+
+    @property
+    def short(self) -> tuple[QuoteResult, ...]:
+        return tuple(each for each in self.results if each.short)
+
+
+@dataclass(frozen=True)
+class _Passage:
+    """A block of a document as one line of text, with the offset each of its lines begins at."""
+
+    text: str
+    starts: tuple[int, ...]
+    numbers: tuple[int, ...]
+    json_path: str | None = None
+    is_row: bool = False
+
+    def line_at(self, offset: int) -> int | None:
+        if self.json_path is not None:
+            return None
+        return self.numbers[bisect.bisect_right(self.starts, offset) - 1]
+
+
+def _passages(document: Document, is_json: bool) -> Iterator[_Passage]:
+    if is_json:
+        for where, value in _json_strings(document.path, _json_value(document)):
+            for content in _string_content(document.path, where, value)[0]:
+                yield _Passage(_squash(content), (), (), where)
+        return
+    for block in _blocks(_content_lines(document)[0]):
+        text, starts, numbers = _joined(block)
+        is_row = block.kind == "row"
+        yield _Passage(text, tuple(starts), tuple(numbers), is_row=is_row)
+
+
+class _Texts:
+    """The saved texts a quote can come from, each under its file name without the ending and under
+    the names of the folders it lies in below the folder given."""
+
+    def __init__(self, folder: Path, root: Path) -> None:
+        self.root = root
+        self._by_name: dict[str, list[Path]] = {}
+        self._plain: dict[Path, str | _Unread] = {}
+        for here, folders, files in os.walk(folder):
+            folders.sort()
+            inside = Path(here).relative_to(folder).parts
+            for name in sorted(files):
+                if name.lower().endswith(_TEXT_SUFFIXES):
+                    for each in {*inside, name.rsplit(".", 1)[0]}:
+                        self._by_name.setdefault(each, []).append(Path(here) / name)
+        if not self._by_name:
+            what = f"--texts {shown(folder, root)}: no folder with a .md or .txt file"
+            raise CouldNotMeasure(root, None, what)
+        self._names = sorted(self._by_name)
+
+    def named_in(self, sentence: str) -> list[tuple[str, list[str]]]:
+        """Each name the sentence gives and the names of the texts it can mean: a whole one, or the
+        first characters of an id, eight or more. A plain word is no name."""
+        found: list[tuple[str, list[str]]] = []
+        for token in dict.fromkeys(_NAME_RE.findall(sentence)):
+            stem, _, ending = token.rpartition(".")
+            name = stem if f".{ending.lower()}" in _TEXT_SUFFIXES else token
+            if name in self._by_name:
+                if name != token or re.search(r"[\d_-]", name):
+                    found.append((token, [name]))
+            elif len(name) >= _LEAST_OF_A_NAME and re.search(r"\d", name):
+                first = bisect.bisect_left(self._names, name)
+                last = bisect.bisect_left(self._names, name + "\uffff")
+                if first < last:
+                    found.append((token, self._names[first:last]))
+        return found
+
+    def plain(self, name: str) -> list[str | _Unread]:
+        """The words of each text called `name`, or why one gave none."""
+        for path in self._by_name[name]:
+            if path not in self._plain:
+                self._plain[path] = self._read(path)
+        return [self._plain[path] for path in self._by_name[name]]
+
+    def _read(self, path: Path) -> str | _Unread:
+        try:
+            read = _decode(path.read_bytes())
+        except OSError as error:
+            why = f"the file could not be read ({type(error).__name__})"
+            return _Unread(None, f"{shown(path, self.root)}: {why}")
+        if isinstance(read, _Unread):
+            return _Unread(None, f"{shown(path, self.root)}: {read.reason}")
+        return _plain(read.lines) or _Unread(
+            None, f"{shown(path, self.root)}: the file is empty"
+        )
+
+
+class _QuoteRun:
+    """The quotes of one document, each looked for where its sentence says it comes from."""
+
+    def __init__(self, run: _Run, texts: _Texts | None) -> None:
+        self.run = run
+        self.texts = texts
+        self.results: list[QuoteResult] = []
+        self.unpaired: list[int | str | None] = []
+
+    def read(self, passage: _Passage) -> None:
+        text = passage.text
+        hidden = [
+            *code_spans(text),
+            *(match.span() for match in _NO_QUOTATION_RE.finditer(text)),
+        ]
+        parts: list[str] = []
+        place = 0
+        for start, end in sorted(hidden):
+            if start >= place:
+                parts += [text[place:start], _QUOTE_MARKS_RE.sub("\0", text[start:end])]
+                place = end
+        masked = "".join(parts) + text[place:]
+        quotes = [
+            (match.start(), match.end(), match.start(match.lastgroup or 0))
+            for match in _QUOTATION_RE.finditer(masked)
+        ]
+        blanked = _QUOTATION_RE.sub(lambda match: " " * len(match[0]), masked)
+        opened = [match.start() for match in _QUOTE_OPENS_RE.finditer(blanked)]
+        if not quotes and not opened:
+            return
+        citations = [
+            each
+            for each in checks.scan_citations(text)
+            if not any(start < each.start < end for start, end, _ in quotes)
+        ]
+        # A row gives its source in a cell of its own, whatever number of sentences the others hold.
+        pieces = (
+            [(0, len(text))]
+            if passage.is_row
+            else self._sentences(text, quotes, citations)
+        )
+        for start, end in pieces:
+            inside = [quote for quote in quotes if start <= quote[0] < end]
+            loose = [each for each in opened if start <= each < end]
+            if inside or loose:
+                beside = [each for each in citations if start <= each.start < end]
+                named = (
+                    self.texts.named_in(blanked[start:end])
+                    if self.texts is not None
+                    else []
+                )
+                self._judge(passage, inside, loose, beside, named)
+
+    @staticmethod
+    def _sentences(
+        text: str,
+        quotes: Sequence[tuple[int, int, int]],
+        citations: Sequence[checks.Citation],
+    ) -> list[tuple[int, int]]:
+        """The sentences of a passage as (start, end). One that ends inside a quote goes on after it,
+        and one in parentheses that gives the source belongs to the one before it."""
+        starts = [
+            offset
+            for offset, _ in _sentences(text)
+            if not any(start < offset < end for start, end, _ in quotes)
+        ]
+        cited = [each.start for each in citations]
+        kept: list[int] = []
+        for index, start in enumerate(starts):
+            end = starts[index + 1] if index + 1 < len(starts) else len(text)
+            source = text[start] == "(" and any(start <= each < end for each in cited)
+            if kept and source and not any(kept[-1] <= each < start for each in cited):
+                continue
+            kept.append(start)
+        return list(zip(kept, [*kept[1:], len(text)], strict=True))
+
+    def _judge(
+        self,
+        passage: _Passage,
+        quotes: Sequence[tuple[int, int, int]],
+        loose: Sequence[int],
+        beside: Sequence[checks.Citation],
+        named: Sequence[tuple[str, list[str]]],
+    ) -> None:
+        """The quotes of one sentence against all it cites: which of two sources a quote belongs to is
+        not said by its place, so the words may stand in any of them."""
+        if not beside and not named:
+            self.unpaired += [
+                passage.json_path or passage.line_at(start) for start, _, _ in quotes
+            ]
+            return
+        places: list[tuple[str, str, str]] = []  # the source, its lines, the whole file
+        unread: list[str] = []
+        for citation in beside:
+            resolution = self.run.resolve(citation)
+            if _resolved(resolution):
+                whole = _plain(resolution.text)
+                places.append((citation.text, _plain(resolution.lines), whole))
+            else:
+                unread.append(f"the citation {citation.text} beside it was not read")
+        for token, names in named:
+            if len(names) > 1:
+                unread.append(
+                    f"{len(names)} texts have a name that begins with {token}"
+                )
+                continue
+            for text in self.texts.plain(names[0]) if self.texts is not None else []:
+                if isinstance(text, _Unread):
+                    unread.append(text.reason)
+                else:
+                    places.append((token, text, text))
+        for start, end, inner in quotes:
+            written = passage.text[inner : end - 1]
+            result = QuoteResult(
+                passage.line_at(start), passage.json_path, _short_form(written)
+            )
+            self.results.append(self._found(result, written, places, unread))
+        for start in loose:
+            words = _short_form(passage.text[start + 1 :])
+            result = QuoteResult(passage.line_at(start), passage.json_path, words)
+            why = "its quotation mark has no closing one in the same paragraph"
+            self.results.append(replace(result, not_checked=why))
+
+    @staticmethod
+    def _found(
+        result: QuoteResult,
+        written: str,
+        places: Sequence[tuple[str, str, str]],
+        unread: Sequence[str],
+    ) -> QuoteResult:
+        quote = _plain([written])
+        words = len(_WORD_RE.findall(quote))
+        if not words:
+            return replace(result, not_checked="it holds no word to look for")
+        if any(_stands_in(quote, lines) for _, lines, _ in places):
+            return result
+        if unread:
+            return replace(result, not_checked="; ".join(unread))
+        if words < _LEAST_WORDS:
+            return replace(result, short=True)
+        sources = list(dict.fromkeys(source for source, _, _ in places))
+        why = f"not in {', '.join(sources[:_MAX_SOURCES_NAMED])}"
+        if len(sources) > _MAX_SOURCES_NAMED:
+            why += f" and {len(sources) - _MAX_SOURCES_NAMED} more"
+        elsewhere = [source for source, _, whole in places if _stands_in(quote, whole)]
+        if elsewhere:
+            why += f"; other lines of the file in {elsewhere[0]} hold it"
+        return replace(result, problem=Problem("changed-quote", why))
+
+
+def _short_form(quote: str) -> str:
+    text = _squash(quote)
+    if len(text) <= _SHOWN_OF_A_QUOTE:
+        return text
+    return text[: _SHOWN_OF_A_QUOTE - 3] + "..."
+
+
+def _read_quotes(path: Path, run: _Run, texts: Path | None) -> Quotes:
+    """The quotes of the document at `path`, which has been read once without a fault."""
+    _probe_quotes(path)
+    is_json = _is_json(path)
+    document = read_document(path, markdown=not is_json)
+    quotes = _QuoteRun(run, None if texts is None else _Texts(texts, run.root))
+    for passage in _passages(document, is_json):
+        quotes.read(passage)
+    return Quotes(tuple(quotes.results), tuple(quotes.unpaired))
+
+
+# --- links ----------------------------------------------------------------------------------
+#
+# `--links` reads the links of a page, or of every page of a folder, and no citation. A relative link
+# holds when its file is there, in the letter case written, and the heading it names is on the page.
+# What another host answers, or each host answers in its own way, is listed and fails nothing; what
+# could not be looked at is not checked, and a run with one of those never passes. Not seen: that a
+# file is only on this disk, and a link that a tool writes when it builds the page.
+
+# The place a link leads to: in angle brackets, or up to a blank or the closing parenthesis, with one
+# pair of parentheses and any pair of braces in it. A run is taken whole, so a link that does not
+# close costs its own length once.
+_TARGET = (
+    r"(?P<target><[^<>\n]*>"
+    r"|(?:[^\s(){}\\<]|<[^<>\n]*>|\\.|\{[^{}\n]*\}|\((?:[^\s()\\]|\\.)*+\)|[{}<])*+)"
+)
+_LINK_TITLE = r"""(?:\s++(?:"[^"]*"|'[^']*'|\((?:[^()\\]|\\.)*+\)))?"""
+_INLINE_LINK_RE = re.compile(rf"(?<!\\)\]\(\s*+{_TARGET}{_LINK_TITLE}\s*+\)")
+_LINK_DEFINITION_RE = re.compile(
+    rf"(?m)^[ \t>]*+\[(?!\^)[^\[\]\n]++\]:[ \t]*+{_TARGET}{_LINK_TITLE}[ \t]*+$"
+)
+_HTML_LINK_RE = re.compile(
+    r"""<(?:a|img)\s(?:[^<>]*?\s)?(?:href|src)=["'](?P<target>[^"'<>\n]*)["']"""
+)
+_OTHER_SITE_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:|//")
+_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}|<[^<>]*>")
+
+_ANOTHER_SITE = "another site"
+_PLACEHOLDER = "a placeholder"
+_HOST_BUILT = "a page with a heading whose address each host builds in its own way"
+_NO_PAGE = "a place in a file that is no Markdown page"
+_LINE_OF_A_PAGE = "a line of a Markdown page"
+_OTHER_CASE = "a heading's address in other letter case"
+_HOST_ROOT = "a path from the host's own root"
+_LEFT_BY_ANSWER = {
+    "line": _LINE_OF_A_PAGE,
+    "other-case": _OTHER_CASE,
+    "unsure": _HOST_BUILT,
+}
+
+
+@dataclass(frozen=True)
+class LinkResult:
+    """One link as written, the line it is on and what the run made of it: a finding, a reason it
+    could not be looked at, a reason nobody can judge it here, or none of them when it holds."""
+
+    page: str
+    line: int
+    target: str
+    problem: Problem | None = None
+    not_checked: str | None = None
+    left: str | None = None
+
+
+@dataclass(frozen=True)
+class LinkReport:
+    """What a `--links` run found. `unread` are the pages that gave no text, each with its reason."""
+
+    name: str
+    listed_by: str
+    pages: int
+    results: tuple[LinkResult, ...]
+    unread: tuple[tuple[str, str], ...]
+    unmeasured: str | None = None
+
+    @property
+    def dead(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.problem is not None)
+
+    @property
+    def not_checked(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.not_checked is not None)
+
+    @property
+    def left(self) -> tuple[LinkResult, ...]:
+        return tuple(each for each in self.results if each.left is not None)
+
+    @property
+    def relative(self) -> int:
+        """The links the run judged, those that hold and those that are dead."""
+        return len(self.results) - len(self.not_checked) - len(self.left)
+
+    @property
+    def exit_code(self) -> int:
+        """0 only for a run that judged at least one link, found each of them good and could look at
+        all; 1 for a dead link, which decides over what was not checked; 2 for the rest."""
+        if self.dead:
+            return 1
+        clean = self.relative and not self.not_checked and not self.unread
+        return 0 if clean and self.unmeasured is None else 2
+
+    def verdict(self) -> str:
+        if self.unmeasured is not None:
+            return f"CITE-CHECK NOT MEASURED ({self.unmeasured})"
+        if self.dead:
+            return (
+                f"CITE-CHECK FAILED ({len(self.dead)} of {self.relative} relative link(s) "
+                f"lead nowhere; {len(self.left)} not judged)"
+            )
+        if self.not_checked or self.unread:
+            count = len(self.not_checked) + len(self.unread)
+            return f"CITE-CHECK NOT MEASURED ({count} link(s) or file(s) not checked)"
+        if not self.relative:
+            return (
+                "CITE-CHECK NOT MEASURED (no relative link it can judge in "
+                f"{self.pages} Markdown file(s); {len(self.left)} not judged)"
+            )
+        return (
+            f"CITE-CHECK PASSED ({self.relative} relative link(s) lead somewhere; "
+            f"{len(self.left)} not judged)"
+        )
+
+
+def _links_of(document: Document) -> list[tuple[int, str]]:
+    """Each link of a page with the line its target stands on, in the order written. A link in a
+    fenced block, in inline code or in a comment is an example and is none; one in a block that is
+    code only by its four blanks is read, because a list item holds its own text as deep."""
+    lines = _content_lines(document)[0]
+    text = "\n".join(lines)
+    breaks = [match.start() for match in re.finditer("\n", text)]
+    found: list[tuple[int, str]] = []
+    begin = 0
+    for stretch in _stretches(lines):
+        piece = text[begin : stretch.end]
+        parts: list[str] = []
+        place = 0
+        for start, end in code_spans(piece):
+            parts += [piece[place:start], re.sub(r"[^\n]", "x", piece[start:end])]
+            place = end
+        piece = "".join(parts) + piece[place:]
+        opener = piece.find("[")
+        matches = [
+            match
+            for match in _INLINE_LINK_RE.finditer(piece)
+            if 0 <= opener < match.start()
+        ]
+        matches += _LINK_DEFINITION_RE.finditer(piece)
+        matches += _HTML_LINK_RE.finditer(piece)
+        for match in sorted(matches, key=lambda each: each.start("target")):
+            place = begin + match.start("target")
+            found.append((bisect.bisect_left(breaks, place) + 1, match["target"]))
+        begin = stretch.end
+    return found
+
+
+class _LinkRun:
+    """The pages one `--links` run opens, each read once, whatever number of links lead to it."""
+
+    def __init__(self, root: Path) -> None:
+        self.run = _Run(root, None, {})
+        self.root = root
+        self._addresses: dict[str, HeadingAddresses | str] = {}
+
+    def judge(self, page: str, line: int, written: str) -> LinkResult:
+        target = written[1:-1] if written[:1] == "<" else written
+        result = LinkResult(page, line, target)
+        if _OTHER_SITE_RE.match(target):
+            return replace(result, left=_ANOTHER_SITE)
+        if _PLACEHOLDER_RE.search(target):
+            return replace(result, left=_PLACEHOLDER)
+        path, fragment = link_parts(target)
+        if path.startswith("/"):
+            return replace(result, left=_HOST_ROOT)
+        if not target:
+            return replace(
+                result, problem=Problem("dead-link", "the link names no place")
+            )
+        if "\\" in path:
+            return replace(result, problem=Problem("dead-link", _BACKSLASH_REASON))
+        folder = posixpath.dirname(page)
+        at = posixpath.normpath(posixpath.join(folder, path)) if path else page
+        faulty = self._file(at)
+        if faulty is not None:
+            return replace(
+                result, problem=faulty.problem, not_checked=faulty.not_checked
+            )
+        return self._place(result, at, fragment)
+
+    def _file(self, at: str) -> LinkResult | None:
+        """Why the file a link leads to is not good, or `None`."""
+        guarded = self.run.guarded(at)
+        if guarded.path is None:
+            why = f"it leaves the project root ({guarded.left}); not opened"
+            return LinkResult(at, 0, "", not_checked=why)
+        try:
+            os.stat(guarded.path)
+        except (FileNotFoundError, NotADirectoryError):
+            return LinkResult(at, 0, "", Problem("dead-link", f"there is no {at}"))
+        except OSError as error:
+            why = f"the file could not be looked at ({type(error).__name__})"
+            return LinkResult(at, 0, "", not_checked=why)
+        spelled = self.run.in_other_case(at)
+        if spelled is None:
+            return None
+        why = f"no such file in this letter case: write {spelled}"
+        return LinkResult(at, 0, "", Problem("dead-link", why))
+
+    def _place(self, result: LinkResult, at: str, fragment: str) -> LinkResult:
+        """The heading a link names, on the page at `at`, which is there."""
+        if not fragment or fragment.lower() == "top":
+            return result
+        if not at.lower().endswith(PAGE_SUFFIXES):
+            return replace(result, left=_NO_PAGE)
+        addresses = self.addresses(at)
+        if isinstance(addresses, str):
+            return replace(result, not_checked=f"{at} could not be read: {addresses}")
+        answer = addresses.answer(fragment)
+        if answer == "there":
+            return result
+        if answer != "missing":
+            return replace(result, left=_LEFT_BY_ANSWER[answer])
+        why = f"{at} has no heading with that address"
+        return replace(result, problem=Problem("dead-heading", why))
+
+    def addresses(self, at: str) -> HeadingAddresses | str:
+        """The addresses of the page at `at`, or the reason it gave none."""
+        if at not in self._addresses:
+            document = self.page(at)
+            try:
+                self._addresses[at] = (
+                    document
+                    if isinstance(document, str)
+                    else heading_addresses(document)
+                )
+            except CouldNotMeasure as error:
+                self._addresses[at] = _line_and_what(error)
+        return self._addresses[at]
+
+    def page(self, at: str) -> Document | str:
+        """The page at `at`, or the reason it could not be read."""
+        guarded = self.run.guarded(at)
+        if guarded.path is None:
+            return f"it leaves the project root ({guarded.left}); not opened"
+        try:
+            return read_document(self.root / at, guarded.path)
+        except CouldNotMeasure as error:
+            return _line_and_what(error)
+
+
+def _line_and_what(error: CouldNotMeasure) -> str:
+    return error.what if error.line is None else f"line {error.line}: {error.what}"
+
+
+def _pages_of(folder: Path, root: Path) -> tuple[list[str], str]:
+    """The Markdown pages below `folder`, each from the root, and who listed them: git, which leaves
+    out what it ignores, or the disk where git knows no repository. A page that is a link is left
+    out: what it leads to is a page of its own."""
+    names: list[str] | None = None
+    try:
+        answer = _git(
+            folder, "ls-files", "-z", "--cached", "--others", "--exclude-standard"
+        )
+        if answer.code == 0:
+            names = answer.out.decode("utf-8", "surrogateescape").split("\0")
+    except _GitUnavailable:
+        names = None
+    listed_by = "that git does not ignore"
+    if names is None:
+        listed_by = "on the disk"
+        names = []
+        for here, folders, files in os.walk(folder):
+            folders[:] = sorted(each for each in folders if each != ".git")
+            below = Path(here).relative_to(folder)
+            names += [(below / each).as_posix() for each in files]
+    prefix = Path(os.path.relpath(folder, root)).as_posix()
+    pages = {
+        posixpath.normpath(posixpath.join(prefix, name))
+        for name in names
+        if name.lower().endswith(PAGE_SUFFIXES)
+        and os.path.lexists(folder / name)
+        and not (folder / name).is_symlink()
+    }
+    return sorted(pages), listed_by
+
+
+def check_links(path: Path, root: Path) -> LinkReport:
+    """Follow the links of the page at `path` (relative to `root`, or absolute), or of every page of
+    the folder there, and the headings they name. Nothing outside `root` is opened."""
+    named = shown(path if path.is_absolute() else root / path, root) or "."
+    try:
+        below = os.path.relpath(path if path.is_absolute() else root / path, root)
+    except ValueError:  # Windows has no relative path from one drive to another
+        why = f"{named}: it leaves the project root (another drive); not opened"
+        return LinkReport(named, "", 0, (), (), why)
+    guarded = workspace.guard(root, below)
+    if guarded.path is None:
+        why = f"{named}: it leaves the project root ({guarded.left}); not opened"
+        return LinkReport(named, "", 0, (), (), why)
+    if guarded.path.is_dir():
+        pages, listed_by = _pages_of(guarded.path, root.resolve())
+    else:
+        pages, listed_by = [Path(below).as_posix()], "asked for"
+    run = _LinkRun(root)
+    results: list[LinkResult] = []
+    unread: list[tuple[str, str]] = []
+    for page in pages:
+        document = run.page(page)
+        if isinstance(document, str):
+            unread.append((page, document))
+            continue
+        results += [run.judge(page, line, each) for line, each in _links_of(document)]
+    return LinkReport(named, listed_by, len(pages), tuple(results), tuple(unread))
+
+
+def _left_lines(report: LinkReport) -> list[str]:
+    """One line for each reason a link was not judged, with each address once: how often it is
+    written, and where first."""
+    lines: list[str] = []
+    for reason in dict.fromkeys(each.left for each in report.left):
+        places: dict[str, list[LinkResult]] = {}
+        for each in report.left:
+            if each.left == reason:
+                places.setdefault(each.target, []).append(each)
+        named = ", ".join(
+            f"{target} ({found[0].page}:{found[0].line}"
+            + (f", {len(found)} times)" if len(found) > 1 else ")")
+            for target, found in places.items()
+        )
+        count = sum(len(found) for found in places.values())
+        lines.append(
+            f"not judged, {reason}: {len(places)} address(es), {count} link(s): {named}"
+        )
+    return lines
+
+
+def render_links(report: LinkReport) -> list[str]:
+    """The lines of a `--links` run: what was read, the dead links, what could not be looked at,
+    what nobody can judge here, and the verdict."""
+    if report.unmeasured is not None:
+        return [_printable(report.verdict())]
+    lines = [
+        f"cite-check: links of {report.name}: {report.pages} Markdown file(s) "
+        f"{report.listed_by}, {report.relative} relative link(s), "
+        f"{len(report.left)} not judged"
+    ]
+    lines += [
+        f"{each.page}:{each.line}: ERROR {each.problem.kind}: {each.target} -- "
+        f"{each.problem.reason}"
+        for each in report.dead
+        if each.problem is not None
+    ]
+    lines += [f"{page}: not checked: {why}" for page, why in report.unread]
+    lines += [
+        f"{each.page}:{each.line}: not checked: {each.target} -- {each.not_checked}"
+        for each in report.not_checked
+    ]
+    lines += _left_lines(report)
+    lines.append(report.verdict())
+    return [_printable(line) for line in lines]
 
 
 # --- reading tasks --------------------------------------------------------------------------
@@ -1887,7 +2799,7 @@ def _identifiers(unit: ClaimUnit) -> list[str]:
     at least three characters. A span that is part of a citation holds a `:` or a `#`, which no
     name does, so the name rule already leaves it out."""
     found: list[str] = []
-    for start, end in _code_spans(unit.text):
+    for start, end in code_spans(unit.text):
         name = unit.text[start:end].strip("`").strip().removesuffix("()")
         if len(name) < _MIN_IDENTIFIER_LENGTH or _IDENTIFIER_RE.fullmatch(name) is None:
             continue
@@ -2115,6 +3027,27 @@ def parse_clones(values: Sequence[str], root: Path) -> dict[str, Path]:
     return found
 
 
+_TREE_NAME_RE = re.compile(r"[A-Za-z0-9_.-]*[A-Za-z0-9_-]")
+
+
+def parse_trees(values: Sequence[str], root: Path) -> dict[str, Tree]:
+    """The `--tree NAME=DIR[@COMMIT]` flags as `{NAME: Tree}`, DIR read against `root` when it is
+    relative. An `@` that belongs to the name of a folder that is there begins no commit. A NAME that
+    could not begin a cited path, and one given twice, are refused."""
+    found: dict[str, Tree] = {}
+    for value in values:
+        name, _, rest = value.partition("=")
+        folder, commit = rest, None
+        if "@" in rest and not (root / rest).is_dir():
+            folder, _, commit = rest.rpartition("@")
+        if _TREE_NAME_RE.fullmatch(name) is None or not folder or commit == "":
+            raise FlagRefused(f"--tree wants NAME=DIR or NAME=DIR@COMMIT, got {value}")
+        if name in found:
+            raise FlagRefused(f"--tree names {name} twice")
+        found[name] = Tree(root / folder, commit)
+    return found
+
+
 # --- printing -------------------------------------------------------------------------------
 
 
@@ -2138,6 +3071,7 @@ def _first_line(report: Report) -> str:
         f"cite-check: {report.document}: {report.lines} lines, "
         f"{len(report.claims)} claim units ({report.citing} cite, "
         f"{report.uncited} cite nothing); plain citations read at {report.read_at}"
+        + "".join(f"; {name}/ at {read_at}" for name, read_at in report.trees)
     )
 
 
@@ -2159,6 +3093,34 @@ def _citations_line(report: Report) -> str:
             else ""
         )
     )
+
+
+def _quote_lines(report: Report) -> list[str]:
+    """What a `--quotes` run read, where the quotes stand that have no source, and each quote too
+    short to judge."""
+    quotes = report.quotes
+    if quotes is None:
+        return []
+    lines = [
+        f"quotes: {quotes.read} read ({quotes.held} stand in what is cited beside them, "
+        f"{quotes.read - quotes.held} do not); {len(quotes.short)} of fewer than "
+        f"{_LEAST_WORDS} words and not found, not judged; "
+        f"{len(quotes.unpaired)} with no source beside them"
+    ]
+    if quotes.unpaired:
+        places = [
+            "unprintable value" if UNPRINTABLE_RE.search(each) else each
+            for each in dict.fromkeys(map(str, quotes.unpaired))
+        ]
+        lines.append(
+            f"not judged, no source in its sentence: {len(quotes.unpaired)} quote(s): "
+            f"{'at' if report.is_json else 'line(s)'} {', '.join(places)}"
+        )
+    lines += [
+        _located_line(report, (each.line, each.json_path), f'not judged: "{each.text}"')
+        for each in quotes.short
+    ]
+    return lines
 
 
 def _pinned_lines(report: Report) -> list[str]:
@@ -2194,7 +3156,8 @@ def render(report: Report) -> list[str]:
     if report.unmeasured is not None:
         lines += [report.unmeasured.render(report.root), report.verdict()]
         return [_printable(line) for line in lines]
-    lines += [_first_line(report), _citations_line(report), *_pinned_lines(report)]
+    lines += [_first_line(report), _citations_line(report), *_quote_lines(report)]
+    lines += _pinned_lines(report)
     lines.extend(
         _located_line(
             report,

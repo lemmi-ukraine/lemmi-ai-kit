@@ -218,12 +218,12 @@ were another feature's in-flight work and the direct cause of a confusing 36-err
   status render, and re-verify every state claim against disk at write time.
 - **Claiming nobody owns it:** grep `.ai/handoffs/` and `.specs/*/plan.md` BEFORE writing that work
   is unowned, unenforced, or untracked. Deliberately-deferred work is owned in exactly those two
-  places, and `.ai/handoffs/` is **gitignored** — so no code grep, `git log`, or tracked-file search
-  will surface it, and the absence reads as "nobody is on this". A 2026-08-13 review shipped
+  places, and `.ai/handoffs/` is **gitignored** — so `git grep` and `git log` never show it, an agent's own search
+  only where set-up's `.ai/.ignore` stands, and the absence reads as "nobody is on this". A 2026-08-13 review shipped
   "nothing enforces the merge-order constraint" for two env vars while
   a hand-off of the same day in `.ai/handoffs/` sat at `ready-for-review` owning
   precisely that, and stated the cloud was already behaving correctly. Same defect class as the
-  negative-existence rule in `AGENTS.md`, but a search surface that rule does not name:
+  rule in `AGENTS.md` on saying that something does not exist, for an owner in place of a file:
   `ls .ai/handoffs/ | grep -i <topic>` costs one call and inverts the finding.
 - **In a measure-then-fix pair, the producer's counts are false BY DESIGN once the pipeline works.**
   This is not drift by neglect: the consumer session was dispatched precisely to drive those numbers
@@ -460,7 +460,7 @@ Five rules follow.
   losses in the same window: a truncating in-place write on a full disk permanently destroyed 20
   lines of *another* session's uncommitted edit, and a deliverable vanished when a merge moved HEAD
   while its backup was three edits stale. So for any shared `.ai/` data file you are about to drain,
-  rewrite, or bulk-edit: **commit it as it stands first, in its own commit** — that commit, the
+  rewrite, or bulk-edit: **commit it as it stands first, in its own commit** (ask for it when the run starts) — that commit, the
   restore point, is the backup. In a repository that people outside the team can read, the lessons
   (`.ai/learnings.md`, `.ai/learnings/`) are committed on a local branch that is never pushed
   (`/lemmi-ai-kit-learning:learning-consolidator`, Phase 5). An uncommitted backup is not a backup, so work that exists only

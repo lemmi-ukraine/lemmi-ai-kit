@@ -9,7 +9,8 @@ above it, up to the one that holds `.git`, are read first and spend the same bud
 is on the sum. The budget is `project_doc_max_bytes` from the nearest `.codex/config.toml` that sets it,
 tracked or not, its tracking reported; else 32,768 bytes. It prints the bytes, the budget and its
 source, the line of the root file that holds the budget's last byte, and every heading from that
-line on (the heading on the cut line counts as cut), and a NOTE when the root file is over. A
+line on (the heading on the cut line counts as cut), and a NOTE when the root file is over; for a
+file that fits it prints the bytes left, with a NOTE from 95 % of the budget on. A
 budget of 0 is one, as Codex reads it: the whole file is past the cut. It is report-only: exit 0,
 except that the root's instruction file or a config it cannot read is NOT CHECKED, exit 2, through
 the one exit order of `_cmd_lint`; a global file it cannot read is a NOTE, since it spends none of
@@ -154,6 +155,8 @@ def _verdict(out: list[str]) -> tuple[int, int, bool, int | None]:
     ends = _ENDS_RE.search(match[5])
     if over:
         assert int(match[4]) == int(match[1]) - int(match[2]), match[0]
+    else:
+        assert match[5] == f", {int(match[2]) - int(match[1])} bytes left", match[0]
     return int(match[1]), int(match[2]), over, int(ends[2]) if ends else None
 
 
@@ -261,13 +264,63 @@ def test_tc202_the_cut_line_counts_bytes_not_characters(
     assert out[-1] == "LINT PASSED (0 finding(s))", out
 
 
+# 95 % of 32,768 bytes is 31,129.6
+@pytest.mark.parametrize(
+    ("total", "notes"), [(31129, 0), (31130, 1), (_DEFAULT, 1), (0, 0)]
+)
+def test_a_file_that_fits_says_how_many_bytes_are_left_with_a_note_from_95_percent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], total: int, notes: int
+) -> None:
+    """Whoever adds a rule reads whether it still fits before the file is over. `_verdict` holds the
+    bytes left to the difference; the NOTE repeats them and never fails the run."""
+    root = _project(tmp_path, _doc(total) if total else [])
+    code, out = _lint(capsys, root)
+    assert code == 0, out
+    assert _verdict(out) == (total, _DEFAULT, False, None)
+    found = _notes(out, "AGENTS.md")
+    assert len(found) == notes, out
+    assert all(f"{_DEFAULT - total} bytes left" in note for note in found), out
+
+
+@pytest.mark.parametrize(("size", "budget", "notes"), [(950, 1000, 1), (0, 0, 0)])
+def test_the_note_near_the_limit_comes_at_95_percent_itself_and_never_for_an_empty_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    size: int,
+    budget: int,
+    notes: int,
+) -> None:
+    root = _project(tmp_path, _doc(size) if size else [])
+    (root / ".codex").mkdir()
+    (root / _CONFIG).write_text(f"project_doc_max_bytes = {budget}\n", encoding="utf-8")
+    code, out = _lint(capsys, root)
+    assert code == 0, out
+    assert _verdict(out) == (size, budget, False, None)
+    assert len(_notes(out, "AGENTS.md")) == notes, out
+
+
+def test_the_note_near_the_limit_counts_the_files_above(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service's file of 11,500 bytes below a top one of 20,000: 31,500 of the one budget."""
+    _repository(tmp_path)
+    _write(tmp_path / "AGENTS.md", _doc(20000))
+    service = _project(tmp_path / "service", _doc(11500))
+    code, out = _lint(capsys, service)
+    assert code == 0, out
+    assert _verdict(out) == (31500, _DEFAULT, False, None)
+    (note,) = [line for line in out if ": NOTE: " in line]
+    assert "with the files above it" in note and "1268 bytes left" in note, note
+
+
 @pytest.mark.parametrize("total", [_DEFAULT, _DEFAULT + 1])
 def test_tc203_a_file_of_exactly_the_budget_fits_and_one_byte_more_is_over(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], total: int
 ) -> None:
-    """TC-203: ASCII files of 32,768 and 32,769 bytes, the last line no heading. At 32,768 no NOTE,
-    where the `>=` of `SIZE_LIMIT`'s comment would give one; at 32,769 a NOTE, the cut line is the
-    last line, and no heading is listed."""
+    """TC-203: ASCII files of 32,768 and 32,769 bytes, the last line no heading. At 32,768 the NOTE
+    says that 0 bytes are left and nothing is cut, where the `>=` of `SIZE_LIMIT`'s comment would
+    call it over; at 32,769 the NOTE says over, the cut line is the last line, and no heading is
+    listed."""
     lines = _doc(total, {3: "## Early"})
     root = _project(tmp_path, lines)
 
@@ -278,7 +331,8 @@ def test_tc203_a_file_of_exactly_the_budget_fits_and_one_byte_more_is_over(
     assert _verdict(out) == (total, _DEFAULT, over, len(lines) if over else None)
     assert _cut_line(lines, _DEFAULT) == (len(lines) if over else None)
     assert _listed(out) == []
-    assert len(_notes(out, "AGENTS.md")) == int(over), out
+    (note,) = _notes(out, "AGENTS.md")
+    assert ("over Codex's budget" if over else "0 bytes left") in note, note
 
 
 def test_tc204_the_bytes_are_the_bytes_on_disk_carriage_returns_included(
@@ -298,7 +352,7 @@ def test_tc204_the_bytes_are_the_bytes_on_disk_carriage_returns_included(
     code, out = _lint(capsys, lf)
     assert code == 0, out
     assert _verdict(out) == (32700, _DEFAULT, False, None)
-    assert not _notes(out, "AGENTS.md"), out
+    assert not [note for note in _notes(out, "AGENTS.md") if "over" in note], out
 
     code, out = _lint(capsys, crlf)
     assert code == 0, out
@@ -719,7 +773,8 @@ def test_tc213_the_global_file_is_reported_on_its_own_line_and_spends_none_of_th
     assert _bytes_line(out, "AGENTS.md") == 32000
     assert _verdict(out) == (32000, _DEFAULT, False, None)
     assert not _listed(out), out
-    assert not [line for line in out if "NOTE" in line], out
+    (note,) = [line for line in out if "NOTE" in line]
+    assert "768 bytes left" in note, note
 
     lines = _doc(
         33000,

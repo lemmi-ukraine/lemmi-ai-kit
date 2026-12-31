@@ -49,17 +49,17 @@ Task slug: 2 to 5 lowercase words with hyphens.
 For changed behaviour, show a test that fails without your change and passes with it. Then run each command the project marks as a check, once, after
 your last edit; one that starts containers, reaches a network or costs money only when the project calls it safe without a person. Of the
 tests run those that reach the change, through every file between, and what `Tests in CI:` in `AGENTS.md` asks for. No such line, or set-up,
-dependencies or data changed: [which tests](references/tests-by-area.md). Say what ran, what did not, and which check runs it. Answer the six in
-writing; "none" is an answer.
+dependencies or data changed: [which tests](references/tests-by-area.md). Say what ran, what did not, and which check runs it. Answer each in
+writing, also with "none".
 
 1. Who depends on it? For each name, option, message or file you changed, run `git grep -nF --untracked -e "<it>"` at the top of the repository and open every hit. Each is fine, updated or unknown.
 2. Does the change match the request? Read the whole diff, new files too, line by line beside the person's words: all is there, nothing else. Try each new condition with an empty, a wrong and a repeated input. Run each command your text prints.
 3. Which text still promises the old behaviour? Search docs, help texts, comments and agent instructions for the old words. Fix them now.
 4. Which tests, test cases and test plans describe this behaviour? Search by name and in the person's words: the tests; `grep -rlF --include="test-*.md" --include=checklist.md -- "<it>" .specs` in the main checkout; where `AGENTS.md` says cases are kept. Correct what the request makes untrue, to the result it gives, never to what your code prints. In other tests only names and set-up may follow; one still red shows a fault in your change, or was red before: say which. Written cases: correct or add one by [the short form](references/small-task-case.md). Name each: changed, added, right, left; or "none, because ...".
 5. What did I not look at? Name it and what would settle it. Run again the command behind every number you report.
-6. A lesson? Did something cost you time that will cost others? Ask for your file:
+6. A lesson? What cost time and will cost others? A sub-agent drafts it in its return; else get your file:
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit learnings-file --task <slug> --project "<absolute project root>"`
-   Under its `## Common Pitfalls`: `### [YYYY-MM-DD] <finding in one line>` and five items: `- **Context**: <slug>`, Finding, Impact (what to do next time), Category (pitfall), Entity (none). Run `lint learnings` the same way, with `--project`.
+   Under its `## Common Pitfalls`: `### [YYYY-MM-DD] <finding, one line>` and 5 items: `- **Context**: <slug>`, Finding, Impact (next time), Category (pitfall), Entity (none). Run `lint learnings` the same way, with `--project`.
 
 ## The fresh reader
 

@@ -87,8 +87,9 @@ The Process above changes in three places:
      path it names as a stub the hand-off lint accepts, with an operation that fails if the path
      exists (or read the write tool's created-or-replaced answer). An existing path or a reported
      replace is a stop: write nothing more and report it. A failed precondition sets the stub's
-     Status to `blocked`. The stub is [`assets/handoff-stub.md`](assets/handoff-stub.md). (Observed
-     in a small sample, not calibrated.)
+     Status to `blocked` and moves the note to `{YYYY-MM-DD}-{slug}--stopped.md` (`stopped` takes the
+     place of a part; `--stopped2` when that is taken), so that the same brief can start again: look there when no
+     note has come. The stub is [`assets/handoff-stub.md`](assets/handoff-stub.md). (Observed in a small sample, not calibrated.)
    - **Preconditions as command + expected-result pairs**, never prose. `git rev-parse --verify
      <ref>` → resolves. `git status --porcelain` → empty. A prose precondition you author is the
      same defect as trusting one you receive, and it has already shipped false.
@@ -154,12 +155,14 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   board or the predecessor's status line: each is a claim. Before you write it, read by command the
   last lines and the modification time of every output the brief declares (the checkpoint, the
   report, the write set) and list the files newer than the notes' last write
-  (`find <folder> -type f -newer <notes file>`). Name where the notes stop by a command the worker
-  can run (`tail -n 5 <notes file>`), never by a step number copied from a status line, and say that
-  where its files and this message disagree about what is done, its files win. After a restart of the
-  session a resumed worker can be refused a Write of its own earlier file until it has opened it with
-  the Read tool, so allow that Read in the message and in any check of its calls: a writer told that
-  only the Write was left came to five calls where its brief gave three (observed once).
+  (`find <folder> -type f -newer <notes file>`; a copy made with `cp -p` or PowerShell's `Copy-Item`
+  keeps its source's time and is missed there, so compare the declared outputs by content too). Name
+  where the notes stop by a command the worker can run (`tail -n 5 <notes file>`), never by a step
+  number copied from a status line, and say that where its files and this message disagree about what is
+  done, its files win. After a restart of the session a resumed worker can be refused a Write of its own
+  earlier file until it has opened it with the Read tool, so allow that Read in the message and in any
+  check of its calls: a writer told that only the Write was left came to five calls where its brief gave
+  three (observed once).
 - **After a usage limit.** A sub-agent that a usage limit stopped can be resumed with `SendMessage`
   once requests are accepted again; for one with a long history start a fresh worker on its files
   instead ("Near the context window" below). Say what you measured and what is left, and re-read

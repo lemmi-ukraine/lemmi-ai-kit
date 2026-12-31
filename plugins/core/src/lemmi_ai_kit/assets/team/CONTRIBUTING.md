@@ -95,6 +95,7 @@ repository and not in it, your agent then also renews the `CLAUDE.md` of the fol
 
 - About one service: into `.claude/skills/<name>/` of that service.
 - About several services that are all folders of this repository: into `.claude/skills/<name>/` here.
+- Codex reads `.agents/skills/<name>/` instead. Where members use both, keep one real copy and a committed link in the other folder.
 - About several services with repositories of their own: into a plugin that each member installs, because a session in such a service
   does not load the skills of this repository.
 

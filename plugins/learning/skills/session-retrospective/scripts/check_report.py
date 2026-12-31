@@ -54,7 +54,8 @@ written after the report is a finding, and so are journal counts that disagree w
 report's line. `--no-background-workers` states that every worker returned inside the session
 before the report was written. With none of the three the worker check could not measure and
 the script exits 2: on 2026-12-03 a Workflow fan-out with no dispatch logs was answered "report
-is complete" with nothing read.
+is complete" with nothing read. The summary no longer says so: it names the checks that ran, which
+read the report's form and records and not whether the retrospective's work is done.
 
 THE DURABILITY TITLE
 --------------------
@@ -508,13 +509,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.check in ("all", "durability"):
         findings += check_durability(root, date, proposals_only=args.proposals_only)
 
+    ran = ["sections", "workers", "durability"] if args.check == "all" else [args.check]
+    if unmeasured:
+        ran.remove("workers")
     for f in findings:
         print(f)
     if unmeasured:
         print(f"check_report[workers]: {unmeasured}", file=sys.stderr)
     print(
         f"check_report[{args.check}]: {len(findings)} finding(s)"
-        + ("" if findings or unmeasured else " -- report is complete")
+        + f" -- checks that ran: {', '.join(ran) or 'none'}"
         + (" -- the worker check could not measure, so this is not a pass" if unmeasured else "")
         + (
             " (proposals only: no companion hypothesis required)"

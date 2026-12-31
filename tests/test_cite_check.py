@@ -5,7 +5,8 @@ git repositories, built by `_Fixture` (the fixture repository: `docs/a.md` of te
 commit A on `main`, an untracked `notes/u.md`, and commits held only by a backup ref, by a tag, or
 by no ref). Nothing is mocked. `monkeypatch` sets process state only: `PATH` to a folder with no
 tools, to simulate a missing git, `GIT_TRACE`, an input git reads, to count the git processes a run
-starts, and the variables git sets for a hook, which must change no verdict. One test passes a double of the `--tasks` target, for a full disk and a file that a
+starts, and the variables git sets for a hook, which must change no verdict. One test puts the good
+quote of the planted pair in place of the changed one, to see the run stop. One test passes a double of the `--tasks` target, for a full disk and a file that a
 scanner holds, which no system produces on demand; it says so where it is.
 
 What each part holds:
@@ -5027,3 +5028,867 @@ def test_a_folder_whose_name_starts_with_an_at_sign_is_cited_with_a_dot_slash(
     assert [(f.kind, f.citation) for f in report.findings] == [
         ("missing-file", "types/x.d.ts:2")
     ]
+
+
+# --- the links of a file or of a folder (`--links`) -----------------------------------------
+
+
+def _links(
+    capsys: pytest.CaptureFixture[str], root: Path, name: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, name, "--links", "--project", str(root))
+
+
+def _marked(lines: list[str], mark: str) -> list[str]:
+    """`<place> <target>` of each printed line that holds `mark` right after its place."""
+    return [
+        f"{line.split(': ', 1)[0]} {line.split(f'{mark}: ', 1)[1].split(' -- ')[0]}"
+        for line in lines
+        if f": {mark}: " in line
+    ]
+
+
+def test_the_dead_relative_links_of_a_folder_are_named_and_the_good_ones_are_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each dead form stands beside a good one of the same form, so neither verdict is the form's."""
+    _write(
+        tmp_path / "docs" / "a.md",
+        "# A\n\n"
+        "[good](b.md) and [dead](gone.md)\n\n"
+        '![good](img/x.png "a title") and ![dead](img/y.png)\n\n'
+        "[good](<with space.md>), [good](with%20space.md) and [dead](<no space.md>)\n\n"
+        "[good][one] and [dead][two]\n\n"
+        "[one]: ../README.md\n[two]: ../READYOU.md\n\n"
+        "| [good](b.md) | [dead](head.md) |\n|---|---|\n| [good](sub/) | [dead](row.md) |\n\n"
+        '<a href="b.md">good</a> <a href="html.md">dead</a>\n\n'
+        "[good, wrapped\nover two lines](b.md) and [dead, wrapped\nover two](wrapped.md)\n",
+    )
+    _write(tmp_path / "docs" / "b.md", "# B\n")
+    _write(tmp_path / "docs" / "with space.md", "# S\n")
+    _write(tmp_path / "docs" / "img" / "x.png", "x")
+    _write(tmp_path / "docs" / "sub" / "c.md", "[good](../b.md) [dead](b.md)\n")
+    _write(tmp_path / "README.md", "[outside the folder asked for](gone-too.md)\n")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == [
+        "docs/a.md:3 gone.md",
+        "docs/a.md:5 img/y.png",
+        "docs/a.md:7 no space.md",
+        "docs/a.md:12 ../READYOU.md",
+        "docs/a.md:14 head.md",
+        "docs/a.md:16 row.md",
+        "docs/a.md:18 html.md",
+        "docs/a.md:22 wrapped.md",
+        "docs/sub/c.md:1 b.md",
+    ]
+    assert lines[-1] == (
+        "CITE-CHECK FAILED (9 of 19 relative link(s) lead nowhere; 0 not judged)"
+    )
+
+
+def test_a_folder_whose_links_all_lead_somewhere_passes_with_its_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        tmp_path / "docs" / "a.md",
+        "# A\n\n[b](b.md) [here](#a) [top](#top) [run](run.py#top)\n",
+    )
+    _write(tmp_path / "docs" / "b.md", "[a](a.md#a)\n")
+    _write(tmp_path / "docs" / "run.py", "")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+
+    assert code == 0
+    assert lines[-1] == (
+        "CITE-CHECK PASSED (5 relative link(s) lead somewhere; 0 not judged)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("heading", "address"),
+    [
+        ("## 5. The seam — where it attaches", "5-the-seam--where-it-attaches"),
+        ("### The `--links` option of `cite_check.py`", "the---links-option-of-cite_checkpy"),
+        ("## [A page](b.md) and **bold**", "a-page-and-bold"),
+        ("## Was ist Größe?", "was-ist-größe"),
+        ("## Что нового", "что-нового"),
+        ("## Gr\u00f6\u00dfe 100%", "gr%C3%B6%c3%9fe-100"),
+        ("## Closed ##", "closed"),
+        ("  ## Indented", "indented"),
+        ("Underlined\n===", "underlined"),
+        ("> ## In a quote", "in-a-quote"),
+        ('<a id="by-hand"></a>', "by-hand"),
+        ("## Twice\n\n## Twice", "twice-1"),
+    ],
+)  # fmt: skip
+def test_a_link_to_a_heading_holds_as_the_host_builds_its_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str, address: str
+) -> None:
+    """The control is one letter away in the same run, so a heading that is not read shows."""
+    _write(tmp_path / "b.md", f"# B\n\n{heading}\n")
+    _write(tmp_path / "a.md", f"[good](b.md#{address})\n\n[dead](b.md#{address}x)\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [
+        checks.ascii_safe(f"a.md:3 b.md#{address}x")
+    ]
+
+
+def test_a_heading_in_a_fence_or_a_comment_has_no_address(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        tmp_path / "a.md",
+        "# A\n\n```sh\n# fenced\n```\n\n<!--\n# hidden\n-->\n\n"
+        "[x](#fenced) [y](#hidden) [z](#a)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [
+        "a.md:11 #fenced",
+        "a.md:11 #hidden",
+    ]
+
+
+def test_what_the_links_cannot_judge_is_listed_with_its_reason_and_fails_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path / "code.py", "x = 1\n")
+    _write(tmp_path / "plain.md", "# Plain\n")
+    _write(tmp_path / "own.md", "# Plain\n\n## The _slanted_ word\n\n## Go :rocket:\n")
+    _write(tmp_path / "badge.md", "# Named [![a badge](b.svg)](https://example.com)\n")
+    _write(tmp_path / "label.md", "## From [Here][h]\n\n[h]: https://example.com\n")
+    _write(
+        tmp_path / "a.md",
+        "[ok](plain.md#plain)\n"
+        "[site](https://example.com/x) [mail](mailto:a@example.com) [again](https://example.com/x)\n"
+        "[brace]({document}.md) [brace](docs/<slug>.md) [brace]({its path}/a.md)\n"
+        "[own](own.md#the-slanted-word) [own](badge.md#named) [own](label.md#from-here)\n"
+        "[line](code.py#L1)\n"
+        "[case](plain.md#Plain)\n"
+        "[root](/docs/a.md)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 0, lines
+    left = [line for line in lines if line.startswith("not judged")]
+    assert left == [
+        "not judged, another site: 2 address(es), 3 link(s): "
+        "https://example.com/x (a.md:2, 2 times), mailto:a@example.com (a.md:2)",
+        "not judged, a placeholder: 3 address(es), 3 link(s): "
+        "{document}.md (a.md:3), docs/<slug>.md (a.md:3), {its path}/a.md (a.md:3)",
+        "not judged, a page with a heading whose address each host builds in its own way: "
+        "3 address(es), 3 link(s): own.md#the-slanted-word (a.md:4), badge.md#named (a.md:4), "
+        "label.md#from-here (a.md:4)",
+        "not judged, a place in a file that is no Markdown page: 1 address(es), 1 link(s): "
+        "code.py#L1 (a.md:5)",
+        "not judged, a heading's address in other letter case: 1 address(es), 1 link(s): "
+        "plain.md#Plain (a.md:6)",
+        "not judged, a path from the host's own root: 1 address(es), 1 link(s): "
+        "/docs/a.md (a.md:7)",
+    ]
+    assert lines[-1] == (
+        "CITE-CHECK PASSED (1 relative link(s) lead somewhere; 12 not judged)"
+    )
+
+
+def test_a_link_shown_as_code_is_no_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(
+        tmp_path / "a.md",
+        "[ok](a.md)\n\n`[x](gone.md)` and ``[`x`](gone.md)`` and \\[x\\](gone.md)\n\n"
+        "```\n[x](gone.md)\n```\n\n<!-- [x](gone.md) -->\n\n"
+        "- item\n\n    [`code` in its text](gone.md)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:13 gone.md"]
+
+
+@pytest.mark.parametrize(
+    ("heading", "address"),
+    [
+        ("## Go :rocket:", "go-rocket"),
+        ("## The _slanted_ word", "the-slanted-word"),
+        ("## Salt &amp; pepper", "salt--pepper"),
+        ("## Press <kbd>x</kbd>", "press-x"),
+        ("<h2>By tag</h2>", "by-tag"),
+    ],
+    ids=["emoji", "underscore", "reference", "html", "html-heading"],
+)
+def test_each_heading_that_hosts_address_in_their_own_way_is_left_alone_on_its_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], heading: str, address: str
+) -> None:
+    """One page for each kind, so that none hides behind another. The same address on a page of
+    plain headings is dead in the same run."""
+    _write(tmp_path / "own.md", f"# Page\n\n{heading}\n")
+    _write(tmp_path / "plain.md", "# Page\n\n## Else\n")
+    _write(tmp_path / "a.md", f"[x](own.md#{address})\n[x](plain.md#{address})\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-heading") == [f"a.md:2 plain.md#{address}"]
+    assert any(
+        line.startswith("not judged, a page with a heading") and "own.md#" in line
+        for line in lines
+    )
+
+
+def test_a_link_to_a_line_of_a_page_is_listed_when_the_page_is_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """github.com documents `?plain=1#L3` for a page it renders. Whether the line is there is not
+    judged; that the file is, is."""
+    _write(tmp_path / "b.md", "# B\n\none\ntwo\n")
+    _write(
+        tmp_path / "a.md",
+        "[line](b.md?plain=1#L3) [range](b.md#L3-L4) [part](b.md#L3C1-L4C2)\n"
+        "[no file](gone.md#L3)\n[no line](b.md#L3-end)\n",
+    )
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:2 gone.md#L3"]
+    assert _marked(lines, "ERROR dead-heading") == ["a.md:3 b.md#L3-end"]
+    assert (
+        "not judged, a line of a Markdown page: 3 address(es), 3 link(s): "
+        "b.md?plain=1#L3 (a.md:1), b.md#L3-L4 (a.md:1), b.md#L3C1-L4C2 (a.md:1)"
+    ) in lines
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has drives")
+def test_a_page_on_another_drive_leaves_the_project_root(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = "Y" if tmp_path.drive.upper() == "Z:" else "Z"
+
+    code, lines = _links(capsys, tmp_path, f"{other}:/pages/a.md")
+
+    assert code == 2
+    assert len(lines) == 1
+    assert lines[0].startswith("CITE-CHECK NOT MEASURED (")
+    assert "it leaves the project root (another drive); not opened" in lines[0]
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        (None, "a.md: not checked: the file is absent"),
+        (b"", "no relative link it can judge in 1 Markdown file(s)"),
+        (b"[a](https://example.com)\n", "no relative link it can judge"),
+        (b"caf\xe9 [ok](a.md)\n", "not UTF-8"),
+        (b"[ok](a.md)\0", "NUL"),
+        (b"[ok](a.md)\n\n```\n[x](gone.md)\n", "never closed"),
+        (b"[ok](a.md) [out](../secret.md)\n", "it leaves the project root"),
+    ],
+    ids=["absent", "empty", "no-link", "latin-1", "binary", "open-fence", "outside"],
+)  # fmt: skip
+def test_links_that_could_not_be_looked_at_are_not_measured(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    written: bytes | None,
+    reason: str,
+) -> None:
+    _write(tmp_path / "secret.md", "# S\n")
+    root = tmp_path / "project"
+    root.mkdir()
+    if written is not None:
+        (root / "a.md").write_bytes(written)
+
+    code, lines = _links(capsys, root, "a.md")
+
+    assert code == 2, lines
+    assert lines[-1].startswith("CITE-CHECK NOT MEASURED (")
+    assert any(reason in line for line in lines), lines
+
+
+def test_a_page_of_a_folder_that_cannot_be_read_is_named_and_never_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One bad page hides neither the findings of the others nor itself."""
+    _write(
+        tmp_path / "docs" / "a.md",
+        "[ok](b.md)\n[to a page that is no text](bad.md#x)\n",
+    )
+    _write(tmp_path / "docs" / "b.md", "[ok](a.md)\n")
+    (tmp_path / "docs" / "bad.md").write_bytes(b"\xff\xfe[\0x\0")
+
+    code, lines = _links(capsys, tmp_path, "docs")
+    _write(tmp_path / "docs" / "b.md", "[dead](gone.md)\n")
+    with_a_finding, found = _links(capsys, tmp_path, "docs")
+
+    assert code == 2 and with_a_finding == 1
+    assert any(line.startswith("docs/bad.md: not checked:") for line in lines)
+    assert any(
+        line.startswith("docs/a.md:2: not checked: bad.md#x --") for line in lines
+    )
+    assert lines[-1] == "CITE-CHECK NOT MEASURED (2 link(s) or file(s) not checked)"
+    assert _marked(found, "ERROR dead-link") == ["docs/b.md:1 gone.md"]
+
+
+def test_a_folder_in_git_is_read_without_its_ignored_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A new page git does not know yet is read; an ignored one, such as an installed package's,
+    is not. Without git every page is read, and the first line says which it was."""
+    repo = _Fixture(tmp_path / "repo").root
+    _write(repo / ".gitignore", "vendor/\n")
+    _write(repo / "vendor" / "v.md", "[x](gone.md)\n")
+    _write(repo / "new.md", "[x](docs/a.md)\n")
+    plain = tmp_path / "plain"
+    _write(plain / "vendor" / "v.md", "[x](gone.md)\n")
+
+    code, lines = _links(capsys, repo, ".")
+    other, listed = _links(capsys, plain, ".")
+
+    assert code == 0, lines
+    assert lines[0] == (
+        "cite-check: links of .: 3 Markdown file(s) that git does not ignore, "
+        "1 relative link(s), 0 not judged"
+    )
+    assert other == 1
+    assert "1 Markdown file(s) on the disk, " in listed[0]
+
+
+def test_a_link_in_other_letter_case_is_dead_on_every_system(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(tmp_path / "Guide.md", "# G\n")
+    _write(tmp_path / "a.md", "[x](guide.md) [y](Guide.md)\n")
+
+    code, lines = _links(capsys, tmp_path, "a.md")
+
+    assert code == 1
+    assert _marked(lines, "ERROR dead-link") == ["a.md:1 guide.md"]
+
+
+@pytest.mark.parametrize(
+    "flag", ["--at", "--clone", "--tasks", "--quotes", "--texts", "--tree"]
+)
+def test_links_take_no_option_of_the_citations(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    _write(tmp_path / "a.md", "[x](a.md)\n")
+    value = () if flag == "--quotes" else ("o/r=x",)
+
+    code, lines = _cli(
+        capsys, "a.md", "--links", flag, *value, "--project", str(tmp_path)
+    )
+
+    assert code == 2
+    assert lines == [
+        f"error: --links reads links and no citation, so it takes no {flag}"
+    ]
+
+
+@pytest.mark.parametrize(
+    "piece",
+    ["[", "](", "](a ", '](a "', "](a (", "](<", "](a(", "]({", "](\\", "`[", "<a ", "[x]: a ("],
+)  # fmt: skip
+def test_the_links_of_a_hostile_line_are_read_in_linear_time(
+    tmp_path: Path, piece: str
+) -> None:
+    """The bound is seconds, against the minutes that a reader takes which tries every opener anew."""
+    page = _write(tmp_path / "a.md", piece * 60_000 + "\n\n[ok](a.md)\n")
+
+    started = time.perf_counter()
+    report = cite_check.check_links(page, tmp_path)
+
+    assert time.perf_counter() - started < 15
+    assert report.relative == 1
+
+
+# --- the quotes beside the citations (`--quotes`) -------------------------------------------
+
+_SOURCE = """\
+# The gate
+A worker must run the **whole** gate before each push.
+Never print a value that a mask has hidden.
+> The report names 12 of 40 files
+> and the day of the reading.
+The [house rules](rules.md) apply to every branch \u2014 also to a draft.
+It's kept for 30\u00a0days.
+| `lint` | reads every ledger of the project |
+It is kept for 0.5 seconds, 12,000 times, and grew by 1.5.
+"""
+
+# A quote as a document writes it, with a mark in other notation where the source has one, and the
+# same quote with one word changed.
+_QUOTED = [
+    ("A worker must run the whole gate before each push.", 2, "must", "should"),
+    ("never print a value that a mask has hidden", 3, "never", "always"),
+    ("The report names 12 of 40 files and the day", "4-5", "12", "21"),
+    ("The house rules apply to every branch - also to a draft", 6, "every", "each"),
+    ("It\u2019s kept for 30 days", 7, "days", "day"),
+]
+
+
+def _quotes_page(tmp_path: Path, *lines: str) -> Path:
+    _write(tmp_path / "docs" / "s.md", _SOURCE)
+    return _write(tmp_path / "r.md", "\n\n".join(lines) + "\n")
+
+
+def _quotes(
+    capsys: pytest.CaptureFixture[str], root: Path, *more: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, "r.md", "--quotes", "--project", str(root), *more)
+
+
+def _found_quotes(lines: list[str]) -> list[int]:
+    """The line of each quote reported as changed."""
+    return [int(line.split(":")[1]) for line in lines if "ERROR changed-quote" in line]
+
+
+def test_of_ten_planted_quotes_the_five_with_a_changed_word_are_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Each changed quote stands under its good twin; without the option the page passes as it is."""
+    page: list[str] = []
+    for quote, line, word, other in _QUOTED:
+        assert word in quote
+        page.append(f'"{quote}" (docs/s.md:{line}).')
+        page.append(f'docs/s.md:{line} says "{quote.replace(word, other)}".')
+    _quotes_page(tmp_path, *page)
+
+    code, lines = _quotes(capsys, tmp_path)
+    without, plain = _cli(capsys, "r.md", "--project", str(tmp_path))
+
+    assert code == 1
+    assert _found_quotes(lines) == [3, 7, 11, 15, 19]
+    assert lines[2] == (
+        "quotes: 10 read (5 stand in what is cited beside them, 5 do not); 0 of fewer than 3 "
+        "words and not found, not judged; 0 with no source beside them"
+    )
+    assert without == 0
+    assert plain[-1].startswith("CITE-CHECK PASSED (10 citation(s) resolve")
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "\u201cA worker must run the whole gate\u201d (docs/s.md:2)",
+        "\u201eA worker must run the whole gate\u201c (docs/s.md:2)",
+        "\u00abA worker must run the whole gate\u00bb (docs/s.md:2)",
+        '`docs/s.md:2`: "a worker **must** run the *whole* gate,"',
+        '"A worker must ... before each push" (docs/s.md:2)',
+        '"A worker [\u2026] before each push" (docs/s.md:2)',
+        '"[A] worker must run the [entire] gate" (docs/s.md:2)',
+        '| docs/s.md:8 | "`lint` reads every ledger" |\n|---|---|\n| docs/s.md:8 | "lint reads every ledger" |',
+        '- "A worker must run\n  the whole gate" (docs/s.md:2)',
+        '"Never print a value that a mask has hidden. The report names 12 of 40 files" (docs/s.md:3-4)',
+        '"A worker must run the whole gate". (docs/s.md:2)',
+        '"The gate". A sentence with "A worker must run the whole gate" and docs/s.md:2.',
+        '| what | where |\n|---|---|\n| "Run the whole gate" is the rule. It holds. | docs/s.md:2 |',
+        '"kept for 0.5 seconds" and "by 1.5" (docs/s.md:9)',
+        'docs/s.md:2 and docs/s.md:3 say "Never print a value" and "before each push".',
+        '`{"a b c d": 1}` and <a href="a b c d">x</a> and "run the whole gate" (docs/s.md:2)',
+    ],
+)  # fmt: skip
+def test_another_notation_of_the_same_words_is_no_change(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 0, lines
+    assert "quote(s) stand in what is cited beside them" in lines[-1]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        '"A worker must run the whole gates" (docs/s.md:2)',
+        '"worker must run the hole gate" (docs/s.md:2)',
+        '"before each push ... the whole gate" (docs/s.md:2)',
+        '"A worker must run the whole gate" (docs/s.md:3)',
+        '"kept for 3 days" (docs/s.md:7)',
+        '"orker must run the whole gate" (docs/s.md:2)',
+        '"5 seconds, 12,000 times" (docs/s.md:9)',
+        '"12,000 times, and grew by 1." (docs/s.md:9)',
+        '"kept for 0.5 seconds, 12" (docs/s.md:9)',
+        '"000 times, and grew by 1.5" (docs/s.md:9)',
+        '| what | where |\n|---|---|\n| "Run the hole gate" is the rule. It holds. | docs/s.md:2 |',
+    ],
+    ids=[
+        *("ending", "letter", "order", "line", "number", "word start", "decimal start"),
+        *("decimal end", "thousands end", "thousands start", "row of two sentences"),
+    ],
+)
+def test_a_small_change_of_the_words_or_the_line_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 1
+    assert _found_quotes(lines) == [3 if written.startswith("|") else 1]
+    hint = any(
+        "other lines of the file in docs/s.md:3 hold it" in line for line in lines
+    )
+    assert hint == ("docs/s.md:3" in written)
+
+
+@pytest.mark.parametrize(
+    ("written", "reason"),
+    [
+        ("docs/s.md:2 says it.", "no quote was read; 0 with no source"),
+        ('It is "a sentence with no source". The rest is docs/s.md:2.', "no quote was read; 1 with"),
+        ('The "clean" run is docs/s.md:2.', "no quote was read; 0 with no source"),
+        ('docs/s.md:2 says "A worker must run.', "1 citation(s) or quote(s) not checked"),
+        ('docs/s.md:2 says "... ... ...".', "1 citation(s) or quote(s) not checked"),
+        ('`docs/s.md#The gate` and [x](a.md#L1) say "a b c d".', "no quote was read"),
+        ('docs/s.md:gate_run says "a b c d".', "1 citation(s) or quote(s) not checked"),
+    ],
+    ids=["none", "unpaired", "short", "open", "no-word", "no-citation", "symbol"],
+)  # fmt: skip
+def test_a_run_that_could_not_read_a_quote_never_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str, reason: str
+) -> None:
+    _quotes_page(tmp_path, written)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert code == 2, lines
+    assert reason in lines[-1]
+
+
+def test_the_quotes_with_no_source_are_located_and_counted_in_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A run with one good quote passes, so its last line says how many it could not judge, and one
+    line says where they are. The words are wrong in each of them: none is called good."""
+    loose = 'Nobody said "words that are in no file". Nor "other words in no file".'
+    good = '"run the whole gate" (docs/s.md:2)'
+    _quotes_page(tmp_path, good, loose, '- The item says\n  "words in no file".')
+    _write(tmp_path / "r.json", json.dumps([{"a": good}, {"b": loose}]))
+
+    code, lines = _quotes(capsys, tmp_path)
+    other, listed = _cli(capsys, "r.json", "--quotes", "--project", str(tmp_path))
+
+    assert (code, other) == (0, 0)
+    assert "not judged, no source in its sentence: 3 quote(s): line(s) 3, 6" in lines
+    assert "not judged, no source in its sentence: 2 quote(s): at $[1].b" in listed
+    assert (
+        "; 1 quote(s) stand in what is cited beside them, 3 with no source beside them not judged; "
+    ) in lines[-1]
+
+
+def test_a_run_whose_comparison_fails_its_planted_pair_says_nothing_of_the_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The changed quote of the pair is made the good one, as if the comparison had gone blind."""
+    _quotes_page(tmp_path, '"run the whole gate" (docs/s.md:2)')
+    before, _ = _quotes(capsys, tmp_path)
+    good = 'the gate "must" run before each `push` - never after'
+    monkeypatch.setattr(cite_check, "_PLANTED_CHANGED", good)
+
+    code, lines = _quotes(capsys, tmp_path)
+
+    assert (before, code) == (0, 2)
+    assert "the comparison of quotes fails its own planted pair" in lines[-1]
+
+
+def test_the_quotes_of_a_json_document_are_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _quotes_page(tmp_path, "x")
+    rows = [
+        {"evidence": 'docs/s.md:2 "run the whole gate"'},
+        {"evidence": 'docs/s.md:2 "run the whole suite"'},
+    ]
+    _write(tmp_path / "r.json", json.dumps(rows))
+
+    code, lines = _cli(capsys, "r.json", "--quotes", "--project", str(tmp_path))
+
+    assert code == 1
+    assert [line.split(": ")[0] for line in lines if "changed-quote" in line] == [
+        "r.json#$[1].evidence"
+    ]
+
+
+def _saved_texts(tmp_path: Path) -> Path:
+    texts = tmp_path / "sessions"
+    _write(texts / "4cf2a1b0-77aa.md", "# Session\nUser: do not push without my word\n")
+    _write(
+        texts / "sub" / "4cf2a1b0-77aa" / "agent-1.md", "Helper: all nine tests ran\n"
+    )
+    _write(texts / "91d0c3e5-0001.md", "User: keep the old name\n")
+    _write(texts / "91d0c3e5-0002.md", "User: keep the new name\n")
+    _write(texts / "pricing-page.txt", "Each seat costs ten euros a month.\n")
+    _write(texts / "0empty00-1.md", "")
+    return texts
+
+
+@pytest.mark.parametrize(
+    ("written", "code"),
+    [
+        ('"Do not push without my word" (session 4cf2a1b0)', 0),
+        ('Session `4cf2a1b0-77aa`: "do not push without a word"', 1),
+        ('In 4cf2a1b0 a helper wrote "all nine tests ran"', 0),
+        ('In 4cf2a1b0 a helper wrote "all ten tests ran"', 1),
+        ('"keep the old name" (session 91d0c3e5)', 2),
+        ('"keep the old name" (session 91d0c3e5-0001)', 0),
+        ('"each seat costs ten euros" (pricing-page.txt)', 0),
+        ('"each seat costs two euros" (pricing-page)', 1),
+        ('"keep the old name" (session 0empty00)', 2),
+        ('"keep the old name" (session 5e5e5e5e)', 2),
+    ],
+)
+def test_a_quote_is_looked_for_in_the_saved_text_its_sentence_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], written: str, code: int
+) -> None:
+    """A report over sessions cites no line: each quote carries the id of its text, or its start."""
+    _saved_texts(tmp_path)
+    _write(tmp_path / "r.md", written + "\n")
+
+    found, lines = _quotes(capsys, tmp_path, "--texts", "sessions")
+
+    assert found == code, lines
+    if (
+        code == 1
+    ):  # an id names the text and the folder of its helpers' texts, and is named once
+        assert sum(line.count(" -- not in ") for line in lines) == 1
+        assert not any("4cf2a1b0, 4cf2a1b0" in line for line in lines)
+
+
+def test_a_folder_of_texts_that_holds_none_is_not_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _quotes_page(tmp_path, '"run the whole gate" (docs/s.md:2)')
+
+    code, lines = _quotes(capsys, tmp_path, "--texts", "sessions")
+    alone, refused = _cli(capsys, "r.md", "--texts", "docs", "--project", str(tmp_path))
+
+    assert code == 2 and lines[-1].startswith("CITE-CHECK NOT MEASURED (")
+    assert "sessions" in lines[-1]
+    assert alone == 2
+    assert refused == [
+        "error: --texts names where quotes come from, so it needs --quotes"
+    ]
+
+
+@pytest.mark.parametrize(
+    "piece", ['"a', "\u201ca", '" "', "... ", "[a] ", "'_", "a.b-", ']("']
+)
+def test_the_quotes_of_a_hostile_line_are_read_in_linear_time(
+    tmp_path: Path, piece: str
+) -> None:
+    root = tmp_path
+    _write(root / "docs" / "s.md", (piece * 20_000) + "\n")
+    page = _write(root / "r.md", f'docs/s.md:1 "a b c d" {piece * 20_000}\n')
+
+    started = time.perf_counter()
+    cite_check.check(page, root, quotes=True)
+
+    assert time.perf_counter() - started < 15
+
+
+# --- a document over several trees (`--tree`) -----------------------------------------------
+
+
+def _two_trees(tmp_path: Path) -> tuple[Path, _Fixture, _Fixture]:
+    """A project, and beside it two repositories that both hold `docs/a.md`. In `web` its lines are
+    `w1` to `w4`, and its working tree has gone on since the commit."""
+    project = tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    api, web = _Fixture(tmp_path / "api"), _Fixture(tmp_path / "web")
+    _write(web.root / "docs" / "a.md", "w1\nw2 run_all\nw3\nw4\n")
+    _git(web.root, "commit", "-q", "-am", "W")
+    web.a = _git(web.root, "rev-parse", "HEAD")
+    _write(web.root / "docs" / "a.md", "later\n")
+    return project, api, web
+
+
+def _over(
+    capsys: pytest.CaptureFixture[str], project: Path, *argv: str
+) -> tuple[int, list[str]]:
+    return _cli(capsys, "doc.md", "--project", str(project), *argv)
+
+
+def test_one_run_reads_each_citation_in_the_tree_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One verdict and one list of tasks; the claim that names what only the second tree's line holds
+    draws no flag, which it did in the run of the first tree alone."""
+    project, api, web = _two_trees(tmp_path)
+    _write(project / "docs" / "own.md", "o1\n")
+    _write(
+        project / "doc.md",
+        "The step `run_all` is called at api/docs/a.md:10 and web/docs/a.md:2.\n\n"
+        "The list ends at web/docs/a.md:9.\n\n"
+        f"Pinned: {web.a}:docs/a.md:4 and {api.a}:api/docs/a.md:3.\n\n"
+        "Now: wt:web/docs/a.md:1 and docs/own.md:1.\n",
+    )
+    trees = ("--tree", "api=../api", "--tree", f"web=../web@{web.a[:9]}")
+
+    code, lines = _over(capsys, project, *trees, "--tasks", "t.md")
+    tasks = (project / "t.md").read_text(encoding="utf-8")
+
+    assert code == 1
+    assert [line for line in lines if "ERROR" in line] == [
+        "doc.md:3: ERROR out-of-range: web/docs/a.md:9 -- the file has 4 lines "
+        f"in web at commit {web.a[:9]}"
+    ]
+    assert lines[0].endswith(
+        "plain citations read at the working tree; api/ at the working tree; "
+        f"web/ at commit {web.a[:9]}"
+    )
+    assert "4 reading task(s), 0 flagged" in lines[-3]
+    for read in (
+        "api/docs/a.md:10, read in the working tree of api",
+        f"web/docs/a.md:2, read in web at {web.a[:9]}",
+        f"docs/a.md:4, read in web at {web.a}",
+        "web/docs/a.md:1, read in the working tree of web",
+        "docs/own.md:1, read in the working tree\n",
+    ):
+        assert read in tasks
+    assert "  10: l10" in tasks and "  2: w2 run_all" in tasks and "  1: later" in tasks
+
+
+def test_a_path_that_names_no_tree_but_is_in_one_is_a_finding(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The project holds the path too, so without the trees the citation passes: the wrong file can
+    be as long. `wt:` says that the project's own is meant."""
+    project, _, _ = _two_trees(tmp_path)
+    _write(project / "docs" / "a.md", "p1\np2\n")
+    _write(project / "doc.md", "See docs/a.md:1.\n\nSee wt:docs/a.md:2.\n")
+
+    alone, _ = _over(capsys, project)
+    code, lines = _over(capsys, project, "--tree", "api=../api", "--tree", "web=../web")
+
+    assert alone == 0
+    assert code == 1
+    assert [line for line in lines if "ERROR" in line] == [
+        "doc.md:1: ERROR ambiguous: docs/a.md:1 -- api, web of the --tree options hold(s) this "
+        "path, and the citation names none: write api/docs/a.md, or wt:docs/a.md for the "
+        "project's own"
+    ]
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_the_paths_of_the_project_cost_no_git_call_for_each_tree(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    held: bool,
+) -> None:
+    """Forty plain citations beside two trees at a commit start the git processes that one starts,
+    whether a tree holds their paths or not. The path that both trees hold is named each time, so
+    the trees were looked at."""
+    project, api, web = _two_trees(tmp_path)
+    _write(project / "docs" / "a.md", "p1\n")
+    cited = [f"docs/own{number}.md" for number in range(40)]
+    for path in cited:
+        _write(project / path, "o1\n")
+        if held:
+            _write(web.root / path, "w1\n")
+    if held:
+        _git(web.root, "add", "-A")
+        _git(web.root, "commit", "-q", "-m", "the same paths")
+        web.a = _git(web.root, "rev-parse", "HEAD")
+    trees = (f"--tree=api=../api@{api.a}", f"--tree=web=../web@{web.a}")
+    calls: dict[int, list[str]] = {}
+    found: dict[int, list[str]] = {}
+
+    for count in (1, len(cited)):
+        lines = [f"See {path}:1." for path in (*cited[:count], "docs/a.md")]
+        _write(project / "doc.md", "\n\n".join(lines) + "\n")
+        trace = tmp_path / f"{count}.trace"
+        monkeypatch.setenv("GIT_TRACE", str(trace))
+        _, printed = _over(capsys, project, *trees)
+        calls[count] = _git_calls(trace)
+        found[count] = [line for line in printed if "ERROR" in line]
+
+    assert [len(each) for each in found.values()] == ([2, 41] if held else [1, 1])
+    assert "ERROR ambiguous: docs/a.md:1 -- api, web of" in found[40][-1]
+    assert any(call.startswith("ls-tree -r") for call in calls[1])
+    assert len(calls[40]) == len(calls[1]), calls[40]
+
+
+def test_a_pinned_path_is_the_projects_own_when_a_tree_has_the_commit_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The tree is a folder of the project's own repository, where the same path is not there."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "doc.md", f"See {repo.a}:docs/a.md:10.\n")
+
+    code, lines = _over(capsys, repo.root, "--tree", "part=docs", "--tasks", "t.md")
+
+    assert code == 0, lines
+    tasks = (repo.root / "t.md").read_text(encoding="utf-8")
+    assert f"docs/a.md:10, read at {repo.a}" in tasks
+
+
+def test_a_tree_can_be_a_plain_folder_or_a_part_of_a_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder no git knows is read as it lies there; a service's folder in one repository is read
+    at the commit from its own top. An `@` in a folder's name begins no commit."""
+    project, api, _ = _two_trees(tmp_path)
+    _write(tmp_path / "old@v1" / "x.md", "x1\n")
+    _write(project / "doc.md", "See old/x.md:1 and part/a.md:10.\n")
+
+    code, lines = _over(
+        capsys,
+        project,
+        *("--tree", "old=../old@v1", "--tree", f"part=../api/docs@{api.a}"),
+    )
+
+    assert code == 0, lines
+
+
+def test_no_path_leaves_its_tree(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, api, _ = _two_trees(tmp_path)
+    _write(tmp_path / "secret.md", "s1\n")
+    _write(project / "doc.md", "See api/../secret.md:1.\n")
+
+    for tree in ("api=../api", f"api=../api@{api.a}"):
+        code, lines = _over(capsys, project, "--tree", tree)
+
+        assert code == 1
+        assert any("ERROR outside-root: api/../secret.md:1" in line for line in lines)
+
+
+def test_a_tree_that_cannot_be_read_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, api, _ = _two_trees(tmp_path)
+    _write(project / "doc.md", "See api/docs/a.md:1.\n")
+    refused = {
+        "api=../gone": "there is no folder",
+        f"api=../api@{'0' * 40}": "git has no commit with that id in api",
+        "api=../api@--all": "that names no commit",
+        "api": "--tree wants NAME=DIR",
+        "a/b=../api": "--tree wants NAME=DIR",
+        "api=../api@": "--tree wants NAME=DIR",
+    }
+
+    for value, reason in refused.items():
+        code, lines = _over(capsys, project, "--tree", value)
+
+        assert code == 2, value
+        assert any(reason in line for line in lines), lines
+    twice, said = _over(capsys, project, "--tree", "api=../api", "--tree", "api=../web")
+    held, orphan = _over(capsys, project, "--tree", f"api=../api@{api.unreferenced}")
+
+    assert twice == 2 and said == ["error: --tree names api twice"]
+    assert held == 1
+    assert any(f"orphaned: --tree api@{api.unreferenced}" in line for line in orphan)

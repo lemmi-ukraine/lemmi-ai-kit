@@ -11,6 +11,8 @@ Usage:
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
         --today <YYYY-MM-DD> --decisions <decisions file>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
+        --decisions <decisions file> --rehearse
 
 The command names the project root and never a store file, so a session may run it under the rule
 that a session never names the buffer on a shell line. The run only reads. It makes no commit and
@@ -60,9 +62,19 @@ table prints it joins, a pipe the cell escapes as `\\|` included, and so does on
 `|` or with the title's date, as the heading writes it. Adding or removing another lesson moves no
 key, so a decisions file typed before a peer appended a lesson still joins.
 
+`--rehearse`, with `--decisions`, prints in place of the table what a removal by those decisions
+would do, and removes nothing: for each store file how many lessons it holds, how many go, stay and
+are left, with a line for each lesson. A lesson goes on every action but KEEP. One with no decision
+row stays and is named, because it can have been written after the approval. The run gives no count
+when a decision fits no lesson or a lesson has two, when a fence never closes, or when a lesson with
+a date lies inside one, as between two lessons that each leave a fence open: a number
+beside a problem would pass for a rehearsal. What it says is left is the count to compare with the
+table's after the real removal. It cannot see a lesson that is still to be written from merged ones.
+
 Exit codes, as in `drain_audit.py`:
 
-    0  a complete table, and with --decisions a complete join
+    0  a complete table, and with --decisions a complete join; with --rehearse, every decision
+       fits one lesson
     1  rows to adjudicate: a set difference, an entry whose `committed` is `unknown`, or a code
        fence that never closes (it hides every heading after it in its file). It is not an error,
        and it is not a clean table either
@@ -90,7 +102,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import Enum
 from pathlib import Path
@@ -108,12 +120,15 @@ ACTIONS = (
     "PROMOTE_TO_RULE",
     "PROMOTE_TO_SKILL",
     "UPDATE_SKILL",
+    "PROPOSE_TO_KIT",
     "PROMOTE_TO_README",
     "PROMOTE_TO_COMMENT",
     "MERGE_ENTRIES",
     "KEEP",
     "ARCHIVE",
 )
+# The one action after which a lesson stays in its store file.
+STAYS = "KEEP"
 DECISION_KEYS = ("key", "action", "target", "rationale")
 # The key of a decisions row before the store: an entry's line number, which moves with every edit.
 OLD_DECISION_KEY = "line"
@@ -201,11 +216,14 @@ def key_names(entries: Sequence[Entry]) -> dict[str, str]:
     """Each way a typed key names an entry, mapped to the entry's key.
 
     The key itself, and the entry's file with its whole title, date included, as a session that
-    copies the heading writes it. An entry's own key wins over another entry's heading form.
+    copies the heading writes it. A name that two entries share, which a title with its date
+    written twice makes, names neither.
     """
-    names = {entry.heading_key: entry.key for entry in entries}
-    names.update({entry.key: entry.key for entry in entries})
-    return names
+    held: dict[str, set[str]] = {}
+    for entry in entries:
+        for name in (entry.heading_key, entry.key):
+            held.setdefault(name, set()).add(entry.key)
+    return {name: next(iter(keys)) for name, keys in held.items() if len(keys) == 1}
 
 
 def count_repeats(entries: Sequence[Entry], names: Mapping[str, str]) -> Counter[str]:
@@ -224,6 +242,8 @@ class Scan:
     entries: tuple[Entry, ...]
     # The lines of headings inside a code fence: example text, skipped and listed, not entries.
     fenced: tuple[int, ...]
+    # Those of them that open with `[` and a date, as a lesson does.
+    hidden: tuple[int, ...]
     # The lines of `### ` headings without `[` outside a fence: no entry, skipped and listed.
     loose: tuple[int, ...]
     # The line of the fence marker that never closes, which hides every heading after it.
@@ -386,9 +406,14 @@ def scan(lines: Sequence[str], path: str, git: Sequence[int] | None = None) -> S
         for index, line in enumerate(lines)
         if mask[index] and HEADING_RE.match(line)
     )
+    hidden = tuple(
+        number
+        for number in fenced
+        if TITLE_DATE_RE.match(lines[number - 1].removeprefix("### "))
+    )
     markers = [index for index, line in enumerate(lines) if FENCE_RE.match(line)]
     unclosed = markers[-1] + 1 if len(markers) % 2 else None
-    return Scan(path, tuple(entries), fenced, tuple(loose), unclosed)
+    return Scan(path, tuple(entries), fenced, hidden, tuple(loose), unclosed)
 
 
 class Kind(Enum):
@@ -785,6 +810,52 @@ def render(
     return lines
 
 
+def rehearse(scans: Sequence[Scan], joined: Join, problems: Sequence[str]) -> list[str]:
+    """What a removal by the joined decisions would leave: a line for each file and each lesson,
+    then the sum. With `problems` no count at all, only what to put right first."""
+    if problems:
+        return [
+            "rehearsal: no count is given, because a removal by these decisions could take the "
+            "wrong lessons. Put this right, then run it again:",
+            *(f"  {problem}" for problem in problems),
+        ]
+    lines = ["rehearsal: nothing is removed by this run"]
+    held = going = merged = 0
+    for found in scans:
+        rows: list[str] = []
+        go = 0
+        for entry in found.entries:
+            decided = joined.by_key.get(entry.key)
+            action = decided[0].action if decided else "no decision row"
+            goes = decided is not None and action != STAYS
+            go += goes
+            merged += action == "MERGE_ENTRIES"
+            rows.append(
+                f"  {'goes ' if goes else 'stays'}  line {entry.line}  {action}  {entry.title}"
+            )
+        held += len(found.entries)
+        going += go
+        others = (
+            f"; {len(found.loose)} other ### heading(s) stay, so the file is not empty"
+            if found.loose
+            else ""
+        )
+        lines.append(_rehearsal_count(found.path, len(found.entries), go) + others)
+        lines += rows
+    lines.append(_rehearsal_count("all", held, going))
+    if merged:
+        lines.append(
+            f"{merged} of those that go are merged: each lesson written from them, a merged lesson, "
+            "adds one to its file"
+        )
+    return lines
+
+
+def _rehearsal_count(name: str, held: int, going: int) -> str:
+    left = held - going
+    return f"{name}: holds {held}, {going} go, {left} stay, {left} left"
+
+
 def iso_day(value: str) -> date:
     if ISO_DAY_RE.fullmatch(value) is None:
         raise argparse.ArgumentTypeError(f"{value!r} is not a date written YYYY-MM-DD")
@@ -831,6 +902,15 @@ def build_parser() -> argparse.ArgumentParser:
             "a JSON Lines file with one object per entry: key ('<relative path>: <title>', as "
             f"the table prints it), action (one of {', '.join(ACTIONS)}) and optionally target "
             "and rationale; joined on the key, with the set difference reported both ways"
+        ),
+    )
+    parser.add_argument(
+        "--rehearse",
+        action="store_true",
+        help=(
+            "with --decisions: print for each store file which lessons a removal by them takes, "
+            "which stay and how many are left, in place of the table; removes nothing, and exits 1 "
+            "without a count when a decision fits no lesson, a lesson has two or a fence hides one"
         ),
     )
     return parser
@@ -907,14 +987,45 @@ def _read_input(
     return scans, decisions
 
 
+def _unclosed(found: Scan) -> str:
+    return (
+        f"code fence that never closes: {found.path}, opened at line {found.unclosed}, so every "
+        "heading after it in that file was skipped"
+    )
+
+
+def _rehearsal(scans: Sequence[Scan], decisions: Sequence[Decision]) -> int:
+    entries = [entry for found in scans for entry in found.entries]
+    joined = join_decisions(entries, decisions, key_names(entries))
+    problems = [_unclosed(found) for found in scans if found.unclosed is not None]
+    problems += [
+        f"a lesson inside a code fence: {found.path}:{number}. Close the fence that an entry above "
+        "it left open; in an example, write no real date"
+        for found in scans
+        for number in found.hidden
+    ]
+    problems += replace(joined, missing=()).problems()
+    for line in rehearse(scans, joined, problems):
+        print(line)
+    examples = _skipped("fenced headings skipped", [(s.path, s.fenced) for s in scans])
+    if examples is not None and not problems:
+        print(examples)
+    return 1 if problems else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _force_utf8_stdout()
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.rehearse and args.decisions is None:
+        parser.error("--rehearse needs --decisions, the file it rehearses")
     root = Path(args.project).resolve()
     read = _read_input(root, args.decisions)
     if isinstance(read, int):
         return read
     scans, decisions = read
+    if args.rehearse and decisions is not None:
+        return _rehearsal(scans, decisions)
     entries = [entry for found in scans for entry in found.entries]
     states: list[str] = []
     unknown: dict[str, list[str]] = {}
@@ -954,10 +1065,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for found in scans:
         if found.unclosed is not None:
             flagged = True
-            print(
-                f"code fence that never closes: {found.path}, opened at line "
-                f"{found.unclosed}, so every heading after it in that file was skipped"
-            )
+            print(_unclosed(found))
     if joined is not None and decisions is not None:
         print(f"decision rows: {len(decisions)}")
         for problem in joined.problems():

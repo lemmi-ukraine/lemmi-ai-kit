@@ -2835,6 +2835,234 @@ def test_the_raw_scan_passes_the_forms_that_stay(relative: str, text: str) -> No
     assert _raw_findings(relative, text) == []
 
 
+# --- what the kit's own shell guard says to the commands the kit prints ---------------------
+
+_GUARD = _REPO_ROOT / "plugins" / "core" / "hooks" / "gate_shell_prefix.py"
+_SHELL_LABELS = frozenset(
+    {"", "text", "bash", "sh", "shell", "zsh", "console", "powershell"}
+)
+_WHOLE_FENCE = re.compile(
+    r"^(?P<indent> *)(?P<ticks>`{3,})(?P<label>[^\s`]*)[^\n`]*\n(?P<body>.*?)^ *(?P=ticks)`* *$",
+    re.MULTILINE | re.DOTALL,
+)
+# A read of a file on a remote's branch. Git Bash takes `origin/dev:.github/x` for a list of two paths
+# and hands git another text; with `./` after the colon it leaves the argument alone.
+_REMOTE_READ = re.compile(
+    r"""\bgit\b[^`\n;|&]*?\sshow\s+(?P<quote>["'])(?P<branch>[^"':]+/[^"':]+):(?P<path>[^"']*)(?P=quote)"""
+)
+# A sentence that asks for a call which the guard refuses: one that opens with an assignment, or a `cd`
+# that stands in a call of its own.
+_ASKS_FOR_A_REFUSED_CALL = re.compile(
+    r"(?:start|open|begin)\s+(?:every|each)\s+[^.]{0,80}\bwith\s+the\s+assignment"
+    r"|\bthe\s+`cd`\s+in\s+(?:its|a\s+call\s+of\s+its)\s+own\b",
+    re.IGNORECASE,
+)
+
+
+@functools.cache
+def _guard() -> ModuleType:
+    return _load(_GUARD, "gate_shell_prefix")
+
+
+def _guard_config(*, options: bool) -> object:
+    """The guard switched on, alone or with every option that is true or false."""
+    keys = cast(tuple[str, ...], _guard()._FLAG_KEYS)
+    switch = {key: options or key == "enabled" for key in keys}
+    if options:  # a relative folder is how a printed example shows its work
+        switch |= {"deny_relative_cd": False, "deny_set_location": False}
+    config, problems = _guard()._validate(switch)
+    assert config is not None and not problems, problems
+    return config
+
+
+def _refused_blocks(text: str) -> tuple[int, list[str]]:
+    """How many shell blocks `text` prints, and those of which the guard refuses, as one call each."""
+    seen, refused = 0, list[str]()
+    for block in _WHOLE_FENCE.finditer(text):
+        if block["label"].lower() not in _SHELL_LABELS:
+            continue
+        seen += 1
+        lines = block["body"].split("\n")
+        body = "\n".join(line.removeprefix(block["indent"]) for line in lines)
+        tool = "PowerShell" if block["label"].lower() == "powershell" else "Bash"
+        for options in (False, True):
+            config = _guard_config(options=options)
+            found = _guard().judge(body, tool, config, "/project")
+            if found:
+                number = text.count("\n", 0, block.start()) + 1
+                refused.append(f"line {number}: {found[1]}: {body.strip()[:80]!r}")
+                break
+    return seen, refused
+
+
+def test_every_printed_shell_block_passes_the_shell_guard() -> None:
+    """A block is one call for whoever follows the page, so it is judged whole."""
+    seen, refused = 0, list[str]()
+    for relative in _markdown_surface():
+        blocks, found = _refused_blocks(_read(relative))
+        seen += blocks
+        refused += [f"{relative}, {line}" for line in found]
+    assert seen > 300, seen
+    assert refused == []
+
+
+@pytest.mark.parametrize(
+    ("block", "rule"),
+    [
+        ("```bash\ncd /x && ls\n```", "absolute-cd"),
+        ("```\nA=1 make\n```", "assignment"),
+        ("- a step:\n\n  ```sh\n  # note\n  A=1 make\n  ```", "assignment"),
+        ("```powershell\n$env:A = 1\n```", "powershell-env"),
+        ("```bash\npython -c \"f('x')\"\n```", "inline"),
+    ],
+)
+def test_a_printed_block_that_the_guard_refuses_is_found(block: str, rule: str) -> None:
+    seen, refused = _refused_blocks(f"# Page\n\n{block}\n")
+    assert seen == 1 and len(refused) == 1 and rule in refused[0], refused
+
+
+def test_a_block_that_is_no_shell_call_is_left_out() -> None:
+    assert _refused_blocks("```python\nA=1\n```\n\n```bash\nls\n```\n") == (1, [])
+
+
+# A call that asks the host. Without the option git opens a sign-in window that nobody sees, and waits.
+_ASKS_THE_HOST = re.compile(
+    r"""\bgit(?P<options>(?:\s+-[cC]\s+(?:"[^"]*"|\S+))*)\s+(?:push|fetch|ls-remote)\s+\S"""
+)
+_ASKING_PAGES = {
+    "plugins/team/skills/team-progress/references/sharing-a-change.md": 9,
+    "plugins/core/skills/kit-setup/references/team-project.md": 12,
+    "plugins/core/skills/branch-switch/SKILL.md": 2,
+}
+# What team-project.md names for a person to type, or as what somebody ran before.
+_TYPED_BY_A_PERSON = (
+    "git fetch origin",
+    'git fetch --prune --no-prune-tags origin "+refs/heads/*:refs/remotes/origin/*"',
+)
+
+
+def _asks_and_waits(text: str) -> tuple[int, list[str]]:
+    """How many printed calls ask the host, and those among them that would wait for a sign-in."""
+    asking = [
+        (element.text, call["options"])
+        for element in _printed_elements(text)
+        if element.text not in _TYPED_BY_A_PERSON
+        for call in _ASKS_THE_HOST.finditer(element.text)
+    ]
+    waits = [
+        line
+        for line, options in asking
+        if "credential.interactive=false" not in options
+    ]
+    return len(asking), waits
+
+
+@pytest.mark.parametrize("relative", _ASKING_PAGES)
+def test_a_printed_call_to_the_host_never_waits_for_a_sign_in(relative: str) -> None:
+    asking, waits = _asks_and_waits(_read(relative))
+    assert waits == []
+    assert asking >= _ASKING_PAGES[relative], f"only {asking}: the scan has gone blind"
+
+
+def test_a_call_to_the_host_that_would_wait_is_found() -> None:
+    for wrong in (
+        "git push -u origin main",
+        'git -C "<team>" fetch origin && git -C "<team>" status',
+        "git -c a.b=c ls-remote --heads origin",
+    ):
+        assert _asks_and_waits(f"Run `{wrong}` now.") == (1, [wrong])
+    right = 'git -C "<a b>" -c credential.interactive=false push origin'
+    assert _asks_and_waits(f"Run `{right}`, not a bare `git push`.") == (1, [])
+
+
+def test_both_reads_of_a_release_standard_name_the_folder() -> None:
+    intake = _read("plugins/qa/skills/release-readiness/references/intake.md")
+    assert len(re.findall(r'-C "<the [^"]*folder>" show "<[^"]+>:\./<', intake)) == 2
+
+
+def _wrong_remote_reads(text: str) -> list[str]:
+    return [
+        read.group()
+        for read in _REMOTE_READ.finditer(text)
+        if not read["path"].startswith("./")
+    ]
+
+
+def test_every_printed_read_of_a_remote_branch_works_in_git_bash() -> None:
+    files = [*_markdown_surface(), "docs/adoption-guide.md"]
+    texts = {relative: " ".join(_read(relative).split()) for relative in files}
+    reads = sum(len(_REMOTE_READ.findall(text)) for text in texts.values())
+    wrong = [
+        f"{relative}: {read}"
+        for relative, text in texts.items()
+        for read in _wrong_remote_reads(text)
+    ]
+    assert wrong == []
+    assert reads >= 7, f"only {reads} reads found: the scan has gone blind"
+
+
+def test_a_read_without_the_folder_in_front_is_found() -> None:
+    for wrong in (
+        'git show "origin/<branch>:<file>"',
+        "git -C \"<team>\" show 'origin/main:.github/x.yml'",
+    ):
+        assert _wrong_remote_reads(f"Read `{wrong}` first.") == [wrong]
+    for right in (
+        'git -C "<team>" show "origin/<branch>:./<file>"',
+        'git show "<commit>:<path>"',
+        'git show --stat "origin/main"',
+    ):
+        assert _wrong_remote_reads(f"Read `{right}` first.") == []
+
+
+# A pattern that opens with a slash, given to git as an argument: Git Bash turns it into a folder of its
+# own, and the search finds nothing. The page on Windows traps shows the form as the failing one.
+_SLASH_PATTERN = re.compile(r"""\bgit\b[^`\n|]*?\sgrep\b[^`\n|]*?\s["']?/[\w<{:]""")
+_SHOWS_THE_TRAP = "agent-delegate/references/windows-host-traps.md"
+
+
+def test_no_page_hands_git_a_pattern_that_git_bash_rewrites() -> None:
+    wrong = [
+        f"{relative}, line {element.line}: {element.text}"
+        for relative in _markdown_surface()
+        if not relative.endswith(_SHOWS_THE_TRAP)
+        for element in _printed_elements(_read(relative))
+        if _SLASH_PATTERN.search(element.text)
+    ]
+    assert wrong == []
+
+
+def test_a_pattern_that_opens_with_a_slash_is_found() -> None:
+    assert _SLASH_PATTERN.search(
+        'git grep -n -F --untracked -e "/orders/:id" -- "docs/"'
+    )
+    assert _SLASH_PATTERN.search("git -C <repo> grep /orders")
+    piped = """printf '%s\\n' "/orders" | git grep -n -F -f - -- "docs/" """
+    assert not _SLASH_PATTERN.search(piped)
+    assert not _SLASH_PATTERN.search('git grep -n -F -e "orders/x" -- "<folder>/"')
+
+
+def test_no_page_asks_for_a_call_that_the_shell_guard_refuses() -> None:
+    asked = [
+        f"{relative}: {found.group()}"
+        for relative in _markdown_surface()
+        for found in _ASKS_FOR_A_REFUSED_CALL.finditer(_read(relative))
+    ]
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "start\nevery later call that reads it with the assignment and the check",
+        "a command that needs the folder gets the `cd` in its own call",
+    ],
+)
+def test_a_sentence_that_asks_for_a_refused_call_is_found(text: str) -> None:
+    assert _ASKS_FOR_A_REFUSED_CALL.search(text)
+    assert not _ASKS_FOR_A_REFUSED_CALL.search("start no call with an assignment")
+
+
 # --- the permission rules the FAQ prints ----------------------------------------------------
 
 _FAQ = _REPO_ROOT / "docs" / "faq.md"

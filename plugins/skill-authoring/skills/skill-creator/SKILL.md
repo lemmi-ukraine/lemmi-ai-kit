@@ -43,8 +43,10 @@ skill content (Phase 3, Step 3). This happens when invoked by the `skill-creatio
 | Personal, machine- or user-specific context | Memory, not a shared skill |
 | A procedure Claude should run on demand | Skill — continue below |
 
-**Extend-vs-create check:** glob `.claude/skills/*/SKILL.md` and scan descriptions — if an
-existing skill already covers this ground, extending it beats creating an overlapping sibling.
+**Extend-vs-create check:** glob `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` and scan
+descriptions — if an existing skill already covers this ground, extending it beats creating an overlapping
+sibling. One that an update replaces (a plugin's, a tool maker's) cannot be extended: where the project's
+difference stands instead, small or large, says `references/project-overrides.md` in Core's `kit-setup` skill.
 Heuristic: a skill is warranted when instructions keep getting re-pasted, or when a CLAUDE.md
 section has grown into a PROCEDURE rather than a fact.
 

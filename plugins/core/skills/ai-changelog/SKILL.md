@@ -101,7 +101,8 @@ Use the entry format above. Rules:
 
 ### Step 3: Verify (structural, not eyeballed)
 
-After appending, run the data-file lint:
+After appending, run the data-file lint (`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`;
+where the shell does not know the name, write the path itself):
 
 ```
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint changelog --project "<absolute project root>"
@@ -109,7 +110,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 It checks date-heading order, the 12-type taxonomy, required fields, and a `Drained` count
 on each `CONSOLIDATION` entry from the oldest marked one on. Fix any finding before moving
-on. `--project` takes the absolute project root: a relative path resolves inside the plugin,
+on. It also compares the log with git: a day of the last weeks whose commits touch `AGENTS.md` or
+`CLAUDE.md`, but without a heading in the log, gets a note, which is no finding. `--project` takes the absolute project root: a relative path resolves inside the plugin,
 so the lint exits 2 for a ledger that exists. Fallback only if the lint cannot run: manually
 verify the entry is under the correct date heading, headings are reverse-chronological, no
 field is missing (on a `CONSOLIDATION` entry, `Drained` too), and no duplicate exists.

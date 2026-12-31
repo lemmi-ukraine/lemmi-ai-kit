@@ -47,6 +47,10 @@ contract in `SKILL.md` and does not repeat them.
   it; with no proof, make one option a trial that would show it. Before publishing, run the case of
   each finding still open on the built tip; one that still gives a wrong result and that the operator's
   answer did not name goes back to the operator, and the publishing waits.
+- **When a step only the operator can take blocks the work, hand it over alone.** One message: the file, its
+  target by name, the text to paste, and what to bring back. Checks and other news wait for the next message, a
+  danger excepted, and the next file for the first one's result. A step inside a long report was overlooked, and
+  two files for two targets were not understood until one was sent by itself.
 - **A bare "proceed" is not an answer to a question.** Handle it by the rule in section 8 of the
   [dispatch gates](dispatch-gates.md); a worker finds the same rule in its
   [worker preamble](../../agent-delegate/assets/worker-preamble.md).

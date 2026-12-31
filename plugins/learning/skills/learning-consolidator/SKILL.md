@@ -73,6 +73,9 @@ You verify each entry against the current codebase before deciding its fate.
    into this run's consolidation plan (re-verify it against the live skill/codebase first —
    coverage may have shifted since it was deferred). Deferred ≠ dropped only if something
    re-surfaces it; this step is that something.
+   Then look for a person's rulings in the project's private notes, in each `~/.claude/projects/<encoded>/memory/`
+   that belongs to it (a clone or a worktree has its own): one that binds the team goes into the plan
+   as a candidate, in general words, and enters the store only with that person's yes.
 3. Count entries per category. The canonical category set is defined in
    `references/learnings-format.md` of `lemmi-ai-kit-core:task-learnings` (§ Canonical Categories) —
    the single source of truth shared with the producer (`task-learnings`). Report the inventory:
@@ -165,8 +168,8 @@ still exist and behave as described?
 
 Use the entry's routing fields when present: `Verify-at:` names the anchor to grep first;
 a `Scope: branch:<x>` / `Scope: until:<event>` whose boundary has passed makes the entry an
-ARCHIVE candidate (expired) without further analysis — confirm the boundary passed, don't
-re-litigate the content.
+ARCHIVE candidate (expired) without further analysis: confirm that it passed, no more.
+`until:next use` never passes by itself, only by a try.
 
 Parked patterns rot mechanism-first, and a grep alone does not prove one is still true -- see
 [references/consolidation-actions.md](references/consolidation-actions.md) § Verifying Parked Patterns.
@@ -182,7 +185,8 @@ Determine if the entry's knowledge is already captured elsewhere:
 | Check against | How |
 |---------------|-----|
 | `AGENTS.md` | Grep for key terms from the entry's Finding/Impact |
-| `.claude/skills/*/SKILL.md` | Grep for the pattern or rule described |
+| `.claude/skills/*/SKILL.md` and `.agents/skills/*/SKILL.md` | Grep for the pattern or rule described |
+| Every other home that the project's AGENTS.md names (a page of conventions, a folder's README, a second skills folder) | Grep each one, all of them before the verdict `NOT_COVERED` |
 | An editor's rule file (`.cursor/rules/`, `.kiro/steering/`) | Grep only one that the project's AGENTS.md names as a home; a match in any other covers nothing, because it can be an old file that nobody reads |
 
 **Decision:** `NOT_COVERED` | `PARTIALLY_COVERED` | `FULLY_COVERED`
@@ -201,7 +205,8 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 | `PROMOTE_TO_RULE` | Entry describes a **universal** convention, anti-pattern, or mandatory practice (applies across features) |
 | `PROMOTE_TO_SKILL` | Cluster of 3+ related entries reveals a repeatable body of knowledge worth capturing as a skill |
 | `UPDATE_SKILL` | Entry refines or extends an existing skill's instructions |
-| `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`; never the always-loaded surface |
+| `PROPOSE_TO_KIT` | The remedy lies in an installed kit skill, script or template → an item in the project's `.ai/kit-proposals.md` |
+| `PROMOTE_TO_README` | **One-folder** convention or gotcha → a `rule:.claude/rules/<area>.md` target whose `paths` match the folder when only Claude Code needs it, else that folder's `README.md` or a nested `AGENTS.md`. **A trap of this project's computers** (a command does something else than its reader expects) → `.ai/host-rules.md`, or the host-rules file the project names, in the form that page shows; the landing audit finds it with `--surface '.ai/host-rules.md'`. Never the always-loaded surface |
 | `PROMOTE_TO_COMMENT` | **Invariant guard** a future edit could silently break → co-located code comment at the exact site |
 | `MERGE_ENTRIES` | Multiple entries describe the same insight from different angles |
 | `KEEP` | Entry is valuable context but not yet promotable (too specific, too recent). **Max dwell: 2 consolidations** — then promote it to a home or drop it |
@@ -210,8 +215,8 @@ Use the decision criteria in [references/consolidation-actions.md](references/co
 Record the classification and target (which file to update or create) for each entry.
 
 **Routing-field hints (when the entry carries them):** `Home:` seeds the action/target
-(`tasks:<file>` → the work lane: verify the named task doc exists or create it, then the entry
-archives once the task carries the work; `agents-rule`/`skill:<name>`/`rule:<path>`/`readme:<path>`/`comment:`
+(`tasks:<file>` → the work lane: verify the named task doc exists or create it; for a tracker's key or `not filed`
+create none and ask whether the tracker holds it; the entry archives once the task carries the work; `agents-rule`/`skill:<name>`/`rule:<path>`/`readme:<path>`/`comment:`
 map to the actions above). `Enforce-via:` biases the promotion: when it names `lint`/`test`/
 `template`/`script`, prefer landing the guidance at that mechanical seam over prose — the
 measured record is that mechanical seams change behavior and prose only raises probability.
@@ -305,7 +310,8 @@ For each approved promotion, execute the action (a delegated batch is accepted o
 #### PROMOTE_TO_README
 1. Pick the home ([§ PROMOTE_TO_README](references/consolidation-actions.md#promote_to_readme)):
    `rule:.claude/rules/<area>.md` when only Claude Code sessions need the lesson, else the folder's
-   README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`.
+   README or a nested `AGENTS.md`, because Codex never reads `.claude/rules/`. A trap of this
+   project's computers goes to the host-rules page.
 2. For a rule, list the files its `paths` match with `git ls-files -- ':(glob)<pattern>'` and fix
    paths that match none before writing it; the `paths` go in YAML frontmatter above the lesson.
 3. For a README, find it from the project's AGENTS.md and create it if absent, with a short purpose
@@ -334,7 +340,7 @@ The full procedure -- concept presentation, the approval gate, the `skill-creato
 
 ### Phase 5: Clean Up the Store
 
-After all promotions are executed, remove only the entries the approved plan lists, keep what the table could not parse, and delete a file only as [§ Draining the Store](references/consolidation-actions.md#draining-the-store) says:
+After all promotions are executed, rehearse the removal by command, then remove only the entries the approved plan lists, keep what the table could not parse, and delete a file only as [§ Draining the Store](references/consolidation-actions.md#draining-the-store) says:
 
 > **Restore point FIRST** — before any removal the operator commits the store as it stands, in its
 > own commit and in their own terminal (a session never names a store file on a shell line), and
@@ -437,11 +443,7 @@ output, then present the reviewed summary. It is a `review`-type skill, so invok
 workflow does not violate the max-1-level nesting rule (same relationship as
 `spec-driven-dev` → `plan-critic`).
 
-This is not a formality and not optional. The 2026-07-31 drain was believed complete when Phase 7
-was drafted; the critic found **6 of 87 entries (7%) deleted without a home** — one of them
-cross-referenced from a skill as if it existed — plus **4 false claims already written into
-always-loaded rules**, an auto-loaded skill contradicting itself, and a provider claim promoted from
-a single unverifiable forum post as fact.
+This is not optional: it found 6 of 87 entries without a home in a drain that was believed complete.
 
 Resolve every **Blocker** (deleted knowledge, a false claim already shipped) before reporting the
 consolidation complete, and fold the critic's corrections into the Phase 7 changelog entry and

@@ -13,6 +13,11 @@ once a person sends it, so it holds those findings and nothing else.
   from outside its file, cite the item by report date too (`<date> KR-07`).
 - **The build is the one the sessions ran,** named by the transcripts' plugin cache path (Phase 5,
   item 2), not the one installed today.
+- **Each item ends.** Its outcome line stays `open` until the kit's answer is known, then says `taken in
+  {build}` or `declined: {reason}, by {who}`, with the day. The next report reads these lines first and
+  sends no item a second time: an open one is named by its report's date and id, with the new count.
+  Look in `.ai/kit-proposals.md` too, where the sorting of the lessons keeps its items. One project had
+  sent 76 of 112 items twice.
 - **Name no project, person, machine or session id;** write "the consuming project". Gate the file
   with the extractor's `--check-file`, as Phase 6 gates the report.
 
@@ -27,6 +32,7 @@ once a person sends it, so it holds those findings and nothing else.
 - **Measure:** {what to count in the next window, with this window's value}
 - **Priority:** high | medium | low
 - **Learning candidate:** {one sentence the kit can put in its learnings buffer}
+- **Outcome:** open
 
 ## Machine-readable
 ```json

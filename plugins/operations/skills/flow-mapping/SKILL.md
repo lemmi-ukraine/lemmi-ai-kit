@@ -150,6 +150,13 @@ Read [evidence and closing rules](references/evidence-and-close.md) for citation
 durability, cross-flow ownership, completeness sweeps and safe document retirement.
 Before closing an edit, read [register and validator pitfalls](references/register-and-validator-pitfalls.md).
 
+**A pointer names the document and the row:** `billing.md` INV-04, never INV-04 alone or "row 12",
+in a register, a README, a code comment and another flow document. Invariants and steps are numbered
+anew in each document, so a bare number found elsewhere leads to a wrong row that exists. Never point at
+a line of a file: it moves with the next edit.
+
+**What an outside service does is UNKNOWN** without its own document or a captured event.
+
 ## Cross-repository hops
 
 The validator has one project root, so a scenario that leaves this repository never

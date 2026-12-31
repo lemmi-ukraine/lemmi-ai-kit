@@ -415,9 +415,9 @@ told to establish every fact from a real file and to leave an honest
 | `AGENTS.md` | Your AI workflow rules. Commands, conventions, restart steps and project rules detected from the project | **yours** — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | **yours** — edit freely |
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | The learnings store's README, beside which sessions write one lesson file per task, and the empty log files the learnings loop adds to | **yours** — never overwritten |
-| `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
-| `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
-| `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
+| `.ai/critical-journeys.md`, `.ai/host-rules.md`, `.ai/review-rules.md` | Three registers your project fills in, all starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; the traps of its computers, a section for each system, which a session reads before shell work; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
+| `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md`, `task.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), the hand-off template to copy when writing a note for another session, and the form for one task: a bug, a debt or any other piece of work | **yours** once you edit it: `--force` keeps a copy that differs from the kit's (an older kit version too) and writes the kit's text beside it as `<name>.kit-new` |
+| `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | the same as the templates |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore`, `.ai/consolidation-gates/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports, usage ledger and records of approved lesson clean-ups kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 | `.ai/.ignore`, `.ai/ruff.toml` | [What an agent's search finds](#what-an-agents-search-finds-in-the-local-folders) in those folders: the hand-offs and the retrospective reports and, in a search without a file pattern, no file named like one with keys. The second file keeps the Python formatter ruff, which reads the first one too, out of both folders | **yours** — never overwritten |
 
@@ -436,7 +436,7 @@ flowchart RL
     end
     subgraph repo["Your repository"]
         agents["AGENTS.md and CLAUDE.md · yours, with your own rules"]
-        templates[".ai/templates/ · copies the kit manages"]
+        templates[".ai/templates/ · yours once you edit one"]
         logs[".ai/ logs and registers · yours"]
         specs[".specs/ · the plans the workflows write"]
     end
@@ -670,7 +670,7 @@ named, pull the team project first, because a colleague may have updated the row
 two git commands the line prints in the service, or let your agent run them on your yes, and look
 again. The second one matters after your team has moved its default branch on the host: until it has
 run, the line goes on naming the old branch. If the line stays, the row may be out of date. Read the named files on that
-branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
+branch (`git show 'origin/main:./<file>'` in the service, without the service's name in front of the
 file), not on your disk, and update the map from a clone that stands on that branch:
 `git status --ignored` there shows the branch, up to date, with no edits and no untracked or
 ignored file that the kit would read, such as a generated `openapi.yaml`.
@@ -705,7 +705,9 @@ freshness reads `unknown`, `spec-check`'s workspace scan exits 2 with no finding
 `--write-baseline` writes nothing. Have every teammate update the kit before anyone writes with a
 newer version, whether or not that write moves a map: an older kit stops on a moved map and writes
 nothing, and once a write has added the provenance block, an older kit's way back (`--in-agents-md`
-with `--write`) stops at that block and writes nothing. The old layout writes no team block and
+with `--write`) stops at that block and writes nothing. The same holds before anyone adds a `reason`,
+one line on why the team accepts a finding, to an entry of `accepted-findings.json`: an older kit's
+`brief-check` and `spec-check` stop at a file that holds one. The old layout writes no team block and
 says so; its way back takes out a team block an earlier write left. Release 1.3.0 reads a map this
 release wrote: the Clone URL column as one more column, and a monorepo row as a service named by
 its path. The team block's `Team kit:` line shows every session the team's release, so a member
@@ -963,7 +965,7 @@ are written down, and your reasonable fear is that installing something called a
 #### What actually happens to your existing files
 
 The scaffold classifies `AGENTS.md`, `CLAUDE.md`, the `.ai/` state logs, the
-two `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` as *seed* files: it writes them **only if they do not already exist**. If yours
+three `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` as *seed* files: it writes them **only if they do not already exist**. If yours
 exists and differs from the template, it is left byte-for-byte alone and reported
 as kept.
 
@@ -978,13 +980,13 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 14  seeded: 8  overwritten: 0  unchanged: 0
+[dry-run] written: 15  seeded: 9  overwritten: 0  unchanged: 0
 
-[dry-run] written 14 new kit-managed file(s):
+[dry-run] written 15 new kit file(s):
   - .ai/git-stacked-pr-workflow.md
   - ...
 
-[dry-run] seeded 8 new project-owned file(s):
+[dry-run] seeded 9 new project-owned file(s):
   - .ai/ai-changelog.md
   - ...
 
@@ -1000,21 +1002,19 @@ that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is liste
 under `kept N project-owned seed file(s)` instead.
 
 > **The one destructive flag:** `--reseed` *does* overwrite `AGENTS.md`,
-> `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers, your `.ai/.ignore` with the lines that
-> keep a folder shut, your `.ai/ruff.toml` and a hand-off template that
+> `CLAUDE.md`, your `.ai/` state logs, your three `.ai/` registers, your `.ai/.ignore` with the lines that
+> keep a folder shut, your `.ai/ruff.toml` and each template and stacked-PR page that
 > differs from the kit's, with fresh templates. It skips a file it would write through a
 > link (a `CLAUDE.md` that links to `AGENTS.md`, say) or outside the project, and lists it in
 > the report's last block. There is no reason to pass it during adoption. Before either flag,
 > the same command with `--dry-run --diff` added names each file it would replace and shows,
 > line by line, what it would lose. (`--force` is
 > milder — it touches only the kit-managed files, which are everything the scaffold
-> places under `.ai/` except the state logs, the registers, `.ai/.ignore` and `.ai/ruff.toml`: today `.ai/templates/`,
-> `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
+> places under `.ai/` except the files above: today the self-ignoring `.gitignore` in each of
 > `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/`, `.ai/usage/` and
 > `.ai/consolidation-gates/`. It never touches a seed
-> file, and it keeps a hand-off template that differs from the kit's (edited, or an
-> older kit version), writing the kit's copy beside it as
-> `.ai/templates/handoff.md.kit-new` instead.)
+> file, and it keeps a template or stacked-PR page that differs from the kit's (edited, or an
+> older kit version), writing the kit's copy beside it as `<name>.kit-new` instead.)
 
 #### So how do you get the kit's content into a file it refuses to write?
 
@@ -1026,7 +1026,9 @@ helper. It is instructed to:
 2. Where your `AGENTS.md` holds none of the kit's sections, offer to append the
    kit's template below your content, showing the diff first, and append only
    on your yes; once it has written `AGENTS.md`, it reports the file's size against
-   Codex's byte budget with `lint instructions`.
+   Codex's byte budget with `lint instructions`. Beside the two remedies it names for a file
+   past the budget there is a third: move a long section that few sessions need to a page
+   of its own, and leave its heading in place with a pointer to that page.
 3. Mine your existing conventions into the `project-rules` block rather than
    discarding them.
 4. Show you which blocks it would add or change **as a diff**, and apply only
@@ -1256,17 +1258,17 @@ side.
 
 Skills live in the plugin, not in your repository, so they update when the plugin
 updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your
-`.ai/` state logs, your two `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` are yours and are never updated behind
-you. The rest of what the helper places under `.ai/` is kit-managed, as the table in
-[section 4](#4-set-up-a-project) shows: a plain run skips a file that differs from
-the kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first, naming each file. `--dry-run
---force --diff` also shows, for each file it would overwrite, what your copy would
-lose. One exception is the
-hand-off template: once your copy differs from the kit's (edited, or an older kit
-version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
-beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, and only
-`--reseed` overwrites it. The other is a file that is a link: where `--force` or
+`.ai/` state logs, your three `.ai/` registers, `.ai/.ignore` and `.ai/ruff.toml` are yours and are never updated behind
+you. The templates in `.ai/templates/` and `.ai/git-stacked-pr-workflow.md` are yours once your
+copy differs from the kit's (edited, or an older kit version): `--force` keeps it and writes
+the kit's text beside it as `<name>.kit-new`. Merge what you want into yours, or replace yours
+with it, and delete the `.kit-new` file; only `--reseed` overwrites yours. Merge into your own
+file, not into the `.kit-new` file: the next `--force` writes that one again, and before it does,
+it names each one whose text is not the kit's (`--dry-run --force` does too). So a copy that you
+never edited does not renew itself either: the report counts the files it kept. The
+`.gitignore` files in the local-only folders are the kit's: `--force` overwrites one that
+differs, and a plain run skips it. `--dry-run` shows the plan first, naming each file, and
+`--dry-run --force --diff` also what each overwritten copy would lose. A file may also be a link: where `--force` or
 `--reseed` would write to one, it leaves the file as it is and names it in its report, for
 you to resolve by hand.
 

@@ -1152,7 +1152,7 @@ def test_a_git_that_cannot_run_reads_as_unknown_and_exits_1(tmp_path: Path) -> N
 def test_help_names_the_options_and_exits_0(tmp_path: Path) -> None:
     done = _run(_project(tmp_path, committed=_ALL), "--help", with_project=False)
     assert done.returncode == 0, _output(done)
-    for option in ("--project", "--today", "--decisions"):
+    for option in ("--project", "--today", "--decisions", "--rehearse"):
         assert option in done.stdout, f"{option} is not described by --help"
 
 
@@ -1363,6 +1363,226 @@ def test_a_decisions_file_keyed_by_path_and_title_joins_every_row(
     assert stale in problems["extra"][0]
     assert "decisions file line 11" in problems["extra"][0]
     assert problems["missing"] == [] and problems["duplicate"] == []
+
+
+def _rehearsed(
+    project: _Project, rows: Sequence[dict[str, object] | str]
+) -> subprocess.CompletedProcess[str]:
+    decisions = _decisions(project.cwd / "rehearsed.jsonl", rows)
+    return _s10_run(project, "--decisions", str(decisions), "--rehearse")
+
+
+def _counts(stdout: str) -> dict[str, tuple[int, int, int, int]]:
+    """Each file's line of a rehearsal: how many it holds, how many go, stay and are left."""
+    shape = re.compile(
+        r"^(\S+): holds (\d+), (\d+) go, (\d+) stay, (\d+) left", re.MULTILINE
+    )
+    return {
+        path: (int(holds), int(go), int(stay), int(left))
+        for path, holds, go, stay, left in shape.findall(stdout)
+    }
+
+
+def _without(text: str, titles: set[str]) -> str:
+    """The real removal, by the page's rule: from an entry's heading to the next heading of
+    level 2 or 3."""
+    kept: list[str] = []
+    dropping = False
+    for line in text.split("\n"):
+        if line.startswith(("## ", "### ")):
+            dropping = any(line.endswith(f"] {title}") for title in titles)
+        if not dropping:
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def test_what_a_rehearsal_says_is_left_is_what_the_real_removal_leaves(
+    tmp_path: Path,
+) -> None:
+    """Every action, over all four files. The rehearsal writes nothing; then the lessons it says
+    go are removed for real, and the plain table counts what is left."""
+    files = _s10_files()
+    project = _store_project(tmp_path, files)
+    stay = {_S10[1].key, _GATE_KEY}
+    actions = [
+        "PROMOTE_TO_RULE",
+        "PROMOTE_TO_SKILL",
+        "UPDATE_SKILL",
+        "PROMOTE_TO_README",
+        "PROMOTE_TO_COMMENT",
+        "MERGE_ENTRIES",
+        "ARCHIVE",
+        "ARCHIVE",
+    ]
+    goes = [lesson for lesson in _S10 if lesson.key not in stay]
+    rows: list[dict[str, object]] = [
+        *({"key": key, "action": "KEEP"} for key in stay),
+        *(
+            {"key": lesson.key, "action": action, "target": "AGENTS.md"}
+            for lesson, action in zip(goes, actions, strict=True)
+        ),
+    ]
+    done = _rehearsed(project, rows)
+    assert done.returncode == 0, _output(done)
+    assert "nothing is removed" in done.stdout
+    counts = _counts(done.stdout)
+    assert counts == {
+        _BUFFER: (3, 2, 1, 1),
+        _BETA: (2, 2, 0, 0),
+        _PART: (1, 1, 0, 0),
+        _ALPHA: (4, 3, 1, 1),
+        "all": (10, 8, 2, 2),
+    }
+    for lesson in _S10:
+        (line,) = [one for one in done.stdout.split("\n") if one.endswith(lesson.title)]
+        assert line.split()[0] == ("stays" if lesson.key in stay else "goes"), line
+    assert "a merged lesson" in done.stdout
+    for path, text in files.items():
+        assert (project.root / path).read_bytes() == text.encode("utf-8"), path
+
+    titles = {lesson.title for lesson in goes}
+    _write_files(
+        project.root,
+        {path: _without(files[path], titles) for path in counts if path != "all"},
+    )
+    after = _s10_run(project)
+    for path, (_, _, _, left) in counts.items():
+        if path != "all":
+            assert f"  {path}: {left} {'entry' if left == 1 else 'entries'}" in (
+                after.stdout.split("\n")
+            )
+
+
+def test_a_lesson_with_no_decision_stays_in_a_rehearsal_and_is_named(
+    tmp_path: Path,
+) -> None:
+    """One written after the approval is in no row. It is not lost, so it is no failure."""
+    rows = _decisions_for_keys([lesson.key for lesson in _S10], skip=9)
+    done = _rehearsed(_store_project(tmp_path, _s10_files()), rows)
+    assert done.returncode == 0, _output(done)
+    (line,) = [one for one in done.stdout.split("\n") if one.endswith("Alpha four")]
+    assert line.split()[0] == "stays" and "no decision row" in line
+
+
+@pytest.mark.parametrize("case", ["fits none", "fits one twice"])
+def test_a_rehearsal_fails_on_a_decision_that_fits_no_lesson_or_two(
+    tmp_path: Path, case: str
+) -> None:
+    """It prints no count then: a number beside a problem would calm the reader falsely."""
+    rows = _decisions_for_keys([lesson.key for lesson in _S10])
+    key = f"{_ALPHA}: Alpha won" if case == "fits none" else _S10[0].key
+    done = _rehearsed(
+        _store_project(tmp_path, _s10_files()), [*rows, {"key": key, "action": "KEEP"}]
+    )
+    assert done.returncode == 1, _output(done)
+    assert key in done.stdout
+    assert _counts(done.stdout) == {} and "no count is given" in done.stdout
+
+
+def test_a_key_that_fits_two_lessons_stops_a_rehearsal(tmp_path: Path) -> None:
+    twin = replace(_S10[6], day="2026-12-09")
+    files = _s10_files([*_S10, twin])
+    done = _rehearsed(
+        _store_project(tmp_path, files), [{"key": twin.key, "action": "ARCHIVE"}]
+    )
+    assert done.returncode == 2, _output(done)
+    assert twin.key in done.stdout and _counts(done.stdout) == {}
+
+
+def test_a_rehearsal_fails_on_a_file_whose_lessons_it_cannot_all_see(
+    tmp_path: Path,
+) -> None:
+    """A fence that never closes hides the lessons below it, so no count of that file is true."""
+    files = _s10_files()
+    files[_PART] += "```\n" + _Lesson(_PART, "2026-12-06", "Hidden").text
+    rows = _decisions_for_keys([lesson.key for lesson in _S10])
+    done = _rehearsed(_store_project(tmp_path, files), rows)
+    assert done.returncode == 1, _output(done)
+    assert _PART in done.stdout and _counts(done.stdout) == {}
+
+
+@pytest.mark.parametrize(
+    ("opens", "opens_again"),
+    [
+        (("```text", "no end"), ("```text", "no end")),
+        (("````", "```", "````"), ("```",)),
+    ],
+    ids=[
+        "two-lessons-each-leave-a-fence-open",
+        "a-fence-of-four-marks-around-one-of-three",
+    ],
+)
+def test_a_lesson_between_two_open_fences_stops_a_rehearsal(
+    tmp_path: Path, opens: tuple[str, ...], opens_again: tuple[str, ...]
+) -> None:
+    """The marks are even in number, so no fence counts as one that never closes, and the lessons
+    between them are hidden. A removal of the first would bring them back."""
+    lessons = [
+        _Lesson(_BUFFER, "2026-12-01", "One", opens),
+        _Lesson(_BUFFER, "2026-12-02", "Two"),
+        _Lesson(_BUFFER, "2026-12-03", "Three", opens_again),
+        _Lesson(_BUFFER, "2026-12-04", "Four"),
+    ]
+    text = _HEADER + "".join(lesson.text for lesson in lessons)
+    done = _rehearsed(
+        _store_project(tmp_path, {_BUFFER: text}),
+        [{"key": lessons[0].key, "action": "ARCHIVE"}],
+    )
+    assert done.returncode == 1, _output(done)
+    assert _counts(done.stdout) == {} and "no count is given" in done.stdout
+    for title in ("Two", "Three"):
+        assert f"{_BUFFER}:{_heading_line(text, title)}" in done.stdout, done.stdout
+
+
+def test_a_rehearsal_names_an_example_heading_in_a_fence_and_counts(
+    tmp_path: Path,
+) -> None:
+    """The form of an entry, quoted without a date, is no lesson: the run says where it stands."""
+    files = _s10_files()
+    files[_PART] += "```markdown\n### [YYYY-MM-DD] The title\n```\n"
+    done = _rehearsed(
+        _store_project(tmp_path, files),
+        [{"key": lesson.key, "action": "ARCHIVE"} for lesson in _S10],
+    )
+    assert done.returncode == 0, _output(done)
+    line = files[_PART].split("\n").index("### [YYYY-MM-DD] The title") + 1
+    assert f"fenced headings skipped: 1 [{_PART}:{line}]" in done.stdout
+    assert _counts(done.stdout)[_PART] == (1, 1, 0, 0)
+
+
+def test_a_name_that_two_lessons_share_goes_to_neither(tmp_path: Path) -> None:
+    """A title with its date written twice has a key that reads as the dated form of the other."""
+    twice = _Lesson(_BUFFER, "2026-12-01", "[2026-12-01] One")
+    one = _Lesson(_BUFFER, "2026-12-01", "One")
+    project = _store_project(tmp_path, {_BUFFER: _HEADER + twice.text + one.text})
+    done = _rehearsed(project, [{"key": twice.key, "action": "ARCHIVE"}])
+    assert done.returncode == 1, _output(done)
+    assert twice.key in done.stdout and _counts(done.stdout) == {}
+    dated = f"{_BUFFER}: [2026-12-01] {twice.title}"
+    rows: list[dict[str, object]] = [
+        {"key": dated, "action": "ARCHIVE"},
+        {"key": one.key, "action": "KEEP"},
+    ]
+    done = _rehearsed(project, rows)
+    assert done.returncode == 0, _output(done)
+    assert _counts(done.stdout)[_BUFFER] == (2, 1, 1, 1)
+
+
+def test_a_rehearsal_names_the_other_headings_that_stay(tmp_path: Path) -> None:
+    """A file with no lesson left is not empty while it holds a heading that is no lesson."""
+    files = _s10_files()
+    files[_PART] += "### A heading without a bracket\ntext\n"
+    rows: list[dict[str, object] | str] = [
+        {"key": lesson.key, "action": "ARCHIVE"} for lesson in _S10
+    ]
+    done = _rehearsed(_store_project(tmp_path, files), rows)
+    assert done.returncode == 0, _output(done)
+    assert f"{_PART}: holds 1, 1 go, 0 stay, 0 left; 1 other" in done.stdout
+
+
+def test_a_rehearsal_needs_the_decisions(tmp_path: Path) -> None:
+    done = _s10_run(_store_project(tmp_path, _s10_files()), "--rehearse")
+    assert done.returncode == 2 and "needs --decisions" in done.stderr, _output(done)
 
 
 def test_a_decisions_file_keyed_by_line_number_is_refused_as_the_old_form(
@@ -1649,7 +1869,7 @@ def _step_3_actions(skill: str) -> list[str]:
 def test_the_action_list_is_the_step_3_table(script_module: ModuleType) -> None:
     actions = list(cast(tuple[str, ...], script_module.ACTIONS))
     table = _step_3_actions(_text(_SKILL))
-    assert len(table) == 8 and len(actions) == 8
+    assert len(table) == 9 and len(actions) == 9
     assert sorted(actions) == sorted(table)
     planted = _text(_SKILL).replace("| `MERGE_ENTRIES` |", "| `MERGED_ENTRIES` |")
     assert "MERGE_ENTRIES" not in _step_3_actions(planted), (

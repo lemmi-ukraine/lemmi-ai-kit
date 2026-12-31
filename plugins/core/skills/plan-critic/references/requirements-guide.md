@@ -565,6 +565,7 @@ For this project, all NFR values must be quantifiable. No adjectives without a n
 | **Reliability** | What happens on failure? Retry? Degrade? | `Must handle WebSocket disconnects; reconnect within 3 seconds` |
 | **Scalability** | Will this grow? Concurrent users? | `Must support 100 concurrent realtime sessions` |
 | **Observability** | What needs logging? Metrics? | `All AI API calls logged with latency, token count, and model version` |
+| **Accessibility** | Does every action work by keyboard? Has every control a name for a screen reader? Where is the focus after a dialog closes? | `Every action works by keyboard alone; the checker finds 0 errors on each changed screen; a person walks them once with a screen reader` |
 
 Mark "N/A" if the category does not apply — do not delete the section.
 

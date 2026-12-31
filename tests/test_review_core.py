@@ -1427,6 +1427,102 @@ def test_line_endings_flag_mixed_and_converted_files_and_skip_binary(
     )
 
 
+# What a program leaves that reads UTF-8 as Windows-1252 and writes it back: an accented letter, an
+# apostrophe, a degree sign, an emoji, a Polish and a Cyrillic letter and a byte-order mark, each as two
+# to four other letters.
+_GARBLED = {
+    letter: letter.encode().decode("cp1252")
+    for letter in (
+        "\u00e9",
+        "\u2019",
+        "\u00b0",
+        "\U0001f600",
+        "\u0142",
+        "\u041f",
+        "\ufeff",
+    )
+}
+# Right text whose letters stand as closely: a German and a French quotation's end, a cut-off word, and
+# words in capitals before a no-break space, a dash and a letter with a caron.
+_RIGHT = (
+    "\u201eSpa\u00df\u201c, \u00abcaf\u00e9\u2026\u201d, 20 \u00b0C, \u00c0\u2026, it\u2019s\n"
+    "LIBERT\u00c9\u00a0: QUALIT\u00c9\u2014PRIX, B\u00d6\u2013K\u00d6LN, K\u0158\u00cd\u017d B\u00cd\u0160\n"
+)
+
+
+def test_letter_pairs_of_a_wrong_encoding_are_counted_against_the_base(
+    tmp_path: Path,
+) -> None:
+    """A pair that stood at the base is told apart from the same pair new beside it, right text of
+    the same letters is the control, a file with fewer pairs than before is not named, and the files
+    that nothing was looked for in are counted. The count is a report: it leaves the exit code and the
+    count of the line ends alone."""
+    accent, quote = _GARBLED["\u00e9"], _GARBLED["\u2019"]
+    repo = _cup_repo(
+        tmp_path / "repo",
+        {
+            "old.md": f"caf{accent}\n".encode(),
+            "both.md": f"caf{accent}\n".encode(),
+            "fewer.md": f"caf{accent}\ncaf{accent}\n".encode(),
+            "right.md": b"cup\n",
+            "was-latin.md": "caf\u00e9\n".encode("latin-1"),
+        },
+    )
+    (repo / "old.md").write_bytes(f"caf{accent}\nlid\n".encode())
+    (repo / "both.md").write_bytes(f"caf{accent}\nlid\ncaf{accent}\n".encode())
+    (repo / "fewer.md").write_bytes(f"caf{accent}\nlid\n".encode())
+    (repo / "right.md").write_bytes(_RIGHT.encode())
+    (repo / "was-latin.md").write_bytes(f"caf{accent}\n".encode())
+    # Read as Latin-1, the apostrophe leaves other letters than read as Windows-1252.
+    garbled = [*_GARBLED.values(), "\u2019".encode().decode("latin-1")]
+    (repo / "new.md").write_bytes("".join(f"{x}\n" for x in garbled).encode())
+    (repo / "blob.bin").write_bytes(b"\x00" + quote.encode())
+    (repo / "latin.md").write_bytes("caf\u00e9\n".encode("latin-1"))
+
+    run = _run(repo)
+
+    assert run.result.returncode == 0, run.result.stdout
+    section = _section(run, 4)
+    told = [line for line in section if line.startswith("wrong encoding: ")]
+    assert told == [
+        "wrong encoding: both.md: 2 letter pair(s), 1 at the base; lines 1, 3",
+        "wrong encoding: new.md: 8 letter pair(s), 0 at the base; lines 1, 2, 3, 4, 5, ...",
+        "wrong encoding: was-latin.md: 1 letter pair(s), 0 at the base; lines 1",
+        "wrong encoding: 10 more letter pair(s) than at the base, in 3 of 6 text file(s) read; "
+        "not read: 1 binary, 1 not UTF-8",
+    ]
+    assert _ends(run)[1] == "endings: lf 7, binary 1; flagged 0 of 8"
+
+
+def test_the_letter_pairs_of_a_whole_garbled_file_are_counted_in_linear_time(
+    tmp_path: Path,
+) -> None:
+    """A file with a pair for nearly every letter is the case that the count is for. The bound is
+    seconds for the whole script, against more than a minute when the line of each pair is counted from
+    the start of the file."""
+    repo = _cup_repo(tmp_path / "repo", {"cup.md": b"cup\n"})
+    line = "\u041f\u0440\u0438\u0432\u0456\u0442 \u0441\u0432\u0456\u0442\n"
+    times = 24_000
+    (repo / "cup.md").write_bytes((line.encode().decode("latin-1") * times).encode())
+
+    started = time.perf_counter()
+    run = _run(repo)
+    took = time.perf_counter() - started
+
+    assert took < 20, f"{took:.1f} s"
+    pairs = times * len(line.replace(" ", "").strip())
+    assert (
+        f"wrong encoding: cup.md: {pairs} letter pair(s), 0 at the base; lines 1, 1, 1, 1, 1, ..."
+        in _section(run, 4)
+    )
+
+
+def test_no_letter_pair_prints_the_count_of_files_read(tasked: _Run) -> None:
+    """A zero says how much was read."""
+    zero = "wrong encoding: 0 more letter pair(s) than at the base, in 0 of {} text file(s) read"
+    assert zero.format(5) + "; not read: 1 binary, 0 not UTF-8" in _section(tasked, 4)
+
+
 def _cup_repo(repo: Path, committed: dict[str, bytes]) -> Path:
     """A repository that holds the given files as committed, byte for byte."""
     _base_repo(repo)

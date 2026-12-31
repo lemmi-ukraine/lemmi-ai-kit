@@ -1,7 +1,7 @@
 # Reading a gate's output — how a correct check produced a wrong verdict
 
-AGENTS.md § Do not carries the rule: *a gate's verdict is its log, never its exit code and never a
-filtered tail.* This file is the next layer down — cases where the log **was** read, in full, and the
+The rule: *a gate's verdict is its own whole log, never an exit code alone and never what a filter let
+through.* This file is the next layer down — cases where the log **was** read, in full, and the
 verdict was still wrong, because the instrument or its framing was faulty.
 
 All are measured. Some cost real work: two nearly voided clean runs, one nearly licensed a deletion.
@@ -10,9 +10,9 @@ All are measured. Some cost real work: two nearly voided clean runs, one nearly 
 
 ## 1. `git diff HEAD --stat` is not a stable fingerprint — its BARS rescale
 
-AGENTS.md requires snapshotting `git diff HEAD --stat` before and after any suite run you will
-report, voiding the verdict if the set changed. That rule is right; `--stat` is the wrong instrument
-for it.
+A test run that you will report needs a snapshot of the changed files before it and one after it: when
+the two differ, the verdict is void, because the run read files that somebody was changing. Taken with
+`git diff HEAD --stat`, that snapshot misleads.
 
 `--stat` renders a **proportional histogram scaled to the largest change in the set**. Growing one
 unrelated file rescales the bar on every other row:
@@ -179,7 +179,9 @@ result. Four corollaries:
   ids with the verdict lines before you trust its summary.
 - **Exclude yourself from your own measurement, and say so.** An instrument whose output lands
   inside the corpus it measures will find itself. One recorded sweep recursed into its own growing
-  output file, reached **34 GB**, and exhausted the disk.
+  output file, reached **34 GB**, and exhausted the disk. A record that says a word stands nowhere
+  ends that absence itself: the same search printed 0 files before it was written and 1 after, so
+  leave the record out of the search.
 - **A GitHub API reply that lacks the expected key is cannot-measure, never an empty list.** A
   rate-limited reply read as "0 runs" because a one-liner defaulted the missing list to empty:
   print the reply's status and message, check one known-present object first, and use an
@@ -187,15 +189,17 @@ result. Four corollaries:
 
 ---
 
-## 7. Concrete command traps — each one ran, exited 0, and answered a different question
+## 7. Concrete command traps — each one ran and answered a different question
 
-Measured instances. Every row below produced a confident wrong answer that drove a decision.
+Measured instances. Every row below produced a confident wrong answer, most of them one that drove a decision,
+the rest when the command was tried on purpose for this table. What the shells of
+a Windows computer do besides stands in `references/windows-host-traps.md` of the `agent-delegate`
+skill (Orchestration pack).
 
 | Command shape | What you think it does | What it does |
 |---|---|---|
 | `grep -E 'a\|b'` | alternation | `\|` inside `-E` is a **literal pipe**; `-E` wants a bare `\|`. Four "0 files untracked" results in one sweep were silent zeros |
 | `git grep 'def name\b'`, plain or with `-E` | word-boundary match | whether `\b` is read depends on the build: a plain one once reported **29 real tests ABSENT**, and Apple Git 2.54 finds 0 files with `-E` where the plain form finds 44. Use `-P`, or `-w -F 'def name'`, and fire it at a name you know is there first |
-| `grep -E '^ +[×✓] <test name>'` in Git Bash, `git grep -E` too | finds a test's pass or fail line | with `LANG` and `LC_ALL` unset a bracket matches one byte, and `×` has two, `✓` three, so a bracket with fixed text on both sides finds nothing: a guard that had failed under its mutant read as one that had not. Match the whole character (`grep -F -e '×' -e '✓'`, or an alternation), never in a bracket; `LC_ALL=C.UTF-8` mends `grep` and not `git grep -E` (measured on git 2.55). Arrows and dashes behave the same |
 | `git grep <pat> HEAD` | searches your fix | searches the **commit**, so your just-applied worktree fix reads as still-broken |
 | `git grep <pat>` (no rev) | searches the committed tree | searches the **worktree**, so a "has it landed?" gate passes on a peer's uncommitted edit |
 | `git grep -n "<symbol>"` or `git diff --name-only --no-renames HEAD` as the sweep of a task's files | every reader, every changed file | **tracked** files only: a file the task created and has not added is invisible to both, so the sweep is silent about the files you wrote. `git grep -n --untracked` adds them and still skips ignored files; `git ls-files --others --exclude-standard` lists them. Git refuses `--untracked` with a revision, so a ref-based "did it land?" grep stays as it is. Every sweep for readers of a symbol, a claim or an old name counts untracked files (the Untracked-dependency check reads the tracked tree on purpose). Say which form ran next to the count |
@@ -207,24 +211,34 @@ Measured instances. Every row below produced a confident wrong answer that drove
 | `git diff \| grep -c '^@@'` | the number of edits | the number of **hunks**: two edits a few lines apart share one under the default three lines of context. Count changed lines with `--numstat`, or diff with `-U0` and count hunks, and name which |
 | `grep -c '^[-+][^-+]'` over a diff | the changed lines, file headers left out | it also drops every changed line whose own text starts with `-` or `+`: a removed Markdown bullet `- x` prints as `-- x` and an added one as `+- x`, and both count 0. Test the first character against `+` and `-` as a tuple (a substring test counts the empty string after the last newline: `"" in "+-"` is True in Python), drop the two file-header lines by position, before the first `@@`, not by pattern (a removed `-- x` prints as `--- x`), and prove the filter on a known removed bullet |
 | a pattern for a line's start (`^[\|] [0-9]`) over `git diff` output, or a check that reads a hunk header's line number | the changed lines that start so; the place of the insertion | every content line of a diff opens with `+`, `-` or a space, so the pattern never matches: it printed 0 on a diff that changed a table row, where `^[-+][\|] [0-9]` printed 2. A hunk header under the default three lines of context starts three lines above the insertion, so such a check passes `-U0`. Fire both at a planted change before you trust a zero |
-| the added and removed counts of two diff tools | one pair of numbers | each tool aligns lines its own way, so the counts can differ while the net (added minus removed) is the same: the lines `a b a` changed to `b c a` count +1 -1 in git and +2 -2 in Python's difflib. Re-check with the same tool or by the net; writing the command beside the count is the rule in [claim-boundaries.md](claim-boundaries.md) |
+| the added and removed counts of two diff tools | one pair of numbers | each tool aligns lines its own way, so the counts can differ while the net (added minus removed) is the same: the lines `a b a` changed to `b c a` count +1 -1 in git and +2 -2 in Python's difflib. Re-check with the same tool or by the net; writing the command beside the count is the rule in [figures-in-a-record.md](figures-in-a-record.md) |
 | `git diff --stat` (paths) | full paths | long paths are **abbreviated** with `...`, so grepping its output for a directory reports "only READMEs changed" for exactly the deep files you were looking for |
 | `git branch --format='%(refname:short)'` before and after the work, to show that no branch was added | the branches | in a clone on a detached HEAD it also lists `(HEAD detached at <id>)`, so the two lists can differ with no branch added. `git for-each-ref --format='%(refname:short)' refs/heads` lists branches only |
 | `git log -- <path> --invert-grep --grep=X` | excludes X | flags after `--` are **pathspecs**, so it counts instead of excluding |
 | `git log --since=@<T> --stat <branch>`, or `git log -1 --before=@<T> <branch>` (`<T>` in epoch seconds) | what the branch gained since T; the commit it held at T | the first prints no files for a merge and drops side commits older than T: it listed 0 files where the diff of the two tips listed 113. The second walks every ancestor by date, and named a side branch's commit that was not on the branch then. Take the commit at T with `git log -1 --first-parent --before=@<T> <branch>`, and what the branch gained with `git diff --stat=200 <that commit> <later commit>` (without a width `--stat` shortens long paths). Test both with a side branch committed before T and merged after it. Commit dates are not landing dates: after a fast-forward or a rebase the form names a commit the branch did not hold at T, so read the branch's reflog (`git reflog show <branch>`) or the host's merge record |
 | `gh pr list --json number --jq length` | the number of open pull requests | it stops at **30** and says nothing: it read 30 while 41 were open. Pass a bound above any likely count (`--limit 1000`) wherever you count or list them, and print the lowest and highest number beside the count |
 | `git rev-parse --verify "<short>^{commit}"` as the check before `git tag --contains <short>` or `git branch --contains <short>` | the second command reads the same commit | `^{commit}` picks the commit among the objects that share a short id, and the second command refuses the bare id: it exits 129 with nothing on stdout, which reads as "no tag holds it". Give every git command that takes a cited commit `<id>^{commit}`, or the full id the first one printed, and read each command's own exit code. Test such a path with a built collision: hash blob bodies until the first 4 digits match, then write that one with `git hash-object -w --stdin` |
-| `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?`; in a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
+| `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?; echo "exit $rc"` in one call: without the `echo` the call itself ends with 0 and prints nothing. In a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
+| `grep -c '^FAILED' run.log`, or a search for the closing line, in a log written with colours | the failed tests | colour codes stand at the line's start and between its words, so both searches printed 0 beside exit 1 and one failed test. Switch the runner's colours off for a log (`pytest --color=no`) |
+| a report option (`node --test --test-reporter=junit --test-reporter-destination=out.xml`) | the report comes on top of the usual output | it takes its place: with a failed test the screen stayed empty, and behind `\| tail -3` the exit code was 0. Name the usual reporter beside it (`--test-reporter=spec --test-reporter-destination=stdout`), and read a command's help before the first use of an option |
+| `command not found` (exit 127) | the tool is not installed | it is not on this shell's path: `pytest` was not found where `python -m pytest --version` of the project's environment answered. Look behind the project's runner and in the install folder first |
+| a second start of a service that runs already | the new code answers | both may run: on Windows a second Python web server took the same port without an error, and the first one answered three requests of three with the old page. Read which processes listen on the port and since when, or ask for something that only the new code can answer |
+| an edit tool, a phrase at a line's end replaced by nothing | the phrase goes | the line break went with it, the next line was joined on, and the tool reported success. Replace the phrase together with the words before it, by those words |
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |
 | `ls <path> 2>&1 \| grep <pat>` in a DoD | proves presence | the *error text* contains the path, so absence reports as success |
+| `grep -n <word> <file> && <next step>`, or the same in a script with `set -e`, where no hit is the good answer | the next step runs once the word is gone | grep exits 1 on no hit, so the next step never ran. `grep -rn <word> <paths> 2>/dev/null \|\| echo clean` errs the other way: it said clean for two paths that do not exist. Give the search a command of its own, keep its error output, and read the code: 1 is no hit, 2 is a search that failed. A script with `set -e` ends at that command, so put it inside an `if` there: `if grep -n <word> <file>; then echo "still there"; else echo "code $?"; fi` |
+| `<generator> \| tee api.json`, or `<generator> > api.json`, over a file that is there | a failed run leaves the old file | the shell empties the file before the generator has done anything: it could not reach its server, and the pipe exited 0 over 0 bytes. Write to a new file and move it into place only when the generator itself exits 0 and the new file is not empty |
+| `curl -sf <url>` as the test that a service is up | it fails only when nothing answers | it also fails on every status from 400 on: a running server that answered 404 gave exit 22 and no output. `curl -s -o <file> -w '%{http_code}' <url>` prints the status: any status means that something answers there; 502, 503 and 504 can come from a gateway whose service is down. `000` means no HTTP answer, and curl's exit code says why (7: nobody listens) |
+| `check \| tail -5; echo "All checks pass"` | the last line is the check's verdict | it is typed, and stands there whatever the check says: it followed `2 checks failed`, with exit 0. Print the check's own code instead (`cmd > log 2>&1; rc=$?; echo "exit $rc"`) |
+| `wc -w` over a text in another alphabet | its words | without a UTF-8 locale it counted 2 of 7 words, only those in Latin letters. A Python script file that reads the text as UTF-8 and prints `len(text.split())` counted 7 |
 | `str.index("## Heading")` | finds the heading | matches the **prose that mentions** the heading first — silently duplicated a 166 KB document |
 | a `\b` written into generated file **content** | a regex boundary | arrives at the next reader as the **BACKSPACE escape** (`0x08`), putting invisible bytes into a committed file |
 | a syntax-only check of SQL that another person will run (a parser, an EXPLAIN that plans but never executes, a dry run) | the query is validated | it is syntax-clean, not validated: the engine decides what a pattern means. In a PostgreSQL regular expression `\b` is a backspace and `\y` is the word boundary, so a query written with `\b` parses, runs and matches nothing. SQL handed to someone else is validated only by executing it, as written and then widened, on a throwaway database of the target's major version, built by the project's own migrations up to the revision production stands on (a later one gives it a column that production lacks), with known-positive and known-negative rows |
 | an italic-span regex over markdown | italics | swallows every **bold** span too, so a citation audit can report a whole document as uncited |
 | `awk -F'\|'`, or a `grep` for lines that open with an id, over a Markdown table | the fields and the rows of that table | an escaped pipe in a cell moves every later field by one: a printed command that read the fourth field told a writer to delete a valid row. Drop the escapes first (`gsub(/\\[\|]/, "")`) and fire the command at a row that holds one. It also takes the rows of every other table of the file that open with an id: 98 ids for 90 catalogue rows, 8 of them from a merge-record table. Set a flag at the table's own header row, clear it at the first line that is no table row, and plant a second table whose rows open with an id. Where the project's checker prints the count, take it from there: a `grep` gave 17 suggestions where the checker's line gave 8 |
 | a single-quoted heredoc holding `\\` | literal backslashes | the Bash tool still mangles them, so a Python script silently stops matching. Write the script to a **file** |
-| `grep -c $'\r'` in Git Bash | the carriage returns in a file | it reported 714, 491 and 597 carriage returns in three ledgers where Python counted 0 in each, and the files were LF throughout (`git ls-files --eol` read w/lf): a number from one instrument nearly sent a correct file through a line-ending rewrite. Count bytes with Python, and write such text with the file-writing tool, because shell-quoted text, a `python -c` string for one, loses its escapes silently |
+| `grep -c $'\r'` in Git Bash | the carriage returns in a file | it reported 714, 491 and 597 carriage returns in three ledgers where Python counted 0 in each, and the files were LF throughout (`git ls-files --eol` read w/lf): a number from one instrument nearly sent a correct file through a line-ending rewrite. `grep -c '\r$'` errs the other way: it printed 0 for a file with 3. Count bytes with Python, and write such text with the file-writing tool, because shell-quoted text, a `python -c` string for one, loses its escapes silently |
 | `grep` on a wide table row | the whole line | the harness may print `[Omitted long matching line]`; read the span with one file read rather than one read per line |
 
 The general rule underneath all of them: **run the command against a case whose answer you already
@@ -248,6 +262,14 @@ findings of their own. So "the suite is green" and "the gate is clean" could not
 > two tips, match those ids, or the finding texts once you strip line numbers, ages and commit ids;
 > report `pre-existing: N, new: M`. The criterion a change can meet is: no finding that its base did not
 > show.
+
+---
+
+## 9. A result can be none
+
+- **"0 warnings" from a compiled project may mean that nothing was compiled.** The same `dotnet build` run twice
+  over one unused variable said 1 warning, then 0, both with exit 0. Take a count of warnings from a full build
+  (`--no-incremental` gave the 1 again), and for "no new warnings" from one of the base as well.
 
 ---
 

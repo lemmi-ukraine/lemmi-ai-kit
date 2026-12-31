@@ -114,7 +114,7 @@ _WORDS: dict[str, _Words] = {
 }
 
 # The surface in numbers: rules in the extractor's two tables, and the classes they write.
-_RULES = 27
+_RULES = 29
 _CLASSES = 14
 
 

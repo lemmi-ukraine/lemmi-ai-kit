@@ -7,7 +7,7 @@ after a successful Write, Edit or MultiEdit whose file is a memory note:
   Lesson in this note (gotcha, method, ruling), even amid status? Also record it now via task-learnings Step 5, generalised: no people, session ids or project names. Status and preferences may stay.
 
 Why. The host keeps its auto memory on one machine: no teammate, no other machine and no worker
-reads it. `task-learnings` says that a project lesson goes to the intake and never to memory
+reads it (a worker is handed the index `MEMORY.md`, and no note). `task-learnings` says that a project lesson goes to the intake and never to memory
 alone, but only a session that loads that skill reads the rule, and a session can save a memory
 note without ever loading it. This hook says it at the one moment every such note has, the write.
 The hook only says: it never blocks, never writes a file and reads no note.

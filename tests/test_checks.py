@@ -22,6 +22,7 @@ rejects would otherwise turn every conforming entry into a false positive.
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -3671,6 +3672,274 @@ def test_a_broken_relative_link_is_a_major(tmp_path: Path) -> None:
     assert any("links to a missing file" in f.message for f in findings)
 
 
+def _audit_lines(
+    root: Path, capsys: pytest.CaptureFixture[str], *flags: str
+) -> tuple[int, dict[str, list[str]]]:
+    """The command's exit code, and each severity's lines as it prints them."""
+    code = main(["audit-skills", "--project", str(root), "--fail-on", "major", *flags])
+    found: dict[str, list[str]] = {}
+    severity = ""
+    for line in capsys.readouterr().out.splitlines():
+        if heading := re.fullmatch(r"([A-Z]+) \(\d+\)", line):
+            severity = heading.group(1)
+        elif line.startswith("  - "):
+            found.setdefault(severity, []).append(line[4:])
+    return code, found
+
+
+_UNTYPED = "---\nname: {0}\ndescription: Does a thing.\n---\n"
+
+
+def test_the_audit_names_what_is_broken_and_calls_nothing_sound_broken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One project with four faults, each beside a sound twin: a dead link on a second page, a
+    dead path in backticks, skills inside a category folder, and a list of skills that stands
+    in the AGENTS.md that CLAUDE.md imports. None of its skills has a type. Notes, but for the
+    category folder: none of its skills loads, so a gate stays red."""
+    skills = tmp_path / ".claude" / "skills"
+    page = (
+        "See [this](other.md), [that](gone.md#part) and `[an example](nowhere.md)`.\n"
+    )
+    alpha = _skill(
+        skills,
+        "alpha",
+        frontmatter=_UNTYPED.format("alpha"),
+        body="Read [more](references/more.md). Run `scripts/run.py`, then `scripts/lost.py`.\n",
+    )
+    _write(alpha / "references" / "more.md", page)
+    _write(alpha / "references" / "other.md", "Sound: `references/more.md`.\n")
+    _write(alpha / "scripts" / "run.py", "")
+    _skill(skills, "beta", frontmatter=_UNTYPED.format("beta"))
+    _skill(skills / "group", "inner")
+    _write(tmp_path / "CLAUDE.md", "# Project\n\n@AGENTS.md\n")
+    _write(
+        tmp_path / "AGENTS.md",
+        "# Rules\n\n## Skills\n\n- alpha: first\n- `beta`: second\n",
+    )
+
+    code, found = _audit_lines(tmp_path, capsys)
+
+    assert code == 1 and found.keys() == {"MAJOR", "NOTE", "INFO"}, found
+    links, paths, types = sorted(
+        found["NOTE"], key=lambda n: ("link(s)" not in n, "path(s)" not in n)
+    )
+    (group,) = found["MAJOR"]
+    assert "references/more.md:1 -> gone.md#part" in links and "1 link(s)" in links
+    assert "SKILL.md:6 -> scripts/lost.py" in paths and "1 path(s)" in paths
+    assert group.startswith("group: ") and "inner" in group
+    assert "or give the folder a SKILL.md of its own" in group
+    assert types.startswith("(fleet): no skill has a type")
+
+    # Without the category folder the gate is green, until the imported list misses a skill.
+    (skills / "group").rename(tmp_path / "group")
+    assert _audit_lines(tmp_path, capsys)[0] == 0
+    _skill(skills, "gamma", frontmatter=_UNTYPED.format("gamma"))
+    code, found = _audit_lines(tmp_path, capsys)
+    assert code == 1
+    assert [line.split(":")[0] for line in found["MAJOR"]] == ["gamma"]
+    assert "NOT listed in AGENTS.md" in found["MAJOR"][0]
+
+
+_NO_HEADING = "name a heading that is not on the page"
+_NOT_JUDGED = "name a heading that could not be judged"
+
+
+@pytest.mark.parametrize(
+    ("target", "note"),
+    [
+        ("other.md#gone", _NO_HEADING),
+        ('other.md#gone "A title"', _NO_HEADING),
+        ("other.md#gone 'A title'", _NO_HEADING),
+        ("other.md?plain=1#gone", _NO_HEADING),
+        ("a%20b.md#gone", _NO_HEADING),
+        ("UPPER.MD#gone", _NO_HEADING),
+        ("other.md#twice-2", _NO_HEADING),
+        ("../SKILL.md#gone", _NO_HEADING),
+        ("other.md#in-a-block", _NO_HEADING),
+        ("other.md#first-part", ""),
+        ('other.md#first-part "A title"', ""),
+        ("other.md#first-part 'A title'", ""),
+        ("other.md#first-part (A title)", ""),
+        ('other.md#first-part\t"A title"', ""),
+        ("other.md 'A title'", ""),
+        ("other.md?plain=1", ""),
+        ("a%20b.md#plain", ""),
+        (r"other.md#a\_b-c", ""),
+        ("other.md#<section>", ""),
+        ("other.md#{section}", ""),
+        ("other.md#$SECTION", ""),
+        ("other.md#twice", ""),
+        ("other.md#twice-1", ""),
+        ("other.md#by-hand", ""),
+        ("other.md#caf%C3%A9", ""),
+        ("other.md#First-Part", ""),
+        ("other.md#L3", ""),
+        ("other.md#top", ""),
+        ("other.md#TOP", ""),
+        ("other.md", ""),
+        ("#gone", ""),
+        ("run.py#gone", ""),
+        ("unsure.md#plain", ""),
+        ("unsure.md#gone", _NOT_JUDGED),
+        ("open.md#gone", _NOT_JUDGED),
+        ("gone.md#gone", "lead to a missing file"),
+    ],
+)
+def test_the_audit_follows_a_link_to_the_heading_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, note: str
+) -> None:
+    """One link on a page below SKILL.md, and the one note it gets, or none. A page that has a
+    heading whose address each host builds in its own way, or that cannot be read as Markdown, is
+    said to be not judged, never to lack the heading."""
+    alpha = _skill(tmp_path / ".claude" / "skills", "alpha")
+    pages = alpha / "references"
+    _write(pages / "page.md", f"See [it]({target}).\n")
+    _write(
+        pages / "other.md",
+        "# Other\n\n## First part\n\n## Twice\n\n## Twice\n\n## Caf\u00e9\n\n"
+        "## A_b c\n\n"
+        '<a id="by-hand"></a>\n\n```\n## In a block\n```\n',
+    )
+    _write(pages / "a b.md", "# Plain\n")
+    _write(pages / "UPPER.MD", "# Plain\n")
+    _write(pages / "unsure.md", "# Plain\n\n## Go :rocket:\n")
+    _write(pages / "open.md", "# Open\n\n```\nnever closed\n")
+    _write(pages / "run.py", "")
+
+    _, found = _audit_lines(tmp_path, capsys)
+
+    notes = [line for line in found.get("NOTE", []) if "link(s)" in line]
+    want = f"alpha: 1 link(s) below SKILL.md {note}: references/page.md:1 -> {target}"
+    assert notes == ([want] if note else [])
+
+
+def test_the_audit_asks_each_page_for_its_own_headings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Links to two pages, a live and a dead heading on each; the dead one stands on the other."""
+    pages = _skill(tmp_path / ".claude" / "skills", "alpha") / "references"
+    _write(pages / "one.md", "# One\n\n## Red\n")
+    _write(pages / "two.md", "# Two\n\n## Blue\n")
+    _write(
+        pages / "page.md",
+        "[a](one.md#red)\n[b](two.md#blue)\n[c](one.md#blue)\n[d](two.md#red)\n",
+    )
+
+    _, found = _audit_lines(tmp_path, capsys)
+
+    notes = [line for line in found.get("NOTE", []) if "link(s)" in line]
+    assert notes == [
+        f"alpha: 2 link(s) below SKILL.md {_NO_HEADING}: "
+        "references/page.md:3 -> one.md#blue, references/page.md:4 -> two.md#red"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("claude", "named"),
+    [
+        ("# Project\n\n@AGENTS.md\n", "ghost"),
+        ("# Project\n", "alpha"),
+        ("# Project\n\n@AGENTS.md\n\n## Skills\n\n- `alpha`: a\n", ""),
+    ],
+    ids=["imported", "not-imported", "own-list-first"],
+)
+def test_the_list_in_agents_md_counts_only_when_claude_md_imports_it_and_has_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], claude: str, named: str
+) -> None:
+    """AGENTS.md lists `alpha`, which is there, and `ghost`, which is not: the gate turns red on
+    the ghost where that list is read, and on the unlisted `alpha` where no list is."""
+    _skill(tmp_path / ".claude" / "skills", "alpha")
+    _write(tmp_path / "CLAUDE.md", claude)
+    _write(tmp_path / "AGENTS.md", "## Skills\n\n- `alpha`: a\n- `ghost`: g\n")
+
+    code, found = _audit_lines(tmp_path, capsys)
+    majors = " ".join(found.get("MAJOR", []))
+    assert code == bool(named)
+    assert [name for name in ("alpha", "ghost") if name in majors] == named.split()
+
+
+def _missing_paths(
+    root: Path, capsys: pytest.CaptureFixture[str], body: str
+) -> list[str]:
+    """The audit's note on paths in backticks for a skill `alpha` with this body, beside `beta`."""
+    skills = root / ".claude" / "skills"
+    _skill(skills, "alpha", body=body)
+    _skill(skills, "beta")
+    _claude_md(root, "alpha", "beta")
+    _, found = _audit_lines(root, capsys)
+    return [line for line in found.get("NOTE", []) if "name no file" in line]
+
+
+def test_a_path_the_page_gave_to_another_skill_is_that_skills_on_every_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = (
+        "Follow `references/map.md` in the `beta` skill.\n\nMore text.\n\n"
+        "Then see `references/map.md` again, and `references/lost.md`.\n"
+    )
+    (note,) = _missing_paths(tmp_path, capsys, body)
+    assert "1 path(s)" in note and "references/lost.md" in note
+
+
+@pytest.mark.parametrize(
+    ("words", "named"),
+    [
+        ("Then test it with", True),
+        ("Run `npm test` before", True),
+        ("Run `scripts/test/run.py`, then", True),
+        ("The `test` page has", False),
+        ("After /test comes", False),
+        ("After `/pack:test` comes", False),
+        ("The **test** skill has", False),
+        ("The skill test has", False),
+        ("As test-planner's page says, in", False),
+    ],
+)
+def test_a_neighbours_name_that_is_an_ordinary_word_hides_no_dead_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], words: str, named: bool
+) -> None:
+    alpha = _skill(
+        tmp_path / ".claude" / "skills", "alpha", body=f"{words} `scripts/lost.py`.\n"
+    )
+    _write(alpha / "scripts" / "test" / "run.py", "")
+    _skill(alpha.parent, "test")
+    _, found = _audit_lines(tmp_path, capsys)
+    assert any("scripts/lost.py" in line for line in found["NOTE"]) == named, found
+
+
+def test_a_path_in_a_quoted_example_is_not_a_file_of_the_skill(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = (
+        "An answer:\n\n> - **Files:** `scripts/start.sh`.\n\nRun `scripts/lost.py`.\n"
+    )
+    (note,) = _missing_paths(tmp_path, capsys, body)
+    assert "1 path(s)" in note and "scripts/lost.py" in note
+
+
+def test_one_folder_of_shared_pages_can_be_left_out_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "alpha")
+    _write(skills / "shared" / "words.md", "# Words\n")
+    _claude_md(tmp_path, "alpha")
+
+    code, found = _audit_lines(tmp_path, capsys)
+    assert code == 1 and found["BLOCKER"][0].startswith("shared: ")
+
+    code, found = _audit_lines(tmp_path, capsys, "--leave-out", "shared")
+    assert code == 0 and "BLOCKER" not in found
+    assert "shared: left out, as asked" in found["NOTE"]
+
+    # A run that leaves out the one folder there is has looked at no skill.
+    shutil.rmtree(skills / "alpha")
+    _write(tmp_path / "CLAUDE.md", "# Project\n")
+    code, _ = _audit_lines(tmp_path, capsys, "--leave-out", "shared")
+    assert code == 2
+
+
 def test_a_link_inside_a_fenced_block_is_an_example_not_a_reference(
     tmp_path: Path,
 ) -> None:
@@ -5632,3 +5901,128 @@ def test_a_link_to_the_null_device_is_an_empty_file(
 
     assert main(["lint", "instructions", "--project", str(root)]) == 0
     assert "AGENTS.md: 0 bytes" in capsys.readouterr().out
+
+
+# --- a changed rules file that no log entry names -------------------------------------------------
+
+
+_CHANGELOG_LINE = ".ai/ai-changelog.md:1: "
+
+
+def _rules_history(root: Path, *days: str, file: str = "AGENTS.md") -> None:
+    """A commit that adds `file`, then one that changes it at each of `days` (date, time, zone)."""
+    if not (root / ".git").exists():
+        _git_repo(root)
+    for number, when in enumerate(("2026-07-01T09:00:00+00:00", *days)):
+        _write(root / file, "rule\n" * (number + 1))
+        _git(root, "add", "--", file)
+        _git(root, "commit", "-q", "-m", f"rules {number}", "--date", when)
+
+
+def _changelog_of(*days: str) -> str:
+    """A log with one good entry under each of `days`, the newest first."""
+    head, entry = _GOOD_CHANGELOG.split("## 2026-08-22\n")
+    return head + "\n".join(f"## {day}\n{entry}" for day in days)
+
+
+def _changelog_notes(root: Path, capsys: pytest.CaptureFixture[str], *more: str) -> str:
+    """What `lint changelog` notes on the history: its lines but the one on what it reads."""
+    assert main(["lint", "changelog", "--project", str(root), *more]) == 0
+    out = capsys.readouterr().out
+    assert "LINT PASSED (0 finding(s))" in out
+    lines = [line for line in out.split("\n") if line.startswith(_CHANGELOG_LINE)]
+    return "\n".join(line for line in lines if "this lint reads" not in line)
+
+
+def test_a_day_that_changed_a_rules_file_and_has_no_heading_gets_a_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    _rules_history(root, "2026-08-20T12:00:00+00:00", "2026-08-22T12:00:00+00:00")
+    _rules_history(root, "2026-08-20T13:00:00+00:00", file="CLAUDE.md")
+
+    notes = _changelog_notes(root, capsys)
+
+    assert notes.count(_CHANGELOG_LINE) == 1
+    assert "2026-08-20" in notes and "AGENTS.md and CLAUDE.md" in notes
+    assert "fixture" not in notes, "the note names a day and a file, never the author"
+
+
+def test_the_day_of_a_commit_is_the_day_at_its_author(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """00:30 on the 22nd, two hours east, is still the 21st in UTC: the author's day counts."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    _rules_history(root, "2026-08-22T00:30:00+02:00")
+    assert _changelog_notes(root, capsys) == ""
+
+    _rules_history(root, "2026-08-20T23:30:00-05:00")
+    notes = _changelog_notes(root, capsys)
+    assert "2026-08-20" in notes and "2026-08-21" not in notes
+
+
+def test_the_day_a_commit_was_made_anew_does_as_well(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebase keeps the author's day and dates the commit anew: the entry of that day covers it."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-08-10"))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-08-22T12:00:00+00:00")
+    _rules_history(root, "2026-08-20T12:00:00+00:00")
+    assert _changelog_notes(root, capsys) == ""
+
+
+def test_only_the_last_weeks_of_the_log_are_compared_unless_since_says_more(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody writes last spring's entry any more, and a note that comes back at each run is
+    read by nobody. What lies before the log's first heading owes it nothing."""
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22", "2026-07-10"))
+    _rules_history(root, "2026-07-05T12:00:00+00:00", "2026-07-12T12:00:00+00:00")
+    assert _changelog_notes(root, capsys) == ""
+
+    notes = _changelog_notes(root, capsys, "--since", "2026-07-01")
+    assert "2026-07-12" in notes and "2026-07-05" not in notes
+
+
+def test_a_log_without_a_repository_or_without_a_heading_is_not_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bare = _project(tmp_path / "bare", changelog=_GOOD_CHANGELOG)
+    assert _changelog_notes(bare, capsys) == ""
+    unborn = _project(tmp_path / "unborn", changelog=_GOOD_CHANGELOG)
+    _git_repo(unborn)
+    assert _changelog_notes(unborn, capsys) == ""
+    new = _project(tmp_path / "new", changelog="# AI Changelog\n")
+    _rules_history(new, "2026-08-20T12:00:00+00:00")
+    assert _changelog_notes(new, capsys) == ""
+
+
+def test_a_shallow_clone_says_that_older_days_were_not_compared(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its oldest commit looks as if it had added every file: that is no change of the rules."""
+    source = _project(tmp_path / "source", changelog=_changelog_of("2026-08-22"))
+    _rules_history(source, "2026-08-23T12:00:00+00:00", "2026-08-24T12:00:00+00:00")
+    _git(source, "add", "-A")
+    _git(source, "commit", "-q", "--amend", "--no-edit")
+    clone = tmp_path / "clone"
+    _git(source, "clone", "-q", "--depth", "1", source.as_uri(), str(clone))
+
+    notes = _changelog_notes(clone, capsys)
+
+    assert notes.count(_CHANGELOG_LINE) == 1 and "shallow" in notes
+    assert "2026-08-24" not in notes
+
+
+def test_a_git_that_does_not_answer_is_said_and_fails_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _project(tmp_path, changelog=_changelog_of("2026-08-22"))
+    _rules_history(root, "2026-08-24T12:00:00+00:00")
+
+    def slow(*_args: object, **_kwargs: object) -> NoReturn:
+        raise subprocess.TimeoutExpired("git", 10)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    notes = _changelog_notes(root, capsys)
+    assert notes.count(_CHANGELOG_LINE) == 1 and "not compared" in notes

@@ -37,6 +37,7 @@ from lemmi_ai_kit.manifest import load_manifest
 AGENTS = "AGENTS.md"
 CLAUDE = "CLAUDE.md"
 DESIGN = ".ai/templates/design.md"
+MANAGED = ".ai/tmp/.gitignore"
 REQUIREMENTS = ".ai/templates/requirements.md"
 HANDOFF = ".ai/templates/handoff.md"
 HANDOFF_KIT_NEW = ".ai/templates/handoff.md.kit-new"
@@ -722,14 +723,14 @@ def test_force_does_not_write_the_kits_copy_through_a_kit_new_symlink(
     assert _skipped_links(out) == [_item(HANDOFF_KIT_NEW, SYMBOLIC)], out
 
 
-def test_force_does_not_overwrite_a_managed_template_through_a_symlink(
+def test_reseed_does_not_overwrite_a_template_through_a_symlink(
     tmp_path: Path,
 ) -> None:
     """scaffold-link-safe-writes#TC-16. The base overwrote the outside file the template linked to."""
     twin = tmp_path / "twin"
     _first_run(twin)
     (twin / DESIGN).write_bytes(OUTSIDE_BYTES)
-    control = scaffold.scaffold(twin, load_manifest(), force=True, dry_run=True)
+    control = scaffold.scaffold(twin, load_manifest(), reseed=True, dry_run=True)
     assert _result(control, DESIGN).action == "overwritten"
 
     root = tmp_path / "project"
@@ -739,7 +740,7 @@ def test_force_does_not_overwrite_a_managed_template_through_a_symlink(
     _symlink(outside, root / DESIGN)
     assert os.path.islink(root / DESIGN)
 
-    report = scaffold.scaffold(root, load_manifest(), force=True)
+    report = scaffold.scaffold(root, load_manifest(), reseed=True)
 
     assert outside.read_bytes() == OUTSIDE_BYTES
     assert os.path.islink(root / DESIGN)
@@ -752,9 +753,10 @@ def test_force_does_not_overwrite_a_managed_template_through_a_symlink(
 
 def _every_block_project(root: Path) -> None:
     """A scaffolded project whose plain run prints each of the base's blocks a plain run can
-    print: an edited managed template, an edited hand-off template, an edited seed kept, and
+    print: an edited managed file, two edited templates, an edited seed kept, and
     an AGENTS.md of the adopter's own, kept and diagnosed."""
     _first_run(root)
+    (root / MANAGED).write_bytes(_planned()[MANAGED] + EDIT)
     (root / REQUIREMENTS).write_bytes(_planned()[REQUIREMENTS] + EDIT)
     (root / HANDOFF).write_bytes(_planned()[HANDOFF] + EDIT)
     (root / CHANGELOG).write_bytes(_planned()[CHANGELOG] + EDIT)
@@ -767,7 +769,7 @@ def test_the_skipped_link_block_comes_after_every_block_the_base_prints(
     """scaffold-link-safe-writes#TC-19: the blocks before it are the twin's, unmoved.
 
     The twin writes the design template, which the project's link keeps from being written,
-    so the twin's report alone opens with the block of new kit-managed files that names it
+    so the twin's report alone opens with the block of new kit files that names it
     (scaffold-report-names-files#NFR-01, its CH-02); every block after that one is compared.
     """
     twin = tmp_path / "twin"
@@ -797,7 +799,7 @@ def test_force_and_reseed_over_edited_files_print_no_skipped_link_block(
 ) -> None:
     """scaffold-link-safe-writes#TC-10. Files the runs write, and none of them a link."""
     _first_run(tmp_path)
-    for relative in (DESIGN, REQUIREMENTS):
+    for relative in (DESIGN, REQUIREMENTS, MANAGED):
         (tmp_path / relative).write_bytes(_planned()[relative] + EDIT)
     (tmp_path / AGENTS).write_bytes(ADOPTER)
 
@@ -814,7 +816,7 @@ def test_force_and_reseed_over_edited_files_print_no_skipped_link_block(
 
 
 def _edited_template(root: Path, relative: str = DESIGN) -> bytes:
-    """A scaffolded project with one managed template edited; returns the edited bytes."""
+    """A scaffolded project with one template edited, which `--reseed` overwrites; returns the edited bytes."""
     _first_run(root)
     edited = _planned()[relative] + EDIT
     (root / relative).write_bytes(edited)
@@ -832,12 +834,12 @@ def test_a_folder_that_refuses_new_files_stops_the_write_and_keeps_the_old_bytes
     folder.chmod(0o555)
     try:
         with pytest.raises(PermissionError) as raised:
-            scaffold.scaffold(tmp_path, load_manifest(), force=True)
+            scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
         assert Path(str(raised.value.filename)) == tmp_path / DESIGN
         assert (tmp_path / DESIGN).read_bytes() == edited
         assert _temporary_files(folder) == []
 
-        code, out = _run(tmp_path, capsys, "--force")
+        code, out = _run(tmp_path, capsys, "--reseed")
 
         assert code != 0
         assert Path(DESIGN).name in out and TEMPORARY_SUFFIX not in out, out
@@ -855,7 +857,7 @@ def test_an_overwritten_file_keeps_its_mode_and_a_read_only_one_still_stops_the_
     _edited_template(writable)
     (writable / DESIGN).chmod(0o600)
 
-    report = scaffold.scaffold(writable, load_manifest(), force=True)
+    report = scaffold.scaffold(writable, load_manifest(), reseed=True)
 
     assert _result(report, DESIGN).action == "overwritten"
     assert (writable / DESIGN).read_bytes() == _planned()[DESIGN]
@@ -866,7 +868,7 @@ def test_an_overwritten_file_keeps_its_mode_and_a_read_only_one_still_stops_the_
     (read_only / DESIGN).chmod(0o444)
     try:
         with pytest.raises(PermissionError):
-            scaffold.scaffold(read_only, load_manifest(), force=True)
+            scaffold.scaffold(read_only, load_manifest(), reseed=True)
         assert (read_only / DESIGN).read_bytes() == edited
     finally:
         (read_only / DESIGN).chmod(0o644)
@@ -893,7 +895,7 @@ def test_a_failed_replace_leaves_the_old_bytes_and_no_temporary_file(
 
     monkeypatch.setattr(os, "replace", refuse)
     with pytest.raises(OSError, match="the test refuses the replace"):
-        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+        scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
     monkeypatch.undo()
 
     assert len(seen) == 1
@@ -926,7 +928,7 @@ def test_an_interrupted_write_leaves_the_old_bytes_and_no_temporary_file(
 
     monkeypatch.setattr(os, "chmod", interrupt)
     with pytest.raises(KeyboardInterrupt):
-        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+        scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
     monkeypatch.undo()
 
     assert len(seen) == 1 and seen[0].parent == tmp_path / TEMPLATES
@@ -949,7 +951,7 @@ def test_a_link_at_the_temporary_files_name_is_not_written_through(
     assert os.path.islink(planted)
 
     with pytest.raises(FileExistsError) as raised:
-        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+        scaffold.scaffold(tmp_path, load_manifest(), reseed=True)
 
     assert Path(str(raised.value.filename)) == planted
     assert outside.read_bytes() == OUTSIDE_BYTES

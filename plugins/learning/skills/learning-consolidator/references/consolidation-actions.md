@@ -38,6 +38,11 @@ benefit from this rule? If it only bites inside one folder or one code site, pro
 the always-loaded surface is bloat — route it to a place-scoped home instead: a `.claude/rules/`
 file or a README (`PROMOTE_TO_README`), or a comment (`PROMOTE_TO_COMMENT`).
 
+**Room:** before you add a rule, run `lint instructions` (the command of the critic's C8, with
+`instructions` after `lint`). It prints how many bytes the file has left. Past the limit Codex stops
+reading, so the rules at the end are the ones it never loads: name them, and let the operator choose
+between a higher limit and rules that move out, before the new one goes in.
+
 **Writing style:**
 - Match the imperative, concise style of existing rules in the target
 - One bullet point per rule in AGENTS.md (no sub-bullets)
@@ -149,6 +154,35 @@ Extend or refine an existing skill's instructions or references.
 4. If SKILL.md would exceed 500 lines, use a reference file
 5. Verify the update doesn't contradict existing content
 
+### PROPOSE_TO_KIT
+
+Keep a lesson whose remedy lies in an installed kit skill, script, template or hook. No session of
+the project can change that text, since an update replaces the installed copy.
+
+**Criteria (ALL must be true):**
+- The text to change belongs to the kit, not to the project's own skills or rules
+- The lesson still holds on the build in use: try it, or read the installed text again
+
+**Process:** add an item to the project's `.ai/kit-proposals.md`, one file for all of them, created
+with its first item. The items are written for the kit's maintainers, so they name no project, person
+or customer. Nothing is sent from here: a person passes them on. A look back writes its own items into
+a kit report beside its report: look there too, and write no item that stands there.
+
+```markdown
+## KP-01 {what is wrong, in one line}
+- **Kit file:** {plugin, skill, file, heading}; seen on build {version}
+- **Evidence:** {what happened, how often}
+- **Proposed change:** {the text or the behaviour}
+- **Outcome:** open
+```
+
+An id is never used twice. The outcome line ends an item, and only a fact changes it: `taken in
+{version}`, `declined: {reason}, by {who}` or `gone: {the kit no longer has this fault}`, each with its
+day. An open item is looked up first when another lesson says the same: raise its count there and add
+what this lesson saw, and write no second item. Its lesson leaves the store as a promoted one does;
+the landing audit finds the item with `--surface '.ai/kit-proposals.md'`, once git knows the file:
+stage the file first.
+
 ### PROMOTE_TO_README
 
 Route a convention or gotcha that binds inside one folder (a module or feature) to a home the host
@@ -172,6 +206,9 @@ session touches, not by a spawn prompt.
   `backend/app/features/<feature>/`) — it doesn't generalize across features
 - A session working in that folder needs it; sessions elsewhere don't
 - It is guidance/context, not a single-site invariant (that's `PROMOTE_TO_COMMENT`)
+
+One exception: a trap of this project's computers (a command does something else than its reader
+expects) needs no folder and goes to the host-rules page, `.ai/host-rules.md` or the file the project names.
 
 **A `rule:` target:**
 - Name the file for its area; Claude Code reads `.claude/rules/` at any depth. Put the `paths` in
@@ -268,7 +305,7 @@ Leave the entry in its store file for future reference.
 runs**. To check: compare the entry's date against the two most recent `CONSOLIDATION` entries
 in `.ai/ai-changelog.md` whose `**Drained:**` count is above 0 (one without the line counts as
 drained) — if the entry predates both, KEEP is no longer available; this run must promote it to
-a home (`RULE`/`SKILL`/`README`/`COMMENT`) or `ARCHIVE` it. An entry that keeps dwelling is
+a home (`RULE`/`SKILL`/`KIT`/`README`/`COMMENT`) or `ARCHIVE` it. An entry that keeps dwelling is
 silent re-accumulation — the failure mode the lean-intake model exists to prevent. Note
 "highly specific and valuable" entries usually have a place-scoped home: a `.claude/rules/` file, a
 README or a comment.
@@ -314,7 +351,13 @@ Each learnings category requires different verification approaches during the Ac
 **Verify by:** checking SDK version and API behavior.
 - Read `pyproject.toml` for the SDK version (e.g., `openai` package version)
 - If the quirk is version-specific, check if we've upgraded past it
-- If the quirk describes API behavior, assume CURRENT unless SDK major version changed
+- If the quirk describes API behavior, compare the model and the day it was seen on, not the library's
+  version alone: a provider changed an error's code within two months with no new library. Not seen
+  again since: keep it with the mark of the next point
+- A claim about a tool, a service or a client from outside, a refusal included, keeps a mark in its
+  home: `check at the next use: <what to try>`, with the version it was seen on. `Scope: until:next use`
+  asks for that mark and is no expired scope: archive the entry only when a try shows that it no
+  longer holds
 
 ### Performance Insights
 **Verify by:** confirming the optimization is still in place.
@@ -398,6 +441,12 @@ Entry Analysis Start
 ┌─────────────────┐     YES    ┌──────────┐
 │ Fully covered    │───────────▶│ ARCHIVE  │
 │ in rules/skills? │            │(COVERED) │
+└────────┬────────┘            └──────────┘
+         │ NO
+         ▼
+┌─────────────────┐     YES    ┌──────────┐
+│ Remedy lies in   │───────────▶│ PROPOSE  │
+│ the kit's text?  │            │ _TO_KIT  │
 └────────┬────────┘            └──────────┘
          │ NO
          ▼
@@ -715,6 +764,17 @@ removed elsewhere moves no row of the plan.
   states no count for it. A
   `Repeats` record is a field of the entry that holds it and leaves with that entry; the lesson it
   names is decided on its own row.
+- **Rehearse the removal.** Before the first one, run the table's command
+  ([§ Generated Triage Table](#generated-triage-table-phase-3)) with `--decisions <decisions file>
+  --rehearse`. For each store file it prints which lessons go, which stay and how many are left, and
+  it exits 1 on a decision that fits no lesson, on a lesson with two, or on a dated one that a code
+  fence hides. Show the operator that list, in place of a script written for the day. After the removal
+  run the same command without the two options and compare its counts with what was left: a rehearsal
+  shows what would go, not that it went. A store that should now be empty answers `ERROR: no entry`
+  with exit 2.
+- **No text, no removal.** A lesson leaves in the pull request that brings its new text, or in a later
+  one, and counts as sorted once that text is merged: a removal that lands alone loses it. An archived
+  lesson needs no text.
 - **Only planned entries are removed.** A drain removes the entries its approved plan lists, and no
   other. A lesson that arrives after the approval, appended by a peer to a planned file or written to
   a new one, is in no row of the plan: it stays where it is and shows up in the next drain. The
@@ -910,7 +970,8 @@ only a post-promotion symbol sweep caught it.
 **A refusal by the client is a claim about tool behavior too, and it goes with the client's version.**
 Never promote "the harness refuses X" into a rule, and before any text says so, try the call on the
 build in use: 15 long sleeps had been refused, yet later that month all 41 of one window ran, and a later
-build took a file name that an earlier one had refused 3 times out of 3.
+build took a file name that an earlier one had refused 3 times out of 3. Its mark is in
+[§ External Service Quirks](#external-service-quirks).
 
 **An empty search proves an absence only for the files it read.** The Grep tool (ripgrep) leaves out
 what `.gitignore` and `.ignore` files list, and an explicit `glob` overrides them only for the paths it
@@ -1008,7 +1069,7 @@ and the critic's recovery read of the store's last committed contents (check C1 
 subcommand reads the store to check it, and copies nothing). **In every project the operator makes
 each commit, copy, read or deletion in their own terminal** and the session never names a store file
 on a shell line: Phase 1, Phase 5 and C1 describe this one route. A project whose own rules
-(AGENTS.md or its override document) keep the store's paths
+(AGENTS.md or its override document: `references/project-overrides.md` of Core's `kit-setup` skill) keep the store's paths
 off session shell lines requires exactly this; a project without such a rule takes the same route,
 because the instructions of these skills print no shell line that names a store file (the one place
 in their files that prints one is the snapshot block of `drain_audit.py`'s module docstring, which

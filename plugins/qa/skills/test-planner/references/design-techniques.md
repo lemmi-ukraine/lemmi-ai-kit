@@ -137,7 +137,9 @@ Seven questions find who consumes a change; they are in `references/affected-are
 
 ### Commonly missed conditions
 
-Happy-path coverage misses the same few things again and again. Look for each:
+Happy-path coverage misses the same few things again and again. Look for each. Where the requirements
+do not say what has to happen, that is a question for their owner under Open Gaps, never a Non-Coverage
+row that says "no rule for it":
 
 - **An external integration:** the direct flow, a retry after a rejection, the same request twice or
   two at once, and the branch where the integration must not be called at all.
@@ -145,6 +147,11 @@ Happy-path coverage misses the same few things again and again. Look for each:
 - **States:** each action in a state that allows it and in one that forbids it.
 - **Side effects elsewhere:** the state after the action as other surfaces show it: lists, change
   history, comments, emitted events, stored data.
+- **Awkward moves:** the button pressed twice, a key held down, back, reload, the address opened
+  directly, a second tab, an answer that is slow or never comes.
+- **A late answer:** it arrives when the screen is closed, when a newer change was made here, or when
+  the person it belongs to has signed out. Ask first whether the request can still be running then;
+  if it cannot, there is no case.
 
 ### Error guessing from named sources
 
@@ -167,6 +174,12 @@ The method: list the plausible wrong rules first, then choose data until each on
 different from the right rule's. One datum rarely does it; usually it takes one input on each side
 of the rule. Then add a negative control to each case: the value a wrong rule would produce, which
 the result must not be.
+
+**The first wrong rule to list is what the code does today:** a case whose datum gives the same value
+before and after the change cannot show the change. Three wordings each ask for one case more: a rule
+that counts, for input that must not be counted, beside the input that must; "unconditionally" or
+"always", for the condition switched off; an ordered list of checks, for an input that passes the first
+check and fails a later one.
 
 Two shapes recur. **Rounding:** whole-unit inputs never exercise it, so pick intermediate values
 that land on a tie and just off one. **Precedence:** a specific setting equal to the default proves

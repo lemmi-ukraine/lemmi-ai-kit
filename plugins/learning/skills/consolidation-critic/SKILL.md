@@ -361,6 +361,9 @@ trains readers to ignore it.
 | **Major** | Wrong altitude, ≥3-way duplication, self-contradiction, overstated confidence, a fidelity defect (a promoted paragraph that says more or less than its source entry), prose where a seam belongs | Resolve by revising; if it needs a decision only the user can make, surface it as `[UNRESOLVED]` |
 | **Minor** | Wording, formatting, a redundant clause | Fix silently |
 
+**A repair outside the approved plan waits for a yes,** unless it restores what this run lost
+or corrects a claim this run made. You review the batch, not the rules that stood before it.
+
 **Blockers use a verify-fix-reverify loop:** state the defect, fix it, then *re-run the check that
 found it* — not a different one. A fix asserted without re-running its own check is a claim.
 

@@ -397,10 +397,10 @@ files); the planted claim refuted (before the claim check's verdicts are applied
 Every reply during the run opens with these four lines:
 
 ```text
+Needed from you: <one question, or nothing>
 Done: <what finished, in plain words>
 Left: <what remains>
 Progress: <n> of 9 phases
-Needed from you: <one question, or nothing>
 ```
 
 Give a time left from this run's measured phase times in `CHECKPOINT.md`, or, labelled an estimate,

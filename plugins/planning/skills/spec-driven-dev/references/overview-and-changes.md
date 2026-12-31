@@ -309,8 +309,8 @@ even before `tasks.md` is written.
 
 A model, a version or a default downgraded from the design at implementation time is a `design`
 change, however small it looks: the design named the value and the reviewer approved it. Log the CH
-row, and mark any config the downgrade leaves unused with a `# TODO(<slug>#CH-nn)` comment, so it
-does not read as a bug.
+row, and give any config the downgrade leaves unused a comment that says in words why it is unused, so
+it does not read as a bug.
 
 ### The parallel drafts are a review of the design
 

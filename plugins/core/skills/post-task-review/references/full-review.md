@@ -83,7 +83,7 @@ the three commands above are the minimum.
 
 1. **High-Level Conceptual Review** — Does the solution align with requirements? Any design flaws?
 2. **Detailed File-by-File Review** — Check every function for correctness, edge cases, resource cleanup
-3. **Project Conventions Review** — Imports, one-class-per-file, feature structure, logging, exceptions (see AGENTS.md § Conventions).
+3. **Project Conventions Review** — Hold the change against what this project has written down (its rules file, its own skills, the installed conventions skill for the language), never against the habits of another stack, and name in the report what was read: [Step 3 of the checklist](review-checklist.md#step-3-convention-compliance).
 4. **Self-Challenge** — Ask adversarial questions: "What could go wrong?", "What if input is empty?"
    **The sharpest question is not "is my reasoning correct?" but "what did I not look at, and how do
    I know that list is complete?"** — [claim-boundaries.md](claim-boundaries.md)
@@ -93,6 +93,7 @@ the three commands above are the minimum.
    caveat that did not gate its own headline, and a pytest **collection** error written into a
    hand-off as "the tree does not import". It also holds four shorter cases, where a status word or
    a figure stood in for what it summarises, and what a quoted timing or a sweep's zero has to say.
+   Before a count, a sum or a zero goes into the report: [figures-in-a-record.md](figures-in-a-record.md).
    Three further verified traps: (a) any claim grounded in a NAMED config/settings field is
    unverified until the field's description/usage is read — a name that pattern-matches the claim
    ("tolerance" ≈ leniency) is a false friend; (b) every COUNT written into a ledger/changelog entry
@@ -284,7 +285,7 @@ Fill in section 7 of the report. If no documentation was affected, state: "No do
 
 ### Step 8: Learnings Extraction & Changelog
 
-After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close; a sub-agent whose brief sends its lessons to the session that started it runs no `task-learnings` here and drafts as item 4 says).
+After the review is complete, extract and record learnings (at a light stop that a later session will close, this waits for that close; a sub-agent runs no `task-learnings` here and drafts as item 4 says).
 
 Invoke the `task-learnings` skill to:
 
@@ -295,8 +296,8 @@ Invoke the `task-learnings` skill to:
    another writer for the learnings entry, the changelog entry, the hypothesis or a rule change, draft each in your
    return, name that writer, list each as not done, and append or edit none, whether or not infrastructure files changed.
 5. Update project rules if any convention gaps were found (unless item 4's other-writer rule applies)
-6. **If any AI infrastructure files were modified** during steps 1–7 (convention updates,
-   skill modifications, rule additions), read the `ai-changelog` skill and append the
+6. **If the task or steps 1–7 changed a rule, a skill, a convention file or another AI infrastructure file**, the task's own
+   deliverable included, read the `ai-changelog` skill and append the
    appropriate changelog entry to `.ai/ai-changelog.md` (unless item 4's other-writer rule applies).
 7. **After writing a changelog entry**, read the `ai-improvement-tracker` skill
    and evaluate whether the change warrants a testable improvement hypothesis
@@ -332,7 +333,7 @@ and nothing else in this pipeline detects the difference — which is precisely 
 
 ## Output Format
 
-Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first, then the close line and the Step Inventory):
+Present the review results using this structure. Fill in section 0 last and keep it on top (where the project's rule files set the words that open every report to its operator, that rule stands above this order: those words first; then the reply's status lines, `Needed from you:` before the others; then the close line and the Step Inventory):
 
 ```
 ## Post-Task Review
@@ -348,6 +349,7 @@ Present the review results using this structure. Fill in section 0 last and keep
 | Learnings extraction (step 8) | yes/no | {entries appended, or the word "none"} |
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
 | Each step of the workflow skill that governed the task, its gates and close steps included (one row each) | yes/no/running/n-a | {the record it left, or what is left} |
+| Each step, reader or check, or a part of one, that a sentence of the project put off, made smaller or barred (a row of its own for each, also where something else was done in its place; the step's own row above then reads "in part" or "no", never "yes") | no, by the project | {what was left out; the sentence in its own words, and the file it stands in} |
 | Backend restart (if backend touched), or any other gate this task triggered | yes/no/n-a | {command} |
 | Finished artifact read end to end (as it now stands, after the last edit; if this table goes into that artifact, answer this row only in your closing message) | yes/no | {what was read, whole} |
 

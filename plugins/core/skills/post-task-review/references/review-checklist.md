@@ -41,14 +41,11 @@ invisible to anyone working from it.
 - [ ] The test files that changed match the plan's list of test files that may change: each changed test path the plan does not list, and each listed one left alone, is explained
 
 ### Step 3: Convention Compliance
-- [ ] Imports: global at top, proper grouping, no unused
-- [ ] One class per file with matching snake_case name
-- [ ] Feature structure: correct placement in api/, services/, storage/
-- [ ] Logging: `setup_logger(__name__)`, proper levels, structured `extra={}`
-- [ ] HTTP clients: correct base class, proper error handling
-- [ ] Error handling: shared exceptions, not HTTPException for standard errors
-- [ ] Feature exceptions converted to shared exceptions in routes
-- [ ] Tests fake external dependencies only at sanctioned seams, and wait with bounded polling, not fixed sleeps
+- [ ] The project's own conventions were read before the change was judged: its rules file with the pages it names, the rules of the changed folders, its own skills, and the skill on coding conventions for the language of the change, where a language pack is installed. The report names what was read
+- [ ] Each finding names the written rule that the change breaks and where it stands. Where nothing is written, the measure is how the code around the change does the same thing, shown by a search and its count. What another language, framework or project does is no finding
+- [ ] The change was held against those conventions on each of these points (a sample: a list of the project's own replaces it, or extends it where that list says so): how a file declares what it uses; where a new file goes and what it is called; which layer may call which; how an error reaches the caller; what a log line holds; how an outside service is called
+- [ ] Tests replace only what the project's testing rules let a test replace, and wait for a condition up to a limit, never for a fixed time; with no testing rule written, the tests beside the changed ones are the measure
+- [ ] A fault whose severity the project has set carries that severity; where that is lower than the kit's Blocker or Major, the report shows both
 
 ### Step 4: Self-Challenge
 - [ ] "What could go wrong here?"
@@ -56,7 +53,6 @@ invisible to anyone working from it.
 - [ ] "Is there a race condition possible?"
 - [ ] "What if the external service is unavailable?"
 - [ ] "Did I handle all error cases?"
-- [ ] "Am I using shared exceptions correctly?"
 - [ ] "Is this the simplest solution that works?"
 
 ### Step 5: Fixes
@@ -71,6 +67,7 @@ invisible to anyone working from it.
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
   - Every other one: run, a test suite as far as the change reaches
 - [ ] Of the tests the affected area ran, taken from the real diff and through every file between; the whole suite only where [tests-by-area.md](tests-by-area.md) asks for it. The report says what ran here and which check runs the rest, and nowhere "all tests pass" for a part
+- [ ] "No new warnings" in a compiled project: counted from a full build of the change and one of the base, because a build that compiles nothing says 0 as well ([reading-gate-output.md](reading-gate-output.md), section 9)
 - [ ] All remaining issues resolved; a gate that stays red is reported as red, with what fails, never left out
 
 ## Step 7: Documentation Impact
@@ -129,13 +126,8 @@ were modified). Checks 1 to 3 are in full-review.md and cover a feature removed 
 
 ## Common Mistakes Caught in Past Reviews
 
-These are recurring issues found during reviews — watch for them:
+A sample from past reviews. A list of the project's own (its rules file, its review rules) replaces or extends it:
 
-- Missing `await` on async repository calls (causes silent data loss)
-- Using `HTTPException` instead of shared exceptions for 400/401/404
-- Multiple classes in a single file (especially DTOs/schemas)
-- Inline/local imports inside functions
-- Missing error handling for external API calls (e.g., AI provider, cloud storage)
-- Tests that patch application code (`unittest.mock.patch`, `monkeypatch.setattr`, `dependency_overrides`) instead of faking at a sanctioned seam
-- Feature-specific exceptions not converted to shared exceptions in routes
-- Logging without structured `extra={}` context
+- A missing `await` on an asynchronous write: the data is lost and no error says so
+- No error handling around a call to an outside service (an AI provider, cloud storage)
+- A test that replaces the very code it is there to prove

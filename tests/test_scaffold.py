@@ -1,6 +1,7 @@
 """Scaffold behavior: placement, idempotency, force/reseed semantics, rendering."""
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -83,15 +84,15 @@ def test_modified_managed_file_requires_force(
     tmp_path: Path, manifest: Manifest
 ) -> None:
     scaffold.scaffold(tmp_path, manifest)
-    victim = tmp_path / ".ai/templates/requirements.md"
+    victim = tmp_path / ".ai/tmp/.gitignore"
     victim.write_text("locally customized", encoding="utf-8")
 
     report = scaffold.scaffold(tmp_path, manifest)
-    assert report.by_action("skipped-exists") == [".ai/templates/requirements.md"]
+    assert report.by_action("skipped-exists") == [".ai/tmp/.gitignore"]
     assert victim.read_text(encoding="utf-8") == "locally customized"
 
     report = scaffold.scaffold(tmp_path, manifest, force=True)
-    assert report.by_action("overwritten") == [".ai/templates/requirements.md"]
+    assert report.by_action("overwritten") == [".ai/tmp/.gitignore"]
     assert victim.read_text(encoding="utf-8") != "locally customized"
 
 
@@ -132,16 +133,18 @@ def test_attribution_link_comes_from_cores_manifest() -> None:
     assert "[lemmi-ai-kit](https://" in line
 
 
-# --- the hand-off template: the one managed file a project may keep edited ---------------
+# --- the templates and the stacked-PR page: files a project may keep edited ---------------
 #
 # The kit tells a project to write its hand-offs from its own `.ai/templates/handoff.md`,
 # and which contract version that copy pins is the project's choice, so a copy that
 # differs from the kit's can differ on purpose, even by being an older kit version. A
-# forced scaffold keeps it and writes the kit's current copy beside it.
+# forced scaffold keeps it and writes the kit's current copy beside it. The spec templates and
+# the page on stacked pull requests are kept the same way, because projects adapt them too.
 
 # Written out by hand: the expectation must not be read back from the code under test.
 _HANDOFF = ".ai/templates/handoff.md"
 _KIT_NEW = ".ai/templates/handoff.md.kit-new"
+_STACKED = ".ai/git-stacked-pr-workflow.md"
 _FLAG_PAIRS = [(False, False), (True, False), (False, True), (True, True)]
 
 
@@ -169,15 +172,51 @@ def _snapshot(root: Path) -> dict[str, bytes]:
     }
 
 
-def test_plan_marks_the_hand_off_template_and_no_other_file_adaptable(
+def test_plan_marks_every_template_and_the_stacked_page_adaptable_and_no_other_file(
     manifest: Manifest,
 ) -> None:
     planned = scaffold.plan(manifest)
+    templates = [
+        f".ai/templates/{path.name}"
+        for path in (assets_root() / "ai" / "templates").iterdir()
+    ]
+    assert _HANDOFF in templates
 
-    assert [p.relative for p in planned if p.kind == "adaptable"] == [_HANDOFF]
+    adaptable = [p.relative for p in planned if p.kind == "adaptable"]
+    assert sorted(adaptable) == sorted([*templates, _STACKED])
     managed = [p.relative for p in planned if p.kind == "managed"]
     assert managed, "no managed file is planned, so nothing is left to compare against"
-    assert _HANDOFF not in managed
+    assert {Path(relative).name for relative in managed} == {".gitignore"}
+
+
+def test_a_forced_refresh_keeps_three_edited_files_and_names_the_new_text_beside_each(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the command: three edited, and beside them one that differs in CRLF only and
+    one that is untouched, which get no copy."""
+    assert main(["scaffold", str(tmp_path)]) == 0
+    capsys.readouterr()
+    fresh = _snapshot(tmp_path)
+    edited = [".ai/templates/design.md", ".ai/templates/requirements.md", _STACKED]
+    for relative in edited:
+        (tmp_path / relative).write_bytes(fresh[relative] + b"our own line\n")
+    crlf = fresh[_TASKS].replace(b"\n", b"\r\n")
+    (tmp_path / _TASKS).write_bytes(crlf)
+
+    assert main(["scaffold", str(tmp_path), "--force"]) == 0
+    out = capsys.readouterr().out
+
+    after = _snapshot(tmp_path)
+    for relative in edited:
+        assert after[relative] == fresh[relative] + b"our own line\n"
+        assert after[f"{relative}.kit-new"] == fresh[relative]
+        assert f"{relative}.kit-new" in out
+    assert after[_TASKS] == crlf
+    assert len(after) == len(fresh) + 3
+    assert "kept 3 " in out and "overwritten: 0" in out, out
+
+    assert main(["scaffold", str(tmp_path), "--reseed"]) == 0
+    assert all((tmp_path / rel).read_bytes() == fresh[rel] for rel in edited)
 
 
 def test_each_result_carries_the_kind_of_its_file(
@@ -226,6 +265,12 @@ def test_a_forced_run_replaces_a_stale_kit_new_and_a_second_run_changes_nothing(
 
     second = scaffold.scaffold(tmp_path, manifest, force=True)
     assert _snapshot(tmp_path) == settled
+    # Only the first run says that it replaced other text; all else in the results is equal.
+    stale = [r for r in first.results if r.replaces_other_text]
+    assert [r.relative for r in stale] == [_HANDOFF]
+    first.results = [
+        dataclasses.replace(r, replaces_other_text=False) for r in first.results
+    ]
     assert second.results == first.results
 
 
@@ -336,7 +381,7 @@ def test_a_dry_run_with_force_reports_the_kept_template_and_writes_nothing(
     assert _snapshot(tmp_path) == before
 
 
-def test_every_other_managed_file_keeps_its_behaviour(
+def test_an_edited_managed_file_is_still_overwritten_by_force(
     tmp_path: Path, manifest: Manifest
 ) -> None:
     scaffold.scaffold(tmp_path, manifest)
@@ -359,12 +404,12 @@ def test_every_other_managed_file_keeps_its_behaviour(
     assert [name for name in _snapshot(tmp_path) if name.endswith(".kit-new")] == []
 
 
-def test_a_crlf_only_difference_in_another_managed_file_is_still_overwritten(
+def test_a_crlf_only_difference_in_a_managed_file_is_still_overwritten(
     tmp_path: Path, manifest: Manifest
 ) -> None:
     scaffold.scaffold(tmp_path, manifest)
-    relative = ".ai/templates/requirements.md"
-    kit = (assets_root() / "ai" / "templates" / "requirements.md").read_bytes()
+    relative = ".ai/tmp/.gitignore"
+    kit = (tmp_path / relative).read_bytes()
     crlf = kit.replace(b"\n", b"\r\n")
     assert crlf != kit
     (tmp_path / relative).write_bytes(crlf)
@@ -377,12 +422,17 @@ def test_a_crlf_only_difference_in_another_managed_file_is_still_overwritten(
 
 # --- the project registers: seeds that a forced refresh never touches ---------------------
 #
-# A register holds rows the project fills in: its critical journeys, its review rules. Placed
+# A register holds rows the project fills in: its critical journeys, the traps of its computers,
+# its review rules. Placed
 # as a managed file, a register would be replaced by the kit's empty copy on the next
 # `--force`, and the project's rows would be gone.
 
 # Written out by hand: the expectation must not be read back from the code under test.
-_REGISTERS = (".ai/critical-journeys.md", ".ai/review-rules.md")
+_REGISTERS = (
+    ".ai/critical-journeys.md",
+    ".ai/host-rules.md",
+    ".ai/review-rules.md",
+)
 
 
 @pytest.mark.parametrize("relative", _REGISTERS)
@@ -406,12 +456,19 @@ def test_a_filled_register_survives_force_byte_for_byte(
     assert register.read_bytes() == seeded
 
 
+def test_set_up_names_the_page_of_host_rules_in_the_projects_rules() -> None:
+    """A session without a brief reads the seeded page only when the project's rules name it."""
+    root = Path(__file__).resolve().parents[1]
+    page = root / "plugins/core/skills/kit-setup/SKILL.md"
+    line = "`- Before shell work read .ai/host-rules.md"
+    assert line in page.read_text(encoding="utf-8")
+
+
 # --- a template that shipped after a project was set up -----------------------------------
 #
 # A project scaffolded by an earlier kit lacks a template that shipped later, such as the
 # overview template. A managed file that is missing is written without a flag, so running the
-# scaffold again gives the project that file, and a managed file the project edited is still
-# kept until `--force`.
+# scaffold again gives the project that file, and a template the project edited is kept.
 
 # Written out by hand: the expectation must not be read back from the code under test.
 _OVERVIEW = ".ai/templates/overview.md"

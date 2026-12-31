@@ -9,7 +9,9 @@
   establish which input, execution shape and outcome it checks.
 - `provider-doc:` names the relevant version. Current upstream main can describe
   behavior absent from the installed dependency. Retrieve official sources for
-  provider facts and distinguish inference from execution.
+  provider facts and distinguish inference from execution. What an outside service does,
+  sends or allows is UNKNOWN until its own document or a captured event shows it: our code
+  shows what we ask for, a comment what somebody believed, a fake in a test what we made up.
 - `log:` states the measurement window, population and available fields. Missing
   logging cannot prove an event never happened. If a claim is retracted, sweep its
   numbers and reworded variants through every destination, including corrections.

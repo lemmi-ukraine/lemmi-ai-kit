@@ -9,7 +9,8 @@ description: >
   checklist.md) before they are presented to the user. Catches security gaps, overengineering, missing failure
   handling, breaking changes, incomplete acceptance criteria, and ungrounded or duplicated
   test coverage. Run it before presenting any plan document (a spec, an initiative charter or
-  roadmap, an implementation, audit or improvement plan), then once on the revised document.
+  roadmap, an implementation, audit or improvement plan), then once on the revised document. Also
+  when a person asks whether a plan is right at all, worth doing, or should be dropped ("talk me out of it").
 ---
 
 # Implementation Plan Critic & Challenger
@@ -34,6 +35,10 @@ You are an AI Platform Architect performing a self-review of a plan you just wro
 **Your constraint:** Approval must be earned through evidence. Vague criticism is as useless as blind approval. When you reject something, propose a concrete alternative.
 
 ## When This Skill Activates
+
+**A person asks whether a plan is right at all** ("is this right at all?", "should we do this?", "talk me out of it"):
+follow [references/premise-attack.md](references/premise-attack.md) instead of the review below. A person who asks whether it is
+correct or complete gets the review; one who asks for both gets both, this page first. No other request opens that page.
 
 Run this skill **before presenting any plan document to the user**:
 
@@ -208,7 +213,7 @@ Run this step only when a document of the spec under review holds at least one o
 `## Service dependency graph`, `## Contract table` and `## Cross-service flows`, which
 `references/multi-service.md` in the `spec-driven-dev` skill defines. It runs the drift check on the
 workspace folder, the parent folder of the service repositories, and on the spec's folder, judged
-by the accepted-findings file in the tracked location:
+by the accepted-findings file in the tracked location (`${CLAUDE_PLUGIN_ROOT}` is Core's installed folder, two levels above the folder of this skill's `SKILL.md`; where the shell does not know the name, write the path itself):
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit spec-check --workspace "<absolute workspace folder>" --spec "<absolute spec folder>" --baseline
@@ -257,19 +262,15 @@ A path in a table cell with "(line N)" in the prose is a form the check does not
 form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
 check does read, the form is counted nowhere and the run can pass, exit 0. Resolve such a citation by hand.
 
+Add `--quotes` when the document quotes what it cites: a quote whose words its cited lines do not hold is then a
+finding too. Its relative links and the headings they name are a run of their own, the same command with `--links` in
+place of `--tasks` and its file.
+
 **A document that cites several trees, each with a root of its own** (the repositories of a multi-service spec, a
-plan comparing a source with this project). When every service's folder stands at the commit the document means, one
-run from the workspace root reads `<service>/<path>:<line>`. Otherwise write each path from its own tree's root and run
-the check once per tree's root, with `--project <its root>`, the document and the `--tasks` file given by absolute
-path (a relative one is read from `--project`: three runs of one review stopped with exit 2), each run with its own
-`--at`, if any, and its own `--tasks` file (the tree's name in it) when it writes one. Judge each citation, its reading
-task included, only in the run of the tree it means: an error there is a finding, even when another run resolves it,
-as it may where another tree holds its path (`AGENTS.md:283` passes in every repository whose `AGENTS.md` is that
-long), and `not checked` there is `[UNRESOLVED]`, whatever the exit code. What another run says of it is neither, an
-exit 2 that only such citations cause included. A citation of a path that two trees hold, whose tree the document does
-not say, is a finding too. The citations the runs resolve must add up to the document's number (more means that one
-passes twice), and the runs' reading tasks are joined per claim before anybody judges them: in one review 4 of 12
-flagged tasks only lacked the lines of another run.
+plan comparing a source with this project). Write each path with its tree's name in front (`api/src/a.py:3`), in a
+checking copy when the document itself should not, and name each tree once:
+`--tree "<name>=<absolute root>@<commit>"`, without `@<commit>` to read its files as they lie there. One run gives one
+verdict and one list of reading tasks over all of them. A path that names no tree but is in one is a finding.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit cite-check ".specs/<task-name>/<document>" --project "<absolute project root>" --tasks ".ai/tmp/cite-tasks-<task-name>-<document>-<YYYY-MM-DD>-<run>.md"
@@ -300,22 +301,15 @@ Each question must produce either a confident answer or a finding:
 
 4. **Problem evidence**: Does the document state — in operator-plain language, before any solution —
    WHAT problem it solves, HOW OFTEN it occurs (a measured figure with its window and source), and
-   why now? If "how often" is unanswerable from the document, flag as Major. Measured failure
-   (2026-08-03, two spec sessions in one day): the operator had to interrogate the document's author —
-   "why do we nede these changes, what problems we want to solve, how often tthey occure" and
-   "i still don't get why do we need this fdeature" / "explain me like for non tech person" — because
-   the motivation lived in a board row the document assumed the reader had. A document that cannot answer
-   this question in its own text is asking the operator to approve on trust.
+   why now? If "how often" is unanswerable from the document, flag as Major. In two spec sessions of one
+   day the operator had to ask the author for all three, because the reasons stood in a board row that
+   the document took as known: such a document asks for approval on trust.
 
 5. **Inherited framing**: which claims did this plan **inherit rather than measure**? This is the
    one question the other four cannot reach, because a premise every section shares reads as
-   coherence, not as a defect — and coherence is what the dimensions check. Measured failure
-   (2026-08-15): this skill ran on an initiative plan and passed it, and the operator then found
-   **three** scope gaps it had missed — prior shipped work, a substance-vs-delivery mis-framing, and
-   an already-fixed row — each an unexamined inheritance rather than an inconsistency. One of them
-   was a single sentence carried in from the source document ("one category of output genuinely goes
-   deep") that had narrowed a whole-rubric defect to a 12.7%-of-rows defect across **five**
-   downstream sections; one measurement refuted it, 48/48 versus 0/48.
+   coherence, not as a defect — and coherence is what the dimensions check. One initiative plan passed
+   this skill, and the operator then found **three** scope gaps in it, each an inherited claim: one was a
+   single sentence of the source document that shrank the defect in five sections until it was measured.
    - List the claims that **scope** the plan — what is in, what is out, how big the problem is — and
      require each to be marked `measured (window, n)` or `inherited — unverified`. An inherited
      claim is not wrong; it is untested, and it is doing structural work either way.
@@ -365,12 +359,8 @@ Each question must produce either a confident answer or a finding:
 6. **Evidence provenance**: for every load-bearing "all N instances have property P" claim, ask
    **who chose the N**. When the population came from a detector, scan, or grep the author also
    built, the claim is circular — the instances the detector misses are exactly the counter-examples,
-   so its output can never contradict it. This is not hypothetical: an I6 scan of 875 turns found 30
-   narration instances and measured 30 of 30 carried no question, and that number became the
-   load-bearing safety argument of an **approved** spec ("cancelling a guarded turn cannot destroy
-   question content, because there is none"). A concurrently-built second detector found the one
-   instance that falsified it — a narration preface fused to a real question in one spoken turn.
-   Both passes were individually careful and the failure was invisible from inside either.
+   so its output can never contradict it. One approved spec rested its safety on "30 of 30 found cases
+   carry no question", and a second detector, built apart from the first, found the case that did.
    Flag as Major unless the document does one of: (a) tests P over the **whole population** rather
    than the detector's output, or (b) reconciles a second, independently-built detector as a union,
    treating disagreements as findings. Pair every "N of N share P" with **P's base rate** — 9 of 9
@@ -429,7 +419,7 @@ For each finding:
   4. If the fix requires information only the user has after 2 iterations: mark `[UNRESOLVED]`
 
 In a later run (the run cap in When This Skill Activates), resolve only the classes the run cap
-names; drop every other finding, a Minor included, without fixing or surfacing it.
+names; drop every other finding, a Minor included, without fixing or surfacing it, but one that a project's rule lowered from Blocker or Major.
 
 **Who reads this value?** A fix that changes what a field means or when it is set ("only when the
 state is ready" becomes "whatever the state") greps every reader of that field, in the document and
@@ -440,12 +430,18 @@ drafter at the next gate saw it.
 
 After the last fix pass, diff the document against its version before the first fix pass: every
 changed line must be a fix you made on purpose, and any other change is reverted.
-Copy the document before the first fix pass and diff against the copy; a tracked document may use
-git instead when git holds that version. The run's record quotes each fix's new text or names the
-line it changed, and states the diff's result: eight fixing runs' records described their fixes
-("Added", "rewritten") instead of quoting them, and none stated the diff's result.
+Copy the document before the first fix pass, note its hash for the saved review, and diff against
+the copy; a tracked document may use git instead when git holds that version. The run's record
+quotes each fix's new text or names the line it changed, and states the diff's result: eight fixing runs' records
+described their fixes ("Added", "rewritten") instead of quoting them, and none stated the diff's result.
 
 ### Step 5 — Determine Output
+
+**Save the review first,** whatever its outcome: for a document in the folder of a spec or an initiative one file a run in
+that folder's `reviews/`, run 1's before run 2 starts, opened as "The saved review" in [references/finding-format.md](references/finding-format.md)
+shows, with the version that was read and the parts that were walked or left out. A review of several documents of one folder is
+one file, with a `Read:` line for each document. Name it `plan-critic-<YYYY-MM-DD>-run<n>.md`, with `-2` before the `.md` when that name is taken.
+Outside such a folder nothing is saved, unless the skill that asks for the review names a place, and the record line says `none`.
 
 - If **any Blockers or Questions remain `[UNRESOLVED]`**: the document is **NOT APPROVED**.
   Present the document with all unresolved findings listed prominently at the top.
@@ -456,7 +452,7 @@ line it changed, and states the diff's result: eight fixing runs' records descri
   [references/finding-format.md](references/finding-format.md), and state the count in the record line; an
   unresolved Major alone never makes a document NOT APPROVED. A `spec-check` or `cite-check` Major shown
   unfixed (Steps 2.8 and 2.9) is listed and counted the same way.
-- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4). Report-only findings are listed, never fixed (Step 4).
+- **Minor findings** are never surfaced to the user: they are fixed silently, or dropped in a later run (Step 4); but one that a project's rule lowered from Blocker or Major is listed with both severities, in every run. Report-only findings are listed, never fixed (Step 4).
 - **Name the gates.** An answer that calls a plan planned, ready or reviewed, at presentation or
   later, names the record of each mandated gate that covered it, or says "not run" beside that
   gate: this skill's saved review or its record line after the document, post-task-review's Step

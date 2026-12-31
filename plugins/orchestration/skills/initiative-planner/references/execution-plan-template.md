@@ -34,7 +34,7 @@ serialization — concurrency is otherwise re-derived per session and collapses 
 uncertainty, which is invisible unless the plan carries both numbers. Derived from:
 1. {disjoint-file-set constraint}
 2. {the chokepoint}
-3. {the usage window — or "not applied: project opt-out" when the project's AGENTS.md or its override documents say it is not a gate; the cap is then the minimum of the other two}
+3. {the usage window — or "not applied: project opt-out" when the project's AGENTS.md or its override documents (`references/project-overrides.md` of Core's `kit-setup` skill) say it is not a gate; the cap is then the minimum of the other two}
    {when opted out, the project still states its own cap on simultaneous agents and counts every live session on the account toward it; the kit sets no account-wide number and no account-wide default cap}
 
 ## 2. The session tree
@@ -184,7 +184,7 @@ the branch-shaped triggers; these are the session-shaped ones:
 | A falsifier held | the measuring deliverable reported | Re-open the charter that day; the session count is now wrong |
 | Two sessions editing the same file | either reports a path outside its `Owns` | Stop the later one; re-partition. Not "merge carefully" |
 | A new deliverable appeared | `topology.md` has no row for it | Re-run `stacked-pr-planner`, then re-derive §1's cap |
-| A wave would start below the usage floor | preflight the usage guard (a reading older than a few minutes is stale during a fan-out) | Checkpoint continuation notes; do not start the wave. If the project's AGENTS.md or its override documents say the usage window is not a gate, report the reading and its age, if one exists, and never defer, shrink or skip verification on a wave because of it; §1's derivation 3 then reads "not applied: project opt-out" |
+| A wave would start below the usage floor | preflight the usage guard (a reading older than a few minutes is stale during a fan-out) | Checkpoint continuation notes; do not start the wave. If the project's AGENTS.md or its override documents (§1) say the usage window is not a gate, report the reading and its age, if one exists, and never defer, shrink or skip verification on a wave because of it; §1's derivation 3 then reads "not applied: project opt-out" |
 | A blocker went a full wave unanswered | dates in `roadmap.md` §3 | Re-state what is UNKNOWN because of it; do not silently assume |
 | Status claim needs settling | `git grep -l <symbol> origin/dev` (in a fork's clone, read `dev` as `branch-diff-review` step 1 does) | Content, **never** ancestry — ancestry answers a different question after a squash-merge |
 

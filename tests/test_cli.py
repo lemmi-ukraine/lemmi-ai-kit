@@ -1,6 +1,8 @@
 """CLI surface: exit codes and human-readable output."""
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -59,7 +61,7 @@ def test_scaffold_rejects_missing_target(capsys: pytest.CaptureFixture[str]) -> 
 # Written out by hand: the expectation must not be read back from the code under test.
 _HANDOFF = ".ai/templates/handoff.md"
 _KIT_NEW = ".ai/templates/handoff.md.kit-new"
-_REQUIREMENTS = ".ai/templates/requirements.md"
+_MANAGED = ".ai/tmp/.gitignore"
 
 
 def _kit_handoff() -> bytes:
@@ -122,9 +124,9 @@ def test_scaffold_without_force_does_not_promise_an_overwrite_of_the_hand_off_te
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     edited = _edited_handoff_project(tmp_path, capsys)
-    # A second, plain managed file edited too: the near miss, which keeps today's wording.
-    requirements = tmp_path / _REQUIREMENTS
-    requirements.write_bytes(requirements.read_bytes() + b"locally edited\n")
+    # A plain managed file edited too: the near miss, which keeps today's wording.
+    managed = tmp_path / _MANAGED
+    managed.write_bytes(managed.read_bytes() + b"locally edited\n")
 
     assert main(["scaffold", str(tmp_path)]) == 0
     body = _after_the_target_line(capsys.readouterr().out)
@@ -134,7 +136,7 @@ def test_scaffold_without_force_does_not_promise_an_overwrite_of_the_hand_off_te
     blocks = body.split("\n\n")
     plain = [b for b in blocks if "locally modified managed file" in b]
     assert len(plain) == 1, body
-    assert _REQUIREMENTS in plain[0] and _HANDOFF not in plain[0], plain[0]
+    assert _MANAGED in plain[0] and _HANDOFF not in plain[0], plain[0]
     assert "use --force to overwrite" in plain[0]
     own = [b for b in blocks if _HANDOFF in b]
     assert len(own) == 1, body
@@ -169,6 +171,51 @@ def test_scaffold_dry_run_with_force_names_both_files_and_writes_neither(
     assert _KIT_NEW in out
     assert (tmp_path / _HANDOFF).read_bytes() == edited
     assert not (tmp_path / _KIT_NEW).exists()
+
+
+def test_a_kit_new_file_with_other_text_is_named_before_it_is_replaced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Somebody merged in the `.kit-new` file, which the next forced run writes again. One that
+    holds the kit's text, or differs in CRLF alone, is not named."""
+    _edited_handoff_project(tmp_path, capsys)
+    kit_new = tmp_path / _KIT_NEW
+    named = (
+        "replacing 1 .kit-new file(s) that differ from the kit's text (an older kit copy, or "
+        f"one that somebody changed):\n  - {_KIT_NEW}\n"
+    )
+
+    assert main(["scaffold", str(tmp_path), "--force"]) == 0
+    out = capsys.readouterr().out
+    assert "replacing" not in out
+    assert "not into the .kit-new file: the next --force writes that one again" in out
+
+    kit_new.write_bytes(_kit_handoff().replace(b"\n", b"\r\n"))
+    assert main(["scaffold", str(tmp_path), "--force", "--dry-run"]) == 0
+    assert "replacing" not in capsys.readouterr().out
+
+    notes = _kit_handoff() + b"half a merge\n"
+    kit_new.write_bytes(notes)
+    assert main(["scaffold", str(tmp_path)]) == 0  # writes none, so replaces none
+    assert "replacing" not in capsys.readouterr().out
+    assert main(["scaffold", str(tmp_path), "--force", "--dry-run"]) == 0
+    assert "[dry-run] " + named in capsys.readouterr().out
+    assert kit_new.read_bytes() == notes
+
+    class Seen(io.StringIO):
+        """What the file held at the moment its name was printed."""
+
+        held: bytes = b""
+
+        def write(self, text: str, /) -> int:
+            if "replacing 1" in text:
+                self.held = kit_new.read_bytes()
+            return super().write(text)
+
+    with contextlib.redirect_stdout(Seen()) as seen:
+        assert main(["scaffold", str(tmp_path), "--force"]) == 0
+    assert named in seen.getvalue() and seen.held == notes
+    assert kit_new.read_bytes() == _kit_handoff()
 
 
 # --- audit-skills: the gate must never pass by scanning nothing --------------------
